@@ -21,7 +21,7 @@ LIGHT = kit.LAYOUT["light"]
 RANGE = LIGHT["lightmapRange"]
 
 ARCH = {"plaster", "plasterWarm", "sill", "teal", "tealCabinet", "frameBlack", "walnut", "oakDark", "cork"}
-UNBAKED = {"city", "glass", "jarGlass", "bulb", "plinth"}
+UNBAKED = {"city", "glass", "jarGlass", "bulb"}
 # planar lightmaps: (x0, x1, z0, z1) in scene metres
 PLANAR = {"floorWood": ("floor", (-8.0, 8.0, -18.0, 2.0)), "rug": ("rug", (-1.9, 2.0, -9.05, -5.55))}
 
@@ -232,14 +232,12 @@ def bake(fast):
     roof()
 
     groups = {"floor": [], "rug": [], "arch": [], "props": [], "vertex": []}
-    # The front wall was not there when the look was approved, so it must not
-    # shade the room: it is kept out of the room's bake and lit in a pass of its own.
-    front = {"front": [], "vertex": []}
     for obj in scene.objects:
         if obj.type != "MESH":
             continue
         name = material_of(obj)
-        if obj.parent and obj.parent.name.startswith("chair_"):
+        if obj.parent and obj.parent.name.startswith(("chair_", "hand_")):
+            # chairs and clock hands move, so their light is not baked
             obj.hide_render = True
         elif name == "lightBlocker":
             continue
@@ -252,12 +250,7 @@ def bake(fast):
             obj.visible_diffuse = False
         else:
             group = PLANAR[name][0] if name in PLANAR else "vertex" if name in kit.VERTEX_LIT else "arch" if name in ARCH else "props"
-            if obj.get("cut") == "front":
-                group = "vertex" if group == "vertex" else "front"
-                front[group].append(obj)
-                obj.hide_render = True
-            else:
-                groups[group].append(obj)
+            groups[group].append(obj)
             obj["lm"] = group
 
     for name, (group, bounds) in PLANAR.items():
@@ -268,17 +261,11 @@ def bake(fast):
     started = time.time()
     unwrap(groups["arch"], sizes["arch"])
     unwrap(groups["props"], sizes["props"])
-    unwrap(front["front"], 2048 // scale)
     print(f"unwrapped in {time.time() - started:.0f} s", flush=True)
     for group, size in sizes.items():
         bake_group(group, groups[group], size)
     bake_vertices(groups["vertex"])
 
-    for obj in front["front"] + front["vertex"]:
-        obj.hide_render = False
-    light("AREA", "inside", (-0.2, 3.6, -5.0), (1.0, 0.93, 0.85), 260, aim=(0, -0.25, 1), shape="RECTANGLE", size=9, size_y=2.5)
-    bake_group("front", front["front"], 2048 // scale)
-    bake_vertices(front["vertex"])
 
     for obj in scene.objects:
         obj.hide_render = False

@@ -112,7 +112,7 @@ def walkways(stations):
         return False
 
     for obj in bpy.context.scene.objects:
-        if obj.type != "MESH" or movable(obj) or obj.get("cut") in ("overhead", "upper"):
+        if obj.type != "MESH" or movable(obj):
             continue
         if obj.name.startswith(("floor", "rugset", "doormat", "landing", "base", "roof")) or obj.name.endswith("_rug"):
             continue

@@ -169,8 +169,6 @@ export function officeMaterial(
 ): Material {
   const name = source.name;
   if (name.startsWith('screen_')) return unlit(screenTexture(name.slice(7) as ScreenKind), 1.1);
-  // the base of the model, seen only from outside
-  if (name === 'plinth') return new MeshBasicMaterial({ color: '#4a3022' });
   if (name === 'glass') {
     return new MeshStandardMaterial({
       color: '#dcf1f8',

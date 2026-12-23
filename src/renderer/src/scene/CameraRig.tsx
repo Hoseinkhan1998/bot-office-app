@@ -1,101 +1,168 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect } from 'react';
-import type { PerspectiveCamera } from 'three';
-import { axes, frustum, pointUnder, REF, visibleSize, type View } from '../../../shared/camera';
-import { live, useView } from '../view';
+import { Raycaster, Vector2, type PerspectiveCamera } from 'three';
+import { clampView, ease, frustum, orbit, pan, REF, visibleSize, wheelSteps, zoomAt } from '../../../shared/camera';
+import { FOLLOW, live, useView } from '../view';
 
-const KEYS: (keyof View)[] = ['azimuth', 'elevation', 'zoom', 'x', 'z'];
+/** A press that moves less than this many pixels is a click, not a drag. */
+const CLICK = 4;
 
-/** Drag to turn and tilt, right-drag to move, wheel to zoom, double-click for the default view. */
+interface Drag {
+  id: number;
+  /** The `buttons` bit of the button that started it. */
+  button: number;
+  pan: boolean;
+  x: number;
+  y: number;
+  moved: boolean;
+  /** The point that stays in the middle of the screen while turning, when zoomed in. */
+  pivot?: [number, number, number];
+}
+
+/**
+ * Left-drag turns and tilts; right-drag, middle-drag or Shift-drag moves the picture;
+ * the wheel zooms toward the pointer; double-click returns to the default view.
+ */
 export function CameraRig() {
   const element = useThree((state) => state.gl.domElement);
+  const get = useThree((state) => state.get);
 
   useEffect(() => {
-    let drag: { id: number; x: number; y: number; pan: boolean } | null = null;
+    let drag: Drag | null = null;
+    let dragged = false;
+
+    const size = () => element.getBoundingClientRect();
+
+    const middle = (): [number, number, number] | undefined => {
+      const { scene, camera } = get();
+      const ray = new Raycaster();
+      ray.setFromCamera(new Vector2(0, 0), camera);
+      const hit = ray.intersectObjects(scene.children, true)[0];
+      return hit ? [hit.point.x, hit.point.y, hit.point.z] : undefined;
+    };
+
+    const end = () => {
+      if (!drag) return;
+      const { id } = drag;
+      drag = null;
+      element.classList.remove('dragging');
+      if (element.hasPointerCapture(id)) element.releasePointerCapture(id);
+    };
 
     const down = (event: PointerEvent) => {
-      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, pan: event.button !== 0 || event.shiftKey };
+      // A second button during a drag changes nothing.
+      if (drag || event.button > 2) return;
+      event.preventDefault();
+      const moving = event.button !== 0 || event.shiftKey;
+      drag = {
+        id: event.pointerId,
+        button: event.button === 0 ? 1 : event.button === 1 ? 4 : 2,
+        pan: moving,
+        x: event.clientX,
+        y: event.clientY,
+        moved: false,
+      };
       element.setPointerCapture(event.pointerId);
     };
+
     const move = (event: PointerEvent) => {
       if (!drag || drag.id !== event.pointerId) return;
+      // The button was released where no event reached us.
+      if (!(event.buttons & drag.button)) return end();
       const dx = event.clientX - drag.x;
       const dy = event.clientY - drag.y;
-      drag = { ...drag, x: event.clientX, y: event.clientY };
-      const { goal, change } = useView.getState();
-      if (!drag.pan) {
-        change((view) => ({ ...view, azimuth: view.azimuth - dx * 0.006, elevation: view.elevation + dy * 0.004 }));
-        return;
+      if (!drag.moved) {
+        if (Math.hypot(dx, dy) < CLICK) return;
+        drag.moved = true;
+        element.classList.add('dragging');
+        if (!drag.pan && useView.getState().goal.zoom > 1.1) drag.pivot = middle();
       }
-      // Metres on the floor per screen pixel, so the floor follows the pointer.
-      const box = element.getBoundingClientRect();
-      const f = frustum(goal, box.width, box.height, 1);
-      const distance = Math.hypot(f.position[0] - goal.x, f.position[2] - goal.z) / Math.max(0.2, Math.cos(goal.elevation));
-      const per = (distance * (f.right - f.left)) / box.width;
-      const forward = per / Math.max(0.35, Math.sin(goal.elevation));
-      const { right } = axes(f.yaw, f.pitch);
-      change((view) => ({
-        ...view,
-        x: view.x - dx * per * right[0] + dy * forward * Math.sin(view.azimuth),
-        z: view.z - dx * per * right[2] + dy * forward * Math.cos(view.azimuth),
-      }));
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+      const box = size();
+      const { change } = useView.getState();
+      const { pan: moving, pivot } = drag;
+      change(
+        (view) =>
+          moving ? pan(view, box.width, box.height, dx, dy) : orbit(view, box.width, box.height, dx, dy, pivot),
+        FOLLOW.drag,
+      );
     };
-    const up = () => {
-      drag = null;
+
+    const up = (event: PointerEvent) => {
+      if (!drag || drag.id !== event.pointerId) return;
+      // Releasing some other button does not end the drag.
+      if (event.type === 'pointerup' && event.buttons & drag.button) return;
+      dragged = drag.moved;
+      end();
     };
+
+    // Releasing a second button takes the capture away while the first is still held.
+    const lost = (event: PointerEvent) => {
+      if (!drag || drag.id !== event.pointerId) return;
+      if (event.buttons & drag.button) element.setPointerCapture(event.pointerId);
+      else up(event);
+    };
+
     const wheel = (event: WheelEvent) => {
+      // Never scroll or zoom the page itself.
       event.preventDefault();
-      const box = element.getBoundingClientRect();
+      const box = size();
       const sx = (event.clientX - box.left) / box.width;
       const sy = (event.clientY - box.top) / box.height;
-      const { goal, change } = useView.getState();
-      const before = pointUnder(goal, box.width, box.height, sx, sy);
-      change((view) => ({ ...view, zoom: view.zoom * Math.exp(-event.deltaY * 0.0012) }));
-      // Keep what is under the cursor where it is.
-      const after = pointUnder(useView.getState().goal, box.width, box.height, sx, sy);
-      change((view) => ({ ...view, x: view.x + before[0] - after[0], z: view.z + before[2] - after[2] }));
+      // Shift turns a mouse wheel into a sideways one.
+      const delta = event.deltaY || (event.shiftKey ? event.deltaX : 0);
+      const steps = wheelSteps(delta, event.deltaMode, event.ctrlKey, box.height);
+      if (!steps) return;
+      useView.getState().change((view) => zoomAt(view, box.width, box.height, sx, sy, steps), FOLLOW.wheel);
     };
-    const menu = (event: Event) => event.preventDefault();
-    const reset = () => useView.getState().reset();
+
+    const silence = (event: Event) => event.preventDefault();
+    const doubleClick = (event: MouseEvent) => {
+      if (event.button === 0 && !dragged) useView.getState().reset();
+    };
 
     element.addEventListener('pointerdown', down);
     element.addEventListener('pointermove', move);
     element.addEventListener('pointerup', up);
     element.addEventListener('pointercancel', up);
+    element.addEventListener('lostpointercapture', lost);
     element.addEventListener('wheel', wheel, { passive: false });
-    element.addEventListener('contextmenu', menu);
-    element.addEventListener('dblclick', reset);
+    element.addEventListener('contextmenu', silence);
+    // stops the middle button from starting the browser's scrolling mode
+    element.addEventListener('mousedown', silence);
+    element.addEventListener('dblclick', doubleClick);
+    window.addEventListener('blur', end);
     return () => {
+      end();
       element.removeEventListener('pointerdown', down);
       element.removeEventListener('pointermove', move);
       element.removeEventListener('pointerup', up);
       element.removeEventListener('pointercancel', up);
+      element.removeEventListener('lostpointercapture', lost);
       element.removeEventListener('wheel', wheel);
-      element.removeEventListener('contextmenu', menu);
-      element.removeEventListener('dblclick', reset);
+      element.removeEventListener('contextmenu', silence);
+      element.removeEventListener('mousedown', silence);
+      element.removeEventListener('dblclick', doubleClick);
+      window.removeEventListener('blur', end);
     };
-  }, [element]);
+  }, [element, get]);
 
   useFrame(({ camera, size: viewport }, delta) => {
     const lens = camera as PerspectiveCamera;
-    const { goal } = useView.getState();
-    // Damped follow; frame-rate independent.
-    const ease = live.snap ? 1 : 1 - Math.exp(-Math.min(delta, 0.05) * 11);
+    const { goal, follow } = useView.getState();
+    // Frame-rate independent; a resized window can tighten the limits.
+    const amount = live.snap ? 1 : 1 - Math.exp(-Math.min(delta, 0.05) / follow);
     live.snap = false;
-    const next = { ...live.view };
-    for (const key of KEYS) {
-      next[key] += (goal[key] - next[key]) * ease;
-      if (Math.abs(goal[key] - next[key]) < 1e-4) next[key] = goal[key];
-    }
-    live.view = next;
+    live.view = ease(live.view, clampView(goal, viewport.width, viewport.height), amount);
 
-    const f = frustum(next, viewport.width, viewport.height, lens.near);
+    const f = frustum(live.view, viewport.width, viewport.height, lens.near);
     lens.position.set(...f.position);
     lens.rotation.set(f.pitch, f.yaw, 0, 'YXZ');
     lens.projectionMatrix.makePerspective(f.left, f.right, f.top, f.bottom, lens.near, lens.far);
     lens.projectionMatrixInverse.copy(lens.projectionMatrix).invert();
     // Effects that read the field of view get the vertical one of the visible window.
-    const height = visibleSize(viewport.width, viewport.height, Math.max(1, next.zoom)).height;
+    const height = visibleSize(viewport.width, viewport.height, live.view.zoom).height;
     lens.fov = (2 * Math.atan(height / 2 / REF.focal) * 180) / Math.PI;
   });
 

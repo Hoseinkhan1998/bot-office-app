@@ -1,32 +1,27 @@
-// Screenshots of the built app from all round, compare.jpg (the approved default view
-// left, this one right) and turn.mp4 (one full turn).
-// Usage: node scripts/screenshots.mjs [outDir]
+// Pictures of the built app at the ends of the camera's range, compare.jpg (the prompt 03
+// default view left, this one right) and clips of the three mouse actions, played with
+// real mouse events. Usage: node scripts/screenshots.mjs [outDir]
 import { _electron as electron } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const out = process.argv[2] ?? join('docs', 'progress', '03');
+const out = process.argv[2] ?? join('docs', 'progress', '03b');
 mkdirSync(out, { recursive: true });
 
 const rad = (degrees) => (degrees * Math.PI) / 180;
-const look = (azimuth, elevation, zoom = 1, x = 0, z = -9) => ({ azimuth: rad(azimuth), elevation: rad(elevation), zoom, x, z });
+const look = (azimuth, elevation, zoom = 1, u = 0, v = 0) => ({ azimuth: rad(azimuth), elevation: rad(elevation), zoom, u, v });
 
+// u and v are pixels of the 1536x1024 window, from its middle
 const SHOTS = {
   default: {},
-  ...Object.fromEntries(
-    [0, 45, 90, 135, 180, 225, 270, 315].map((a) => [`turn-${String(a).padStart(3, '0')}`, look(a, 30, 0.72)]),
-  ),
-  top: look(0, 88, 0.34, -0.2, -9.3),
-  'front-wall': look(180, 17, 0.95, 0, -7),
-  entrance: look(-72, 24, 1.7, 3.8, -11.8),
-  'desk-green-a': look(40, 32, 3.2, -1.3, -3.4),
-  'desk-green-b': look(215, 32, 3.2, -1.3, -3.4),
-  'desk-red-a': look(-40, 32, 3.2, 1.3, -3.4),
-  'desk-red-b': look(145, 32, 3.2, 1.3, -3.4),
-  'room-pm': look(14, 30, 2.4, 1.3, -16.4),
-  'room-ceo': look(-14, 30, 2.4, 4.8, -16.4),
+  'corner-left': look(-38, 13.43),
+  'corner-right': look(38, 13.43),
+  highest: look(0, 31),
+  'corner-left-high': look(-38, 31),
+  'corner-right-high': look(38, 31),
+  'robot-close': look(0, 13.43, 4.5, 495, 225),
 };
 
 const app = await electron.launch({
@@ -44,34 +39,79 @@ await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setCo
 await page.waitForFunction(() => window.officeDebug, null, { timeout: 30000 });
 await page.waitForTimeout(2500);
 
-console.log('viewport', await page.evaluate(() => [innerWidth, innerHeight]));
-console.log('scene', await page.evaluate(() => window.officeDebug.stats()));
-for (const [name, view] of Object.entries(SHOTS)) {
+const set = async (view) => {
   await page.evaluate((v) => window.officeDebug.setView(v), view);
   await page.waitForTimeout(900);
+};
+console.log('viewport', await page.evaluate(() => [innerWidth, innerHeight]));
+for (const [name, view] of Object.entries(SHOTS)) {
+  await set(view);
   // JPEG keeps the repository small; the default view stays lossless for later comparison.
-  await page.screenshot(
-    name === 'default' ? { path: join(out, 'default.png') } : { path: join(out, `${name}.jpg`), quality: 90 },
-  );
+  await page.screenshot(name === 'default' ? { path: join(out, 'default.png') } : { path: join(out, `${name}.jpg`), quality: 90 });
 }
 
-// One full turn in small steps, so that walls lowering and rising can be watched.
-const frames = mkdtempSync(join(tmpdir(), 'office-turn-'));
-await page.evaluate((v) => window.officeDebug.setView(v), look(0, 24, 0.75));
-await page.waitForTimeout(900);
-for (let i = 0; i < 144; i++) {
-  await page.evaluate((v) => window.officeDebug.setView(v), look(i * 2.5, 24, 0.75));
-  await page.waitForTimeout(60);
-  await page.screenshot({ path: join(frames, `${String(i).padStart(3, '0')}.png`) });
-}
+// the clock, with the computer's own time written beside it
+await set(look(0, 13.43, 6, -263, -372));
+await page.evaluate(() => {
+  const label = document.createElement('div');
+  label.id = 'real-time';
+  label.textContent = `computer time ${new Date().toLocaleTimeString('en-GB')}`;
+  label.style.cssText = 'position:fixed;top:24px;left:24px;padding:10px 18px;background:#000c;color:#fff;font:600 34px "Segoe UI"';
+  document.body.append(label);
+});
+await page.screenshot({ path: join(out, 'clock.jpg'), quality: 92 });
+await page.evaluate(() => document.getElementById('real-time').remove());
+
+// clips: a dot stands for the pointer, which screenshots do not contain
+await page.evaluate(() => {
+  const dot = document.createElement('div');
+  dot.id = 'pointer';
+  dot.style.cssText = 'position:fixed;width:22px;height:22px;margin:-11px;border-radius:50%;background:#fffc;border:3px solid #c3362b;pointer-events:none;display:none';
+  document.body.append(dot);
+  addEventListener('pointermove', (e) => Object.assign(dot.style, { display: 'block', left: `${e.clientX}px`, top: `${e.clientY}px` }), true);
+});
 const ffmpeg = (...args) => execFileSync('ffmpeg', ['-loglevel', 'error', '-y', ...args]);
-ffmpeg('-framerate', '24', '-i', join(frames, '%03d.png'), '-vf', 'scale=960:640', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '24', join(out, 'turn.mp4'));
-rmSync(frames, { recursive: true, force: true });
-ffmpeg(
-  '-i', join('docs', 'progress', '02', 'default.png'),
-  '-i', join(out, 'default.png'),
-  '-filter_complex', 'hstack',
-  join(out, 'compare.jpg'),
-);
+
+async function clip(name, start, actions) {
+  const frames = mkdtempSync(join(tmpdir(), 'office-clip-'));
+  let count = 0;
+  const shoot = () => page.screenshot({ path: join(frames, `${String(count++).padStart(4, '0')}.jpg`), quality: 85 });
+  await set(start);
+  await actions(shoot);
+  ffmpeg('-framerate', '20', '-i', join(frames, '%04d.jpg'), '-vf', 'scale=960:640', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '25', join(out, `${name}.mp4`));
+  rmSync(frames, { recursive: true, force: true });
+}
+
+async function drag(shoot, button, path) {
+  await page.mouse.move(...path[0]);
+  await shoot();
+  await page.mouse.down({ button });
+  for (let i = 1; i < path.length; i++) {
+    for (let step = 1; step <= 18; step++) {
+      const at = [0, 1].map((k) => path[i - 1][k] + ((path[i][k] - path[i - 1][k]) * step) / 18);
+      await page.mouse.move(...at);
+      await shoot();
+    }
+  }
+  await page.mouse.up({ button });
+  for (let i = 0; i < 8; i++) await shoot();
+}
+
+await clip('left-drag', {}, (shoot) => drag(shoot, 'left', [[760, 560], [1010, 560], [520, 560], [640, 720], [760, 600]]));
+await clip('right-drag', look(0, 13.43, 2.4), (shoot) => drag(shoot, 'right', [[700, 560], [1100, 560], [500, 500], [700, 800], [700, 420]]));
+await clip('wheel-zoom', {}, async (shoot) => {
+  await page.mouse.move(1225, 735);
+  for (const delta of [-100, 100]) {
+    for (let i = 0; i < 12; i++) {
+      await page.mouse.wheel(0, delta);
+      await page.waitForTimeout(40);
+      await shoot();
+      await shoot();
+    }
+    for (let i = 0; i < 6; i++) await shoot();
+  }
+});
+
+ffmpeg('-i', join('docs', 'progress', '03', 'default.png'), '-i', join(out, 'default.png'), '-filter_complex', 'hstack', join(out, 'compare.jpg'));
 console.log(errors.length ? errors.join('\n') : 'no console errors or warnings');
 await app.close();

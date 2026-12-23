@@ -1,6 +1,7 @@
-// Pure camera maths. The camera orbits a point on the floor plan. In the default
-// view it sits level with a shifted lens, which reproduces the reference picture
-// exactly; the shift eases away as the view moves, so nothing ever jumps.
+// Pure camera maths. The camera stays inside the room, on a small arc around the
+// middle of it, and always looks in from the open side. Zoom and pan move only the
+// lens: the camera itself never goes near an object, and the point under the
+// pointer stays there exactly, whatever its depth.
 import layout from '../../assets/layout.json';
 
 export const REF = layout.camera;
@@ -8,60 +9,45 @@ export const REF = layout.camera;
 /** Where the default camera looks: the ray through the middle of the picture, 9 m in. */
 const SHIFT = (REF.height / 2 - REF.horizonY) / REF.focal;
 const DEPTH = 9;
-export const TARGET_HEIGHT = REF.eyeHeight - DEPTH * SHIFT;
+export const TARGET: readonly [number, number, number] = [0, REF.eyeHeight - DEPTH * SHIFT, -DEPTH];
 const DISTANCE = Math.hypot(DEPTH, DEPTH * SHIFT);
 export const DEFAULT_ELEVATION = Math.atan(SHIFT);
 
 export interface View {
-  /** Orbit around the target, radians; unbounded, so the room turns without a stop. */
+  /** Turn around the room, radians. */
   azimuth: number;
-  /** Angle of the camera above the target, radians. */
+  /** Angle of the camera above the middle of the room, radians. */
   elevation: number;
-  /** Below 1 the camera backs away; above 1 the lens narrows. */
+  /** 1 is the framing of the reference picture; larger narrows the lens. */
   zoom: number;
-  /** The point looked at, on the floor plan. */
-  x: number;
-  z: number;
+  /** How far the lens has moved right and down from the middle, in reference pixels. */
+  u: number;
+  v: number;
 }
 
-export const DEFAULT_VIEW: View = { azimuth: 0, elevation: DEFAULT_ELEVATION, zoom: 1, x: 0, z: -DEPTH };
+export const DEFAULT_VIEW: View = { azimuth: 0, elevation: DEFAULT_ELEVATION, zoom: 1, u: 0, v: 0 };
+
+const RAD = Math.PI / 180;
 
 export const LIMITS = {
-  elevationMin: (4 * Math.PI) / 180,
-  elevationMax: (88 * Math.PI) / 180,
-  zoomMin: 0.32,
-  zoomMax: 7,
-  xMin: -5,
-  xMax: 5,
-  zMin: -16,
-  zMax: -2.5,
+  azimuth: 38 * RAD,
+  elevationMin: 11 * RAD,
+  elevationMax: 31 * RAD,
+  zoomMin: 1,
+  zoomMax: 8,
+  /** How far beyond the reference framing the lens may move, in reference pixels. */
+  panU: 80,
+  panV: 50,
   /** Narrower or wider windows than this are cropped instead of showing more. */
   aspectMin: 1.35,
   aspectMax: 1.8,
 } as const;
-
-export const TOP_VIEW: View = { azimuth: 0, elevation: LIMITS.elevationMax, zoom: 0.34, x: -0.2, z: -9.3 };
-
-/** The building's outer box; below `SAFE_HEIGHT` the camera stays outside it. */
-const HOUSE = { x0: -7.4, x1: 6.95, z0: -18.1, z1: -0.75 };
-const SAFE_HEIGHT = 3.8;
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const smooth = (value: number) => {
   const t = clamp(value, 0, 1);
   return t * t * (3 - 2 * t);
 };
-export const wrapAngle = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
-
-export function clampView(view: View): View {
-  return {
-    azimuth: view.azimuth,
-    elevation: clamp(view.elevation, LIMITS.elevationMin, LIMITS.elevationMax),
-    zoom: clamp(view.zoom, LIMITS.zoomMin, LIMITS.zoomMax),
-    x: clamp(view.x, LIMITS.xMin, LIMITS.xMax),
-    z: clamp(view.z, LIMITS.zMin, LIMITS.zMax),
-  };
-}
 
 /** Size of the visible window in reference pixels for a viewport. */
 export function visibleSize(viewportWidth: number, viewportHeight: number, zoom: number) {
@@ -80,16 +66,55 @@ export function visibleSize(viewportWidth: number, viewportHeight: number, zoom:
   return { width: width / zoom, height: height / zoom };
 }
 
-/** Distance along the ground from a point to where its ray leaves the building. */
-function exitDistance(x: number, z: number, dx: number, dz: number): number {
-  const along = (from: number, step: number, low: number, high: number) =>
-    step > 1e-9 ? (high - from) / step : step < -1e-9 ? (low - from) / step : Infinity;
-  return Math.max(0, Math.min(along(x, dx, HOUSE.x0, HOUSE.x1), along(z, dz, HOUSE.z0, HOUSE.z1)));
+/** How far the lens may move either way at a zoom: more the further in. */
+export function panLimit(viewportWidth: number, viewportHeight: number, zoom: number) {
+  const full = visibleSize(viewportWidth, viewportHeight, 1);
+  return {
+    u: (full.width * (1 - 1 / zoom)) / 2 + LIMITS.panU,
+    v: (full.height * (1 - 1 / zoom)) / 2 + LIMITS.panV,
+  };
+}
+
+export function clampView(view: View, viewportWidth: number, viewportHeight: number): View {
+  const zoom = clamp(view.zoom, LIMITS.zoomMin, LIMITS.zoomMax);
+  const pan = panLimit(viewportWidth, viewportHeight, zoom);
+  return {
+    azimuth: clamp(view.azimuth, -LIMITS.azimuth, LIMITS.azimuth),
+    elevation: clamp(view.elevation, LIMITS.elevationMin, LIMITS.elevationMax),
+    zoom,
+    u: clamp(view.u, -pan.u, pan.u),
+    v: clamp(view.v, -pan.v, pan.v),
+  };
+}
+
+/**
+ * Adds to a value with a slight resistance near the end it is heading for. Moving
+ * away from an end is never resisted, so dragging back answers at once.
+ */
+export function softAdd(value: number, delta: number, min: number, max: number, zone: number): number {
+  const room = delta > 0 ? max - value : value - min;
+  const give = zone > 0 ? clamp(room / zone, 0.3, 1) : 1;
+  return clamp(value + delta * give, min, max);
+}
+
+/** The camera for a view, before the lens is moved: position, rotation and lens shift. */
+export function pose(view: View) {
+  const { azimuth, elevation } = view;
+  const level = Math.cos(elevation);
+  // The shifted lens of the reference picture eases into an ordinary one as the view leaves it.
+  const away = Math.hypot((elevation - DEFAULT_ELEVATION) / 0.5, azimuth / 1.2);
+  const shift = SHIFT * (1 - smooth(away));
+  const position: [number, number, number] = [
+    TARGET[0] + Math.sin(azimuth) * level * DISTANCE,
+    TARGET[1] + Math.sin(elevation) * DISTANCE,
+    TARGET[2] + Math.cos(azimuth) * level * DISTANCE,
+  ];
+  // Camera rotation, applied yaw first then pitch.
+  return { position, yaw: azimuth, pitch: -(elevation - Math.atan(shift)), shift };
 }
 
 export interface Frustum {
   position: [number, number, number];
-  /** Camera rotation, applied yaw first then pitch. */
   yaw: number;
   pitch: number;
   /** Off-axis window at distance `near`. */
@@ -100,36 +125,13 @@ export interface Frustum {
 }
 
 export function frustum(view: View, viewportWidth: number, viewportHeight: number, near: number): Frustum {
-  const { elevation, azimuth } = view;
-  const level = Math.cos(elevation);
-  const dx = Math.sin(azimuth);
-  const dz = Math.cos(azimuth);
-
-  let distance = DISTANCE / Math.min(1, view.zoom);
-  // Low down, the camera would be inside the room among the furniture: back out of it.
-  const height = TARGET_HEIGHT + distance * Math.sin(elevation);
-  const low = clamp(SAFE_HEIGHT - height, 0, 1);
-  const outside = (exitDistance(view.x, view.z, dx, dz) + 0.25) / level;
-  distance += Math.max(0, outside - distance) * low;
-
-  const away = Math.hypot((elevation - DEFAULT_ELEVATION) / 0.5, wrapAngle(azimuth) / 1.2);
-  const shift = SHIFT * (1 - smooth(away));
-
-  const size = visibleSize(viewportWidth, viewportHeight, Math.max(1, view.zoom));
+  const { position, yaw, pitch, shift } = pose(view);
+  const size = visibleSize(viewportWidth, viewportHeight, view.zoom);
   const k = near / REF.focal;
-  // The target sits in the middle of the picture; the lens axis is `shift` above it.
-  const axisRow = REF.height / 2 - shift * REF.focal;
-  const top = (axisRow - (REF.height / 2 - size.height / 2)) * k;
-  const left = (-size.width / 2) * k;
-  return {
-    position: [view.x + dx * level * distance, TARGET_HEIGHT + Math.sin(elevation) * distance, view.z + dz * level * distance],
-    yaw: azimuth,
-    pitch: -(elevation - Math.atan(shift)),
-    left,
-    right: left + size.width * k,
-    top,
-    bottom: top - size.height * k,
-  };
+  // The middle of the picture is `shift` below the lens axis.
+  const left = (view.u - size.width / 2) * k;
+  const top = -(view.v + shift * REF.focal - size.height / 2) * k;
+  return { position, yaw, pitch, left, right: left + size.width * k, top, bottom: top - size.height * k };
 }
 
 /** Camera axes in world space. */
@@ -145,21 +147,106 @@ export function axes(yaw: number, pitch: number) {
   };
 }
 
+/** Where a world point appears, in the same units as a view's `u` and `v`. */
+export function project(view: View, point: readonly [number, number, number]) {
+  const { position, yaw, pitch, shift } = pose(view);
+  const { right, up, back } = axes(yaw, pitch);
+  const along = (axis: readonly number[]) => point.reduce((sum, value, i) => sum + (value - position[i]!) * axis[i]!, 0);
+  const depth = -along(back);
+  return { u: (along(right) / depth) * REF.focal, v: (-along(up) / depth - shift) * REF.focal };
+}
+
+/** Where a world point lands on screen, as 0..1 from the left and from the top. */
+export function screenOf(view: View, width: number, height: number, point: readonly [number, number, number]) {
+  const at = project(view, point);
+  const size = visibleSize(width, height, view.zoom);
+  return { x: (at.u - view.u) / size.width + 0.5, y: (at.v - view.v) / size.height + 0.5 };
+}
+
+/** Moves the picture by a pointer movement in CSS pixels: what was grabbed stays under the pointer. */
+export function pan(view: View, width: number, height: number, dx: number, dy: number): View {
+  const perPixel = visibleSize(width, height, view.zoom).width / width;
+  const limit = panLimit(width, height, view.zoom);
+  const zone = 24 / view.zoom;
+  return {
+    ...view,
+    u: softAdd(view.u, -dx * perPixel, -limit.u, limit.u, zone),
+    v: softAdd(view.v, -dy * perPixel, -limit.v, limit.v, zone),
+  };
+}
+
 /**
- * The world point under a screen position (0..1 from left and top), on the plane
- * that passes through the target and faces the camera.
+ * Turns and tilts by a pointer movement. Dragging right turns the room to the right,
+ * as if the hand held it. With `pivot`, that point stays where it is on screen.
  */
-export function pointUnder(view: View, width: number, height: number, sx: number, sy: number): [number, number, number] {
-  const f = frustum(view, width, height, 1);
-  const { right, up, back } = axes(f.yaw, f.pitch);
-  const x = f.left + (f.right - f.left) * sx;
-  const y = f.top + (f.bottom - f.top) * sy;
-  const ray = [0, 1, 2].map((i) => right[i]! * x + up[i]! * y - back[i]!);
-  const target = [view.x, TARGET_HEIGHT, view.z];
-  const toTarget = target.map((value, i) => value - f.position[i]!);
-  const t =
-    toTarget.reduce((sum, value, i) => sum + value * back[i]!, 0) / ray.reduce((sum, value, i) => sum + value * back[i]!, 0);
-  return [0, 1, 2].map((i) => f.position[i]! + ray[i]! * t) as [number, number, number];
+export function orbit(
+  view: View,
+  width: number,
+  height: number,
+  dx: number,
+  dy: number,
+  pivot?: readonly [number, number, number],
+): View {
+  // Zoomed in, the same hand movement turns less, so that the picture does not race.
+  const rate = 1 / Math.sqrt(view.zoom);
+  const next = {
+    ...view,
+    azimuth: softAdd(view.azimuth, -dx * 0.0042 * rate, -LIMITS.azimuth, LIMITS.azimuth, 7 * RAD),
+    elevation: softAdd(view.elevation, dy * 0.003 * rate, LIMITS.elevationMin, LIMITS.elevationMax, 4 * RAD),
+  };
+  if (pivot) {
+    const before = project(view, pivot);
+    const after = project(next, pivot);
+    next.u = view.u + after.u - before.u;
+    next.v = view.v + after.v - before.v;
+  }
+  return clampView(next, width, height);
+}
+
+/** Zooms about a screen position (0..1): what is under it stays there. `steps` is a log factor. */
+export function zoomAt(view: View, width: number, height: number, sx: number, sy: number, steps: number): View {
+  const level = softAdd(
+    Math.log(view.zoom),
+    steps,
+    Math.log(LIMITS.zoomMin),
+    Math.log(LIMITS.zoomMax),
+    steps > 0 ? 0.25 : 0.1,
+  );
+  const zoom = Math.exp(level);
+  const from = visibleSize(width, height, view.zoom);
+  const to = visibleSize(width, height, zoom);
+  return clampView(
+    {
+      ...view,
+      zoom,
+      u: view.u + (sx - 0.5) * (from.width - to.width),
+      v: view.v + (sy - 0.5) * (from.height - to.height),
+    },
+    width,
+    height,
+  );
+}
+
+/**
+ * The log zoom factor of one wheel event: a notch of a mouse wheel is one even step,
+ * a touchpad is smooth, and a pinch (`ctrlKey`) has its much smaller numbers raised.
+ */
+export function wheelSteps(deltaY: number, deltaMode: number, pinch: boolean, viewportHeight: number): number {
+  const pixels = deltaY * (deltaMode === 1 ? 33 : deltaMode === 2 ? viewportHeight : 1) * (pinch ? 8 : 1);
+  return -clamp(pixels, -120, 120) * 0.0016;
+}
+
+/** One frame of easing. The window size is eased rather than the zoom, so a zoomed point stays put. */
+export function ease(from: View, to: View, amount: number): View {
+  const mix = (a: number, b: number) => (Math.abs(b - a) < 1e-4 ? b : a + (b - a) * amount);
+  const size = mix(1 / from.zoom, 1 / to.zoom);
+  return {
+    azimuth: mix(from.azimuth, to.azimuth),
+    elevation: mix(from.elevation, to.elevation),
+    zoom: size === 1 / to.zoom ? to.zoom : 1 / size,
+    u: mix(from.u, to.u),
+    v: mix(from.v, to.v),
+  };
 }
 
 /** World position of the point seen at reference pixel (u, v) at `depth` metres in the default view. */

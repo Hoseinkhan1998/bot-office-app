@@ -76,3 +76,12 @@ canvas {
   display: grid;
   place-items: center;
 }
+
+canvas {
+  cursor: grab;
+  touch-action: none;
+}
+
+canvas.dragging {
+  cursor: grabbing;
+}

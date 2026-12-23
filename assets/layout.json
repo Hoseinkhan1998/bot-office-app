@@ -3,7 +3,6 @@
   "camera": { "width": 1536, "height": 1024, "focal": 1450, "centerX": 768, "horizonY": 165, "eyeHeight": 2.4 },
   "light": { "toSun": [-0.780, 0.515, -0.356], "sunStrength": 22.0, "sunColor": [1.0, 0.78, 0.52], "lightmapRange": 4.0 },
   "walls": [
-    { "id": "front", "from": [-6.9, -1.0], "to": [6.45, -1.0], "inward": [0, -1], "height": 5.5 },
     { "id": "right", "from": [6.45, -1.0], "to": [6.45, -17.6], "inward": [-1, 0], "height": 5.5, "gap": [-13.25, -12.05] },
     { "id": "left", "from": [-6.9, -1.0], "to": [-3.3, -14.4], "inward": [0.966, 0.26], "height": 5.5 },
     { "id": "backCoffee", "from": [-3.45, -14.55], "to": [-0.5, -14.55], "inward": [0, 1], "height": 5.5 },

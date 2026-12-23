@@ -14,46 +14,27 @@ WALLS = {w["id"]: w for w in LAYOUT["walls"]}
 WALL_A = tuple(WALLS["left"]["from"])    # window wall, near end (x, z)
 WALL_B = tuple(WALLS["left"]["to"])      # window wall, far end
 RIGHT_X = WALLS["right"]["from"][0]
-FRONT_Z = WALLS["front"]["from"][1]
+FRONT_Z = -1.0    # the open side, behind the camera: there is no wall there
 DOOR_Z0, DOOR_Z1 = WALLS["right"]["gap"]  # entrance door, far and near edge
 TILT = math.radians
 
 
-class Parts:
-    """Builders keyed by cut group: what hides together when the camera is behind it."""
-
-    def __init__(self):
-        self.groups = {}
-
-    def __getitem__(self, cut):
-        return self.groups.setdefault(cut, Builder())
-
-    def build(self):
-        for cut, builder in self.groups.items():
-            for obj in builder.build(f"set_{cut}" if cut else "set"):
-                if cut:
-                    obj["cut"] = cut
-
-
-def node(name, pivot, builder, cut=None, swing=None):
+def node(name, pivot, builder, swing=None):
     """A named, separately movable object whose origin is `pivot` on the floor."""
     obj = bpy.data.objects.new(name, None)
     bpy.context.scene.collection.objects.link(obj)
     obj.location = (pivot[0], -pivot[2], pivot[1])
     if swing is not None:
         obj["swing"] = swing  # radians about y that opens it
-    for child in builder.build(name, obj, pivot):
-        if cut:
-            child["cut"] = cut
+    builder.build(name, obj, pivot)
     return obj
 
 
-def pane(name, cut, corners, plane, uv):
+def pane(name, corners, plane, uv):
     """A window showing the city. The app draws it as if the picture lay far behind."""
     b = Builder()
     b.add("city", corners, [[0, 1, 2, 3]], [(0, 0), (1, 0), (1, 1), (0, 1)], orient=False)
     for obj in b.build(name):
-        obj["cut"] = cut
         obj["plane"] = [float(v) for vector in plane for v in vector]
         obj["uvRect"] = [float(v) for v in uv]
 
@@ -123,7 +104,6 @@ def materials():
     mat("gantt", "#f7f5ef", 0.5)
     mat("city", "#a9c4dd", 1.0)
     mat("poster", "#e8d9bd", 0.7)
-    mat("plinth", "#4a3022", 0.8)
     mat("scarf", "#c9543c", 0.95)
     mat("picture", "#d9b47c", 0.7)
 
@@ -136,15 +116,6 @@ def floor_and_rug():
     ground.add("floorWood", [(x, 0, z) for x, z in outline], [list(range(len(outline)))],
                [((x + 11) / 22, (3 - z) / 21) for x, z in outline], orient=False)
     ground.build("floor")
-    # the base of the model, seen from outside
-    n = len(outline)
-    base = Builder()
-    verts = [(x, -0.004, z) for x, z in outline] + [(x, -0.42, z) for x, z in outline]
-    faces = [[i, n + i, n + (i + 1) % n, (i + 1) % n] for i in range(n)]
-    faces.append([n + i for i in range(n)][::-1])
-    base.add("plinth", verts, faces, orient=False)
-    base.build("base")
-
     rug = Builder()
     cx, cz, rx, rz = 0.05, -7.3, 1.93, 1.72
     n = 96
@@ -166,7 +137,7 @@ def wall_point(t, y, out=0.0):
 
 
 def window_wall(parts):
-    b = parts["left"]
+    b = parts
     dx, dz = WALL_B[0] - WALL_A[0], WALL_B[1] - WALL_A[1]
     length = math.hypot(dx, dz)
     yaw = math.atan2(-dz, dx)  # local x along the wall
@@ -180,6 +151,9 @@ def window_wall(parts):
     rail("plasterWarm", 0.36, 0.72, 0.14)
     rail("sill", 0.75, 0.07, 0.3, 0.06)
     rail("teal", 5.25, 0.45, 0.2, 0.03)
+    # plaster above the steel, higher than the camera can see, and the corner beside the coffee counter
+    rail("plasterWarm", 6.2, 1.5, 0.14)
+    rbox(b, "plasterWarm", (-3.4, 3.5, -14.5), (0.22, 7.0, 0.18), 0.01, seg=1)
     bay = 0.86 / length
     i = 0
     while 1 - i * bay > 0:
@@ -204,13 +178,13 @@ def window_wall(parts):
     # the city lies 1.6 m behind the glass; its picture spans t -0.15..1.4
     o = wall_point(-0.15, -0.5, -1.6)
     u = sub3(wall_point(1.4, -0.5, -1.6), o)
-    pane("cityLeft", "left", [wall_point(0, 0.76, -0.03), wall_point(1, 0.76, -0.03), wall_point(1, 5.05, -0.03),
+    pane("cityLeft", [wall_point(0, 0.76, -0.03), wall_point(1, 0.76, -0.03), wall_point(1, 5.05, -0.03),
                              wall_point(0, 5.05, -0.03)], (o, u, (0, 6.7, 0)), (0, 0, 0.62, 1))
 
 
 def back_walls(parts):
     # wall behind the coffee counter
-    b = parts["backCoffee"]
+    b = parts
     x0, x1 = -3.45, -0.5
     z = -14.55
     mid = (x0 + x1) / 2
@@ -218,7 +192,7 @@ def back_walls(parts):
     rbox(b, "plaster", (mid, 5.42, z - 0.06), (x1 - x0, 0.2, 0.12), 0.01, seg=1)
     rbox(b, "teal", (mid, 3.3, z + 0.04), (x1 - x0 + 0.2, 0.22, 0.22), 0.02)
     # high windows above it
-    pane("cityBack", "backCoffee", [(x0, 3.4, z - 0.04), (x1, 3.4, z - 0.04), (x1, 5.32, z - 0.04), (x0, 5.32, z - 0.04)],
+    pane("cityBack", [(x0, 3.4, z - 0.04), (x1, 3.4, z - 0.04), (x1, 5.32, z - 0.04), (x0, 5.32, z - 0.04)],
          ((mid - 2.5, 3.15, z - 1.2), (4.6, 0, 0), (0, 2.6, 0)), (0.66, 0.42, 1.0, 0.85))
     for i in range(6):
         rbox(b, "frameBlack", (x0 + i * (x1 - x0) / 5, 4.35, z), (0.05, 1.9, 0.06), 0.008, seg=1)
@@ -226,27 +200,31 @@ def back_walls(parts):
         rbox(b, "frameBlack", (mid, y, z), (x1 - x0, 0.045, 0.06), 0.008, seg=1)
 
     # rear wall of the glass rooms
-    b = parts["backRooms"]
-    rbox(b, "plaster", (1.29, 1.7, BACK_Z - 0.06), (3.58, 3.4, 0.12), 0.01, seg=1)
-    rbox(b, "walnut", (4.77, 1.7, BACK_Z - 0.06), (3.36, 3.4, 0.12), 0.01, seg=1)
+    b = parts
+    rbox(b, "plaster", (1.24, 1.7, BACK_Z - 0.06), (3.72, 3.4, 0.12), 0.01, seg=1)
+    rbox(b, "walnut", (4.84, 1.7, BACK_Z - 0.06), (3.52, 3.4, 0.12), 0.01, seg=1)
     # the rooms' side walls
-    rbox(parts["pmSide"], "plaster", (-0.5, 1.7, (GLASS_Z + BACK_Z) / 2), (0.1, 3.4, GLASS_Z - BACK_Z), 0.01, seg=1)
-    rbox(parts["divider"], "plaster", (3.08, 1.7, (GLASS_Z + BACK_Z) / 2), (0.1, 3.4, GLASS_Z - BACK_Z), 0.01, seg=1)
+    rbox(parts, "plaster", (-0.5, 1.7, (GLASS_Z + BACK_Z) / 2), (0.1, 3.4, GLASS_Z - BACK_Z), 0.01, seg=1)
+    rbox(parts, "plaster", (3.08, 1.7, (GLASS_Z + BACK_Z) / 2), (0.1, 3.4, GLASS_Z - BACK_Z), 0.01, seg=1)
     # upper floor behind the beam
-    b = parts["upper"]
-    rbox(b, "plasterWarm", (2.98, 4.45, BACK_Z - 0.08), (6.95, 2.1, 0.1), 0.01, seg=1)
+    b = parts
+    rbox(b, "plasterWarm", (2.98, 5.2, BACK_Z - 0.08), (7.25, 3.6, 0.1), 0.01, seg=1)
+    # its ends, and the wall above the coffee corner, reach well past anything the camera sees
+    rbox(b, "plasterWarm", (-0.56, 5.2, (GLASS_Z + BACK_Z) / 2), (0.1, 3.6, GLASS_Z - BACK_Z), 0.01, seg=1)
+    rbox(b, "plasterWarm", (6.5, 5.2, (GLASS_Z + BACK_Z) / 2), (0.1, 3.6, GLASS_Z - BACK_Z), 0.01, seg=1)
+    rbox(b, "plasterWarm", (-1.97, 6.2, -14.62), (3.0, 1.6, 0.1), 0.01, seg=1)
     for x in (-0.3, 1.0, 2.3, 3.6, 4.9, 6.2):
         rbox(b, "frameBlack", (x, 4.45, BACK_Z), (0.06, 2.0, 0.05), 0.008, seg=1)
 
 
 def right_wall(parts):
-    b = parts["right"]
+    b = parts
     x = RIGHT_X + 0.09
     near, far = FRONT_Z, BACK_Z
     # solid either side of the entrance, and above it
     for z0, z1 in ((DOOR_Z1, near), (far, DOOR_Z0)):
-        rbox(b, "plaster", (x, 2.75, (z0 + z1) / 2), (0.18, 5.5, abs(z1 - z0)), 0.01, seg=1)
-    rbox(b, "plaster", (x, 3.975, (DOOR_Z0 + DOOR_Z1) / 2), (0.18, 3.05, DOOR_Z1 - DOOR_Z0), 0.01, seg=1)
+        rbox(b, "plaster", (x, 3.5, (z0 + z1) / 2), (0.18, 7.0, abs(z1 - z0)), 0.01, seg=1)
+    rbox(b, "plaster", (x, 4.725, (DOOR_Z0 + DOOR_Z1) / 2), (0.18, 4.55, DOOR_Z1 - DOOR_Z0), 0.01, seg=1)
     face = RIGHT_X
     # wainscot and teal steel, like the other walls
     for z0, z1 in ((DOOR_Z1 + 0.12, near - 0.05), (far + 0.05, DOOR_Z0 - 0.12)):
@@ -294,11 +272,6 @@ def right_wall(parts):
     for z, y, w, h in ((-5.2, 2.3, 1.1, 1.4), (-8.6, 1.9, 1.0, 0.75), (-10.0, 2.3, 0.6, 0.8)):
         rbox(b, "oakDark", (face - 0.02, y, z), (0.04, h + 0.09, w + 0.09), 0.01)
         quad(b, "poster" if h > 1 else "picture", (face - 0.045, y, z), w, h, yaw=TILT(-90))
-    # wall clock
-    cyl(b, "walnut", (face - 0.05, 3.3, -11.7), 0.3, 0.05, 32, roll=TILT(-90))
-    cyl(b, "paper", (face - 0.07, 3.3, -11.7), 0.26, 0.02, 32, roll=TILT(-90))
-    tube(b, "plasticDark", [(face - 0.1, 3.3, -11.7), (face - 0.1, 3.47, -11.7)], 0.012, 6)
-    tube(b, "plasticDark", [(face - 0.1, 3.3, -11.7), (face - 0.1, 3.3, -11.82)], 0.012, 6)
 
 
 def entrance(parts):
@@ -318,7 +291,7 @@ def entrance(parts):
         tube(d, "brass", [(hinge[0] + dx, 0.92, z), (hinge[0] + dx, 1.32, z)], 0.022, 8)
         for y in (0.94, 1.3):
             tube(d, "brass", [(hinge[0], y, z), (hinge[0] + dx, y, z)], 0.014, 6)
-    node("door_entrance", hinge, d, cut="right", swing=TILT(-95))  # opens into the office
+    node("door_entrance", hinge, d, swing=TILT(-95))  # opens into the office
 
     mat_builder = Builder()
     rbox(mat_builder, "greenFabric", (RIGHT_X - 0.55, 0.012, mid), (0.8, 0.022, 1.1), 0.01, seg=1)
@@ -326,11 +299,10 @@ def entrance(parts):
 
     base = Builder()
     rbox(base, "oakDark", (RIGHT_X + 0.93, -0.06, mid), (1.5, 0.11, 1.9), 0.015, seg=1)
-    rbox(base, "plinth", (RIGHT_X + 0.93, -0.26, mid), (1.46, 0.32, 1.86), 0.01, seg=1)
     rbox(base, "greenFabric", (RIGHT_X + 0.6, 0.006, mid), (0.6, 0.012, 1.0), 0.004, seg=1)
     base.build("landing")
     # a small lit vestibule; its open side is where a robot comes and goes
-    v = parts["vestibule"]
+    v = parts
     rbox(v, "plasterWarm", (RIGHT_X + 1.64, 1.3, mid), (0.1, 2.6, 1.9), 0.01, seg=1)
     rbox(v, "plasterWarm", (RIGHT_X + 0.93, 1.3, DOOR_Z0 - 0.33), (1.46, 2.6, 0.1), 0.01, seg=1)
     rbox(v, "teal", (RIGHT_X + 1.55, 2.62, mid), (0.2, 0.12, 2.0), 0.02)
@@ -339,81 +311,12 @@ def entrance(parts):
     quad(v, "picture", (RIGHT_X + 1.58, 1.45, mid), 0.6, 0.48, yaw=TILT(-90))
 
 
-def front_wall(parts):
-    b = parts["front"]
-    x0, x1 = WALLS["front"]["from"][0], RIGHT_X
-    z = FRONT_Z
-    face = z - 0.001  # the room side
-    mid = (x0 + x1) / 2
-    rbox(b, "plaster", (mid, 2.75, z + 0.08), (x1 - x0, 5.5, 0.16), 0.01, seg=1)
-    rbox(b, "tealCabinet", (mid, 0.5, face - 0.012), (x1 - x0, 1.0, 0.03), 0.006, seg=1)
-    rbox(b, "sill", (mid, 1.02, face - 0.03), (x1 - x0, 0.05, 0.07), 0.01, seg=1)
-    rbox(b, "teal", (mid, 5.3, face - 0.04), (x1 - x0, 0.3, 0.1), 0.02, seg=1)
-    for x in (x0 + 0.15, -2.55, 2.55, x1 - 0.15):
-        rbox(b, "teal", (x, 2.75, face - 0.07), (0.26, 5.5, 0.14), 0.02)
-        for i in range(18):
-            sphere(b, "teal", (x, 0.3 + i * 0.3, face - 0.145), 0.022, 8, 5)
-
-    # two tall windows
-    for i, (a, c) in enumerate(((-5.9, -3.25), (3.25, 5.75))):
-        pane(f"cityFront{i}", "front", [(c, 1.2, face - 0.012), (a, 1.2, face - 0.012), (a, 4.4, face - 0.012),
-                                        (c, 4.4, face - 0.012)],
-             (((a + c) / 2 + 4.5, -0.5, z + 1.4), (-9.0, 0, 0), (0, 6.7, 0)),
-             (0.04 + 0.3 * i, 0.0, 0.34 + 0.3 * i, 1.0))
-        w = c - a
-        for k in range(4):
-            rbox(b, "frameBlack", (a + k * w / 3, 2.8, face - 0.035), (0.07 if k in (0, 3) else 0.04, 3.27, 0.06), 0.008, seg=1)
-        for y in (1.2, 2.3, 3.4, 4.4):
-            rbox(b, "frameBlack", ((a + c) / 2, y, face - 0.035), (w + 0.07, 0.07 if y in (1.2, 4.4) else 0.035, 0.06), 0.008, seg=1)
-        rbox(b, "oak", ((a + c) / 2, 1.15, face - 0.1), (w + 0.2, 0.06, 0.2), 0.012)
-        for k, x in enumerate((a + 0.3, c - 0.35)):
-            pot(b, "terracotta" if k == i else "potWhite", (x, 1.18, face - 0.11), 0.09, 0.14)
-            bush(b, (x, 1.31, face - 0.11), 0.09, 26, 0.13, 301 + 2 * i + k, upward=1.0)
-
-    # pinboard with notes
-    rbox(b, "oakDark", (-1.35, 2.35, face - 0.025), (1.75, 1.25, 0.04), 0.012)
-    rbox(b, "cork", (-1.35, 2.35, face - 0.045), (1.62, 1.12, 0.02), 0.006, seg=1)
-    rnd = random.Random(77)
-    notes = ("noteYellow", "notePink", "noteBlue", "noteGreen", "paper")
-    for row in range(3):
-        for col in range(5):
-            if rnd.random() < 0.82:
-                quad(b, notes[rnd.randrange(5)], (-1.93 + col * 0.29 + rnd.uniform(-0.03, 0.03),
-                     2.7 - row * 0.34 + rnd.uniform(-0.03, 0.03), face - 0.058), 0.2, 0.22,
-                     yaw=TILT(180), roll=TILT(rnd.uniform(-7, 7)))
-    # big poster
-    rbox(b, "walnut", (0.35, 2.55, face - 0.025), (1.14, 1.54, 0.04), 0.012)
-    quad(b, "poster", (0.35, 2.55, face - 0.05), 1.04, 1.44, yaw=TILT(180))
-    # coat rack
-    rbox(b, "oakDark", (1.75, 1.85, face - 0.03), (1.15, 0.14, 0.05), 0.012)
-    for k in range(5):
-        x = 1.3 + k * 0.22
-        tube(b, "brass", [(x, 1.85, face - 0.05), (x, 1.83, face - 0.14), (x, 1.89, face - 0.16)], 0.018, 8)
-    tube(b, "scarf", [(1.3, 1.84, face - 0.14), (1.27, 1.5, face - 0.11), (1.29, 1.12, face - 0.1)], [0.05, 0.085, 0.07], 10)
-    superellipsoid(b, "mustard", (2.18, 1.48, face - 0.13), (0.19, 0.2, 0.09), 0.6, 0.6)
-    tube(b, "walnut", [(2.08, 1.64, face - 0.13), (2.18, 1.85, face - 0.13), (2.28, 1.64, face - 0.13)], 0.016, 6)
-    # shelves above the rack
-    for y in (2.55, 3.15):
-        rbox(b, "oak", (1.75, y, face - 0.17), (1.2, 0.05, 0.33), 0.012)
-        x = 1.22
-        while x < 1.75:
-            w, h = rnd.uniform(0.045, 0.08), rnd.uniform(0.22, 0.34)
-            rbox(b, ("bookRed", "bookBlue", "bookGreen", "bookGold", "paper")[rnd.randrange(5)],
-                 (x, y + 0.025 + h / 2, face - 0.16), (w - 0.008, h, 0.22), 0.006, seg=1)
-            x += w
-        pot(b, "potWhite", (2.1, y + 0.025, face - 0.18), 0.11, 0.17)
-        bush(b, (2.1, y + 0.18, face - 0.18), 0.12, 32, 0.15, int(y * 100) + 5)
-        if y > 3:
-            for k in range(2):
-                vine(b, (2.0 + 0.16 * k, y + 0.16, face - 0.34), 0.45 + 0.3 * k, 330 + k, 0.11, 0.04)
-
-
 def beams(parts):
     z = GLASS_Z + 0.05
-    b = parts["upper"]
+    b = parts
     for y, h in ((3.42, 0.24), (4.55, 0.16)):
         rbox(b, "teal", (2.98, y, z), (6.95, h, 0.22), 0.02)
-    low = parts["glass"]
+    low = parts
     for x in (-0.46, 3.07, 6.33):
         rbox(low, "teal", (x, 1.7, z), (0.27, 3.4, 0.25), 0.025)
         rbox(b, "teal", (x, 4.45, z), (0.27, 2.1, 0.25), 0.025)
@@ -440,7 +343,7 @@ DOORS = {"pm": (-0.45, 0.62), "ceo": (3.13, 4.3)}
 
 def glass_rooms(parts):
     z = GLASS_Z
-    b = parts["glass"]
+    b = parts
     for x in (2.36, 2.72, 5.35, 6.2):
         rbox(b, "frameBlack", (x, 1.63, z), (0.05, 3.3, 0.07), 0.008, seg=1)
     for x0, x1 in DOORS.values():
@@ -457,8 +360,7 @@ def glass_rooms(parts):
         quad(glass, "glass", ((x0 + x1) / 2, 1.63, z - 0.01), x1 - x0, 3.26)
     for x0, x1 in DOORS.values():
         quad(glass, "glass", ((x0 + x1) / 2, 3.0, z - 0.01), x1 - x0, 0.5)
-    for obj in glass.build("glazing"):
-        obj["cut"] = "glass"
+    glass.build("glazing")
 
     # the doors, each on a hinge at its left edge
     for name, (x0, x1) in DOORS.items():
@@ -474,15 +376,15 @@ def glass_rooms(parts):
             tube(d, "brass", [(hx, 0.92, z + dz), (hx, 1.28, z + dz)], 0.02, 8)
             for y in (0.95, 1.25):
                 tube(d, "brass", [(hx, y, z), (hx, y, z + dz)], 0.012, 6)
-        node(f"door_{name}", (a, 0, z), d, cut="glass", swing=TILT(92))
+        node(f"door_{name}", (a, 0, z), d, swing=TILT(92))
 
     # hanging signs
     for u, v, width, material in ((937, 106, 136, "sign_pm"), (1277, 104, 110, "sign_ceo")):
         d = -z - 0.2
         c = px(u, v, d)
         w = width * d / CAM["focal"]
-        rbox(parts["glass"], "oakDark", c, (w + 0.05, 0.33, 0.05), 0.02)
-        quad(parts["glass"], material, (c[0], c[1], c[2] + 0.028), w, 0.28)
+        rbox(parts, "oakDark", c, (w + 0.05, 0.33, 0.05), 0.02)
+        quad(parts, material, (c[0], c[1], c[2] + 0.028), w, 0.28)
 
 
 TIE = 4.5
@@ -499,10 +401,45 @@ def pendant(b, u, v, depth, radius):
     rbox(b, "teal", ((near_left + RIGHT_X) / 2, TIE + 0.05, c[2]), (RIGHT_X - near_left, 0.1, 0.09), 0.015, seg=1)
 
 
+# ---------------------------------------------------------------- clock
+
+CLOCK = (505, 140, 14.47, 0.4)  # reference pixel, depth and radius
+
+
+def clock():
+    """A wall clock. Its hands are separate nodes that the app turns."""
+    u, v, depth, r = CLOCK
+    x, y, _ = px(u, v, depth)
+    z = -14.55 + 0.001  # the face of the plaster
+    face = Builder()
+    cyl(face, "walnut", (x, y, z), r, 0.07, 48, pitch=TILT(90))
+    cyl(face, "paper", (x, y, z + 0.05), r * 0.86, 0.03, 48, pitch=TILT(90))
+    torus(face, "brass", (x, y, z + 0.072), r * 0.89, 0.016, seg=48, mseg=8)
+    for i in range(12):
+        a = TILT(i * 30)
+        long = i % 3 == 0
+        d = r * (0.68 if long else 0.72)
+        rbox(face, "plasticDark", (x + math.sin(a) * d, y + math.cos(a) * d, z + 0.083),
+             (0.03 if long else 0.018, r * (0.2 if long else 0.11), 0.006), 0.002, roll=-a, seg=1)
+    face.build("clockface")
+
+    def hand(name, material, length, width, tail, lift):
+        b = Builder()
+        rbox(b, material, (x, y + (length - tail) / 2, z + lift), (width, length + tail, 0.008), 0.003, seg=1)
+        node(name, (x, y, z), b)
+
+    hand("hand_hour", "plasticDark", r * 0.45, 0.04, r * 0.08, 0.095)
+    hand("hand_minute", "plasticDark", r * 0.68, 0.028, r * 0.1, 0.108)
+    hand("hand_second", "red", r * 0.72, 0.01, r * 0.18, 0.12)
+    pin = Builder()
+    cyl(pin, "brass", (x, y, z + 0.11), 0.028, 0.025, 20, pitch=TILT(90))
+    pin.build("clockpin")
+
+
 # ---------------------------------------------------------------- coffee
 
 def coffee_corner(parts):
-    b = parts[None]
+    b = parts
     z = -13.95
     x0, x1 = -3.2, -0.62
     mid, w = (x0 + x1) / 2, x1 - x0
@@ -544,7 +481,7 @@ def coffee_corner(parts):
             0.065, 0.03, roll=rnd.uniform(-0.6, 0.6), pitch=rnd.uniform(-0.6, 0.6))
 
     # two wall shelves
-    b = parts["backCoffee"]
+    b = parts
     for y, a, c in ((1.95, 564, 684), (2.6, 556, 690)):
         xa, xb = px(a, 0, 14.4)[0], px(c, 0, 14.4)[0]
         rbox(b, "oak", ((xa + xb) / 2, y, -14.36), (xb - xa, 0.07, 0.34), 0.015)
@@ -1117,7 +1054,7 @@ def dress(b, sid, at, yaw, origin, s):
 
 
 def private_rooms(parts):
-    b = parts["backRooms"]
+    b = parts
     # sticky notes and Gantt board
     rnd = random.Random(21)
     notes = ("noteYellow", "notePink", "noteBlue", "noteGreen")
@@ -1170,7 +1107,7 @@ def private_rooms(parts):
         vine(b, (p[0] - 0.22 + i * 0.09, shelf_y + 0.2, BACK_Z + 0.82), 0.4 + 0.08 * (i % 3), 340 + i, 0.13, 0.04)
 
     # floor lamp
-    b = parts[None]
+    b = parts
     lamp = (6.0, 0, -16.9)
     lathe(b, "shade", (lamp[0], 1.95, lamp[2]), [(0.26, -0.17), (0.19, 0.19)], 28)
     tube(b, "brass", [(lamp[0], 0, lamp[2]), (lamp[0], 1.95, lamp[2])], 0.022, 8)
@@ -1234,18 +1171,18 @@ def etagere(b, x, z0, z1):
 
 
 def plants(parts):
-    b = parts[None]
+    b = parts
     # tall monstera beside the counter, and the one raised on a stand behind it
-    p = px(424, 0, 12.7)
+    p = px(405, 0, 12.7)
     pot(b, "terracotta", (p[0], 0, p[2]), 0.3, 0.6)
     monstera(b, (p[0], 0.55, p[2]), 1.25, 0.6, 11, 0.55, 41)
-    p = px(442, 0, 13.6)
-    stand(b, p[0], p[2], 1.51, 0.24)
-    pot(b, "terracotta", (p[0], 1.51, p[2]), 0.25, 0.44)
-    monstera(b, (p[0], 1.9, p[2]), 1.1, 0.75, 12, 0.6, 42)
+    p = px(424, 0, 13.4)
+    stand(b, p[0], p[2], 0.95, 0.24)
+    pot(b, "terracotta", (p[0], 0.95, p[2]), 0.25, 0.44)
+    monstera(b, (p[0], 1.34, p[2]), 0.75, 0.55, 12, 0.5, 42)
 
     # plants along the window sill; they go down with that wall
-    sill = parts["left"]
+    sill = parts
     for i, (t, size, r) in enumerate(((0.55, 0.3, 0.2), (0.64, 0.19, 0.12), (0.74, 0.22, 0.13), (0.84, 0.2, 0.12),
                                       (0.2, 0.22, 0.13), (0.32, 0.26, 0.15))):
         p = wall_point(t, 0.785, 0.14)
@@ -1259,10 +1196,6 @@ def plants(parts):
     stand(b, -4.55, -6.9, 1.15, 0.22)
     pot(b, "terracotta", (-4.55, 1.15, -6.9), 0.21, 0.32)
     monstera(b, (-4.55, 1.42, -6.9), 0.75, 0.45, 9, 0.38, 112)
-    pot(b, "terracotta", (-5.9, 0, -2.0), 0.3, 0.55)
-    monstera(b, (-5.9, 0.5, -2.0), 1.2, 0.55, 10, 0.5, 113)
-    pot(b, "potWhite", (5.85, 0, -1.6), 0.26, 0.55)
-    bush(b, (5.85, 0.5, -1.6), 0.3, 90, 0.34, 114, upward=1.0)
 
     # beside the glass rooms, clear of both doorways
     # low enough that no leaf crosses the faces behind them
@@ -1271,30 +1204,29 @@ def plants(parts):
         pot(b, "potWhite", (x, 0, -13.95), r, h)
         bush(b, (x, h * 0.9, -13.95), r, count, size, 70 + i, upward=1.0)
 
-    etagere(parts["right"], 5.3, -10.1, -8.8)
+    etagere(parts, 5.3, -10.1, -8.8)
 
 
 def pendants(parts):
-    b = parts["overhead"]
-    pendant(b, 505, 45, 8.6, 0.33)
-    pendant(b, 1052, 4, 8.0, 0.34)
-    pendant(b, 1226, 48, 10.0, 0.37)
+    b = parts
+    pendant(b, 505, 45, 11.6, 0.445)
+    pendant(b, 1052, 4, 11.0, 0.468)
+    pendant(b, 1226, 48, 13.0, 0.48)
 
 
 def build():
     materials()
     floor_and_rug()
-    parts = Parts()
+    parts = Builder()
     window_wall(parts)
     back_walls(parts)
     right_wall(parts)
-    front_wall(parts)
     entrance(parts)
     beams(parts)
     glass_rooms(parts)
     pendants(parts)
     coffee_corner(parts)
-    b = parts[None]
+    b = parts
     sofa(b)
     blanket(b)
     armchair(b, (-1.34, 0, -8.35), TILT(48), 1)
@@ -1304,4 +1236,5 @@ def build():
         station(spec)
     private_rooms(parts)
     plants(parts)
-    parts.build()
+    clock()
+    parts.build("set")

@@ -10,13 +10,16 @@ function gpuMemory(pid) {
 }
 
 const rad = (degrees) => (degrees * Math.PI) / 180;
+const look = (azimuth, elevation, zoom = 1) => ({ azimuth: rad(azimuth), elevation: rad(elevation), zoom });
+// the default view and the ends of the allowed range
 const VIEWS = {
   default: {},
-  'turn 135': { azimuth: rad(135), elevation: rad(30), zoom: 0.72 },
-  'turn 180': { azimuth: rad(180), elevation: rad(17), zoom: 0.9 },
-  'turn 270': { azimuth: rad(270), elevation: rad(30), zoom: 0.72 },
-  'turn 330': { azimuth: rad(330), elevation: rad(30), zoom: 0.5 },
-  top: { azimuth: 0, elevation: rad(88), zoom: 0.34, x: -0.2, z: -9.3 },
+  'left low': look(-38, 11),
+  'left high': look(-38, 31),
+  'right low': look(38, 11),
+  'right high': look(38, 31),
+  'high': look(0, 31),
+  'zoom 3': look(0, 13.43, 3),
 };
 
 async function measure(label, extra, fullScreen = false, view = {}, seconds = 10) {
@@ -57,11 +60,12 @@ async function measure(label, extra, fullScreen = false, view = {}, seconds = 10
     seconds * 1000,
   );
   const pid = await app.evaluate(({ app }) => app.getAppMetrics().find((m) => m.type === 'GPU').pid);
-  console.log(label, JSON.stringify({ ...result, gpuMemory: gpuMemory(pid), display }));
+  const scene = await page.evaluate(() => window.officeDebug.stats());
+  console.log(label, JSON.stringify({ ...result, ...scene, gpuMemory: gpuMemory(pid), display }));
   await app.close();
 }
 
 const UNCAPPED = ['--disable-gpu-vsync', '--disable-frame-rate-limit'];
-for (const [name, view] of Object.entries(VIEWS)) await measure(`uncapped ${name.padEnd(8)}`, UNCAPPED, false, view, 6);
+for (const [name, view] of Object.entries(VIEWS)) await measure(`uncapped ${name.padEnd(10)}`, UNCAPPED, false, view, 6);
 await measure('1920x1080 vsync  ', []);
 await measure('full screen vsync', [], true);

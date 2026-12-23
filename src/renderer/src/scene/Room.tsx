@@ -2,15 +2,15 @@ import { useGLTF, useTexture } from '@react-three/drei';
 import { useMemo } from 'react';
 import { CanvasTexture, Mesh, MeshBasicMaterial, NoColorSpace, PlaneGeometry, type Material, type MeshStandardMaterial, type Object3D, type Texture } from 'three';
 import { cityMaterial } from './city';
+import { mergeStill } from './merge';
 import { officeMaterial } from './materials';
-import { PLANES } from './walls';
 
 const OFFICE = './models/office.glb';
-const GROUPS = ['floor', 'rug', 'arch', 'props', 'front'] as const;
+const GROUPS = ['floor', 'rug', 'arch', 'props'] as const;
 const LIGHT_MAPS = GROUPS.map((group) => `./models/light_${group}.webp`);
 
 /** Surfaces that light passes through, or that only stand for the outdoors. */
-const NO_SHADOW = new Set(['city', 'glass', 'jarGlass', 'bulb', 'shade', 'floorWood', 'rug', 'plinth']);
+const NO_SHADOW = new Set(['city', 'glass', 'jarGlass', 'bulb', 'shade', 'floorWood', 'rug']);
 
 let blob: CanvasTexture | null = null;
 
@@ -57,26 +57,27 @@ export function Room() {
       if (!mesh.isMesh) return;
       const source = mesh.material as MeshStandardMaterial;
       const group = mesh.userData['lm'] as string | undefined;
-      // Set on the mesh or, for a door, on the node that carries it.
-      const cut = (mesh.userData['cut'] ?? mesh.parent?.userData['cut']) as string | undefined;
       const plane = mesh.userData['plane'] as number[] | undefined;
-      const key = plane ? mesh.uuid : `${source.name}:${group ?? ''}:${cut ?? ''}`;
+      // The clock's hands move, so they are drawn flat instead of from the bake.
+      const hand = mesh.parent?.name.startsWith('hand_') === true;
+      const key = plane ? mesh.uuid : `${source.name}:${hand ? 'hand' : (group ?? '')}`;
       let material = cache.get(key);
       if (!material) {
         material = plane
           ? cityMaterial(plane, mesh.userData['uvRect'] as number[])
-          : officeMaterial(source, group, lightMaps);
+          : hand
+            ? new MeshBasicMaterial({ color: source.name === 'red' ? '#b8321f' : '#1c1a19' })
+            : officeMaterial(source, group, lightMaps);
         material.name = source.name;
-        const clip = cut ? PLANES[cut] : undefined;
-        if (clip) material.clippingPlanes = [clip];
         cache.set(key, material);
       }
       mesh.material = material;
       mesh.userData['surface'] = source.name;
-      mesh.castShadow = !NO_SHADOW.has(source.name) && !source.name.startsWith('screen_') && !source.name.startsWith('logo_');
+      mesh.castShadow = !hand && !NO_SHADOW.has(source.name) && !source.name.startsWith('screen_') && !source.name.startsWith('logo_');
       // Baked surfaces already hold their shadows.
       mesh.receiveShadow = movable(mesh);
     });
+    mergeStill(copy);
     return { room: copy, chairs: copy.children.filter((child) => child.name.startsWith('chair_')) };
   }, [scene, loaded]);
 

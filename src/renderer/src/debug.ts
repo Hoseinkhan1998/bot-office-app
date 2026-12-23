@@ -1,10 +1,21 @@
-// Test hooks for the screenshot and performance scripts. Only installed with ?debug.
+// Test hooks for the screenshot, input and performance scripts. Only installed with ?debug.
 import type { RootState } from '@react-three/fiber';
+import { Box3, Color, Mesh, Raycaster, Triangle, Vector2, Vector3 } from 'three';
 import { DEFAULT_VIEW, type View } from '../../shared/camera';
 import { live, useView } from './view';
 
+type Point = [number, number, number];
+
 export interface OfficeDebug {
   setView: (view: Partial<View>) => View;
+  view: () => View;
+  /** The world point drawn at a client position. */
+  pick: (x: number, y: number) => Point | null;
+  /** The client position at which the live camera draws a world point. */
+  screenOf: (point: Point) => [number, number];
+  /** Distance from the camera to the nearest surface, in metres, up to 2. */
+  clearance: () => number;
+  setBackground: (color: string) => void;
   renderer: () => string;
   stats: () => { calls: number; triangles: number };
 }
@@ -19,9 +30,52 @@ export function installDebug(get: () => RootState): void {
   window.officeDebug = {
     // Jumps there at once; unspecified values are those of the default view.
     setView: (view) => {
-      useView.getState().change(() => ({ ...DEFAULT_VIEW, ...view }));
+      useView.getState().change(() => ({ ...DEFAULT_VIEW, ...view }), 0.01);
       live.snap = true;
       return useView.getState().goal;
+    },
+    view: () => live.view,
+    pick: (x, y) => {
+      const { gl, scene, camera } = get();
+      const box = gl.domElement.getBoundingClientRect();
+      const ray = new Raycaster();
+      ray.setFromCamera(new Vector2(((x - box.left) / box.width) * 2 - 1, 1 - ((y - box.top) / box.height) * 2), camera);
+      const hit = ray.intersectObjects(scene.children, true)[0];
+      return hit ? [hit.point.x, hit.point.y, hit.point.z] : null;
+    },
+    screenOf: (point) => {
+      const { gl, camera } = get();
+      const box = gl.domElement.getBoundingClientRect();
+      camera.updateMatrixWorld();
+      const at = new Vector3(...point).project(camera);
+      return [box.left + ((at.x + 1) / 2) * box.width, box.top + ((1 - at.y) / 2) * box.height];
+    },
+    clearance: () => {
+      const { scene, camera } = get();
+      const eye = camera.position;
+      const bounds = new Box3();
+      const triangle = new Triangle();
+      const nearest = new Vector3();
+      let best = 2;
+      scene.traverse((object) => {
+        const mesh = object as Mesh;
+        if (!mesh.isMesh) return;
+        if (bounds.setFromObject(mesh).distanceToPoint(eye) >= best) return;
+        const position = mesh.geometry.getAttribute('position');
+        const index = mesh.geometry.getIndex();
+        const count = index ? index.count : position.count;
+        for (let i = 0; i < count; i += 3) {
+          const corners = [triangle.a, triangle.b, triangle.c];
+          corners.forEach((corner, k) => {
+            corner.fromBufferAttribute(position, index ? index.getX(i + k) : i + k).applyMatrix4(mesh.matrixWorld);
+          });
+          best = Math.min(best, triangle.closestPointToPoint(eye, nearest).distanceTo(eye));
+        }
+      });
+      return best;
+    },
+    setBackground: (color) => {
+      get().scene.background = new Color(color);
     },
     renderer: () => {
       const context = get().gl.getContext();

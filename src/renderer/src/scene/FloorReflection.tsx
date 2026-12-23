@@ -8,9 +8,9 @@ import { reflectionUniforms } from './reflection';
 const BIAS = new Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
 
 /** Surfaces on or under the floor would hide the room from a camera below it. */
-const HIDDEN = new Set(['floorWood', 'rug', 'plinth']);
+const HIDDEN = new Set(['floorWood', 'rug']);
 
-/** Where the mirror looks past the ceiling it sees the dim of the roof, not the sky behind the model. */
+/** Where the mirror looks past the ceiling it sees the dim of the roof. */
 const ROOF = new Color('#3a2c20');
 
 /** Renders the room as seen from below the floor, whatever the camera's tilt. */
