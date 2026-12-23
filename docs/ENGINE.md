@@ -25,7 +25,7 @@ One-shot `codex exec` and `agy -p` are **not** enough: they cannot ask for appro
 
 1. **Success that is not success.** `agy -p` reported `SUCCESS` after its command was refused and nothing was done. Signed-out Claude ended with `result success` too; check `is_error` and the message. Never derive "done" from an exit code or status alone.
 2. **Codex sandbox.** The user's config says `windows.sandbox = "elevated"`, and that sandbox fails to start here (also in `codex doctor`), so every command failed. `-c windows.sandbox=unelevated` works. Detect the failure, say so, and never fall back to no sandbox.
-3. **Inherited personal tools.** Codex employees inherit the user's connected apps: 131 tools. `-c plugins={}` and `-c mcp_servers={}` have **no effect**. `--disable apps --disable plugins --disable browser_use --disable computer_use --disable browser_use_external` removes them, but `node_repl` stays and can run code around our approvals. Disable each remaining server by name and verify with `mcpServerStatus/list`: only `office` may be left, otherwise refuse to start the agent. Do the equivalent for the other two (Claude: `--setting-sources ""`, `--strict-mcp-config`; Antigravity: `--include-default-customizations=false`, unverified).
+3. **Inherited personal tools.** Codex employees inherit the user's connected apps: 131 tools. `-c plugins={}` and `-c mcp_servers={}` have **no effect**. `--disable apps --disable plugins --disable browser_use --disable computer_use --disable browser_use_external` removes them, but `node_repl` stays and can run code around our approvals. Disable each remaining server by name and verify with `mcpServerStatus/list`: only `office` may be left, otherwise refuse to start the agent. Do the equivalent for the other two (Claude: `--setting-sources ""`, `--strict-mcp-config`; Antigravity: an own `--gemini-dir`, see trap 15).
 4. **Antigravity and Temp.** In an ordinary folder it asks before every write, inside or outside the project. Under the system Temp folder it wrote outside the project **without asking**. Refuse projects under Temp, and check changed paths after each turn.
 5. **The environment leaks.** Remove every `CLAUDE*` and `ANTHROPIC*` variable from child processes, or a child may use someone else's session.
 6. **Paths.** `agy` is not on PATH for processes started before its install; it is under `%LOCALAPPDATA%\Microsoft\WinGet\Packages\Google.AntigravityCLI_*\agy.exe`. `codex` and `claude` on PATH are npm shims; start the real `.exe` without a shell.
@@ -36,8 +36,19 @@ One-shot `codex exec` and `agy -p` are **not** enough: they cannot ask for appro
 
 11. **Claude's extra tools.** By default it also gets tools to schedule jobs, start remote agents and message the user's other Claude sessions (`CronCreate`, `RemoteTrigger`, `SendMessage`, `ListAgents` and more). Pass an explicit `--tools` list: `Read,Edit,Write,Glob,Grep,Bash` for a developer, `""` for the PM, plus web search when the role needs it. Then `init.tools` shows only those and `mcp__office__*`. With `--setting-sources ""` the user's own `CLAUDE.md` was not passed on; the first message `init` is the place to verify all this.
 12. **Double reports are normal.** Claude sent the same `submit_report` twice in one turn. Keep the last valid one, do not fail.
-13. **Usage counts differ.** Claude reports per turn, Codex a running total per thread, Antigravity a running total per session. Convert before adding up.
+13. **Usage counts differ.** Claude reports per turn, Codex a running total per thread, Antigravity's `usage` in the prompt result is per turn (a second turn in one process was smaller than the first). Convert before adding up.
 14. **Claude Pro has the smallest allowance of the three here.** Warn before several Claude agents run at once.
+
+Found while building the engine (prompt 05):
+
+15. **Antigravity isolation.** `--include-default-customizations=false` has no effect. An own `--gemini-dir` folder removes every personal skill, plugin and server; sign-in still works and start tokens fall from 28.6k to 12.6k. Its built-in sub-agents stay, and their commands ask for approval too. It reports every failed command as exit code 1.
+16. **Codex servers come back.** A nested `mcp_servers: {...}` in `thread/start.config` switches the user's disabled servers on again. Use the dotted key `mcp_servers.office`. Disabling a server or feature that does not exist crashes the start, so list first and disable only what is there.
+17. **Codex personal instructions.** `~/.codex/AGENTS.md` is still loaded. Only another `CODEX_HOME` would prevent it, and that would lose the sign-in. Our instructions say that office rules come first.
+18. **Claude servers.** `mcpServers` in `initialize` is ignored; `--mcp-config` works. The token is passed as `${BOT_OFFICE_TOKEN}` from the child's environment, so it is not in the process list. The effort really used comes from the control request `get_settings` (`applied.effort`), not from `init`.
+19. **A review inside the task cannot work.** A PM once made "reviewed by Omid" a criterion of the developer's own task, which then could never be finished. It also once assigned a new task for a fix it had already returned. The PM instructions now rule out both.
+20. **Hard kill.** When our own process is killed in the middle of a command, Codex and Antigravity end with everything they started, but Claude's running command went on. So every tool is put into a Windows job (`src/engine/process.ts`) that ends all of it when the app is gone, however it ended.
+
+Claude is driven through its protocol directly, not through the Agent SDK: the engine needs the same control over process tree and environment for all three tools, it runs the user's own unmodified executable, and it saves several dependencies.
 
 ## 2. Design
 
@@ -57,12 +68,14 @@ A fourth, scripted **fake adapter** drives tests and screenshots. Anything it sh
 
 Each running agent gets its own random token, so the server knows who is calling. Agents never state who they are.
 
+Field names are the ones in `src/engine/tools.ts`. An error names all missing and unknown fields at once: a model that gets one problem at a time needs four calls for one task.
+
 | Tool | Who | Does |
 |---|---|---|
 | `team_list` | PM, and employees with outgoing routes | people the caller may hand work to, with role and state |
 | `assign_task` | same | `to`, `title`, `brief`, `acceptance_criteria[]`, `after[]` (task ids), `kind`. Returns a task id at once; the caller then ends its turn |
 | `submit_report` | whoever has a task | `status` done, failed or blocked; `summary`; `changes[]`; `checks[]` (command and result); `problems[]`; `next` |
-| `review_result` | the assigner | accept, or return with reasons |
+| `review_result` | the assigner | accept, or return with a `reason` |
 | `read_report` | PM | any earlier report in full |
 | `ask_ceo` | PM | a question with options; shown in chat |
 
@@ -74,7 +87,7 @@ One task that may write runs at a time per project; reading tasks may run beside
 
 ### Checked by us, not claimed by the agent
 
-Beside what the agent says, the report shows what the engine saw: files really changed, commands really run with exit codes, time, tokens. If the report claims a check that never ran, it is marked.
+Beside what the agent says, the report shows what the engine saw: files really changed, commands really run with exit codes, time, tokens. If the report claims a check that never ran, it is marked. The comparison ignores shell wrappers and quoting and accepts a claimed command that is a whole-word part of what ran.
 
 ### Permissions
 
@@ -82,7 +95,7 @@ The engine decides every request. The CLI's own sandbox stays on as a second wal
 
 | Level | Edit files in the project | Run commands | Outside the project |
 |---|---|---|---|
-| Read only | refused | asks the approver | refused |
+| Read only | refused | asks the approver; plain reading, as Codex itself classifies it, is free | refused |
 | Project, ask first (default) | allowed | asks the approver | refused |
 | Project, trusted | allowed | allowed | asks the approver |
 | Full access | allowed | allowed | allowed |

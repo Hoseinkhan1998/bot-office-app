@@ -1,0 +1,211 @@
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { join } from 'node:path';
+
+/** A child must never use another tool's session, so its variables are removed. */
+export function cleanEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+  const kept = Object.entries(process.env).filter(([key]) => !/^(CLAUDE|ANTHROPIC|CODEX_|BOT_OFFICE|ELECTRON_)/i.test(key));
+  return { ...Object.fromEntries(kept), ...extra };
+}
+
+/** Runs a short official command such as `--version`. */
+export function runOnce(exe: string, args: string[], ms = 20_000): Promise<{ code: number; out: string }> {
+  return new Promise((done) => {
+    execFile(exe, args, { env: cleanEnv(), windowsHide: true, timeout: ms, maxBuffer: 4_000_000 }, (error, stdout, stderr) => {
+      const code = error ? (typeof error.code === 'number' ? error.code : 1) : 0;
+      done({ code, out: `${stdout}\n${stderr}`.trim() });
+    });
+  });
+}
+
+const windows = process.platform === 'win32';
+const system = (file: string): string => join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', file);
+
+/** Ends a process with all its children. */
+async function killTree(pid: number): Promise<void> {
+  if (!windows) {
+    try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ }
+    return;
+  }
+  await new Promise<void>((done) => execFile(system('taskkill.exe'), ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, () => done()));
+}
+
+/** Children keep the number of a dead parent, so what a crashed tool left behind can still be found. */
+async function killOrphans(parent: number, since: number): Promise<void> {
+  if (!windows) return;
+  const script =
+    `$t=[DateTimeOffset]::FromUnixTimeMilliseconds(${since}).LocalDateTime;` +
+    `Get-CimInstance Win32_Process -Filter 'ParentProcessId=${parent}' | Where-Object { $_.CreationDate -ge $t } | ForEach-Object { $_.ProcessId }`;
+  const found = await new Promise<string>((done) =>
+    execFile(system('WindowsPowerShell\\v1.0\\powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true }, (_, out) => done(out ?? '')));
+  await Promise.all(found.split(/\s+/).filter(Boolean).map((pid) => killTree(Number(pid))));
+}
+
+/**
+ * Holds a Windows job that ends everything inside it when its last handle closes. The helper owns the only handle and
+ * ends when our end of its input closes, so even if the app itself is killed, no agent or command of an agent goes on.
+ */
+const GUARD = `
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class Job {
+  [StructLayout(LayoutKind.Sequential)] struct Basic { public long A, B; public uint Flags; public UIntPtr C, D; public uint E; public UIntPtr F; public uint G, H; }
+  [StructLayout(LayoutKind.Sequential)] struct Io { public ulong A, B, C, D, E, F; }
+  [StructLayout(LayoutKind.Sequential)] struct Extended { public Basic Basic; public Io Io; public UIntPtr A, B, C, D; }
+  [DllImport("kernel32.dll")] static extern IntPtr CreateJobObject(IntPtr a, string name);
+  [DllImport("kernel32.dll")] static extern bool SetInformationJobObject(IntPtr job, int kind, ref Extended info, uint size);
+  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+  [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+  static IntPtr job = CreateJobObject(IntPtr.Zero, null);
+  public static bool Start() { var info = new Extended(); info.Basic.Flags = 0x2000; return SetInformationJobObject(job, 9, ref info, (uint)Marshal.SizeOf(info)); }
+  public static bool Add(int pid) { var p = OpenProcess(0x0101, false, pid); if (p == IntPtr.Zero) return false; var ok = AssignProcessToJobObject(job, p); CloseHandle(p); return ok; }
+}
+'@
+if (-not [Job]::Start()) { exit 1 }
+while ($null -ne ($line = [Console]::In.ReadLine())) { [void][Job]::Add([int]$line) }
+`;
+let guard: ChildProcessWithoutNullStreams | null = null;
+
+function guarded(pid: number): void {
+  if (!windows) return;
+  if (!guard) {
+    const helper = spawn(system('WindowsPowerShell\\v1.0\\powershell.exe'), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(GUARD, 'utf16le').toString('base64')], { env: cleanEnv(), stdio: 'pipe', windowsHide: true });
+    const lost = (): void => { if (guard === helper) guard = null; };
+    helper.on('error', lost);
+    helper.on('exit', lost);
+    helper.stdin.on('error', lost);
+    helper.stdout.resume();
+    helper.stderr.resume();
+    // it must never keep the app open
+    helper.unref();
+    for (const pipe of [helper.stdin, helper.stdout, helper.stderr]) (pipe as unknown as { unref?: () => void }).unref?.();
+    guard = helper;
+  }
+  guard.stdin.write(`${pid}\n`);
+}
+
+/** A long-lived tool that speaks one JSON value per line. */
+export class LineProcess {
+  private readonly child: ChildProcessWithoutNullStreams;
+  private readonly startedAt = Date.now();
+  private closing: Promise<void> | null = null;
+  private errors = '';
+  private gone = false;
+
+  constructor(
+    exe: string,
+    args: string[],
+    folder: string,
+    env: Record<string, string>,
+    private readonly onLine: (value: Record<string, unknown>) => void,
+    /** Called once, and only when the tool ended by itself. */
+    private readonly onCrash: (message: string) => void,
+  ) {
+    this.child = spawn(exe, args, { cwd: folder, env: cleanEnv(env), stdio: 'pipe', windowsHide: true });
+    if (this.child.pid) guarded(this.child.pid);
+    let buffer = '';
+    this.child.stdout.setEncoding('utf8');
+    this.child.stdout.on('data', (chunk: string) => {
+      buffer += chunk;
+      let end: number;
+      while ((end = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, end).trim();
+        buffer = buffer.slice(end + 1);
+        if (!line.startsWith('{')) continue;
+        let value: Record<string, unknown>;
+        try { value = JSON.parse(line) as Record<string, unknown>; } catch { continue; }
+        this.onLine(value);
+      }
+    });
+    this.child.stderr.setEncoding('utf8');
+    this.child.stderr.on('data', (chunk: string) => { this.errors = (this.errors + chunk).slice(-2000); });
+    this.child.stdin.on('error', () => {});
+    this.child.on('error', (error) => this.ended(error.message));
+    this.child.on('close', (code) => this.ended(`The tool ended by itself (code ${code}). ${this.errors.trim().split('\n').at(-1) ?? ''}`.trim()));
+  }
+
+  private ended(message: string): void {
+    if (this.gone) return;
+    this.gone = true;
+    if (this.closing) return;
+    if (this.child.pid) void killOrphans(this.child.pid, this.startedAt);
+    this.onCrash(message);
+  }
+
+  write(value: unknown): void {
+    if (!this.gone && this.child.stdin.writable) this.child.stdin.write(`${JSON.stringify(value)}\n`);
+  }
+
+  close(): Promise<void> {
+    this.closing ??= (async () => {
+      if (this.gone || !this.child.pid) return;
+      const closed = new Promise<void>((done) => this.child.once('close', () => done()));
+      await killTree(this.child.pid);
+      await Promise.race([closed, new Promise((done) => setTimeout(done, 3000))]);
+    })();
+    return this.closing;
+  }
+}
+
+/** JSON-RPC over a line process, both directions. */
+export class RpcProcess {
+  private next = 0;
+  private readonly waiting = new Map<unknown, { done: (value: never) => void; fail: (error: Error) => void }>();
+  private readonly lines: LineProcess;
+
+  constructor(
+    exe: string,
+    args: string[],
+    folder: string,
+    /** Answers the tool's questions. Throw to refuse with an error. */
+    onRequest: (method: string, params: Record<string, unknown>) => Promise<unknown>,
+    onNote: (method: string, params: Record<string, unknown>) => void,
+    onCrash: (message: string) => void,
+  ) {
+    this.lines = new LineProcess(exe, args, folder, {}, (message) => {
+      const method = message['method'] as string | undefined;
+      const params = (message['params'] ?? {}) as Record<string, unknown>;
+      const id = message['id'];
+      if (method && id !== undefined) {
+        onRequest(method, params).then(
+          (result) => this.lines.write({ jsonrpc: '2.0', id, result }),
+          (error: Error) => this.lines.write({ jsonrpc: '2.0', id, error: { code: -32601, message: error.message } }),
+        );
+      } else if (method) onNote(method, params);
+      else {
+        const caller = this.waiting.get(id);
+        this.waiting.delete(id);
+        const error = message['error'] as { message?: string; data?: unknown } | undefined;
+        if (error) caller?.fail(new Error(`${error.message ?? 'error'}${error.data ? ` ${JSON.stringify(error.data).slice(0, 300)}` : ''}`));
+        else caller?.done(message['result'] as never);
+      }
+    }, (message) => {
+      for (const caller of this.waiting.values()) caller.fail(new Error(message));
+      this.waiting.clear();
+      onCrash(message);
+    });
+  }
+
+  /** `ms` is for calls that must answer quickly; leave it out for a whole turn. */
+  call<T>(method: string, params: unknown, ms?: number): Promise<T> {
+    const id = ++this.next;
+    return new Promise<T>((done, fail) => {
+      const timer = ms ? setTimeout(() => { this.waiting.delete(id); fail(new Error(`${method} did not answer in ${ms / 1000} s`)); }, ms) : undefined;
+      this.waiting.set(id, {
+        done: (value) => { clearTimeout(timer); done(value); },
+        fail: (error) => { clearTimeout(timer); fail(error); },
+      });
+      this.lines.write({ jsonrpc: '2.0', id, method, params });
+    });
+  }
+
+  note(method: string, params: unknown): void {
+    this.lines.write({ jsonrpc: '2.0', method, params });
+  }
+
+  async close(): Promise<void> {
+    await this.lines.close();
+    for (const caller of this.waiting.values()) caller.fail(new Error('closed'));
+    this.waiting.clear();
+  }
+}

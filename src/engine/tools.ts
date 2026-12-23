@@ -1,0 +1,80 @@
+import { TASK_KINDS } from '../shared/engine-types';
+import type { Schema } from './check';
+
+export interface Tool { name: string; description: string; inputSchema: Schema }
+export type ToolName = 'team_list' | 'assign_task' | 'submit_report' | 'review_result' | 'read_report' | 'ask_ceo' | 'answer_approval';
+
+const line: Schema = { type: 'string', minLength: 1, maxLength: 2000 };
+const lines: Schema = { type: 'array', items: { type: 'string', maxLength: 2000 }, maxItems: 100 };
+
+/** The only way agents act on the office. The server knows who calls; agents never say who they are. */
+export const TOOLS: Record<ToolName, Tool> = {
+  team_list: {
+    name: 'team_list',
+    description: 'The people you may give work to, with their role and what they are doing now.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  assign_task: {
+    name: 'assign_task',
+    description: 'Give one task to one person. Returns the task id at once. The report reaches you later as a message, so end your turn after assigning.',
+    inputSchema: {
+      type: 'object',
+      required: ['to', 'title', 'brief', 'acceptance_criteria', 'kind'],
+      properties: {
+        to: { ...line, description: 'The id from team_list.' },
+        title: { type: 'string', minLength: 1, maxLength: 200 },
+        brief: { type: 'string', minLength: 1, maxLength: 20_000, description: 'Everything the person needs to know. They cannot see your conversation.' },
+        acceptance_criteria: { ...lines, description: 'Facts that can be checked.' },
+        after: { ...lines, description: 'Ids of tasks that must be reported as done before this one starts.' },
+        kind: { type: 'string', enum: TASK_KINDS, description: 'research and review only read; the others may change files.' },
+      },
+    },
+  },
+  submit_report: {
+    name: 'submit_report',
+    description: 'Your final report on your task. Call it exactly once, when you are finished or cannot go on.',
+    inputSchema: {
+      type: 'object',
+      required: ['status', 'summary'],
+      properties: {
+        status: { type: 'string', enum: ['done', 'failed', 'blocked'] },
+        summary: { type: 'string', minLength: 1, maxLength: 10_000 },
+        changes: { ...lines, description: 'Files you changed.' },
+        checks: {
+          type: 'array', maxItems: 50, description: 'Commands you really ran, exactly as you ran them.',
+          items: { type: 'object', required: ['command', 'result'], properties: { command: line, result: { type: 'string', maxLength: 4000 } } },
+        },
+        problems: { ...lines, description: 'Faults found, refusals, and anything still open.' },
+        next: { type: 'string', maxLength: 4000, description: 'What should happen next, if anything.' },
+      },
+    },
+  },
+  review_result: {
+    name: 'review_result',
+    description: 'Decide on a report about a task you assigned: accept it, or return it to the same person with exact reasons.',
+    inputSchema: {
+      type: 'object',
+      required: ['task_id', 'decision'],
+      properties: {
+        task_id: line,
+        decision: { type: 'string', enum: ['accept', 'return'] },
+        reason: { type: 'string', maxLength: 10_000, description: 'Needed when you return it: what is wrong and what you expect.' },
+      },
+    },
+  },
+  read_report: {
+    name: 'read_report',
+    description: 'Any earlier task of this project with its full report and what the office saw.',
+    inputSchema: { type: 'object', required: ['task_id'], properties: { task_id: line } },
+  },
+  ask_ceo: {
+    name: 'ask_ceo',
+    description: 'Ask the CEO one question. It is shown in the chat and the answer reaches you as a message, so end your turn after asking.',
+    inputSchema: { type: 'object', required: ['question'], properties: { question: { ...line, description: 'In the language of the CEO.' }, options: { ...lines, maxItems: 6 } } },
+  },
+  answer_approval: {
+    name: 'answer_approval',
+    description: 'Allow or refuse the exact request you were shown.',
+    inputSchema: { type: 'object', required: ['approval_id', 'allow', 'reason'], properties: { approval_id: line, allow: { type: 'boolean' }, reason: { ...line, description: 'One sentence.' } } },
+  },
+};

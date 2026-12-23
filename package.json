@@ -15,6 +15,8 @@
     "start": "electron-vite preview",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
+    "team": "vite build --config vite.cli.config.ts --logLevel error && node --disable-warning=ExperimentalWarning out/cli/team.mjs",
+    "engine-check": "vite build --config vite.cli.config.ts --logLevel error && node --disable-warning=ExperimentalWarning out/cli/check.mjs",
     "assets": "node scripts/assets.mjs",
     "screenshots": "node scripts/screenshots.mjs",
     "perf": "node scripts/perf.mjs"

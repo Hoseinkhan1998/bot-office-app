@@ -1,0 +1,114 @@
+import { randomUUID } from 'node:crypto';
+import type { ModelInfo, Probe } from '../../shared/engine-types';
+import type { Adapter, EndReason, OpenOptions, Session } from './types';
+
+/** What a script can do. Office tools go through the real local server, with the real token. */
+export interface FakeAgent {
+  /** The message that started this turn. */
+  text: string;
+  instructions: string;
+  /** Messages of this conversation so far, also from before a restart. */
+  history: string[];
+  tool(name: string, args?: object): Promise<{ ok: boolean; text: string; data: Record<string, unknown> }>;
+  tools(): Promise<string[]>;
+  /** Asks like a real tool; resolves true when it was allowed and "ran". */
+  command(what: string, options?: { exitCode?: number; folder?: string; escalated?: boolean }): Promise<boolean>;
+  edit(path: string, write: () => void): Promise<boolean>;
+  say(text: string): void;
+  end(reason: EndReason, message?: string, resetsAt?: number): void;
+  /** Resolves when the turn is stopped. */
+  stopped: Promise<void>;
+}
+export type FakeScript = (agent: FakeAgent, who: { model: string; folder: string }) => Promise<void>;
+
+/** Scripted agents for tests and pictures. The engine labels everything they do as simulated. */
+export class FakeAdapter implements Adapter {
+  readonly provider = 'fake';
+  readonly opened: OpenOptions[] = [];
+  /** Agents alive now; must be 0 after the engine closes. */
+  live = 0;
+  /** A tool that ignores a polite stop. */
+  deaf = false;
+  private readonly histories = new Map<string, string[]>();
+
+  constructor(private readonly script: FakeScript) {}
+
+  async probe(): Promise<Probe> {
+    return { provider: 'fake', installed: true, version: '0.0.0', signedIn: true, quota: [], problem: null };
+  }
+
+  async models(): Promise<ModelInfo[]> {
+    return ['fake', 'pm', 'dev', 'review', 'help'].map((id) => ({ id, name: `Simulated ${id}`, efforts: ['low', 'high'], defaultEffort: 'low', isDefault: id === 'fake' }));
+  }
+
+  async connect(): Promise<void> {}
+
+  async open(options: OpenOptions): Promise<Session> {
+    this.opened.push(options);
+    this.live++;
+    const id = options.resume ?? randomUUID();
+    const history = this.histories.get(id) ?? [];
+    this.histories.set(id, history);
+    let turn = 0;
+    let busy = false;
+    let release = (): void => {};
+    let calls = 0;
+    const emit = options.onEvent;
+    const rpc = async (method: string, params: object): Promise<Record<string, unknown>> => {
+      const response = await fetch(options.office.url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${options.office.token}` },
+        body: JSON.stringify({ jsonrpc: '2.0', id: ++calls, method, params }),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return ((await response.json()) as { result: Record<string, unknown> }).result;
+    };
+    const end = (mine: number, reason: EndReason, message = '', resetsAt: number | null = null): void => {
+      if (!busy || mine !== turn) return;
+      busy = false;
+      emit({ type: 'ended', reason, message, resetsAt });
+    };
+    emit({ type: 'settings', model: options.model, effort: options.effort });
+    return {
+      id,
+      tools: ['simulated'],
+      send: (text) => {
+        const mine = ++turn;
+        busy = true;
+        history.push(text);
+        const act = async (kind: 'command' | 'edit', what: string, paths: string[], exitCode: number | null, folder: string, escalated: boolean, run: () => void): Promise<boolean> => {
+          const tool = { type: 'tool', id: `${mine}-${++calls}`, kind, title: what, paths } as const;
+          emit({ ...tool, phase: 'start', exitCode: null, ran: false });
+          const allowed = await options.onAsk({ kind, what, paths, folder, escalated });
+          if (!busy || mine !== turn) return false;
+          if (allowed) run();
+          emit({ ...tool, phase: 'end', exitCode: allowed ? exitCode : null, ran: allowed });
+          return allowed;
+        };
+        const agent: FakeAgent = {
+          text, history, instructions: options.instructions,
+          tools: async () => ((await rpc('tools/list', {}))['tools'] as { name: string }[]).map((tool) => tool.name),
+          tool: async (name, args = {}) => {
+            const result = await rpc('tools/call', { name, arguments: args });
+            const answer = (result['content'] as { text: string }[])[0]!.text;
+            let data: Record<string, unknown> = {};
+            try { data = JSON.parse(answer) as Record<string, unknown>; } catch { /* plain words */ }
+            return { ok: result['isError'] !== true, text: answer, data };
+          },
+          command: (what, { exitCode = 0, folder = options.folder, escalated = false } = {}) => act('command', what, [], exitCode, folder, escalated, () => {}),
+          edit: (path, write) => act('edit', path, [path], null, options.folder, false, write),
+          say: (words) => { emit({ type: 'delta', text: words }); emit({ type: 'message', text: words }); },
+          end: (reason, message, resetsAt) => end(mine, reason, message, resetsAt ?? null),
+          stopped: new Promise<void>((done) => { release = done; }),
+        };
+        emit({ type: 'thinking' });
+        this.script(agent, { model: options.model, folder: options.folder }).then(
+          () => { emit({ type: 'usage', input: 10, cached: 0, output: 5, total: 15 }); end(mine, 'completed'); },
+          (error: Error) => end(mine, 'failed', error.message),
+        );
+      },
+      stop: async () => { if (!this.deaf) { release(); end(turn, 'stopped'); } },
+      close: async () => { if (busy || turn >= 0) { busy = false; turn = -1; release(); this.live--; } },
+    };
+  }
+}

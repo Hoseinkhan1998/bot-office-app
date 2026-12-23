@@ -1,0 +1,75 @@
+import type { ModelInfo, Probe, Provider, Quota } from '../../shared/engine-types';
+import type { Ask } from '../rules';
+
+export type EndReason =
+  | 'completed' | 'stopped' | 'failed' | 'crashed' | 'limit' | 'signed-out' | 'network' | 'sandbox' | 'silent' | 'outside';
+
+/** The one stream every tool is translated into. Nothing above an adapter knows a tool's own names. */
+export type AgentEvent =
+  | { type: 'delta'; text: string }
+  | { type: 'message'; text: string }
+  | { type: 'thinking' }
+  | {
+      type: 'tool';
+      phase: 'start' | 'end';
+      id: string;
+      kind: 'command' | 'edit' | 'read' | 'web' | 'office' | 'other';
+      title: string;
+      paths: string[];
+      exitCode: number | null;
+      /** False when the tool was refused or failed before running. */
+      ran: boolean;
+    }
+  /** Sent when a tool only says after the first message what the agent can reach. */
+  | { type: 'tools'; tools: string[] }
+  | { type: 'settings'; model: string; effort: string | null }
+  | { type: 'usage'; input: number; cached: number; output: number; total: number }
+  | { type: 'quota'; quota: Quota[] }
+  | { type: 'ended'; reason: EndReason; message: string; resetsAt: number | null };
+
+export interface OpenOptions {
+  folder: string;
+  model: string;
+  effort: string | null;
+  instructions: string;
+  /** May edit files and run commands at all, once approved. The PM may not. */
+  hands: boolean;
+  /** Ask about every command (`all`), or only about what leaves the tool's sandbox (`leaving`). */
+  asks: 'all' | 'leaving';
+  /** The tool's own sandbox, where it has one. */
+  sandbox: 'read-only' | 'project';
+  /** Continue this conversation instead of starting a new one. */
+  resume: string | null;
+  office: { url: string; token: string };
+  onEvent(event: AgentEvent): void;
+  /** Resolves true when the engine allows the action. */
+  onAsk(ask: Ask): Promise<boolean>;
+}
+
+export interface Session {
+  /** The tool's own id of the conversation, for `resume`. */
+  readonly id: string;
+  /** What the agent can reach, as reported by the tool at start. */
+  readonly tools: string[];
+  send(text: string): void;
+  /** Asks the tool to stop the running turn; an `ended` event follows. */
+  stop(): Promise<void>;
+  /** Ends the tool and everything it started. */
+  close(): Promise<void>;
+}
+
+export interface Adapter {
+  readonly provider: Provider;
+  probe(): Promise<Probe>;
+  models(): Promise<ModelInfo[]>;
+  open(options: OpenOptions): Promise<Session>;
+  /** Runs the tool's own official sign-in until it ends. */
+  connect(): Promise<void>;
+}
+
+/** An error with a reason the engine can show and act on. */
+export class AgentError extends Error {
+  constructor(readonly reason: EndReason, message: string, readonly resetsAt: number | null = null) {
+    super(message);
+  }
+}

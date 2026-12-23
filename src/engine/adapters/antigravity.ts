@@ -1,0 +1,231 @@
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, normalize } from 'node:path';
+import type { ModelInfo, Probe, Quota } from '../../shared/engine-types';
+import { RpcProcess, runOnce } from '../process';
+import type { Ask } from '../rules';
+import { findExe, list, reasonOf, record, remember, text, version } from './common';
+import { AgentError, type Adapter, type EndReason, type OpenOptions, type Session } from './types';
+
+const PACKAGE = 'Microsoft/WinGet/Packages/Google.AntigravityCLI_*/agy.exe';
+
+export class AntigravityAdapter implements Adapter {
+  readonly provider = 'antigravity';
+
+  /**
+   * `home` is a settings folder of our own. With the user's folder every agent inherits the user's skills, plugins, servers and
+   * looser permission settings, and `--include-default-customizations=false` does not change that. The sign-in is kept by the tool
+   * elsewhere, so it still works and we never touch it.
+   */
+  constructor(private readonly home: string) {}
+
+  private exe(): string {
+    const local = process.env['LOCALAPPDATA'];
+    const exe = findExe('agy', [local && `${local}/${PACKAGE}`.replaceAll('\\', '/')]);
+    if (!exe) throw new AgentError('failed', 'Antigravity is not installed.');
+    return exe;
+  }
+
+  private async start(folder: string, onRequest: ConstructorParameters<typeof RpcProcess>[3], onNote: ConstructorParameters<typeof RpcProcess>[4], onCrash: (message: string) => void): Promise<RpcProcess> {
+    const own = join(this.home, 'antigravity-cli');
+    mkdirSync(own, { recursive: true });
+    writeFileSync(join(own, 'settings.json'), JSON.stringify({ toolPermission: 'request-review', agentMode: '', allowNonWorkspaceAccess: false }));
+    const rpc = new RpcProcess(this.exe(), ['acp', '--gemini-dir', this.home], folder, onRequest, onNote, onCrash);
+    try {
+      await rpc.call('initialize', { protocolVersion: 1, clientCapabilities: {} }, 30_000);
+      return rpc;
+    } catch (error) {
+      await rpc.close();
+      throw error;
+    }
+  }
+
+  async probe(): Promise<Probe> {
+    const probe: Probe = { provider: 'antigravity', installed: false, version: null, signedIn: false, quota: [], problem: null };
+    try {
+      const exe = this.exe();
+      probe.installed = true;
+      probe.version = version((await runOnce(exe, ['--version'])).out);
+      probe.signedIn = (await runOnce(exe, ['login', '--status'])).code === 0;
+      if (probe.signedIn) probe.quota = quotaOf((await runOnce(exe, ['usage'])).out);
+    } catch (error) {
+      probe.problem = (error as Error).message;
+    }
+    return probe;
+  }
+
+  readonly models = remember(600_000, async () => {
+    const folder = join(this.home, 'empty');
+    mkdirSync(folder, { recursive: true });
+    const rpc = await this.start(folder, async (method) => { throw new Error(`${method} is not supported`); }, () => {}, () => {});
+    try {
+      const { configOptions } = await rpc.call<{ configOptions: unknown }>('session/new', { cwd: folder, mcpServers: [] }, 60_000);
+      const model = option(configOptions, 'model');
+      const found: ModelInfo[] = [];
+      let sessionOptions: unknown = configOptions;
+      const { sessionId } = await rpc.call<{ sessionId: string }>('session/new', { cwd: folder, mcpServers: [] }, 60_000);
+      for (const value of model.values) {
+        // the efforts on offer depend on the model, so each one is selected once to ask
+        sessionOptions = (await rpc.call<{ configOptions: unknown }>('session/set_config_option', { sessionId, configId: 'model', value: value.id }, 20_000)).configOptions;
+        const effort = option(sessionOptions, 'thought_level');
+        found.push({ id: value.id, name: value.name, efforts: effort.values.map((level) => level.id), defaultEffort: effort.current, isDefault: value.id === model.current });
+      }
+      return found;
+    } finally {
+      await rpc.close();
+    }
+  });
+
+  async connect(): Promise<void> {
+    await runOnce(this.exe(), ['login'], 600_000);
+  }
+
+  async open(options: OpenOptions): Promise<Session> {
+    const emit = options.onEvent;
+    let ready = false;
+    let message = '';
+    let commands: string[] | null = null;
+    const started = new Set<string>();
+
+    const onRequest = async (method: string, params: Record<string, unknown>): Promise<unknown> => {
+      if (method !== 'session/request_permission') throw new Error(`${method} is not supported`);
+      const call = record(params['toolCall']);
+      const input = record(call['rawInput'] ?? call['args']);
+      const ask = askOf(call, options.folder);
+      const office = text(call['name']) === 'call_mcp_tool' && text(input['ServerName']) === 'office';
+      const allowed = office || ((options.hands || ask.kind === 'read' || ask.kind === 'web') && (await options.onAsk(ask)));
+      const wanted = allowed ? 'allow_once' : 'reject_once';
+      const choice = list(params['options']).find((item) => item['kind'] === wanted);
+      return { outcome: choice ? { outcome: 'selected', optionId: choice['optionId'] } : { outcome: 'cancelled' } };
+    };
+
+    const onNote = (method: string, params: Record<string, unknown>): void => {
+      const update = record(params['update']);
+      const kind = update['sessionUpdate'];
+      if (method !== 'session/update') return;
+      if (kind === 'available_commands_update') commands = list(update['availableCommands']).map((command) => text(command['name']));
+      // loading an old conversation replays it; only new events count
+      if (!ready) return;
+      if (kind === 'agent_message_chunk') {
+        const chunk = text(record(update['content'])['text']);
+        message += chunk;
+        emit({ type: 'delta', text: chunk });
+      } else if (kind === 'agent_thought_chunk') emit({ type: 'thinking' });
+      else if (kind === 'tool_call' || kind === 'tool_call_update') {
+        const id = text(update['toolCallId']);
+        const status = text(update['status']);
+        const finished = status === 'completed' || status === 'failed';
+        if (!finished && started.has(id)) return;
+        started.add(id);
+        const ask = askOf(update, options.folder);
+        const name = text(update['name']);
+        const input = record(update['rawInput'] ?? update['args']);
+        const code = record(update['rawOutput'])['exit_code'];
+        const act = text(update['kind']);
+        emit({
+          type: 'tool', phase: finished ? 'end' : 'start', id,
+          kind: name === 'call_mcp_tool' ? (input['ServerName'] === 'office' ? 'office' : 'other')
+            : act === 'execute' ? 'command' : act === 'edit' || act === 'delete' || act === 'move' ? 'edit' : act === 'read' ? 'read' : act === 'search' || act === 'fetch' ? 'web' : 'other',
+          title: name === 'call_mcp_tool' ? text(input['ToolName']) : ask.what || name,
+          paths: ask.paths, exitCode: typeof code === 'number' ? code : null,
+          ran: status === 'completed',
+        });
+      }
+    };
+
+    let busy = false;
+    const end = (reason: EndReason, why = ''): void => {
+      if (!busy) return;
+      busy = false;
+      if (message.trim()) emit({ type: 'message', text: message.trim() });
+      message = '';
+      emit({ type: 'ended', reason, message: why, resetsAt: null });
+    };
+
+    const rpc = await this.start(options.folder, onRequest, onNote, (why) => end('crashed', why));
+    try {
+      const params = {
+        cwd: options.folder,
+        mcpServers: [{ type: 'http', name: 'office', url: options.office.url, headers: [{ name: 'Authorization', value: `Bearer ${options.office.token}` }] }],
+        _meta: { antigravity: { systemPrompt: { append: options.instructions } } },
+      };
+      const opened = options.resume
+        ? await rpc.call<Record<string, unknown>>('session/load', { ...params, sessionId: options.resume }, 90_000)
+        : await rpc.call<Record<string, unknown>>('session/new', params, 90_000);
+      const sessionId = options.resume ?? text(opened['sessionId']);
+      const set = async (configId: string, value: string | null): Promise<void> => {
+        if (!value) return;
+        const answer = await rpc.call<{ configOptions: unknown }>('session/set_config_option', { sessionId, configId, value }, 20_000);
+        config = answer.configOptions ?? config;
+        if (option(config, configId).current !== value) throw new AgentError('failed', `Antigravity did not accept ${configId} "${value}".`);
+      };
+      let config: unknown = opened['configOptions'];
+      await set('model', options.model);
+      await set('thought_level', options.effort);
+      await set('mode', 'default');
+      for (let i = 0; i < 30 && !commands; i++) await new Promise((done) => setTimeout(done, 100));
+      const personal = this.personalNames();
+      const leaked = (commands ?? []).filter((name) => personal.has(name));
+      if (!commands || leaked.length) throw new AgentError('failed', `Antigravity could not be started without personal skills (${leaked.join(', ') || 'no list'}).`);
+      emit({ type: 'settings', model: option(config, 'model').current ?? '', effort: option(config, 'thought_level').current });
+      ready = true;
+      return {
+        id: sessionId,
+        tools: ['read, edit and run commands in the project', 'web search', 'office tools', ...(commands as string[]).map((name) => `built-in: /${name}`)],
+        send: (input) => {
+          busy = true;
+          message = '';
+          rpc.call<Record<string, unknown>>('session/prompt', { sessionId, prompt: [{ type: 'text', text: input }] }).then((result) => {
+            const usage = record(result['usage']);
+            if (busy) emit({ type: 'usage', input: Number(usage['inputTokens'] ?? 0) + Number(usage['cachedReadTokens'] ?? 0), cached: Number(usage['cachedReadTokens'] ?? 0), output: Number(usage['outputTokens'] ?? 0), total: Number(usage['totalTokens'] ?? 0) });
+            const why = text(result['stopReason']);
+            end(why === 'end_turn' ? 'completed' : why === 'cancelled' ? 'stopped' : 'failed', why === 'end_turn' ? '' : why);
+          }, (error: Error) => end(reasonOf(error.message), error.message));
+        },
+        stop: async () => rpc.note('session/cancel', { sessionId }),
+        close: () => { busy = false; return rpc.close(); },
+      };
+    } catch (error) {
+      await rpc.close();
+      if (error instanceof AgentError) throw error;
+      throw new AgentError(reasonOf((error as Error).message), (error as Error).message);
+    }
+  }
+
+  /** Names of the user's own skills that do not also ship with the tool. */
+  private personalNames(): Set<string> {
+    const user = homedir();
+    const folders = (path: string): string[] => (existsSync(path) ? readdirSync(path, { withFileTypes: true }).filter((entry) => !entry.isFile()).map((entry) => entry.name) : []);
+    const names = new Set(['.agents/skills', '.gemini/skills', '.gemini/antigravity-cli/skills', '.gemini/config/skills'].flatMap((path) => folders(join(user, path))));
+    for (const name of folders(join(this.home, 'antigravity-cli', 'builtin', 'skills'))) names.delete(name);
+    return names;
+  }
+}
+
+function option(options: unknown, id: string): { current: string | null; values: { id: string; name: string }[] } {
+  const found = list(options).find((item) => item['id'] === id) ?? {};
+  return { current: text(found['currentValue']) || null, values: list(found['options']).map((item) => ({ id: text(item['value']), name: text(item['name']) })) };
+}
+
+/** `/D:/folder/file` is how some updates write a Windows path. */
+const plain = (path: string): string => {
+  const clean = path.replace(/^file:\/\/\//, '').replace(/^\/(?=[a-z]:)/i, '');
+  return clean && normalize(clean);
+};
+
+function askOf(call: Record<string, unknown>, folder: string): Ask {
+  const input = record(call['rawInput'] ?? call['args']);
+  const kind = text(call['kind']);
+  if (kind === 'execute') return { kind: 'command', what: text(input['CommandLine']) || text(call['title']), paths: [], folder: plain(text(input['Cwd'])) || folder, escalated: false };
+  const paths = [...new Set([...list(call['locations']).map((place) => plain(text(place['path']))), plain(text(input['Path']))].filter(Boolean))];
+  const editing = kind === 'edit' || kind === 'delete' || kind === 'move';
+  if (kind === 'fetch' || kind === 'search') return { kind: 'web', what: text(call['title']), paths: [], folder, escalated: false };
+  return { kind: editing ? 'edit' : kind === 'read' ? 'read' : 'other', what: paths.join('\n') || text(call['title']), paths, folder, escalated: false };
+}
+
+function quotaOf(out: string): Quota[] {
+  return out.split('\n').map((line) => line.split('\t')).flatMap(([group, name, left, resets]) => {
+    const percent = /(\d+)%/.exec(left ?? '');
+    return group && name && percent ? [{ name: `${group}: ${name.replace(/ Remaining$/, '')}`, usedPercent: 100 - Number(percent[1]), resetsAt: Date.parse(resets ?? '') || null }] : [];
+  });
+}

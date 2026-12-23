@@ -1,6 +1,8 @@
-import { app, BrowserWindow, Menu, net, protocol, session } from 'electron';
+import { app, BrowserWindow, dialog, Menu, net, protocol, session } from 'electron';
 import { join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import type { Engine } from '../engine/engine';
+import { startEngine } from './engine';
 
 // Laptops with two GPUs: ask for the fast one.
 app.commandLine.appendSwitch('force_high_performance_gpu');
@@ -11,6 +13,9 @@ const DEBUG = process.env['BOT_OFFICE_DEBUG'] === '1';
 const CSP =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
   "img-src 'self' data: blob:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'";
+
+// Check scripts never touch the real office.
+if (DEBUG) app.setPath('userData', process.env['BOT_OFFICE_DATA'] ?? join(app.getAppPath(), 'out/debug-data'));
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } },
@@ -41,6 +46,7 @@ function createWindow(): void {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      preload: join(__dirname, '../preload/index.js'),
     },
   });
 
@@ -53,12 +59,43 @@ function createWindow(): void {
   void window.loadURL(url.toString());
 }
 
-void app.whenReady().then(() => {
+/** Our own page, as built or from the dev server. */
+const trusted = (url: string): boolean => {
+  const page = new URL(url);
+  return page.protocol === 'app:' ? page.host === 'office' : DEV_URL !== undefined && page.origin === new URL(DEV_URL).origin;
+};
+
+let engine: Promise<Engine> | undefined;
+// Two engines must not share one office. The second copy only brings the first to the front.
+const alone = app.requestSingleInstanceLock();
+if (!alone) app.quit();
+app.on('second-instance', () => {
+  const window = BrowserWindow.getAllWindows()[0];
+  if (window?.isMinimized()) window.restore();
+  window?.focus();
+});
+
+if (alone) void app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   // The office needs no browser permissions at all.
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   serveRenderer();
+  engine = startEngine(trusted);
+  engine.catch((error: Error) => dialog.showErrorBox('Bot Office', `The office could not start its engine, so no agent can work.\n\n${error.message}`));
   createWindow();
 });
 
 app.on('window-all-closed', () => app.quit());
+
+// Every agent and what it started must end before the app does.
+let ended = false;
+app.on('before-quit', (event) => {
+  if (ended || !engine) return;
+  event.preventDefault();
+  const closing = engine;
+  engine = undefined;
+  void closing.then((it) => it.close()).catch((error: Error) => console.error(error.message)).finally(() => {
+    ended = true;
+    app.quit();
+  });
+});

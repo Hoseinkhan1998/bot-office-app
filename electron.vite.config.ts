@@ -3,6 +3,7 @@ import { defineConfig } from 'electron-vite';
 
 export default defineConfig({
   main: {},
+  preload: {},
   renderer: {
     plugins: [react()],
     build: { chunkSizeWarningLimit: 2000 },
