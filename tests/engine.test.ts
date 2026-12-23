@@ -106,6 +106,71 @@ describe('routes and order', () => {
     expect(brief).toContain('sara finished');
   });
 
+  it('keeps what waits for a blocked task while that one can be returned', async () => {
+    let news = '';
+    const o = await office({
+      PM: async (agent) => {
+        if (agent.history.length === 1) { const first = await give(agent, 'Sara'); await give(agent, 'Omid', 'review', { after: [first.data['task_id']] }); return; }
+        if (/T1 .*: blocked/.test(agent.text)) { news = agent.text; await agent.tool('review_result', { task_id: 'T1', decision: 'return', reason: 'use the other way' }); return; }
+        for (const [, id] of agent.text.matchAll(/^(T\d+) ".*: reported/gm)) await agent.tool('review_result', { task_id: id, decision: 'accept' });
+      },
+      Sara: async (agent) => { if (agent.text.includes('was returned')) await done(agent); else await agent.tool('submit_report', { status: 'blocked', summary: 'cannot' }); },
+      Omid: async (agent) => { await done(agent); },
+    });
+    o.engine.sendToPm(o.chat, 'go');
+    await until(() => task(o, 'T2')?.status === 'accepted');
+    expect(news).toContain('T2 still waits for T1');
+    expect(o.log.some((event) => event.taskId === 'T2' && event.data['status'] === 'blocked')).toBe(false);
+    expect(o.engine.state().tasks).toHaveLength(2);
+  });
+
+  it('reminds the assigner once, then closes the whole chain that waits', async () => {
+    const heard: string[] = [];
+    const o = await office({
+      PM: async (agent) => {
+        heard.push(agent.text);
+        if (agent.history.length === 1) { await give(agent, 'Sara'); await give(agent, 'Omid', 'review', { after: ['T1'] }); await give(agent, 'Omid', 'review', { after: ['T2'] }); }
+      },
+      Sara: async (agent) => { await agent.tool('submit_report', { status: 'blocked', summary: 'no' }); }, Omid: async (agent) => { await done(agent); },
+    });
+    o.engine.sendToPm(o.chat, 'go');
+    await until(() => task(o, 'T3')?.status === 'blocked');
+    expect(task(o, 'T2').status).toBe('blocked');
+    await quiet(o);
+    expect(heard).toHaveLength(3);
+    expect(() => o.engine.continueTask('T2')).toThrow(/T1/);
+  });
+
+  it('delivers other good news although something waits for a blocked task', async () => {
+    const o = await office({
+      PM: async (agent) => {
+        if (agent.history.length === 1) { await give(agent, 'Sara'); await give(agent, 'Omid', 'review', { after: ['T1'] }); await give(agent, 'Lena', 'research'); return; }
+        for (const [, id] of agent.text.matchAll(/^(T\d+) ".*: reported/gm)) await agent.tool('review_result', { task_id: id, decision: 'accept' });
+        if (task(o, 'T3').status === 'accepted') await agent.tool('review_result', { task_id: 'T1', decision: 'return', reason: 'again' });
+      },
+      Sara: async (agent) => { if (agent.text.includes('was returned')) await done(agent); else await agent.tool('submit_report', { status: 'blocked', summary: 'no' }); },
+      Omid: async (agent) => { await done(agent); },
+      Lena: async (agent) => { await new Promise((r) => setTimeout(r, 150)); await done(agent); },
+    });
+    o.engine.sendToPm(o.chat, 'go');
+    await until(() => o.engine.state().tasks.length === 3 && o.engine.state().tasks.every((one) => one.status === 'accepted'));
+  });
+
+  it('lets an employee who hands on work give up on a blocked part', async () => {
+    const o = await office({
+      PM: async (agent) => { if (agent.history.length === 1) await give(agent, 'Sara'); },
+      Sara: async (agent) => {
+        if (agent.history.length === 1) { await give(agent, 'Omid', 'review'); await give(agent, 'Omid', 'review', { after: ['T2'] }); }
+        else await done(agent, { summary: 'without them' });
+      },
+      Omid: async (agent) => { await agent.tool('submit_report', { status: 'blocked', summary: 'no' }); },
+    });
+    o.engine.setRoutes([{ from: 'pm', to: o.ids['Sara']! }, { from: o.ids['Sara']!, to: o.ids['Omid']! }]);
+    o.engine.sendToPm(o.chat, 'go');
+    await until(() => task(o)?.status === 'reported');
+    expect(task(o, 'T3').status).toBe('blocked');
+  });
+
   it('blocks what waited for a failed task', async () => {
     const o = await office({
       PM: async (agent) => { if (agent.history.length === 1) { const first = await give(agent, 'Sara'); await give(agent, 'Omid', 'review', { after: [first.data['task_id']] }); } },
@@ -196,6 +261,25 @@ describe('reports', () => {
     expect(heard[1]).toContain('still wrong');
     expect(last).toMatch(/now with the CEO/);
     expect(o.log.some((event) => event.type === 'needs-ceo')).toBe(true);
+  });
+
+  it('keeps the files of every round of a returned task', async () => {
+    const o = await office({
+      PM: async (agent) => { if (/T1 .*: reported/.test(agent.text)) await agent.tool('review_result', { task_id: 'T1', decision: agent.history.length === 2 ? 'return' : 'accept', reason: 'say more' }); else if (agent.history.length === 1) await give(agent, 'Sara', 'writing'); },
+      Sara: async (agent) => { if (agent.history.length === 1) writeFileSync(join(o.folder, 'README.md'), 'text'); await done(agent, { changes: ['README.md'] }); },
+    });
+    o.engine.sendToPm(o.chat, 'go');
+    await until(() => task(o)?.status === 'accepted');
+    expect(task(o).evidence).toMatchObject({ files: [{ path: 'README.md', change: 'added' }], unproven: [] });
+  });
+
+  it('tells the PM what each person may do', async () => {
+    let people: Record<string, unknown>[] = [];
+    const o = await office({ PM: async (agent) => { people = (await agent.tool('team_list')).data['people'] as Record<string, unknown>[]; }, Sara: () => {}, Omid: () => {} }, { Omid: 'read', Sara: 'trusted' });
+    o.engine.sendToPm(o.chat, 'go');
+    await until(() => people.length === 2);
+    expect(people.find((one) => one['name'] === 'Omid')).toMatchObject({ may_run_commands: expect.stringContaining('approval'), may_work_outside_the_project: 'no' });
+    expect(people.find((one) => one['name'] === 'Sara')).toMatchObject({ may_run_commands: 'yes', may_work_outside_the_project: 'only after approval' });
   });
 
   it('marks claims that nothing proves and keeps what was really seen', async () => {
@@ -320,6 +404,70 @@ describe('permission', () => {
     expect(got).toEqual([false, false, false, false, false, true, true]);
   });
 
+  it('takes a run without the sandbox to the CEO, never to a colleague, and refuses it outside', async () => {
+    const got: boolean[] = [];
+    const o = await office({
+      PM: async (agent) => { if (agent.history.length === 1) await give(agent, 'Sara'); },
+      Sara: async (agent) => {
+        got.push(await agent.command('npm test', { unsandboxed: true }), await agent.command('type ..\\x.txt', { unsandboxed: true }));
+        await done(agent);
+      }, Boss: () => {}, Approver: () => { throw new Error('must not be asked'); },
+    }, { Boss: 'full' });
+    const { activity: _a, taskId: _t, removed: _r, ...input } = o.engine.state().employees.find((one) => one.name === 'Sara')!;
+    o.engine.saveEmployee({ ...input, approver: o.ids['Boss']! });
+    o.engine.sendToPm(o.chat, 'go');
+    await until(() => pending(o).length === 1);
+    expect(pending(o)[0]).toMatchObject({ approver: 'ceo', unsandboxed: true, outside: false });
+    expect(() => o.engine.answerApproval(pending(o)[0]!.id, 'project')).toThrow(/sandbox/);
+    o.engine.answerApproval(pending(o)[0]!.id, 'once');
+    await until(() => task(o)?.status === 'reported');
+    expect(got).toEqual([true, false]);
+    expect(task(o).evidence?.commands[0]).toMatchObject({ unsandboxed: true });
+  });
+
+  it.each<Level>(['read', 'trusted', 'full'])('asks the CEO about leaving the sandbox at level %s, except full access', async (level) => {
+    const o = await asking(async (agent) => { await agent.command('npm test', { unsandboxed: true }); }, level, 'review');
+    o.engine.sendToPm(o.chat, 'go');
+    await until(() => pending(o).length === 1 || task(o)?.status === 'reported');
+    expect(pending(o)).toHaveLength(level === 'full' ? 0 : 1);
+  });
+
+  it('marks a reading task that changed files', async () => {
+    const o = await asking(async (agent) => { await agent.command('npm test', { unsandboxed: true }); writeFileSync(join(o.folder, 'left.txt'), 'x'); }, 'full', 'review');
+    o.engine.sendToPm(o.chat, 'go');
+    await until(() => task(o)?.status === 'reported');
+    expect(task(o).evidence?.warnings?.[0]).toContain('left.txt');
+  });
+
+  it('does not take a report about a test the sandbox stopped before the CEO was asked', async () => {
+    const said: string[] = [];
+    const o = await asking(async (agent) => {
+      await agent.command('npm test', { exitCode: 1, sandboxed: true });
+      said.push((await agent.tool('submit_report', { status: 'blocked', summary: 'EPERM' })).text);
+      await agent.command('npm test', { unsandboxed: true });
+    }, 'read', 'review');
+    o.engine.subscribe((event) => { if (event.type === 'approval') queueMicrotask(() => o.engine.answerApproval(String(event.data['id']), 'once')); });
+    o.engine.sendToPm(o.chat, 'go');
+    await until(() => task(o)?.status === 'reported');
+    expect(said[0]).toContain('"npm test" failed only because of your sandbox');
+  });
+
+  it('allows every command in the project for one task, but no way out of it', async () => {
+    const o = await asking(async (agent) => {
+      for (const what of ['node a.mjs', 'node b.mjs']) await agent.command(what);
+      await agent.command('npm test', { unsandboxed: true });
+      await agent.command('type ..\\x.txt');
+    });
+    o.engine.sendToPm(o.chat, 'go');
+    await until(() => pending(o).length === 1);
+    o.engine.answerApproval(pending(o)[0]!.id, 'project');
+    await until(() => pending(o).length === 1);
+    expect(pending(o)[0]).toMatchObject({ what: 'npm test', unsandboxed: true });
+    o.engine.answerApproval(pending(o)[0]!.id, 'refuse');
+    await until(() => task(o).status === 'reported');
+    expect(task(o).evidence?.commands.map((seen) => seen.approved)).toEqual(['allowed', 'allowed', 'refused', 'refused']);
+  });
+
   it('never lets the PM act itself', async () => {
     const got: boolean[] = [];
     const o = await office({ PM: async (agent) => { got.push(await agent.command('node a.mjs'), await agent.edit(join(o.folder, 'a'), () => {})); } });
@@ -334,7 +482,7 @@ describe('permission', () => {
     const o = await office({
       PM: async (agent) => { if (agent.history.length === 1) await give(agent, 'Sara'); },
       Sara: async (agent) => { ran = await agent.command('node a.mjs'); await done(agent); }, Boss: () => {},
-      Approver: async (agent) => { expect(await agent.tools()).toEqual(['answer_approval']); await agent.tool('answer_approval', { approval_id: /id: (\w+)/.exec(agent.text)![1], allow: true, reason: 'needed' }); },
+      Approver: async (agent) => { expect(await agent.tools()).toEqual(['answer_approval']); expect(agent.text).toContain('Their level is "ask"'); await agent.tool('answer_approval', { approval_id: /id: (\w+)/.exec(agent.text)![1], allow: true, reason: 'needed' }); },
     }, { Boss: 'trusted' });
     const sara = o.engine.state().employees.find((one) => one.name === 'Sara')!;
     const { activity: _a, taskId: _t, removed: _r, ...input } = sara;

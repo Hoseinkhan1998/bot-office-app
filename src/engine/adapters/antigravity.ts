@@ -216,11 +216,11 @@ const plain = (path: string): string => {
 function askOf(call: Record<string, unknown>, folder: string): Ask {
   const input = record(call['rawInput'] ?? call['args']);
   const kind = text(call['kind']);
-  if (kind === 'execute') return { kind: 'command', what: text(input['CommandLine']) || text(call['title']), paths: [], folder: plain(text(input['Cwd'])) || folder, escalated: false };
+  if (kind === 'execute') return { kind: 'command', what: text(input['CommandLine']) || text(call['title']), paths: [], folder: plain(text(input['Cwd'])) || folder, unsandboxed: false };
   const paths = [...new Set([...list(call['locations']).map((place) => plain(text(place['path']))), plain(text(input['Path']))].filter(Boolean))];
   const editing = kind === 'edit' || kind === 'delete' || kind === 'move';
-  if (kind === 'fetch' || kind === 'search') return { kind: 'web', what: text(call['title']), paths: [], folder, escalated: false };
-  return { kind: editing ? 'edit' : kind === 'read' ? 'read' : 'other', what: paths.join('\n') || text(call['title']), paths, folder, escalated: false };
+  if (kind === 'fetch' || kind === 'search') return { kind: 'web', what: text(call['title']), paths: [], folder, unsandboxed: false };
+  return { kind: editing ? 'edit' : kind === 'read' ? 'read' : 'other', what: paths.join('\n') || text(call['title']), paths, folder, unsandboxed: false };
 }
 
 function quotaOf(out: string): Quota[] {

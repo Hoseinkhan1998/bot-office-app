@@ -19,6 +19,8 @@ export type AgentEvent =
       exitCode: number | null;
       /** False when the tool was refused or failed before running. */
       ran: boolean;
+      /** It ran, but the tool's own sandbox kept it from working. */
+      sandboxed?: boolean;
     }
   /** Sent when a tool only says after the first message what the agent can reach. */
   | { type: 'tools'; tools: string[] }

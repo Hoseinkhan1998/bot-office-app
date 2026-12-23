@@ -119,14 +119,16 @@ export class CodexAdapter implements Adapter {
         const looks = !again && actions.length > 0 && actions.every((action) => action['type'] !== 'unknown');
         const allowed = (options.hands || looks) && (await options.onAsk({
           kind: looks ? 'read' : 'command', what: text(params['command']), paths: [], folder: text(params['cwd']) || options.folder,
-          escalated: again || options.asks === 'leaving' || Boolean(params['reason']) || Boolean(params['networkApprovalContext']),
+          unsandboxed: again || options.asks === 'leaving' || Boolean(params['reason']) || Boolean(params['networkApprovalContext']),
         }));
         return { decision: allowed ? 'accept' : 'decline' };
       }
       if (method === 'item/fileChange/requestApproval') {
         const paths = changed.get(item) ?? [];
         const allowed = options.hands && paths.length > 0 && (await options.onAsk({
-          kind: 'edit', what: paths.join('\n'), paths, folder: options.folder, escalated: Boolean(params['grantRoot']),
+          kind: 'edit', what: paths.join('\n'), folder: options.folder, unsandboxed: false,
+          // a wider root counts as one more path, so it is refused when it leaves the project
+          paths: params['grantRoot'] ? [...paths, text(params['grantRoot'])] : paths,
         }));
         return { decision: allowed ? 'accept' : 'decline' };
       }
@@ -256,7 +258,7 @@ function toolEvent(item: Record<string, unknown>, done: boolean): AgentEvent | n
     case 'commandExecution': {
       const reads = list(item['commandActions']);
       const exitCode = typeof item['exitCode'] === 'number' ? item['exitCode'] : null;
-      return { ...base, kind: reads.length > 0 && reads.every((action) => action['type'] !== 'unknown') ? 'read' : 'command', title: text(item['command']), exitCode, ran: exitCode !== null };
+      return { ...base, kind: reads.length > 0 && reads.every((action) => action['type'] !== 'unknown') ? 'read' : 'command', title: text(item['command']), exitCode, ran: exitCode !== null, ...(exitCode && /spawn(Sync)? \S* ?EPERM/.test(text(item['aggregatedOutput'])) && { sandboxed: true }) };
     }
     case 'fileChange': {
       const paths = list(item['changes']).map((change) => text(change['path']));

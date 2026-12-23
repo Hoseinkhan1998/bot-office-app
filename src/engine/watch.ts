@@ -35,6 +35,17 @@ export function difference(before: Snapshot, after: Snapshot): Evidence['files']
   return files.sort((a, b) => a.path.localeCompare(b.path));
 }
 
+/** What all rounds of one task did together. */
+export function joinRounds(earlier: Evidence['files'], round: Evidence['files']): Evidence['files'] {
+  const files = new Map(earlier.map((file) => [file.path, file]));
+  for (const file of round) {
+    const old = files.get(file.path)?.change;
+    if (old === 'added' && file.change === 'deleted') files.delete(file.path);
+    else files.set(file.path, { path: file.path, change: old === 'added' ? 'added' : old === 'deleted' && file.change === 'added' ? 'changed' : file.change });
+  }
+  return [...files.values()].sort((a, b) => a.path.localeCompare(b.path));
+}
+
 const bare = (command: string): string => unwrapShell(command).toLowerCase().replace(/\\?["'`]/g, '').replace(/\s+/g, ' ').trim();
 
 /** `part` stands in `whole` as whole words, so `node a` is not proven by `node a.mjs`. */

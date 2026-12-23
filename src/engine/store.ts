@@ -27,6 +27,8 @@ export interface StoredTask extends Task {
   delivered: boolean;
   /** The assigner's own task, when an employee and not the PM handed this out. */
   parent: string | null;
+  /** The assigner gave up on it, so nothing waits for it any more. */
+  abandoned?: boolean;
 }
 export interface StoredQuestion extends Question { conversationId: string }
 

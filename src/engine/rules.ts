@@ -9,8 +9,8 @@ export interface Ask {
   what: string;
   paths: string[];
   folder: string;
-  /** The tool itself says this leaves its sandbox. */
-  escalated: boolean;
+  /** The tool wants to run this without its own sandbox. That says nothing about where it works. */
+  unsandboxed: boolean;
 }
 export type Decision = 'allow' | 'refuse' | 'ask';
 
@@ -18,15 +18,19 @@ const READING: TaskKind[] = ['research', 'review'];
 export const isReading = (kind: TaskKind, level: Level): boolean => level === 'read' || READING.includes(kind);
 
 /** The table in docs/ENGINE.md. A reading task never edits, whoever does it. */
-export function decide(level: Level, reading: boolean, ask: Ask, project: string): { decision: Decision; outside: boolean } {
+export function decide(level: Level, reading: boolean, ask: Ask, project: string): { decision: Decision; outside: boolean; unsandboxed: boolean } {
   // looking something up on the web changes nothing here; the log still shows it
-  if (ask.kind === 'web') return { decision: 'allow', outside: false };
-  const outside = ask.escalated || leavesProject(ask, project);
-  if (ask.kind === 'edit' && reading) return { decision: 'refuse', outside };
-  if (level === 'full') return { decision: 'allow', outside };
-  if (outside) return { decision: level === 'trusted' ? 'ask' : 'refuse', outside };
-  if (ask.kind === 'edit' || ask.kind === 'read') return { decision: 'allow', outside };
-  return { decision: level === 'trusted' ? 'allow' : 'ask', outside };
+  if (ask.kind === 'web') return { decision: 'allow', outside: false, unsandboxed: false };
+  const outside = leavesProject(ask, project);
+  const { unsandboxed } = ask;
+  const say = (decision: Decision) => ({ decision, outside, unsandboxed });
+  if (ask.kind === 'edit' && reading) return say('refuse');
+  if (level === 'full') return say('allow');
+  if (outside) return say(level === 'trusted' ? 'ask' : 'refuse');
+  // the normal way to run tests on Codex; the engine takes this one to the CEO only
+  if (unsandboxed) return say('ask');
+  if (ask.kind === 'edit' || ask.kind === 'read') return say('allow');
+  return say(level === 'trusted' ? 'allow' : 'ask');
 }
 
 export function leavesProject(ask: Ask, project: string): boolean {

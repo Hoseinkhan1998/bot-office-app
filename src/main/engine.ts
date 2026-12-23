@@ -21,7 +21,7 @@ export const INPUTS: Record<Method, Schema[]> = {
   events: [{ type: 'object', properties: { conversationId: id, taskId: id, after: number, limit: number } }],
   newConversation: [id, short],
   sendToPm: [id, { type: 'string', minLength: 1, maxLength: 100_000 }],
-  answerApproval: [id, { type: 'string', enum: ['once', 'task', 'refuse'] }],
+  answerApproval: [id, { type: 'string', enum: ['once', 'task', 'project', 'refuse'] }],
   answerQuestion: [id, { ...long, minLength: 1 }],
   stopEmployee: [id],
   stopAll: [],

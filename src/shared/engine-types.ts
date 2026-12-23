@@ -44,7 +44,7 @@ export interface Report {
   next: string;
 }
 
-export interface SeenCommand { command: string; exitCode: number | null; approved: 'sandbox' | 'allowed' | 'refused' }
+export interface SeenCommand { command: string; exitCode: number | null; approved: 'sandbox' | 'allowed' | 'refused'; unsandboxed?: boolean }
 /** What the engine itself saw while the task ran. */
 export interface Evidence {
   files: { path: string; change: 'added' | 'changed' | 'deleted' }[];
@@ -55,6 +55,8 @@ export interface Evidence {
   tokens: number;
   /** Claims in the report the engine saw no proof of. */
   unproven: string[];
+  /** Things the engine saw that the reader should know, such as a reading task that changed files. */
+  warnings?: string[];
 }
 
 export interface Task {
@@ -88,14 +90,17 @@ export interface Approval {
   /** The exact command, or the exact paths. */
   what: string;
   folder: string;
+  /** Something in it lies outside the project. */
   outside: boolean;
+  /** Runs without the tool's own sandbox. Only the CEO may allow it. */
+  unsandboxed?: boolean;
   status: ApprovalStatus;
-  /** `task`: the same request may repeat during this task without asking again. */
-  scope: 'once' | 'task';
+  /** `task`: the same request may repeat during this task. `project`: every command inside the project, sandbox on, during this task. */
+  scope: 'once' | 'task' | 'project';
   reason: string;
   createdAt: number;
 }
-export type ApprovalAnswer = 'once' | 'task' | 'refuse';
+export type ApprovalAnswer = 'once' | 'task' | 'project' | 'refuse';
 
 export interface Question { id: string; text: string; options: string[]; answer: string | null }
 
