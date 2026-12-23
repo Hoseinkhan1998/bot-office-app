@@ -51,9 +51,9 @@ export function woodTexture(): CanvasTexture {
       let y = -rnd() * 500;
       while (y < 1024) {
         const length = 320 + rnd() * 520;
-        const hue = 21 + rnd() * 6;
-        const light = 31 + rnd() * 12;
-        box(ctx, i * width, y, width, length, `hsl(${hue} 50% ${light}%)`);
+        const hue = 25 + rnd() * 4;
+        const light = 27 + rnd() * 7;
+        box(ctx, i * width, y, width, length, `hsl(${hue} 37% ${light + 2}%)`);
         for (let grain = 0; grain < 26; grain++) {
           const x = i * width + rnd() * width;
           ctx.strokeStyle = `hsla(${hue - 4} 60% ${light + (rnd() - 0.55) * 22}% / 0.45)`;
@@ -73,85 +73,116 @@ export function woodTexture(): CanvasTexture {
   return texture;
 }
 
+/**
+ * Broad flowing swirls. Every band is part of a set of nested curves, so they
+ * run side by side, taper away and never cross.
+ */
 export function rugTexture(): CanvasTexture {
   return canvas(1024, 1024, (ctx) => {
-    box(ctx, 0, 0, 1024, 1024, '#eee2ca');
-    const swirl = (color: string, width: number, points: number[]) => {
-      const [x0, y0, x1, y1, x2, y2, x3, y3] = points as [number, number, number, number, number, number, number, number];
-      ctx.strokeStyle = color;
-      ctx.lineWidth = width;
+    box(ctx, 0, 0, 1024, 1024, '#cdbfa6');
+    /** A band along a circular arc, fat in the middle and drawn out to thin ends. */
+    const band = (color: string, cx: number, cy: number, radius: number, from: number, to: number, width: number) => {
+      const outer: [number, number][] = [];
+      const inner: [number, number][] = [];
+      for (let i = 0; i <= 90; i++) {
+        const t = i / 90;
+        const angle = from + (to - from) * t;
+        const r = radius + Math.sin(t * Math.PI * 1.6) * 26;
+        const half = (width / 2) * Math.sin(Math.PI * (0.02 + t * 0.96)) ** 0.8;
+        outer.push([cx + Math.cos(angle) * (r + half), cy + Math.sin(angle) * (r + half)]);
+        inner.push([cx + Math.cos(angle) * (r - half), cy + Math.sin(angle) * (r - half)]);
+      }
+      ctx.fillStyle = color;
       ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.bezierCurveTo(x1, y1, x2, y2, x3, y3);
-      ctx.stroke();
+      [...outer, ...inner.reverse()].forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.fill();
     };
-    swirl('#6f8f86', 62, [-40, 640, 220, 520, 300, 800, 430, 1060]);
-    swirl('#d9a62e', 80, [190, 1060, 250, 760, 470, 700, 660, 560]);
-    swirl('#6f8f86', 54, [380, 1060, 470, 840, 760, 800, 1060, 500]);
-    swirl('#d9a62e', 48, [1060, 400, 860, 420, 800, 250, 640, -40]);
-    swirl('#8ba59b', 42, [-40, 330, 200, 360, 330, 230, 330, -40]);
+    const PI = Math.PI;
+    band('#6f8b84', -60, 1120, 560, -0.56 * PI, 0.0, 120);
+    band('#c99a37', -60, 1120, 410, -0.5 * PI, -0.02 * PI, 88);
+    band('#9aaea1', -60, 1120, 700, -0.42 * PI, -0.08 * PI, 54);
+    band('#6f8b84', 1110, -90, 540, 0.48 * PI, 1.04 * PI, 100);
+    band('#c99a37', 1110, -90, 680, 0.56 * PI, 0.96 * PI, 74);
+    band('#9aaea1', 1110, -90, 390, 0.52 * PI, 0.98 * PI, 50);
     const rnd = random(3);
-    for (let i = 0; i < 26000; i++) {
-      disc(ctx, rnd() * 1024, rnd() * 1024, 1 + rnd() * 2.2, rnd() > 0.5 ? 'rgba(255,250,238,0.35)' : 'rgba(120,95,60,0.16)');
+    for (let i = 0; i < 30000; i++) {
+      disc(ctx, rnd() * 1024, rnd() * 1024, 0.8 + rnd() * 1.8, rnd() > 0.5 ? 'rgba(255,250,238,0.28)' : 'rgba(110,85,55,0.14)');
     }
   });
 }
 
-/** Rooftops and tree crowns seen through the windows. Only rows 250-800 are on screen. */
+/**
+ * Rooftops and tree crowns seen through the windows. The first two thirds are
+ * the side windows, the last third the high windows behind the counter.
+ */
 export function cityTexture(): CanvasTexture {
-  return canvas(2048, 1024, (ctx) => {
-    const sky = ctx.createLinearGradient(0, 0, 0, 640);
-    sky.addColorStop(0, '#9cc6ee');
-    sky.addColorStop(1, '#f7eee0');
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, 2048, 1024);
+  return canvas(3072, 1024, (ctx) => {
+    const sharp = document.createElement('canvas');
+    sharp.width = 3072;
+    sharp.height = 1024;
+    const paint = sharp.getContext('2d');
+    if (!paint) throw new Error('2D canvas is unavailable');
+    const sky = paint.createLinearGradient(0, 0, 0, 640);
+    sky.addColorStop(0, '#7fb2ea');
+    sky.addColorStop(1, '#fbf1e2');
+    paint.fillStyle = sky;
+    paint.fillRect(0, 0, 3072, 1024);
     const rnd = random(19);
-    for (let i = 0; i < 150; i++) {
-      disc(ctx, (Math.floor(rnd() * 9) * 240 + rnd() * 150) % 2048, 150 + rnd() * 110, 16 + rnd() * 36, 'rgba(255,255,255,0.4)');
+    for (let i = 0; i < 170; i++) {
+      disc(paint, rnd() * 3072, 110 + rnd() * 230 * rnd() + 40, 14 + rnd() * 44, 'rgba(255,255,255,0.3)');
     }
-    const rows: { top: number; spread: number; colors: string[]; haze: number }[] = [
-      { top: 450, spread: 180, colors: ['#8ea6c2', '#a3b7cc', '#98a9c6'], haze: 0.28 },
-      { top: 560, spread: 140, colors: ['#c59683', '#d9bea4', '#b58678', '#cfc0ae'], haze: 0.14 },
-      { top: 670, spread: 130, colors: ['#ad6a55', '#d3a983', '#96665a', '#e3cdae'], haze: 0 },
+    const rows: { top: number; spread: number; colors: string[]; haze: number; trees: number }[] = [
+      { top: 430, spread: 170, colors: ['#8ea6c2', '#a9bbd0', '#98a9c6', '#b7b9c9'], haze: 0.3, trees: 0 },
+      { top: 545, spread: 150, colors: ['#c59683', '#d9bea4', '#b58678', '#cfc0ae', '#a99aa0'], haze: 0.18, trees: 30 },
+      { top: 660, spread: 150, colors: ['#ad6a55', '#d3a983', '#96665a', '#e3cdae', '#bd8468'], haze: 0.06, trees: 46 },
     ];
-    for (const { top, spread, colors, haze } of rows) {
-      for (let x = -40; x < 2048; ) {
-        const w = 55 + rnd() * 95;
-        const y = top + (rnd() - 0.5) * spread;
-        const roof = 16 + rnd() * 30;
-        box(ctx, x, y, w, 1024 - y, colors[Math.floor(rnd() * colors.length)]!);
-        ctx.fillStyle = '#66606c';
-        ctx.beginPath();
-        ctx.moveTo(x - 4, y);
-        ctx.lineTo(x + 14, y - roof);
-        ctx.lineTo(x + w - 14, y - roof);
-        ctx.lineTo(x + w + 4, y);
-        ctx.fill();
-        for (let c = 0; c < 2; c++) box(ctx, x + 14 + rnd() * (w - 34), y - roof - 14, 9, 16, '#8a5b4c');
-        if (rnd() > 0.85) box(ctx, x + w * 0.35, y - roof - 90, w * 0.24, 92, '#8494ad', 4);
-        for (let wy = y + 14; wy < y + 190; wy += 27) {
-          for (let wx = x + 9; wx < x + w - 12; wx += 19) {
-            box(ctx, wx - 2, wy - 2, 12, 19, '#efe3d0');
-            box(ctx, wx, wy, 8, 15, rnd() > 0.82 ? '#ffe2a0' : '#5d6e87');
-          }
-        }
-        x += w + rnd() * 10;
-      }
-      box(ctx, 0, 0, 2048, 1024, `rgba(236,232,226,${haze})`);
-    }
-    const crowns: [number, number, number][] = [];
-    for (let i = 0; i < 26; i++) crowns.push([i * 84 + rnd() * 50, 750 + rnd() * 130 - (i % 3 === 0 ? 90 : 0), 55 + rnd() * 70]);
-    for (const [cx, cy, r] of crowns) {
-      disc(ctx, cx, cy + r * 0.35, r * 0.85, '#5d7d34');
-      for (let i = 0; i < 230; i++) {
+    const crown = (cx: number, cy: number, r: number, hue: number) => {
+      disc(paint, cx, cy + r * 0.3, r * 0.78, `hsl(${hue} 34% 34%)`);
+      for (let i = 0; i < r * 3.2; i++) {
         const angle = rnd() * Math.PI * 2;
         const reach = Math.sqrt(rnd()) * r;
         const up = -Math.sin(angle) * reach;
-        const light = 36 + (up / r) * 18 + rnd() * 16;
-        disc(ctx, cx + Math.cos(angle) * reach, cy - up, 4 + rnd() * 7, `hsl(${66 + rnd() * 40} ${44 + rnd() * 22}% ${light}%)`);
+        const light = 40 + (up / r) * 20 + rnd() * 15;
+        disc(paint, cx + Math.cos(angle) * reach, cy - up, 3 + rnd() * 8, `hsl(${hue + rnd() * 22} ${38 + rnd() * 24}% ${light}%)`);
       }
+    };
+    for (const { top, spread, colors, haze, trees } of rows) {
+      for (let x = -40; x < 3072; ) {
+        const w = 40 + rnd() * rnd() * 190;
+        const y = top + (rnd() - 0.5) * spread;
+        const roof = 10 + rnd() * 40;
+        const inset = rnd() * 26;
+        box(paint, x, y, w, 1024 - y, colors[Math.floor(rnd() * colors.length)]!);
+        paint.fillStyle = rnd() > 0.7 ? '#8a5f55' : '#6c6672';
+        paint.beginPath();
+        paint.moveTo(x - 3, y);
+        paint.lineTo(x + inset, y - roof);
+        paint.lineTo(x + w - inset, y - roof);
+        paint.lineTo(x + w + 3, y);
+        paint.fill();
+        if (rnd() > 0.5) box(paint, x + rnd() * w * 0.8, y - roof - 14, 8, 16, '#8a5b4c');
+        if (rnd() > 0.9) box(paint, x + w * 0.35, y - roof - 50 - rnd() * 90, 16 + rnd() * 20, 150, '#8494ad', 4);
+        const gapX = 15 + rnd() * 10;
+        const gapY = 22 + rnd() * 12;
+        for (let wy = y + 12; wy < y + 210; wy += gapY) {
+          for (let wx = x + 7; wx < x + w - 11; wx += gapX) {
+            box(paint, wx, wy, gapX * 0.45, gapY * 0.55, rnd() > 0.85 ? '#ffe6ac' : '#64748c');
+          }
+        }
+        x += w + rnd() * 14;
+      }
+      for (let i = 0; i < trees; i++) crown(rnd() * 3072, top + spread * 0.4 + rnd() * 110, 24 + rnd() * 40, 68 + rnd() * 30);
+      paint.fillStyle = `rgba(245,238,226,${haze})`;
+      paint.fillRect(0, 0, 3072, 1024);
     }
-    box(ctx, 0, 0, 2048, 1024, 'rgba(255,244,222,0.1)');
+    for (let x = 20; x < 3072; x += 60 + rnd() * 90) {
+      crown(x, 770 + rnd() * 150 - (rnd() > 0.7 ? 120 : 0), 45 + rnd() * 75, 62 + rnd() * 36);
+    }
+    // a little out of focus, as a view through glass is
+    ctx.filter = 'blur(3.5px)';
+    ctx.drawImage(sharp, 0, 0);
+    ctx.filter = 'none';
+    box(ctx, 0, 0, 3072, 1024, 'rgba(255,243,218,0.12)');
   });
 }
 
@@ -234,28 +265,126 @@ export function screenTexture(kind: ScreenKind): CanvasTexture {
       face('#d46ad8', [390, 125, 270, 190, 270, 310, 390, 245]);
       for (let i = 0; i < 9; i++) box(ctx, 20, 40 + i * 30, 50 + rnd() * 50, 10, pick(), 4);
     } else {
-      box(ctx, 0, 0, 512, 348, '#121a3a');
+      box(ctx, 0, 0, 512, 348, '#141a3c');
+      const outline = new Path2D(
+        'M96 172 C70 150 74 104 108 92 C104 62 140 40 170 52 C186 26 236 24 252 46 C280 24 328 34 336 62 ' +
+          'C368 62 390 90 378 118 C404 138 396 182 366 188 C364 214 330 232 304 218 C292 236 262 238 246 222 ' +
+          'L250 262 L222 262 L212 222 C184 236 148 226 142 204 C118 208 96 196 96 172 Z',
+      );
+      ctx.save();
+      ctx.shadowColor = '#4aa8ff';
+      ctx.shadowBlur = 18;
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = '#8fd4ff';
+      ctx.stroke(outline);
+      ctx.fillStyle = 'rgba(70,130,230,0.28)';
+      ctx.fill(outline);
+      ctx.restore();
+      ctx.save();
+      ctx.clip(outline);
       const nodes: [number, number][] = [];
-      while (nodes.length < 46) {
-        const x = 70 + rnd() * 270;
-        const y = 40 + rnd() * 200;
-        if (((x - 205) / 140) ** 2 + ((y - 135) / 100) ** 2 < 1) nodes.push([x, y]);
-      }
-      ctx.strokeStyle = 'rgba(120,190,255,0.75)';
-      ctx.lineWidth = 2;
+      while (nodes.length < 60) nodes.push([90 + rnd() * 310, 30 + rnd() * 215]);
+      ctx.strokeStyle = 'rgba(150,210,255,0.55)';
+      ctx.lineWidth = 1.5;
       for (const [x, y] of nodes) {
         for (const [ox, oy] of nodes) {
-          if (Math.hypot(x - ox, y - oy) < 62) {
+          if (Math.hypot(x - ox, y - oy) < 52) {
             ctx.beginPath();
             ctx.moveTo(x, y);
             ctx.lineTo(ox, oy);
             ctx.stroke();
           }
         }
-        disc(ctx, x, y, 5, '#bfeaff');
+        disc(ctx, x, y, 3.6, '#d5f2ff');
       }
-      for (let i = 0; i < 9; i++) box(ctx, 60 + i * 24, 320 - rnd() * 60, 14, 60, '#5ad1e6', 3);
-      for (let i = 0; i < 10; i++) box(ctx, 370, 40 + i * 28, 60 + rnd() * 70, 12, i % 3 ? '#8a6ae0' : '#ff6fb1', 4);
+      ctx.restore();
+      // the folds
+      ctx.strokeStyle = '#bfe8ff';
+      ctx.lineWidth = 4.5;
+      ctx.lineCap = 'round';
+      for (const fold of [
+        'M110 130 C140 112 156 142 186 122 C204 108 196 82 222 74',
+        'M140 178 C168 156 204 182 230 160 C252 142 236 118 262 104',
+        'M236 58 C250 84 286 70 292 100 C298 126 334 110 352 136',
+        'M262 204 C270 178 310 190 320 162 C326 148 350 156 368 148',
+        'M108 92 C130 100 138 82 160 88',
+      ]) {
+        ctx.stroke(new Path2D(fold));
+      }
+      for (let i = 0; i < 9; i++) box(ctx, 60 + i * 24, 322 - rnd() * 46, 14, 50, '#5ad1e6', 3);
+      for (let i = 0; i < 9; i++) box(ctx, 418, 40 + i * 30, 36 + rnd() * 48, 11, i % 3 ? '#8a6ae0' : '#ff6fb1', 4);
+    }
+  });
+}
+
+export type LogoKind = 'robot' | 'leaf' | 'smile';
+
+/** Printed decoration on the mugs; transparent around the drawing. */
+export function logoTexture(kind: LogoKind): CanvasTexture {
+  return canvas(256, 192, (ctx) => {
+    if (kind === 'robot') {
+      box(ctx, 62, 46, 132, 108, '#f7f2e8', 36);
+      box(ctx, 80, 70, 96, 62, '#20242c', 22);
+      disc(ctx, 106, 100, 11, '#59e6ff');
+      disc(ctx, 150, 100, 11, '#59e6ff');
+      box(ctx, 123, 20, 10, 28, '#f7f2e8');
+      disc(ctx, 128, 22, 12, '#f7f2e8');
+    } else if (kind === 'leaf') {
+      ctx.fillStyle = '#f4f7df';
+      ctx.beginPath();
+      ctx.moveTo(72, 150);
+      ctx.bezierCurveTo(52, 70, 120, 28, 196, 40);
+      ctx.bezierCurveTo(200, 118, 148, 170, 72, 150);
+      ctx.fill();
+      ctx.strokeStyle = '#6f9a35';
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.moveTo(66, 162);
+      ctx.quadraticCurveTo(110, 110, 162, 72);
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = ctx.fillStyle = '#3a2a12';
+      disc(ctx, 98, 76, 14, '#3a2a12');
+      disc(ctx, 158, 76, 14, '#3a2a12');
+      ctx.lineWidth = 13;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(128, 98, 48, Math.PI * 0.15, Math.PI * 0.85);
+      ctx.stroke();
+    }
+  });
+}
+
+/** Midrib and side veins, drawn across one leaf blade. */
+export function leafTexture(): CanvasTexture {
+  return canvas(256, 512, (ctx) => {
+    box(ctx, 0, 0, 256, 512, '#d9dccb');
+    const rnd = random(41);
+    for (let i = 0; i < 900; i++) {
+      disc(ctx, rnd() * 256, rnd() * 512, 4 + rnd() * 16, rnd() > 0.5 ? 'rgba(255,255,235,0.12)' : 'rgba(60,90,30,0.08)');
+    }
+    const edge = ctx.createLinearGradient(0, 0, 256, 0);
+    edge.addColorStop(0, 'rgba(40,70,10,0.3)');
+    edge.addColorStop(0.3, 'rgba(40,70,10,0)');
+    edge.addColorStop(0.7, 'rgba(40,70,10,0)');
+    edge.addColorStop(1, 'rgba(40,70,10,0.3)');
+    ctx.fillStyle = edge;
+    ctx.fillRect(0, 0, 256, 512);
+    ctx.strokeStyle = 'rgba(255,255,225,0.9)';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    ctx.moveTo(128, 0);
+    ctx.lineTo(128, 500);
+    ctx.stroke();
+    ctx.lineWidth = 4;
+    for (let y = 30; y < 430; y += 58) {
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(128, y);
+        ctx.quadraticCurveTo(128 + side * 56, y + 34, 128 + side * 122, y + 92);
+        ctx.stroke();
+      }
     }
   });
 }

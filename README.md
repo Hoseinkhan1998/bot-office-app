@@ -22,6 +22,6 @@ npm install
 npm run dev
 ```
 
-`npm run build` و بعد `npm start` نسخهٔ ساخته‌شده را باز می‌کند. `npm run assets` مدل‌ها را از اسکریپت‌های Blender دوباره می‌سازد. `npm run typecheck` و `npm test` بررسی‌ها هستند.
+`npm run build` و بعد `npm start` نسخهٔ ساخته‌شده را باز می‌کند. `npm run assets` مدل‌ها و نور پخته را از اسکریپت‌های Blender دوباره می‌سازد (حدود هفت دقیقه روی RTX 4060). `npm run assets -- --fast` نسخهٔ سریع و کم‌کیفیت برای آزمایش است. `npm run typecheck` و `npm test` بررسی‌ها هستند.
 
 کنترل دوربین: کشیدن با دکمهٔ چپ برای چرخش، با دکمهٔ راست برای جابه‌جایی، چرخ ماوس برای زوم، دابل‌کلیک یا کلید Home برای برگشت به نمای اصلی.

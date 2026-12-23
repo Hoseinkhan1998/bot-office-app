@@ -1,4 +1,5 @@
-// Rebuilds the GLB files from the Blender scripts. Override the Blender path with BLENDER.
+// Rebuilds the GLB files and lightmaps from the Blender scripts. Override the Blender path with BLENDER.
+// `npm run assets -- --fast` bakes rough, small lightmaps for quick iteration.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -14,7 +15,7 @@ rmSync(out, { recursive: true, force: true });
 
 const result = spawnSync(
   blender,
-  ['--background', '--factory-startup', '--python-exit-code', '1', '--python', join('assets', 'blender', 'build.py')],
+  ['--background', '--factory-startup', '--python-exit-code', '1', '--python', join('assets', 'blender', 'build.py'), '--', ...process.argv.slice(2)],
   { stdio: 'inherit' },
 );
 if (result.status !== 0) process.exit(result.status ?? 1);

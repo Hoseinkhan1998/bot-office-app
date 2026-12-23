@@ -9,6 +9,7 @@ import math
 import os
 import random
 
+import bmesh
 import bpy
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -66,23 +67,60 @@ def mat(name, color="#ffffff", rough=0.6, metal=0.0, emit=None, strength=1.0, al
 
 # ------------------------------------------------------------------ builder
 
+TILED = {"sofaTeal", "chairTeal", "mustard", "mustardKnit", "creamFabric", "greenFabric", "leafFabric",
+         "oak", "oakDark", "walnut", "teal", "tealCabinet", "plaster", "plasterWarm", "terracotta"}
+
+
+# organic or tiny things: their baked light is stored per vertex, not in a lightmap
+VERTEX_LIT = {"leafDark", "leafMid", "leafLight", "stem", "petal", "pollen", "soil", "keycap", "mustardKnit"}
+
+
+def signed_volume(verts, faces):
+    """Positive when a closed shape's faces point outward; zero for flat ones."""
+    n = len(verts) or 1
+    c = tuple(sum(v[i] for v in verts) / n for i in range(3))
+    total = 0.0
+    for f in faces:
+        a = sub3(verts[f[0]], c)
+        for i in range(1, len(f) - 1):
+            p, q = sub3(verts[f[i]], c), sub3(verts[f[i + 1]], c)
+            x = cross(p, q)
+            total += a[0] * x[0] + a[1] * x[1] + a[2] * x[2]
+    return total / 6
+
+
+def box_uv(verts, face):
+    """Planar UVs in metres along the face's dominant axis."""
+    a, b, c = (verts[face[i]] for i in (0, 1, 2))
+    n = cross(sub3(b, a), sub3(c, a))
+    axis = max(range(3), key=lambda i: abs(n[i]))
+    u, v = ((2, 1), (0, 2), (0, 1))[axis]
+    return [(verts[i][u], verts[i][v]) for i in face]
+
 class Builder:
     """Collects geometry per material, then writes one mesh per material."""
 
     def __init__(self):
         self.parts = {}
 
-    def add(self, material, verts, faces, uvs=None):
-        part = self.parts.setdefault(material, ([], [], []))
+    def add(self, material, verts, faces, uvs=None, tint=(1.0, 1.0, 1.0), orient=True):
+        # Solids must face outward, or their baked side is the inside and comes out black.
+        if orient and signed_volume(verts, faces) < -1e-10:
+            faces = [f[::-1] for f in faces]
+        part = self.parts.setdefault(material, ([], [], [], []))
         base = len(part[0])
         part[0].extend(verts)
+        part[3].extend([tint] * len(verts))
         part[1].extend([[base + i for i in f] for f in faces])
         for f in faces:
-            part[2].extend([uvs[i] if uvs else (0.0, 0.0) for i in f])
+            if material in TILED:
+                part[2].extend(box_uv(verts, f))
+            else:
+                part[2].extend([uvs[i] if uvs else (0.0, 0.0) for i in f])
 
     def build(self, prefix, parent=None, origin=(0, 0, 0), sharp=42):
         objects = []
-        for material, (verts, faces, loop_uvs) in self.parts.items():
+        for material, (verts, faces, loop_uvs, tints) in self.parts.items():
             name = f"{prefix}_{material}" if prefix else material
             mesh = bpy.data.meshes.new(name)
             ox, oy, oz = origin
@@ -90,16 +128,47 @@ class Builder:
             layer = mesh.uv_layers.new(name="UVMap")
             for i, uv in enumerate(loop_uvs):
                 layer.uv[i].vector = uv
+            face_solids_outward(mesh)  # flips carry the UVs with them
             mesh.polygons.foreach_set("use_smooth", [True] * len(mesh.polygons))
             mesh.set_sharp_from_angle(angle=math.radians(sharp))
             mesh.materials.append(_materials[material])
             mesh.update()
+            if material in VERTEX_LIT:
+                # baked lighting goes here; the tint varies colour from leaf to leaf
+                mesh["tint"] = [c for t in tints for c in t]
             obj = bpy.data.objects.new(name, mesh)
             bpy.context.scene.collection.objects.link(obj)
             if parent:
                 obj.parent = parent
             objects.append(obj)
         return objects
+
+
+def face_solids_outward(mesh):
+    """Make the winding of every closed shell consistent and outward, end caps
+    included. Open sheets keep the direction they were given."""
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    seen = set()
+    for first in bm.faces:
+        if first in seen:
+            continue
+        shell, todo, closed = [], [first], True
+        seen.add(first)
+        while todo:
+            face = todo.pop()
+            shell.append(face)
+            for edge in face.edges:
+                if len(edge.link_faces) != 2:
+                    closed = False
+                for other in edge.link_faces:
+                    if other not in seen:
+                        seen.add(other)
+                        todo.append(other)
+        if closed and len(shell) > 3:
+            bmesh.ops.recalc_face_normals(bm, faces=shell)
+    bm.to_mesh(mesh)
+    bm.free()
 
 
 # --------------------------------------------------------------- transforms
@@ -224,7 +293,7 @@ def cyl(b, material, center, radius, height, seg=20, bevel=0.008, **kw):
 
 
 def superellipsoid(b, material, center, radii, e1=1.0, e2=1.0, seg=32, rings=20,
-                   yaw=0.0, pitch=0.0, roll=0.0):
+                   yaw=0.0, pitch=0.0, roll=0.0, bend=0.0):
     def p(v, e):
         return math.copysign(abs(v) ** e, v)
 
@@ -236,6 +305,8 @@ def superellipsoid(b, material, center, radii, e1=1.0, e2=1.0, seg=32, rings=20,
             verts.append((radii[0] * p(math.cos(lat), e1) * p(math.cos(lon), e2),
                           radii[1] * p(math.sin(lat), e1),
                           -radii[2] * p(math.cos(lat), e1) * p(math.sin(lon), e2)))
+    if bend:
+        verts = [(x, y, z + bend * (x / radii[0]) ** 2) for x, y, z in verts]
     b.add(material, place(verts, center, yaw, pitch, roll), _grid_faces(rings + 1, seg, True))
 
 
@@ -316,27 +387,40 @@ def prism(b, material, outline, y0, y1, bevel=0.012):
 # ------------------------------------------------------------------- plants
 
 def leaf(b, material, base, direction, length, width, droop=0.3, notches=0, fold=0.18,
-         face=(0.0, 0.75, 0.66)):
+         face=(0.0, 0.75, 0.66), tint=None):
     """A curved leaf blade starting at `base` and heading along `direction`."""
     d = norm(direction)
     side = cross(d, face)
     side = norm(side) if sum(v * v for v in side) > 0.01 else (1, 0, 0)
-    up = norm(cross(side, d))
-    rows, cols = (13 if notches else 7), 5
-    verts = []
+    rows, cols = (41, 17) if notches else (8, 5)
+    verts, uvs = [], []
     for r in range(rows):
         t = r / (rows - 1)
-        spread = math.sin(math.pi * min(0.97, t * 0.86 + 0.1)) ** 0.8 * (1 - 0.25 * t)
-        cut = 1.0
-        if notches and 0.15 < t < 0.9 and (r % 3 == 0):
-            cut = 0.42
+        spread = math.sin(math.pi * min(0.97, t * 0.86 + 0.1)) ** (0.6 if notches else 0.8) * (1 - 0.3 * t * t)
         for c in range(cols):
             s = c / (cols - 1) * 2 - 1
-            w = s * width / 2 * spread * (cut if abs(s) > 0.8 else 1)
+            w = s * width / 2 * spread
             lift = abs(s) * fold * width * spread - droop * length * t * t
-            p = add3(base, add3(mul3(d, length * t), add3(mul3(side, w), mul3(up, 0.0))))
+            p = add3(base, add3(mul3(d, length * t), mul3(side, w)))
             verts.append((p[0], p[1] + lift, p[2]))
-    b.add(material, verts, _grid_faces(rows, cols))
+            uvs.append(((s + 1) / 2, t))
+    faces = []
+    for f in _grid_faces(rows, cols):
+        if notches:
+            column = f[0] % cols
+            s = (column + 0.5) / (cols - 1) * 2 - 1
+            t = (f[0] // cols + 0.5) / (rows - 1)
+            # deep splits running from the edge toward the midrib, slanted like the veins
+            phase = (t * 4.6 - abs(s) * 0.7) % 1.0
+            if 0.2 < t < 0.92 and abs(s) > 0.3 and phase < 0.1 + 0.24 * abs(s):
+                continue
+        a, c_, d_ = verts[f[0]], verts[f[1]], verts[f[3]]
+        n = cross(sub3(c_, a), sub3(d_, a))
+        faces.append(f if n[0] * face[0] + n[1] * face[1] + n[2] * face[2] >= 0 else f[::-1])
+    if tint is None:
+        k = random.Random(int((base[0] * 977 + base[1] * 7919 + base[2] * 131 + direction[0] * 37) * 1000)).random()
+        tint = (0.8 + 0.5 * k, 0.86 + 0.3 * k, 0.8 + 0.15 * k) if material in VERTEX_LIT and material != "petal" else (1, 1, 1)
+    b.add(material, verts, faces, uvs, tint=tint, orient=False)
 
 
 LEAVES = ("leafDark", "leafMid", "leafLight")
@@ -388,7 +472,7 @@ def vine(b, start, length, seed, size=0.11, sway=0.08):
         z += rnd.uniform(-sway, sway) * 0.4
         y -= length / n
         points.append((x, y, z))
-        for k in range(2):
+        for k in range(4):
             a = rnd.uniform(0, math.tau)
             leaf(b, LEAVES[rnd.randrange(3)], (x, y + rnd.uniform(-0.03, 0.03), z),
                  (math.cos(a), rnd.uniform(-0.5, 0.2), abs(math.sin(a)) * 0.8 + 0.1),
@@ -418,4 +502,8 @@ def export(filename):
         export_format="GLB",
         export_apply=True,
         export_yup=True,
+        export_extras=True,
+        export_vertex_color="ACTIVE",
+        export_all_vertex_colors=False,
+        export_active_vertex_color_when_no_material=True,
     )

@@ -2,13 +2,15 @@
 import math
 import random
 
+import bpy
+
 from kit import (CAM, LAYOUT, Builder, add3, bush, capsule, cyl, lathe, leaf, leaf_materials,
                  mat, monstera, mul3, norm, on, place, pot, prism, px, quad, rbox, rot,
                  sphere, sub3, superellipsoid, torus, tube, vine)
 
 GLASS_Z = -14.4   # front of the two glass rooms
 BACK_Z = -17.6    # their rear wall
-WALL_A = (-6.9, -1.0)    # window wall, near end (x, z)
+WALL_A = (-6.9, -1.0)    # window wall, visible near end (x, z)
 WALL_B = (-3.3, -14.4)   # window wall, far end
 RIGHT_X = 6.45
 TILT = math.radians
@@ -16,14 +18,14 @@ TILT = math.radians
 
 def materials():
     leaf_materials()
-    mat("floorWood", "#b0703c", 0.38)
+    mat("floorWood", "#8a6048", 0.3)
     mat("rug", "#efe3cc", 0.95)
     mat("plaster", "#eadcc3", 0.85)
     mat("plasterWarm", "#d8b992", 0.85)
     mat("sill", "#7a4b2d", 0.6)
-    mat("teal", "#2f7478", 0.45, 0.2)
-    mat("tealCabinet", "#2b5a55", 0.45)
-    mat("frameBlack", "#2b333b", 0.4, 0.5)
+    mat("teal", "#5d969d", 0.5, 0.1)
+    mat("tealCabinet", "#5a827f", 0.45)
+    mat("frameBlack", "#3d4a52", 0.45, 0.4)
     mat("glass", "#cfe6ee", 0.04, 0.0, alpha=0.11)
     mat("oak", "#c88a4c", 0.42)
     mat("oakDark", "#8a5530", 0.45)
@@ -35,14 +37,14 @@ def materials():
     mat("plasticDark", "#23272e", 0.35)
     mat("plasticGrey", "#9aa0a8", 0.4)
     mat("keycap", "#e7e4dd", 0.45)
-    mat("chairTeal", "#2c7276", 0.82)
-    mat("sofaTeal", "#1d6670", 0.88)
+    mat("chairTeal", "#2d5a63", 0.85)
+    mat("sofaTeal", "#265967", 0.9)
     mat("mustard", "#e2a01c", 0.9)
-    mat("mustardKnit", "#e8ab22", 0.95)
+    mat("mustardKnit", "#e3bd5c", 1.0)
     mat("creamFabric", "#e6d8c2", 0.95)
     mat("leafFabric", "#e9dcc0", 0.95)
     mat("greenFabric", "#2f6253", 0.95)
-    mat("white", "#f4f0e8", 0.28)
+    mat("white", "#f6f4f0", 0.25)
     mat("terracotta", "#b9633a", 0.75)
     mat("potWhite", "#e8e1d4", 0.4)
     mat("red", "#c32d22", 0.22, 0.2)
@@ -72,6 +74,8 @@ def materials():
     mat("cookie", "#c28a45", 0.8)
     for kind in ("charts", "code", "art", "cube", "ui", "brain"):
         mat(f"screen_{kind}", "#20263a", 0.3)
+    for logo in ("robot", "leaf", "smile"):
+        mat(f"logo_{logo}", "#f5f0e6", 0.4)
     mat("sign_pm", "#f7efdd", 0.5)
     mat("sign_ceo", "#f7efdd", 0.5)
     mat("gantt", "#f7f5ef", 0.5)
@@ -112,38 +116,43 @@ def window_wall(b):
     dx, dz = WALL_B[0] - WALL_A[0], WALL_B[1] - WALL_A[1]
     length = math.hypot(dx, dz)
     yaw = math.atan2(-dz, dx)  # local x along the wall
+    t_near = -0.45             # windows continue past the camera so the sun has openings
 
     def along(material, t, y, w, h, d, out=0.0, r=0.008):
         rbox(b, material, wall_point(t, y, out), (w, h, d), r, yaw=yaw, seg=1)
 
-    # low wall under the glass, and a header high above
-    along("plasterWarm", 0.5, 0.36, length, 0.72, 0.14)
-    along("sill", 0.5, 0.75, length, 0.07, 0.3, 0.06)
-    along("teal", 0.5, 5.25, length, 0.3, 0.2, 0.03)
-    # black mullions
-    bays = int(length / 0.62)
-    for i in range(bays + 1):
-        thick = 0.075 if i % 3 == 0 else 0.035
-        along("frameBlack", i / bays, 3.0, thick, 4.5, 0.08)
-    for y, thick in ((0.82, 0.08), (1.6, 0.03), (2.4, 0.07), (3.2, 0.03), (4.0, 0.03), (4.75, 0.07)):
-        along("frameBlack", 0.5, y, length, thick, 0.075)
+    def rail(material, y, h, d, out=0.0):
+        along(material, (t_near + 1) / 2, y, length * (1 - t_near), h, d, out)
+
+    rail("plasterWarm", 0.36, 0.72, 0.14)
+    rail("sill", 0.75, 0.07, 0.3, 0.06)
+    rail("teal", 5.25, 0.45, 0.2, 0.03)
+    bay = 0.86 / length
+    i = 0
+    while 1 - i * bay > t_near:
+        along("frameBlack", 1 - i * bay, 3.0, 0.055 if i % 3 == 0 else 0.026, 4.5, 0.08)
+        i += 1
+    for y, thick in ((0.82, 0.07), (2.25, 0.04), (3.55, 0.026), (4.75, 0.06)):
+        rail("frameBlack", y, thick, 0.075)
     # teal steel columns with rivets
     for z in (-4.6, -11.65, -14.3):
         t = (z - WALL_A[1]) / dz
-        along("teal", t, 2.75, 0.34, 5.5, 0.26, 0.1, 0.02)
+        along("teal", t, 2.75, 0.3, 5.5, 0.24, 0.1, 0.02)
         for i in range(18):
-            for off in (-0.11, 0.11):
-                p = wall_point(t + off / length, 0.3 + i * 0.3, 0.235)
-                sphere(b, "teal", p, 0.022, 8, 5)
-    # diagonal brace at the far end
-    t0 = (-11.65 - WALL_A[1]) / dz
-    tube(b, "teal", [wall_point(t0, 2.6, 0.18), wall_point(t0 + 1.0 / length, 3.55, 0.18)], 0.07, 8)
-    tube(b, "teal", [wall_point(t0, 2.6, 0.18), wall_point(t0 - 1.0 / length, 3.55, 0.18)], 0.07, 8)
+            for off in (-0.095, 0.095):
+                sphere(b, "teal", wall_point(t + off / length, 0.3 + i * 0.3, 0.225), 0.02, 8, 5)
+    # a steel rail high on the wall, which the diagonal braces hold up
+    rail("teal", 3.62, 0.2, 0.16, 0.13)
+    for z in (-11.65, -14.3):
+        t0 = (z - WALL_A[1]) / dz
+        for side in (-1, 1):
+            if t0 + side * 0.9 / length <= 1.02:
+                tube(b, "teal", [wall_point(t0, 2.75, 0.16), wall_point(t0 + side * 0.85 / length, 3.56, 0.16)], 0.06, 8)
 
     # city seen through the glass
     city = Builder()
     pts = [wall_point(-0.15, -0.5, -1.6), wall_point(1.4, -0.5, -1.6), wall_point(1.4, 6.2, -1.6), wall_point(-0.15, 6.2, -1.6)]
-    city.add("city", pts, [[0, 1, 2, 3]], [(0, 0), (1, 0), (1, 1), (0, 1)])
+    city.add("city", pts, [[0, 1, 2, 3]], [(0, 0), (0.62, 0), (0.62, 1), (0, 1)])
     city.build("backdrop")
 
 
@@ -157,7 +166,7 @@ def back_walls(b):
     city = Builder()
     cx, cz = (x0 + x1) / 2 - 0.2, z - 1.2
     city.add("city", [(cx - 2.3, 3.15, cz), (cx + 2.3, 3.15, cz), (cx + 2.3, 5.75, cz), (cx - 2.3, 5.75, cz)],
-             [[0, 1, 2, 3]], [(0, 0.5), (0.5, 0.5), (0.5, 0.9), (0, 0.9)])
+             [[0, 1, 2, 3]], [(0.66, 0.42), (1.0, 0.42), (1.0, 0.85), (0.66, 0.85)])
     city.build("backdropUp")
     for i in range(6):
         rbox(b, "frameBlack", (x0 + i * (x1 - x0) / 5, 4.35, z), (0.05, 1.9, 0.06), 0.008, seg=1)
@@ -303,97 +312,198 @@ def coffee_corner(b):
 
 # ----------------------------------------------------------------- lounge
 
-def sofa(b):
-    def spine(t, forward=0.0):
-        x = 0.46 + 1.3 * t
-        z = -9.66 + 0.55 * t * t
-        n = norm((-1.1 * t, 0, 1.3))  # toward the viewer
-        return (x + n[0] * forward, 0, z + n[2] * forward)
+def sofa_spine(t, forward=0.0):
+    x = 0.46 + 1.3 * t
+    z = -9.66 + 0.55 * t * t
+    n = norm((-1.1 * t, 0, 1.3))  # toward the viewer
+    return (x + n[0] * forward, 0, z + n[2] * forward)
 
+
+def sofa(b):
     def yaw_at(t):
         return math.atan2(-1.1 * t, 1.3)
 
-    def sweep(material, y, forward, ry, rz, t0=-1.0, t1=1.0):
-        steps = 40
-        pts, ring = [], []
-        seg = 16
+    def seat(y, forward, ry, rz):
+        steps, seg = 48, 20
         verts = []
         for i in range(steps + 1):
-            t = t0 + (t1 - t0) * i / steps
-            end = min(i, steps - i) / 4
-            k = min(1.0, 0.45 + end * 0.55) if end < 1 else 1.0
-            for s in range(seg):
-                a = math.tau * s / seg
+            t = -1.0 + 2.0 * i / steps
+            base = sofa_spine(t, forward)
+            for k in range(seg):
+                a = math.tau * k / seg
                 c, sn = math.cos(a), math.sin(a)
-                local = (0, math.copysign(abs(sn) ** 0.55, sn) * ry * k,
-                         math.copysign(abs(c) ** 0.55, c) * rz * k)
-                yaw = yaw_at(t)
-                off = rot(local, yaw)
-                base = spine(t, forward)
+                off = rot((0, math.copysign(abs(sn) ** 0.45, sn) * ry, math.copysign(abs(c) ** 0.45, c) * rz), yaw_at(t))
                 verts.append((base[0] + off[0], y + off[1], base[2] + off[2]))
-        faces = []
-        for i in range(steps):
-            for s in range(seg):
-                a, c = i * seg + s, i * seg + (s + 1) % seg
-                faces.append([a, c, c + seg, a + seg])
+        faces = [[i * seg + k, i * seg + (k + 1) % seg, (i + 1) * seg + (k + 1) % seg, (i + 1) * seg + k]
+                 for i in range(steps) for k in range(seg)]
         faces.append(list(range(seg)))
-        faces.append([steps * seg + s for s in range(seg)][::-1])
-        b.add(material, verts, faces)
+        faces.append([steps * seg + k for k in range(seg)][::-1])
+        b.add("sofaTeal", verts, faces)
 
-    sweep("sofaTeal", 0.25, 0.18, 0.13, 0.44)
-    sweep("sofaTeal", 0.44, 0.24, 0.1, 0.4, -0.94, 0.94)
-    sweep("sofaTeal", 0.52, -0.2, 0.3, 0.12)
-    sweep("sofaTeal", 0.7, -0.17, 0.275, 0.115, -0.98, 0.98)
-    # channel tufted back
-    count = 23
-    for i in range(count):
-        t = -0.96 + 1.92 * i / (count - 1)
-        p = spine(t, -0.11)
-        h = 0.99 - 0.08 * abs(t) ** 4
-        capsule(b, "sofaTeal", (p[0], 0.5, p[2]), (p[0], h - 0.085, p[2]), 0.072, 10)
-    for t in (-1.0, 1.0):  # arms
-        p = spine(t, 0.14)
-        rbox(b, "sofaTeal", (p[0], 0.42, p[2]), (0.24, 0.56, 0.66), 0.115, yaw=yaw_at(t), seg=4)
+    seat(0.255, 0.16, 0.135, 0.44)
+    seat(0.445, 0.22, 0.095, 0.41)
+
+    # centre line of the back, running on into both arms
+    path = []
+    for k in range(14):                      # left arm, front to back
+        f = 0.54 - 0.54 * k / 14
+        path.append((sofa_spine(-1.0, f - 0.06), 0.0))
+    for k in range(161):
+        t = -1.0 + 2.0 * k / 160
+        round_off = 0.06 * max(0, (abs(t) - 0.8) / 0.2) ** 2
+        path.append((sofa_spine(t, -0.12 + round_off), t))
+    for k in range(1, 15):                   # right arm
+        f = 0.54 * k / 14
+        path.append((sofa_spine(1.0, f - 0.06), 0.0))
+    lengths = [0.0]
+    for i in range(1, len(path)):
+        a, c = path[i - 1][0], path[i][0]
+        lengths.append(lengths[-1] + math.hypot(c[0] - a[0], c[2] - a[2]))
+    total = lengths[-1]
+
+    def smooth(x):
+        x = max(0.0, min(1.0, x))
+        return x * x * (3 - 2 * x)
+
+    seg = 36
+    verts = []
+    for i, (p, _) in enumerate(path):
+        dist = lengths[i]
+        edge = min(dist, total - dist)
+        lift = smooth((edge - 0.45) / 0.55)
+        height = 0.68 + 0.33 * lift
+        cap = smooth(edge / 0.11) * 0.45 + 0.55
+        prev, nxt = path[max(0, i - 1)][0], path[min(len(path) - 1, i + 1)][0]
+        tx, tz = nxt[0] - prev[0], nxt[2] - prev[2]
+        tl = math.hypot(tx, tz) or 1
+        inward = (-tz / tl, tx / tl)
+        if inward[1] * -1 + inward[0] * (0.46 - p[0]) < 0 and abs(tz) < abs(tx):
+            inward = (-inward[0], -inward[1])
+        if inward[0] * (0.46 - p[0]) + inward[1] * (-8.9 - p[2]) < 0:
+            inward = (-inward[0], -inward[1])
+        half = 0.125 * cap
+        channel = 1 - abs(math.sin(math.pi * (dist / 0.155))) ** 0.4
+        for k in range(seg):
+            a = math.tau * k / seg
+            c, sn = math.cos(a), math.sin(a)
+            n = math.copysign(abs(c) ** 0.7, c) * half
+            if sn >= 0:
+                y = height - half + abs(sn) ** 0.85 * half
+                y = y if abs(c) < 0.999 else height - half
+                y = 0.5 + (y - 0.5) * (1 if sn > 0.3 else (sn / 0.3) * 0.5 + 0.5)
+            else:
+                y = 0.15 + (1 - abs(sn) ** 0.5) * 0.06
+            if c > 0.2 and sn >= -0.05 and y > 0.5:
+                n -= 0.028 * channel * lift * smooth((height - 0.02 - y) / 0.08)
+            verts.append((p[0] + inward[0] * n, y, p[2] + inward[1] * n))
+    faces = [[i * seg + k, i * seg + (k + 1) % seg, (i + 1) * seg + (k + 1) % seg, (i + 1) * seg + k]
+             for i in range(len(path) - 1) for k in range(seg)]
+    faces.append(list(range(seg))[::-1])
+    faces.append([(len(path) - 1) * seg + k for k in range(seg)])
+    b.add("sofaTeal", verts, faces)
+
     for t in (-0.9, -0.3, 0.3, 0.9):
         for f in (-0.1, 0.46):
-            p = spine(t, f)
+            p = sofa_spine(t, f)
             lathe(b, "walnut", (p[0], 0, p[2]), [(0.001, 0), (0.025, 0), (0.042, 0.13), (0.001, 0.13)], 12)
 
     def cushion(material, u, v, depth, w, h, roll, yaw):
-        superellipsoid(b, material, px(u, v, depth), (w / 2, h / 2, 0.11), 0.45, 0.45, 28, 16,
-                       yaw=yaw, pitch=TILT(-12), roll=roll)
+        superellipsoid(b, material, px(u, v, depth), (w / 2, h / 2, 0.105), 0.55, 0.5, 32, 20,
+                       yaw=yaw, pitch=TILT(-13), roll=roll)
 
-    cushion("mustard", 710, 430, 9.38, 0.52, 0.45, TILT(-6), TILT(18))
-    cushion("creamFabric", 782, 433, 9.45, 0.52, 0.42, TILT(3), 0)
-    cushion("leafFabric", 918, 441, 9.35, 0.56, 0.46, TILT(-16), TILT(-20))
-    centre = px(918, 441, 9.2)
-    for k, (ox, oy, lean) in enumerate(((-0.14, -0.14, 0.5), (0.02, -0.17, -0.1), (0.15, -0.1, -0.6))):
+    cushion("mustard", 712, 432, 9.4, 0.5, 0.43, TILT(-7), TILT(18))
+    cushion("creamFabric", 782, 434, 9.44, 0.5, 0.41, TILT(4), 0)
+    cushion("leafFabric", 890, 441, 9.32, 0.52, 0.44, TILT(-14), TILT(-16))
+    centre = px(890, 441, 9.17)
+    for k, (ox, oy, lean) in enumerate(((-0.13, -0.14, 0.5), (0.02, -0.17, -0.1), (0.14, -0.1, -0.6))):
         for i in range(4):
-            p = add3(centre, (ox + math.sin(lean) * i * 0.07, oy + math.cos(lean) * i * 0.075, 0.004 * k))
+            p = add3(centre, (ox + math.sin(lean) * i * 0.068, oy + math.cos(lean) * i * 0.072, 0.004 * k))
             for side in (-1, 1):
-                leaf(b, "greenFabric" if (i + k) % 3 else "leafMid", p, (side * 0.8 + math.sin(lean), 0.75, 0.0),
-                     0.085, 0.05, 0.0, fold=0.0, face=(0, 0, 1))
+                leaf(b, "greenFabric", p, (side * 0.8 + math.sin(lean), 0.75, 0.0), 0.082, 0.048, 0.0, fold=0.0,
+                     face=(0, 0, 1))
 
-    # knitted throw over the right end
-    rows, cols = 30, 22
-    path = [px(1012, 448, 9.3), px(985, 458, 8.9), px(948, 498, 8.55), px(930, 540, 8.45), px(922, 575, 8.45)]
-    verts = []
+
+def blanket(b):
+    """A knitted blanket laid over the right end of the sofa: from behind the back,
+    down the inside, across the seat and over the front edge to just above the rug."""
+    # cross-section of the sofa plus the blanket's own clearance: (forward, height)
+    profile = [(-0.285, 0.70), (-0.285, 0.93), (-0.235, 1.035), (-0.12, 1.065), (-0.015, 1.03), (0.04, 0.90),
+               (0.045, 0.70), (0.07, 0.595), (0.18, 0.575), (0.36, 0.568), (0.54, 0.568), (0.655, 0.545),
+               (0.705, 0.47), (0.722, 0.33), (0.73, 0.20), (0.745, 0.105)]
+    seg_len = [math.dist(profile[i], profile[i + 1]) for i in range(len(profile) - 1)]
+    total = sum(seg_len)
+
+    def at(d):
+        for i, l in enumerate(seg_len):
+            if d <= l or i == len(seg_len) - 1:
+                f = min(1.0, d / l)
+                return tuple(profile[i][k] * (1 - f) + profile[i + 1][k] * f for k in range(2))
+            d -= l
+        return profile[-1]
+
+    def normal(d):
+        a, c = at(max(0, d - 0.04)), at(min(total, d + 0.04))
+        tf, ty = c[0] - a[0], c[1] - a[1]
+        l = math.hypot(tf, ty) or 1
+        return (-ty / l, tf / l)
+
+    rows, cols = 230, 101
+    ribs, stitches = 8, 0.062
+
+    def point(r, c):
+        v = r / (rows - 1)
+        d = v * total
+        a = c / (cols - 1) * 2 - 1
+        half = 0.27 + 0.025 * math.sin(v * 7.3 + 0.6) - 0.02 * v
+        # it was tossed on, so it drifts diagonally and its width wanders
+        centre = 0.70 - 0.2 * v + 0.028 * math.sin(v * 9.0)
+        t = centre + a * half / 1.42
+        f, y = at(d)
+        nf, ny = normal(d)
+        across = (a + 1) / 2 * ribs
+        rib = abs(math.sin(math.pi * across)) ** 0.55
+        chevron = abs(((across % 1.0) - 0.5) * 2)
+        stitch = abs(math.sin(math.pi * (d / stitches + chevron * 0.55))) ** 0.5
+        bump = 0.03 * rib * (0.45 + 0.55 * stitch)
+        hanging = max(0.0, (d - total * 0.62) / (total * 0.38))
+        fold = (0.012 + 0.04 * hanging) * max(0.0, math.sin(a * 5.2 + v * 3.1)) ** 1.5 + 0.012 * max(0.0, math.sin(v * 23 + a * 2))
+        lift = bump + fold
+        nl = norm((-1.1 * t, 0, 1.3))
+        base = sofa_spine(t, f + nf * lift)
+        yy = y + ny * lift
+        if hanging > 0:
+            yy += hanging * hanging * 0.035 * math.sin(a * 3.4 + 1.0)
+        return (base[0], yy, base[2]), nl
+
+    verts, uvs = [], []
     for r in range(rows):
-        s = r / (rows - 1) * (len(path) - 1)
-        i = min(int(s), len(path) - 2)
-        f = s - i
-        c = [path[i][k] * (1 - f) + path[i + 1][k] * f for k in range(3)]
-        half = 0.3 - 0.07 * (r / rows)
-        for col in range(cols):
-            a = col / (cols - 1) * 2 - 1
-            bump = 0.022 * abs(math.sin(r * 1.7)) * abs(math.sin(col * 1.6))
-            verts.append((c[0] + a * half, c[1] - a * a * 0.06 + bump, c[2] + bump - a * a * 0.04))
-    b.add("mustardKnit", verts,
-          [[r * cols + c, r * cols + c + 1, (r + 1) * cols + c + 1, (r + 1) * cols + c]
-           for r in range(rows - 1) for c in range(cols - 1)])
-    for col in range(0, cols, 2):
-        p = verts[(rows - 1) * cols + col]
-        capsule(b, "mustardKnit", p, (p[0], p[1] - 0.1, p[2] + 0.01), 0.012, 6)
+        for c in range(cols):
+            p, _ = point(r, c)
+            verts.append(p)
+            uvs.append((c / (cols - 1), r / (rows - 1)))
+    faces = [[r * cols + c, (r + 1) * cols + c, (r + 1) * cols + c + 1, r * cols + c + 1]
+             for r in range(rows - 1) for c in range(cols - 1)]
+    # where it lies flat on the seat the faces must look up
+    probe = faces[(rows * 7 // 10) * (cols - 1) + cols // 2]
+    e1, e2 = sub3(verts[probe[1]], verts[probe[0]]), sub3(verts[probe[3]], verts[probe[0]])
+    if e1[2] * e2[0] - e1[0] * e2[2] < 0:
+        faces = [f[::-1] for f in faces]
+    b.add("mustardKnit", verts, faces, uvs, orient=False)
+    # rolled side edges give it thickness
+    for c in (0, cols - 1):
+        tube(b, "mustardKnit", [verts[r * cols + c] for r in range(0, rows, 4)], 0.018, 7)
+    for r in (0, rows - 1):
+        tube(b, "mustardKnit", [verts[r * cols + c] for c in range(0, cols, 4)], 0.017, 7)
+    # tasselled hem
+    rnd = random.Random(14)
+    for c in range(3, cols - 2, 7):
+        top = verts[(rows - 1) * cols + c]
+        knot = (top[0], top[1] - 0.022, top[2] + 0.006)
+        sphere(b, "mustardKnit", knot, 0.016, 8, 6)
+        for _ in range(4):
+            end = (knot[0] + rnd.uniform(-0.022, 0.022), max(0.034, knot[1] - rnd.uniform(0.05, 0.075)),
+                   knot[2] + rnd.uniform(-0.012, 0.016))
+            tube(b, "mustardKnit", [knot, end], [0.007, 0.003], 4)
 
 
 def armchair(b, center, yaw, cushion_side, size=1.0):
@@ -472,34 +582,48 @@ def coffee_table(b):
     rbox(b, "noteBlue", (-0.38, top + 0.072, -6.93), (0.3, 0.008, 0.2), 0.003, yaw=TILT(-4), seg=1)
 
 
-def mug(b, material, base, r=0.045, h=0.1, scale=1.0):
+def mug(b, material, base, r=0.045, h=0.1, scale=1.0, logo=None):
     r, h = r * scale, h * scale
     lathe(b, material, base, [(0.001, 0), (r * 0.9, 0), (r, h * 0.12), (r, h), (r * 0.86, h), (r * 0.84, h * 0.7)], 24)
     lathe(b, "coffee", base, [(r * 0.85, h * 0.82), (0.001, h * 0.84)], 24)
     torus(b, material, (base[0] + r * 1.02, base[1] + h * 0.52, base[2]), h * 0.27, r * 0.17,
           TILT(-90), TILT(90), mseg=8)
-    cx, cz = base[0], base[2] + r + 0.001
-    cy = base[1] + h * 0.5
-    sphere(b, "paper", (cx, cy, cz - 0.006 * scale), r * 0.34, 10, 6)
+    if logo:
+        steps, half = 10, TILT(52)
+        verts, uvs = [], []
+        for j, (y, vv) in enumerate(((h * 0.2, 0.0), (h * 0.82, 1.0))):
+            for i in range(steps + 1):
+                a = -half + 2 * half * i / steps
+                verts.append((base[0] + math.sin(a) * (r + 0.0016), base[1] + y, base[2] + math.cos(a) * (r + 0.0016)))
+                uvs.append((i / steps, vv))
+        n = steps + 1
+        b.add(f"logo_{logo}", verts, [[i, i + 1, n + i + 1, n + i] for i in range(steps)], uvs, orient=False)
 
 
 # ----------------------------------------------------------------- desks
 
-def chair(b, L, yaw, s, material="chairTeal"):
-    superellipsoid(b, material, L((0, 0.45, -0.04)), (0.25 * s, 0.055 * s, 0.24 * s), 0.4, 0.5, 28, 12, yaw=yaw)
-    superellipsoid(b, material, L((0, 0.82, -0.3)), (0.23 * s, 0.28 * s, 0.055 * s), 0.55, 0.65, 28, 18,
-                   yaw=yaw, pitch=TILT(-7))
-    tube(b, "steelDark", [L((0, 0.42, -0.15)), L((0, 0.45, -0.31)), L((0, 0.6, -0.33))], 0.028 * s, 8)
+def chair(name, L, yaw, s, material="chairTeal"):
+    """One office chair as a separate named node, so it can roll and turn later."""
+    b = Builder()
+    superellipsoid(b, material, L((0, 0.45, -0.04)), (0.24 * s, 0.055 * s, 0.235 * s), 0.55, 0.65, 32, 14, yaw=yaw)
+    superellipsoid(b, material, L((0, 0.77, -0.31)), (0.215 * s, 0.215 * s, 0.05 * s), 0.7, 0.75, 40, 22,
+                   yaw=yaw, pitch=TILT(-8), bend=0.085 * s)
+    tube(b, "steelDark", [L((0, 0.42, -0.15)), L((0, 0.45, -0.31)), L((0, 0.62, -0.32))], 0.026 * s, 8)
     for side in (-1, 1):
-        tube(b, "chrome", [L((side * 0.22, 0.45, -0.12)), L((side * 0.3, 0.52, -0.1)), L((side * 0.3, 0.62, -0.08))], 0.018 * s, 8)
-        rbox(b, "plasticDark", L((side * 0.3, 0.645, -0.02)), (0.07 * s, 0.035 * s, 0.24 * s), 0.012 * s, yaw=yaw)
+        tube(b, "chrome", [L((side * 0.21, 0.45, -0.12)), L((side * 0.285, 0.52, -0.1)), L((side * 0.285, 0.62, -0.08))], 0.016 * s, 8)
+        rbox(b, "plasticDark", L((side * 0.285, 0.645, -0.02)), (0.06 * s, 0.032 * s, 0.22 * s), 0.014 * s, yaw=yaw)
     seat = L((0, 0.42, -0.02))
-    tube(b, "chrome", [(seat[0], 0.09, seat[2]), seat], 0.032 * s, 10)
+    tube(b, "chrome", [(seat[0], 0.09, seat[2]), seat], 0.03 * s, 10)
     for i in range(5):
         a = math.tau * i / 5 + yaw
-        end = (seat[0] + math.sin(a) * 0.3 * s, 0.065, seat[2] + math.cos(a) * 0.3 * s)
-        tube(b, "chrome", [(seat[0], 0.11, seat[2]), end], [0.03 * s, 0.018 * s], 8)
-        sphere(b, "plasticDark", (end[0], 0.036, end[2]), 0.036 * s, 10, 8)
+        end = (seat[0] + math.sin(a) * 0.28 * s, 0.065, seat[2] + math.cos(a) * 0.28 * s)
+        tube(b, "chrome", [(seat[0], 0.11, seat[2]), end], [0.028 * s, 0.017 * s], 8)
+        sphere(b, "plasticDark", (end[0], 0.036, end[2]), 0.035 * s, 10, 8)
+    pivot = (seat[0], 0.0, seat[2])
+    node = bpy.data.objects.new(f"chair_{name}", None)
+    bpy.context.scene.collection.objects.link(node)
+    node.location = (pivot[0], -pivot[2], 0)
+    b.build(f"chair_{name}", node, pivot)
 
 
 def monitor(b, spec, desk_y):
@@ -609,7 +733,7 @@ def station(b, spec):
         return add3(origin, rot(mul3(p, s), yaw))
 
     desk_y = origin[1] + 0.72 * s
-    chair(b, L, yaw, s)
+    chair(spec["id"], L, yaw, s)
 
     def outline(points):
         return [(L((x, 0, z))[0], L((x, 0, z))[2]) for x, z in points]
@@ -656,14 +780,14 @@ def desks(b):
     def pixel_coaster(sid, u, v, material):
         p = pixel(sid, u, v)
         cyl(b, "cork", p, 0.072, 0.012)
-        mug(b, material, (p[0], p[1] + 0.012, p[2]), 0.047, 0.11)
+        mug(b, material, (p[0], p[1] + 0.012, p[2]), 0.052, 0.115, logo="leaf" if sid == "green" else "robot")
 
     front_table(b, ((20, 862), (388, 932), (300, 1090), (-60, 1090)), top_of("green"))
     pixel_coaster("green", 172, 962, "mugGreen")
     books(b, pixel("green", 258, 1002), TILT(-24), ("paper", "greenFabric"), 0.95)
     lamp_at(b, px(76, 708, 3.3), top_of("green"), -0.22)
 
-    mug(b, "mugBlack", at("blue", 0.58, 0.06), 0.052, 0.115)
+    mug(b, "mugBlack", at("blue", 0.58, 0.06), 0.058, 0.125, logo="robot")
     books(b, at("blue", 0.9, 0.12), 0.3, ("bookBlue", "bookGold", "mustard"))
     rocket(b, at("blue", 0.9, 0.12, 0.096))
 
@@ -677,7 +801,7 @@ def desks(b):
     books(b, pixel("red", 1510, 1000), TILT(20), ("bookBlue", "bookPink"))
     lamp_at(b, px(1458, 638, 3.45), top_of("red"), 0.2)
 
-    mug(b, "mugYellow", at("orange", -0.56, 0.12), 0.055, 0.12)
+    mug(b, "mugYellow", at("orange", -0.56, 0.12), 0.06, 0.125, logo="smile")
     pencil_cup(b, at("orange", -0.72, 0.32))
     lamp_at(b, px(1500, 470, 7.0), top_of("orange"), 0.25)
 
@@ -697,13 +821,14 @@ def private_rooms(b):
         def L(p, origin=origin, yaw=yaw, s=s):
             return add3(origin, rot(mul3(p, s), yaw))
 
-        chair(b, L, yaw, s, "mustard" if sid == "pm" else "walnut")
+        chair(sid, L, yaw, s, "mustard" if sid == "pm" else "walnut")
 
     # product manager desk
     d = -14.95
     rbox(b, "oak", (1.66, 0.84, d), (1.5, 0.07, 0.72), 0.02)
     for x in (0.99, 2.33):
         rbox(b, "walnut", (x, 0.4, d), (0.07, 0.8, 0.6), 0.015)
+    rbox(b, "walnut", (1.66, 0.45, d + 0.3), (1.36, 0.72, 0.05), 0.012)
     laptop(b, (1.98, 0.875, -14.92), TILT(-18))
     desk_lamp(b, (2.3, 0.875, -14.85), (-1, 0, 0.1), 1.15)
     pot(b, "potWhite", (2.08, 0.875, -14.72), 0.07, 0.12)
@@ -727,29 +852,37 @@ def private_rooms(b):
     rbox(b, "chrome", (c[0], c[1], BACK_Z + 0.02), (1.82, 1.2, 0.04), 0.015)
     quad(b, "gantt", (c[0], c[1], BACK_Z + 0.045), 1.74, 1.12)
 
-    # CEO bookcase
+    # CEO bookcase across the whole back wall
     books_materials = ("bookRed", "bookBlue", "bookGreen", "bookGold", "paper", "walnut")
-    x0, x1 = 3.25, 4.75
-    for y in (0.9, 1.42, 1.94, 2.46, 2.98):
-        rbox(b, "oakDark", ((x0 + x1) / 2, y, BACK_Z + 0.2), (x1 - x0, 0.06, 0.36), 0.01, seg=1)
-        x = x0 + 0.08
-        while x < x1 - 0.12 and y < 2.9:
-            w = rnd.uniform(0.045, 0.085)
-            h = rnd.uniform(0.28, 0.42)
-            if rnd.random() < 0.86:
-                rbox(b, books_materials[rnd.randrange(6)], (x + w / 2, y + 0.03 + h / 2, BACK_Z + 0.22), (w - 0.008, h, 0.26), 0.006, seg=1)
+    x0, x1 = 3.2, 6.3
+    rbox(b, "oakDark", ((x0 + x1) / 2, 1.7, BACK_Z + 0.04), (x1 - x0, 3.35, 0.05), 0.01, seg=1)
+    shelves = (0.1, 0.62, 1.14, 1.66, 2.18, 2.7, 3.22)
+    globe = px(1318, 168, 17.25)
+    frame = px(1330, 222, 17.3)
+    for y in shelves:
+        rbox(b, "oak", ((x0 + x1) / 2, y, BACK_Z + 0.22), (x1 - x0, 0.055, 0.38), 0.008, seg=1)
+        if y > 3.0:
+            continue
+        x = x0 + 0.07
+        while x < x1 - 0.1:
+            w = rnd.uniform(0.045, 0.09)
+            h = rnd.uniform(0.27, 0.43)
+            mid = (x + w / 2, y + 0.3)
+            clear = any(abs(mid[0] - q[0]) < 0.34 and abs(mid[1] - q[1]) < 0.36 for q in (globe, frame))
+            if not clear and rnd.random() < 0.86:
+                lean = rnd.uniform(-0.2, 0.2) if rnd.random() < 0.07 else 0.0
+                rbox(b, books_materials[rnd.randrange(6)], (x + w / 2, y + 0.03 + h / 2, BACK_Z + 0.24), (w - 0.008, h, 0.27), 0.006, roll=lean, seg=1)
             x += w
-    for x in (x0, x1):
-        rbox(b, "oakDark", (x, 1.6, BACK_Z + 0.2), (0.08, 3.0, 0.38), 0.01, seg=1)
-    g = px(1312, 165, 16.6)
-    sphere(b, "globe", g, 0.26, 24, 18)
-    torus(b, "brass", g, 0.31, 0.015, TILT(-60), TILT(120))
-    cyl(b, "walnut", (g[0], g[1] - 0.4, g[2]), 0.14, 0.06)
-    tube(b, "brass", [(g[0], g[1] - 0.35, g[2]), (g[0], g[1] - 0.27, g[2])], 0.025, 8)
-    rbox(b, "oakDark", (g[0], g[1] - 0.43, g[2] - 0.15), (0.6, 0.05, 0.5), 0.012)
-    p = px(1322, 216, 17.45)
-    rbox(b, "oakDark", (p[0], p[1], BACK_Z + 0.04), (0.42, 0.36, 0.05), 0.012)
-    quad(b, "picture", (p[0], p[1], BACK_Z + 0.07), 0.34, 0.28)
+    for x in (x0, 4.75, x1):
+        rbox(b, "oakDark", (x, 1.66, BACK_Z + 0.22), (0.07, 3.2, 0.4), 0.01, seg=1)
+    g = (globe[0], globe[1], BACK_Z + 0.3)
+    sphere(b, "globe", g, 0.22, 24, 18)
+    torus(b, "brass", g, 0.265, 0.013, TILT(-60), TILT(120))
+    tube(b, "brass", [(g[0], g[1] - 0.3, g[2]), (g[0], g[1] - 0.22, g[2])], 0.022, 8)
+    cyl(b, "walnut", (g[0], g[1] - 0.34, g[2]), 0.11, 0.05)
+    p = (frame[0], frame[1], BACK_Z + 0.34)
+    rbox(b, "brass", p, (0.38, 0.32, 0.04), 0.012)
+    quad(b, "picture", (p[0], p[1], p[2] + 0.025), 0.31, 0.25)
     # floor lamp
     p = px(1366, 196, 15.3)
     lathe(b, "shade", p, [(0.26, -0.17), (0.19, 0.19)], 28)
@@ -864,8 +997,9 @@ def build():
     pendants(b)
     coffee_corner(b)
     sofa(b)
+    blanket(b)
     armchair(b, (-1.34, 0, -8.35), TILT(48), 1)
-    armchair(b, (1.33, 0, -6.6), TILT(-58), -1, 0.93)
+    armchair(b, (1.47, 0, -6.55), TILT(-58), -1, 0.92)
     coffee_table(b)
     desks(b)
     private_rooms(b)

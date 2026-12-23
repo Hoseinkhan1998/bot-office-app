@@ -1,5 +1,13 @@
-// Measures frame rate at 1920x1080 and at the native full screen size, with vsync and uncapped.
+// Measures frame rate at 1920x1080 and at the native full screen size, with vsync and uncapped,
+// and the graphics memory used by the app's GPU process (Windows performance counters).
 import { _electron as electron } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+
+function gpuMemory(pid) {
+  const script = `$ErrorActionPreference='SilentlyContinue'; foreach ($kind in 'Dedicated Usage','Shared Usage') { $sum = 0; (Get-Counter "\\GPU Process Memory(pid_${pid}_*)\\$kind").CounterSamples | ForEach-Object { $sum += $_.CookedValue }; [math]::Round($sum / 1MB) }`;
+  const [dedicatedMB, sharedMB] = execFileSync('powershell', ['-NoProfile', '-Command', script]).toString().trim().split(/\s+/).map(Number);
+  return { dedicatedMB, sharedMB };
+}
 
 async function measure(label, extra, fullScreen = false) {
   const app = await electron.launch({
@@ -36,7 +44,8 @@ async function measure(label, extra, fullScreen = false) {
         requestAnimationFrame(tick);
       }),
   );
-  console.log(label, JSON.stringify({ ...result, display }));
+  const pid = await app.evaluate(({ app }) => app.getAppMetrics().find((m) => m.type === 'GPU').pid);
+  console.log(label, JSON.stringify({ ...result, gpuMemory: gpuMemory(pid), display }));
   await app.close();
 }
 

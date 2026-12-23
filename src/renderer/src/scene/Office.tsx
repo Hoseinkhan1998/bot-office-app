@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { installDebug } from '../debug';
 import { CameraRig } from './CameraRig';
 import { Effects } from './Effects';
+import { FloorReflection } from './FloorReflection';
 import { Lighting } from './Lighting';
 import { Robots } from './Robots';
 import { Room } from './Room';
@@ -22,9 +23,13 @@ export function Office() {
     <>
       <color attach="background" args={['#3a2a1e']} />
       <CameraRig />
-      <Lighting />
       <Room />
-      <Robots />
+      <group name="robots">
+        <Robots />
+      </group>
+      {/* after the room: it captures the room for indirect light */}
+      <Lighting />
+      <FloorReflection />
       <Effects />
     </>
   );

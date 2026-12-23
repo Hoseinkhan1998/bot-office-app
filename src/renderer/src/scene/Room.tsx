@@ -1,103 +1,90 @@
 import { useGLTF, useTexture } from '@react-three/drei';
 import { useMemo } from 'react';
-import {
-  DoubleSide,
-  MeshBasicMaterial,
-  MeshStandardMaterial,
-  SRGBColorSpace,
-  type Material,
-  type Mesh,
-  type Texture,
-} from 'three';
-import { cityTexture, ganttTexture, pictureTexture, rugTexture, screenTexture, signTexture, woodTexture, type ScreenKind } from '../textures';
+import { CanvasTexture, Mesh, MeshBasicMaterial, NoColorSpace, PlaneGeometry, type Material, type MeshStandardMaterial, type Object3D, type Texture } from 'three';
+import { officeMaterial } from './materials';
 
 const OFFICE = './models/office.glb';
-const FLOOR_AO = './models/floor_ao.png';
-const RUG_AO = './models/rug_ao.png';
+const GROUPS = ['floor', 'rug', 'arch', 'props'] as const;
+const LIGHT_MAPS = GROUPS.map((group) => `./models/light_${group}.webp`);
 
-const unlit = (map: Texture, level = 1) => {
-  const material = new MeshBasicMaterial({ map, side: DoubleSide });
-  material.color.setScalar(level);
-  return material;
-};
+/** Surfaces that light passes through, or that only stand for the outdoors. */
+const NO_SHADOW = new Set(['city', 'glass', 'jarGlass', 'bulb', 'shade', 'floorWood', 'rug']);
 
-const lit = (map: Texture, roughness: number) =>
-  new MeshStandardMaterial({ map, roughness, side: DoubleSide });
+let blob: CanvasTexture | null = null;
 
-function replacement(name: string, floorAo: Texture, rugAo: Texture): Material | null {
-  if (name.startsWith('screen_')) return unlit(screenTexture(name.slice(7) as ScreenKind), 1.15);
-  switch (name) {
-    case 'floorWood': {
-      const map = woodTexture();
-      // The floor mesh is 22 m x 21 m and one wood tile is 2.4 m.
-      map.repeat.set(22 / 2.4, 21 / 2.4);
-      return new MeshStandardMaterial({ map, aoMap: floorAo, aoMapIntensity: 1, roughness: 0.34, envMapIntensity: 0.7 });
-    }
-    case 'rug':
-      return new MeshStandardMaterial({ map: rugTexture(), aoMap: rugAo, roughness: 1, envMapIntensity: 0.6 });
-    case 'city':
-      return unlit(cityTexture(), 1.35);
-    case 'sign_pm':
-      return lit(signTexture('Product Manager'), 0.5);
-    case 'sign_ceo':
-      return lit(signTexture('CEO'), 0.5);
-    case 'gantt':
-      return lit(ganttTexture(), 0.4);
-    case 'picture':
-      return lit(pictureTexture(), 0.7);
-    case 'glass':
-      return new MeshStandardMaterial({
-        color: '#dcf1f8',
-        transparent: true,
-        opacity: 0.09,
-        roughness: 0.03,
-        metalness: 0.6,
-        envMapIntensity: 2.2,
-        depthWrite: false,
-      });
-    default:
-      return null;
-  }
+/** Soft dark patch that grounds a movable chair, since its shadow is not baked. */
+function contactShadow(): CanvasTexture {
+  if (blob) return blob;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D canvas is unavailable');
+  const gradient = ctx.createRadialGradient(64, 64, 6, 64, 64, 62);
+  gradient.addColorStop(0, 'rgba(30,14,4,0.55)');
+  gradient.addColorStop(0.6, 'rgba(30,14,4,0.28)');
+  gradient.addColorStop(1, 'rgba(30,14,4,0)');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 128, 128);
+  blob = new CanvasTexture(canvas);
+  return blob;
 }
 
-/** Surfaces that light passes through or that only stand for the outdoors. */
-const NO_SHADOW = new Set(['city', 'glass', 'jarGlass', 'bulb', 'shade']);
+const movable = (object: Object3D): boolean =>
+  object.name.startsWith('chair_') || (object.parent !== null && movable(object.parent));
 
 export function Room() {
   const { scene } = useGLTF(OFFICE, false, false);
-  const [floorAo, rugAo] = useTexture([FLOOR_AO, RUG_AO]) as [Texture, Texture];
+  const loaded = useTexture(LIGHT_MAPS) as Texture[];
 
-  const room = useMemo(() => {
-    for (const texture of [floorAo, rugAo]) {
+  const { room, chairs } = useMemo(() => {
+    const lightMaps: Record<string, Texture> = {};
+    GROUPS.forEach((group, i) => {
+      const texture = loaded[i]!;
       texture.flipY = false;
-      texture.colorSpace = '';
+      texture.colorSpace = NoColorSpace;
+      texture.channel = 1;
+      texture.anisotropy = 4;
       texture.needsUpdate = true;
-    }
+      lightMaps[group] = texture;
+    });
+
     const copy = scene.clone(true);
     const cache = new Map<string, Material>();
     copy.traverse((object) => {
       const mesh = object as Mesh;
       if (!mesh.isMesh) return;
       const source = mesh.material as MeshStandardMaterial;
-      let material = cache.get(source.name);
+      const group = mesh.userData['lm'] as string | undefined;
+      const key = `${source.name}:${group ?? ''}`;
+      let material = cache.get(key);
       if (!material) {
-        const made = replacement(source.name, floorAo, rugAo);
-        material = made ?? source;
+        material = officeMaterial(source, group, lightMaps);
         material.name = source.name;
-        if (!made) {
-          source.side = DoubleSide;
-          source.envMapIntensity = 0.85;
-          if (source.map) source.map.colorSpace = SRGBColorSpace;
-        }
-        cache.set(source.name, material);
+        cache.set(key, material);
       }
       mesh.material = material;
-      const solid = !NO_SHADOW.has(source.name) && !source.name.startsWith('screen_');
-      mesh.castShadow = solid && source.name !== 'floorWood';
-      mesh.receiveShadow = solid;
+      mesh.userData['surface'] = source.name;
+      mesh.castShadow = !NO_SHADOW.has(source.name) && !source.name.startsWith('screen_') && !source.name.startsWith('logo_');
+      // Baked surfaces already hold their shadows.
+      mesh.receiveShadow = movable(mesh);
     });
-    return copy;
-  }, [scene, floorAo, rugAo]);
+    return { room: copy, chairs: copy.children.filter((child) => child.name.startsWith('chair_')) };
+  }, [scene, loaded]);
+
+  useMemo(() => {
+    // Attach the contact shadow to the chair so that it follows when the chair moves.
+    for (const chair of chairs) {
+      if (chair.getObjectByName('contact')) continue;
+      const shadow = new Mesh(
+        new PlaneGeometry(1, 1),
+        new MeshBasicMaterial({ map: contactShadow(), transparent: true, depthWrite: false }),
+      );
+      shadow.name = 'contact';
+      shadow.rotation.x = -Math.PI / 2;
+      shadow.position.y = 0.004;
+      chair.add(shadow);
+    }
+  }, [chairs]);
 
   return <primitive object={room} />;
 }

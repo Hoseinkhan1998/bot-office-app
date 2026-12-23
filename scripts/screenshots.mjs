@@ -1,9 +1,11 @@
-// Screenshots of the built app. Usage: node scripts/screenshots.mjs [outDir]
+// Screenshots of the built app, and compare.png (reference left, app right).
+// Usage: node scripts/screenshots.mjs [outDir]
 import { _electron as electron } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-const out = process.argv[2] ?? join('docs', 'progress', '01');
+const out = process.argv[2] ?? join('docs', 'progress', '02');
 mkdirSync(out, { recursive: true });
 
 /** Zoomed views, given as the reference pixel to centre on. */
@@ -37,5 +39,12 @@ for (const [name, view] of Object.entries(SHOTS)) {
   await page.waitForTimeout(600);
   await page.screenshot({ path: join(out, `${name}.png`) });
 }
+execFileSync('ffmpeg', [
+  '-loglevel', 'error', '-y',
+  '-i', join('docs', 'reference', 'office-reference.png'),
+  '-i', join(out, 'default.png'),
+  '-filter_complex', '[0:v]scale=1536:1024[a];[1:v]scale=1536:1024[b];[a][b]hstack',
+  join(out, 'compare.png'),
+]);
 console.log(errors.length ? errors.join('\n') : 'no console errors or warnings');
 await app.close();

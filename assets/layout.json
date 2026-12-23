@@ -1,6 +1,7 @@
 {
   "comment": "Shared by the Blender scripts and the app. Pixel coordinates refer to docs/reference/office-reference.png (1536x1024); depth is metres from the camera.",
   "camera": { "width": 1536, "height": 1024, "focal": 1450, "centerX": 768, "horizonY": 165, "eyeHeight": 2.4 },
+  "light": { "toSun": [-0.780, 0.515, -0.356], "sunStrength": 22.0, "sunColor": [1.0, 0.78, 0.52], "lightmapRange": 4.0 },
   "stations": [
     {
       "id": "green", "head": [304, 752], "depth": 3.4, "scale": 0.93, "color": "#8fd12b",
