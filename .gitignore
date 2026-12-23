@@ -1,0 +1,14 @@
+node_modules/
+out/
+dist/
+release/
+test-results/
+playwright-report/
+*.log
+*.blend1
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+.claude/worktrees/
