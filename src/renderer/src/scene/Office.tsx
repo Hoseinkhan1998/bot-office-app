@@ -1,7 +1,9 @@
 import { useThree } from '@react-three/fiber';
 import { useEffect } from 'react';
 import { installDebug } from '../debug';
+import { Backdrop } from './Backdrop';
 import { CameraRig } from './CameraRig';
+import { Cutaway } from './Cutaway';
 import { Effects } from './Effects';
 import { FloorReflection } from './FloorReflection';
 import { Lighting } from './Lighting';
@@ -13,6 +15,7 @@ export function Office() {
 
   useEffect(() => {
     const { gl } = get();
+    gl.localClippingEnabled = true;
     // Nothing in the set moves enough to matter, so shadows are drawn once.
     gl.shadowMap.autoUpdate = false;
     gl.shadowMap.needsUpdate = true;
@@ -21,8 +24,9 @@ export function Office() {
 
   return (
     <>
-      <color attach="background" args={['#3a2a1e']} />
+      <Backdrop />
       <CameraRig />
+      <Cutaway />
       <Room />
       <group name="robots">
         <Robots />

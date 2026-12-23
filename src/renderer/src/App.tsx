@@ -15,16 +15,18 @@ class SceneBoundary extends Component<{ children: ReactNode }, { error: string |
 }
 
 export function App() {
-  const atDefault = useView((state) => isDefaultView(state.view));
+  const atDefault = useView((state) => isDefaultView(state.goal));
   const reset = useView((state) => state.reset);
+  const top = useView((state) => state.top);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Home' || event.key === '0') reset();
+      if (event.key === 't' || event.key === 'T') top();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [reset]);
+  }, [reset, top]);
 
   return (
     <>
@@ -41,11 +43,24 @@ export function App() {
         </Canvas>
       </SceneBoundary>
       <div className="brand">Bot Office</div>
-      {!atDefault && (
-        <button type="button" className="reset" onClick={reset} title="Home">
-          Reset view
+      <div className="views">
+        <button
+          type="button"
+          onClick={reset}
+          aria-pressed={atDefault}
+          aria-label="نمای اصلی · Default view"
+          title="نمای اصلی · Default view (Home)"
+        >
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M3 9.5 10 3.5l7 6M5.5 8v8h9V8" />
+          </svg>
         </button>
-      )}
+        <button type="button" onClick={top} aria-label="نمای بالا · Top view" title="نمای بالا · Top view (T)">
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M3.5 3.5h13v13h-13zM3.5 9.5h13M10 9.5v7" />
+          </svg>
+        </button>
+      </div>
     </>
   );
 }

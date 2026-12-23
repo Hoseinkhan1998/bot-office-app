@@ -1,6 +1,5 @@
 // Robot parameters and seating, read from the shared layout.
 import layout from '../../assets/layout.json';
-import { unproject } from './camera';
 
 export type FaceStyle = 'happy' | 'smile' | 'wink' | 'laugh';
 
@@ -25,9 +24,9 @@ export const HEAD_HEIGHT = 1.12;
 
 interface Station {
   id: string;
-  head: number[];
-  depth: number;
-  scale: number;
+  at: number[];
+  yaw: number;
+  size: string;
   color: string;
   antenna: string;
   headphones: string;
@@ -35,22 +34,15 @@ interface Station {
   glasses?: boolean;
   star?: boolean;
   bowtie?: boolean;
-  monitor?: { at: number[]; depth: number };
 }
-
-const ROOM_YAW: Record<string, number> = { pm: (12 * Math.PI) / 180, ceo: (-12 * Math.PI) / 180 };
 
 const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 
 function toSpec(station: Station): RobotSpec {
-  const head = unproject(station.head[0]!, station.head[1]!, station.depth);
-  let bodyYaw = ROOM_YAW[station.id] ?? 0;
-  if (station.monitor) {
-    const monitor = unproject(station.monitor.at[0]!, station.monitor.at[1]!, station.monitor.depth);
-    bodyYaw = Math.atan2(monitor[0] - head[0], monitor[2] - head[2]);
-  }
+  const [x, z] = station.at as [number, number];
+  const bodyYaw = (station.yaw * Math.PI) / 180;
   // Heads turn from the desk toward the viewer, as far as a neck reasonably goes.
-  const toCamera = Math.atan2(-head[0], -head[2]);
+  const toCamera = Math.atan2(-x, -z);
   const headYaw = Math.max(-1.35, Math.min(1.35, wrap(toCamera - bodyYaw)));
   return {
     id: station.id,
@@ -61,11 +53,12 @@ function toSpec(station: Station): RobotSpec {
     glasses: station.glasses ?? false,
     star: station.star ?? false,
     bowtie: station.bowtie ?? false,
-    position: [head[0], head[1] - HEAD_HEIGHT * station.scale, head[2]],
-    scale: station.scale,
+    // Everyone stands on the floor.
+    position: [x, 0, z],
+    scale: layout.robotScale[station.size as keyof typeof layout.robotScale],
     bodyYaw,
     headYaw,
   };
 }
 
-export const ROBOTS: RobotSpec[] = (layout.stations as Station[]).map(toSpec);
+export const ROBOTS: RobotSpec[] = layout.stations.map(toSpec);

@@ -10,10 +10,52 @@ from kit import (CAM, LAYOUT, Builder, add3, bush, capsule, cyl, lathe, leaf, le
 
 GLASS_Z = -14.4   # front of the two glass rooms
 BACK_Z = -17.6    # their rear wall
-WALL_A = (-6.9, -1.0)    # window wall, visible near end (x, z)
-WALL_B = (-3.3, -14.4)   # window wall, far end
-RIGHT_X = 6.45
+WALLS = {w["id"]: w for w in LAYOUT["walls"]}
+WALL_A = tuple(WALLS["left"]["from"])    # window wall, near end (x, z)
+WALL_B = tuple(WALLS["left"]["to"])      # window wall, far end
+RIGHT_X = WALLS["right"]["from"][0]
+FRONT_Z = WALLS["front"]["from"][1]
+DOOR_Z0, DOOR_Z1 = WALLS["right"]["gap"]  # entrance door, far and near edge
 TILT = math.radians
+
+
+class Parts:
+    """Builders keyed by cut group: what hides together when the camera is behind it."""
+
+    def __init__(self):
+        self.groups = {}
+
+    def __getitem__(self, cut):
+        return self.groups.setdefault(cut, Builder())
+
+    def build(self):
+        for cut, builder in self.groups.items():
+            for obj in builder.build(f"set_{cut}" if cut else "set"):
+                if cut:
+                    obj["cut"] = cut
+
+
+def node(name, pivot, builder, cut=None, swing=None):
+    """A named, separately movable object whose origin is `pivot` on the floor."""
+    obj = bpy.data.objects.new(name, None)
+    bpy.context.scene.collection.objects.link(obj)
+    obj.location = (pivot[0], -pivot[2], pivot[1])
+    if swing is not None:
+        obj["swing"] = swing  # radians about y that opens it
+    for child in builder.build(name, obj, pivot):
+        if cut:
+            child["cut"] = cut
+    return obj
+
+
+def pane(name, cut, corners, plane, uv):
+    """A window showing the city. The app draws it as if the picture lay far behind."""
+    b = Builder()
+    b.add("city", corners, [[0, 1, 2, 3]], [(0, 0), (1, 0), (1, 1), (0, 1)], orient=False)
+    for obj in b.build(name):
+        obj["cut"] = cut
+        obj["plane"] = [float(v) for vector in plane for v in vector]
+        obj["uvRect"] = [float(v) for v in uv]
 
 
 def materials():
@@ -80,17 +122,28 @@ def materials():
     mat("sign_ceo", "#f7efdd", 0.5)
     mat("gantt", "#f7f5ef", 0.5)
     mat("city", "#a9c4dd", 1.0)
+    mat("poster", "#e8d9bd", 0.7)
+    mat("plinth", "#4a3022", 0.8)
+    mat("scarf", "#c9543c", 0.95)
     mat("picture", "#d9b47c", 0.7)
 
 
 # ------------------------------------------------------------------ shell
 
 def floor_and_rug():
+    outline = [tuple(p) for p in LAYOUT["footprint"]]
     ground = Builder()
-    x0, x1, z0, z1 = -11.0, 11.0, -18.0, 3.0
-    ground.add("floorWood", [(x0, 0, z1), (x1, 0, z1), (x1, 0, z0), (x0, 0, z0)], [[0, 1, 2, 3]],
-               [(0, 0), (1, 0), (1, 1), (0, 1)])
+    ground.add("floorWood", [(x, 0, z) for x, z in outline], [list(range(len(outline)))],
+               [((x + 11) / 22, (3 - z) / 21) for x, z in outline], orient=False)
     ground.build("floor")
+    # the base of the model, seen from outside
+    n = len(outline)
+    base = Builder()
+    verts = [(x, -0.004, z) for x, z in outline] + [(x, -0.42, z) for x, z in outline]
+    faces = [[i, n + i, n + (i + 1) % n, (i + 1) % n] for i in range(n)]
+    faces.append([n + i for i in range(n)][::-1])
+    base.add("plinth", verts, faces, orient=False)
+    base.build("base")
 
     rug = Builder()
     cx, cz, rx, rz = 0.05, -7.3, 1.93, 1.72
@@ -112,31 +165,30 @@ def wall_point(t, y, out=0.0):
     return (WALL_A[0] + dx * t + nx * out, y, WALL_A[1] + dz * t + nz * out)
 
 
-def window_wall(b):
+def window_wall(parts):
+    b = parts["left"]
     dx, dz = WALL_B[0] - WALL_A[0], WALL_B[1] - WALL_A[1]
     length = math.hypot(dx, dz)
     yaw = math.atan2(-dz, dx)  # local x along the wall
-    t_near = -0.45             # windows continue past the camera so the sun has openings
 
     def along(material, t, y, w, h, d, out=0.0, r=0.008):
         rbox(b, material, wall_point(t, y, out), (w, h, d), r, yaw=yaw, seg=1)
 
     def rail(material, y, h, d, out=0.0):
-        along(material, (t_near + 1) / 2, y, length * (1 - t_near), h, d, out)
+        along(material, 0.5, y, length, h, d, out)
 
     rail("plasterWarm", 0.36, 0.72, 0.14)
     rail("sill", 0.75, 0.07, 0.3, 0.06)
     rail("teal", 5.25, 0.45, 0.2, 0.03)
     bay = 0.86 / length
     i = 0
-    while 1 - i * bay > t_near:
+    while 1 - i * bay > 0:
         along("frameBlack", 1 - i * bay, 3.0, 0.055 if i % 3 == 0 else 0.026, 4.5, 0.08)
         i += 1
     for y, thick in ((0.82, 0.07), (2.25, 0.04), (3.55, 0.026), (4.75, 0.06)):
         rail("frameBlack", y, thick, 0.075)
     # teal steel columns with rivets
-    for z in (-4.6, -11.65, -14.3):
-        t = (z - WALL_A[1]) / dz
+    for t in (0.02, (-4.6 - WALL_A[1]) / dz, (-11.65 - WALL_A[1]) / dz, (-14.3 - WALL_A[1]) / dz):
         along("teal", t, 2.75, 0.3, 5.5, 0.24, 0.1, 0.02)
         for i in range(18):
             for off in (-0.095, 0.095):
@@ -149,57 +201,230 @@ def window_wall(b):
             if t0 + side * 0.9 / length <= 1.02:
                 tube(b, "teal", [wall_point(t0, 2.75, 0.16), wall_point(t0 + side * 0.85 / length, 3.56, 0.16)], 0.06, 8)
 
-    # city seen through the glass
-    city = Builder()
-    pts = [wall_point(-0.15, -0.5, -1.6), wall_point(1.4, -0.5, -1.6), wall_point(1.4, 6.2, -1.6), wall_point(-0.15, 6.2, -1.6)]
-    city.add("city", pts, [[0, 1, 2, 3]], [(0, 0), (0.62, 0), (0.62, 1), (0, 1)])
-    city.build("backdrop")
+    # the city lies 1.6 m behind the glass; its picture spans t -0.15..1.4
+    o = wall_point(-0.15, -0.5, -1.6)
+    u = sub3(wall_point(1.4, -0.5, -1.6), o)
+    pane("cityLeft", "left", [wall_point(0, 0.76, -0.03), wall_point(1, 0.76, -0.03), wall_point(1, 5.05, -0.03),
+                             wall_point(0, 5.05, -0.03)], (o, u, (0, 6.7, 0)), (0, 0, 0.62, 1))
 
 
-def back_walls(b):
+def back_walls(parts):
     # wall behind the coffee counter
+    b = parts["backCoffee"]
     x0, x1 = -3.45, -0.5
     z = -14.55
-    rbox(b, "plaster", ((x0 + x1) / 2, 1.6, z - 0.06), (x1 - x0, 3.2, 0.12), 0.01, seg=1)
-    rbox(b, "teal", ((x0 + x1) / 2, 3.3, z + 0.04), (x1 - x0 + 0.2, 0.22, 0.22), 0.02)
+    mid = (x0 + x1) / 2
+    rbox(b, "plaster", (mid, 1.6, z - 0.06), (x1 - x0, 3.2, 0.12), 0.01, seg=1)
+    rbox(b, "plaster", (mid, 5.42, z - 0.06), (x1 - x0, 0.2, 0.12), 0.01, seg=1)
+    rbox(b, "teal", (mid, 3.3, z + 0.04), (x1 - x0 + 0.2, 0.22, 0.22), 0.02)
     # high windows above it
-    city = Builder()
-    cx, cz = (x0 + x1) / 2 - 0.2, z - 1.2
-    city.add("city", [(cx - 2.3, 3.15, cz), (cx + 2.3, 3.15, cz), (cx + 2.3, 5.75, cz), (cx - 2.3, 5.75, cz)],
-             [[0, 1, 2, 3]], [(0.66, 0.42), (1.0, 0.42), (1.0, 0.85), (0.66, 0.85)])
-    city.build("backdropUp")
+    pane("cityBack", "backCoffee", [(x0, 3.4, z - 0.04), (x1, 3.4, z - 0.04), (x1, 5.32, z - 0.04), (x0, 5.32, z - 0.04)],
+         ((mid - 2.5, 3.15, z - 1.2), (4.6, 0, 0), (0, 2.6, 0)), (0.66, 0.42, 1.0, 0.85))
     for i in range(6):
         rbox(b, "frameBlack", (x0 + i * (x1 - x0) / 5, 4.35, z), (0.05, 1.9, 0.06), 0.008, seg=1)
     for y in (4.0, 4.75, 5.3):
-        rbox(b, "frameBlack", ((x0 + x1) / 2, y, z), (x1 - x0, 0.045, 0.06), 0.008, seg=1)
+        rbox(b, "frameBlack", (mid, y, z), (x1 - x0, 0.045, 0.06), 0.008, seg=1)
 
     # rear wall of the glass rooms
-    rbox(b, "plaster", (1.3, 1.7, BACK_Z - 0.06), (3.6, 3.4, 0.12), 0.01, seg=1)
-    rbox(b, "walnut", (4.85, 1.7, BACK_Z - 0.06), (3.5, 3.4, 0.12), 0.01, seg=1)
-    # wall between the rooms and the outer room wall
-    rbox(b, "plaster", (3.08, 1.7, (GLASS_Z + BACK_Z) / 2), (0.1, 3.4, GLASS_Z - BACK_Z), 0.01, seg=1)
-    rbox(b, "plaster", (-0.5, 1.7, (GLASS_Z + BACK_Z) / 2), (0.1, 3.4, GLASS_Z - BACK_Z), 0.01, seg=1)
+    b = parts["backRooms"]
+    rbox(b, "plaster", (1.29, 1.7, BACK_Z - 0.06), (3.58, 3.4, 0.12), 0.01, seg=1)
+    rbox(b, "walnut", (4.77, 1.7, BACK_Z - 0.06), (3.36, 3.4, 0.12), 0.01, seg=1)
+    # the rooms' side walls
+    rbox(parts["pmSide"], "plaster", (-0.5, 1.7, (GLASS_Z + BACK_Z) / 2), (0.1, 3.4, GLASS_Z - BACK_Z), 0.01, seg=1)
+    rbox(parts["divider"], "plaster", (3.08, 1.7, (GLASS_Z + BACK_Z) / 2), (0.1, 3.4, GLASS_Z - BACK_Z), 0.01, seg=1)
     # upper floor behind the beam
-    rbox(b, "plasterWarm", (3.0, 4.7, BACK_Z - 0.2), (8.0, 2.6, 0.1), 0.01, seg=1)
+    b = parts["upper"]
+    rbox(b, "plasterWarm", (2.98, 4.45, BACK_Z - 0.08), (6.95, 2.1, 0.1), 0.01, seg=1)
     for x in (-0.3, 1.0, 2.3, 3.6, 4.9, 6.2):
-        rbox(b, "frameBlack", (x, 4.6, BACK_Z - 0.1), (0.06, 2.0, 0.05), 0.008, seg=1)
-
-    # right side wall
-    rbox(b, "plaster", (RIGHT_X + 0.1, 3.0, -8.0), (0.2, 6.0, 22.0), 0.01, seg=1)
+        rbox(b, "frameBlack", (x, 4.45, BACK_Z), (0.06, 2.0, 0.05), 0.008, seg=1)
 
 
-def beams(b):
+def right_wall(parts):
+    b = parts["right"]
+    x = RIGHT_X + 0.09
+    near, far = FRONT_Z, BACK_Z
+    # solid either side of the entrance, and above it
+    for z0, z1 in ((DOOR_Z1, near), (far, DOOR_Z0)):
+        rbox(b, "plaster", (x, 2.75, (z0 + z1) / 2), (0.18, 5.5, abs(z1 - z0)), 0.01, seg=1)
+    rbox(b, "plaster", (x, 3.975, (DOOR_Z0 + DOOR_Z1) / 2), (0.18, 3.05, DOOR_Z1 - DOOR_Z0), 0.01, seg=1)
+    face = RIGHT_X
+    # wainscot and teal steel, like the other walls
+    for z0, z1 in ((DOOR_Z1 + 0.12, near - 0.05), (far + 0.05, DOOR_Z0 - 0.12)):
+        rbox(b, "tealCabinet", (face - 0.012, 0.5, (z0 + z1) / 2), (0.03, 1.0, abs(z1 - z0)), 0.006, seg=1)
+        rbox(b, "sill", (face - 0.03, 1.02, (z0 + z1) / 2), (0.07, 0.05, abs(z1 - z0)), 0.01, seg=1)
+    for z in (-1.2, -6.4, -10.9, -14.4):
+        rbox(b, "teal", (face - 0.07, 2.75, z), (0.14, 5.5, 0.26), 0.02)
+        for i in range(18):
+            sphere(b, "teal", (face - 0.145, 0.3 + i * 0.3, z), 0.022, 8, 5)
+    rbox(b, "teal", (face - 0.04, 5.3, (near + far) / 2), (0.1, 0.3, near - far), 0.02, seg=1)
+
+    # door frame
+    for z in (DOOR_Z0 - 0.045, DOOR_Z1 + 0.045):
+        rbox(b, "frameBlack", (face - 0.01, 1.22, z), (0.14, 2.44, 0.09), 0.012)
+    rbox(b, "teal", (face - 0.03, 2.5, (DOOR_Z0 + DOOR_Z1) / 2), (0.16, 0.16, DOOR_Z1 - DOOR_Z0 + 0.3), 0.02)
+    # a lamp over the door
+    sphere(b, "bulb", (face - 0.2, 2.82, (DOOR_Z0 + DOOR_Z1) / 2), 0.09)
+    tube(b, "brass", [(face, 2.98, (DOOR_Z0 + DOOR_Z1) / 2), (face - 0.2, 3.02, (DOOR_Z0 + DOOR_Z1) / 2),
+                      (face - 0.2, 2.9, (DOOR_Z0 + DOOR_Z1) / 2)], 0.02, 8)
+
+    # shelves with books and trailing plants, fixed on brackets
+    rnd = random.Random(31)
+
+    def shelf(z, y, length, seed, trail):
+        rbox(b, "oak", (face - 0.19, y, z), (0.38, 0.05, length), 0.012)
+        for dz in (-length / 2 + 0.12, length / 2 - 0.12):
+            tube(b, "steelDark", [(face - 0.01, y - 0.22, z + dz), (face - 0.3, y - 0.03, z + dz)], 0.014, 6)
+        zz = z - length / 2 + 0.1
+        while zz < z - 0.05:
+            w, h = rnd.uniform(0.045, 0.08), rnd.uniform(0.22, 0.34)
+            rbox(b, ("bookRed", "bookBlue", "bookGreen", "bookGold", "paper")[rnd.randrange(5)],
+                 (face - 0.17, y + 0.025 + h / 2, zz), (0.22, h, w - 0.008), 0.006, seg=1)
+            zz += w
+        at = (face - 0.2, y + 0.025, z + length / 2 - 0.25)
+        pot(b, "terracotta", at, 0.14, 0.2)
+        bush(b, (at[0], at[1] + 0.18, at[2]), 0.16, 40, 0.19, seed)
+        for i in range(trail):
+            vine(b, (face - 0.34, at[1] + 0.18, at[2] - 0.12 + 0.1 * i), 0.5 + 0.25 * i, seed + 7 + i, 0.12, 0.05)
+
+    shelf(-3.6, 2.35, 1.6, 201, 3)
+    shelf(-2.6, 3.25, 1.4, 205, 1)
+    shelf(-8.6, 2.9, 1.8, 211, 3)
+    shelf(-15.9, 2.55, 1.2, 217, 2)
+    # framed posters
+    for z, y, w, h in ((-5.2, 2.3, 1.1, 1.4), (-8.6, 1.9, 1.0, 0.75), (-10.0, 2.3, 0.6, 0.8)):
+        rbox(b, "oakDark", (face - 0.02, y, z), (0.04, h + 0.09, w + 0.09), 0.01)
+        quad(b, "poster" if h > 1 else "picture", (face - 0.045, y, z), w, h, yaw=TILT(-90))
+    # wall clock
+    cyl(b, "walnut", (face - 0.05, 3.3, -11.7), 0.3, 0.05, 32, roll=TILT(-90))
+    cyl(b, "paper", (face - 0.07, 3.3, -11.7), 0.26, 0.02, 32, roll=TILT(-90))
+    tube(b, "plasticDark", [(face - 0.1, 3.3, -11.7), (face - 0.1, 3.47, -11.7)], 0.012, 6)
+    tube(b, "plasticDark", [(face - 0.1, 3.3, -11.7), (face - 0.1, 3.3, -11.82)], 0.012, 6)
+
+
+def entrance(parts):
+    """The glazed front door on its hinge, a mat, and the landing outside."""
+    mid = (DOOR_Z0 + DOOR_Z1) / 2
+    width = DOOR_Z1 - DOOR_Z0 - 0.02
+    hinge = (RIGHT_X + 0.05, 0, DOOR_Z0 + 0.01)
+    d = Builder()
+    for z, w in ((DOOR_Z0 + 0.06, 0.09), (DOOR_Z1 - 0.06, 0.09)):
+        rbox(d, "teal", (hinge[0], 1.2, z), (0.06, 2.34, w), 0.012)
+    for y, h in ((0.14, 0.22), (1.0, 0.07), (2.33, 0.1)):
+        rbox(d, "teal", (hinge[0], y, mid), (0.06, h, width), 0.012)
+    rbox(d, "frameBlack", (hinge[0], 1.68, mid), (0.035, 1.3, 0.03), 0.006, seg=1)
+    quad(d, "glass", (hinge[0], 1.2, mid), width - 0.1, 2.26, yaw=TILT(-90))
+    for dx in (-0.075, 0.075):
+        z = DOOR_Z1 - 0.17
+        tube(d, "brass", [(hinge[0] + dx, 0.92, z), (hinge[0] + dx, 1.32, z)], 0.022, 8)
+        for y in (0.94, 1.3):
+            tube(d, "brass", [(hinge[0], y, z), (hinge[0] + dx, y, z)], 0.014, 6)
+    node("door_entrance", hinge, d, cut="right", swing=TILT(-95))  # opens into the office
+
+    mat_builder = Builder()
+    rbox(mat_builder, "greenFabric", (RIGHT_X - 0.55, 0.012, mid), (0.8, 0.022, 1.1), 0.01, seg=1)
+    mat_builder.build("doormat")
+
+    base = Builder()
+    rbox(base, "oakDark", (RIGHT_X + 0.93, -0.06, mid), (1.5, 0.11, 1.9), 0.015, seg=1)
+    rbox(base, "plinth", (RIGHT_X + 0.93, -0.26, mid), (1.46, 0.32, 1.86), 0.01, seg=1)
+    rbox(base, "greenFabric", (RIGHT_X + 0.6, 0.006, mid), (0.6, 0.012, 1.0), 0.004, seg=1)
+    base.build("landing")
+    # a small lit vestibule; its open side is where a robot comes and goes
+    v = parts["vestibule"]
+    rbox(v, "plasterWarm", (RIGHT_X + 1.64, 1.3, mid), (0.1, 2.6, 1.9), 0.01, seg=1)
+    rbox(v, "plasterWarm", (RIGHT_X + 0.93, 1.3, DOOR_Z0 - 0.33), (1.46, 2.6, 0.1), 0.01, seg=1)
+    rbox(v, "teal", (RIGHT_X + 1.55, 2.62, mid), (0.2, 0.12, 2.0), 0.02)
+    sphere(v, "bulb", (RIGHT_X + 1.5, 2.05, mid), 0.08)
+    cyl(v, "brass", (RIGHT_X + 1.55, 2.14, mid), 0.1, 0.03)
+    quad(v, "picture", (RIGHT_X + 1.58, 1.45, mid), 0.6, 0.48, yaw=TILT(-90))
+
+
+def front_wall(parts):
+    b = parts["front"]
+    x0, x1 = WALLS["front"]["from"][0], RIGHT_X
+    z = FRONT_Z
+    face = z - 0.001  # the room side
+    mid = (x0 + x1) / 2
+    rbox(b, "plaster", (mid, 2.75, z + 0.08), (x1 - x0, 5.5, 0.16), 0.01, seg=1)
+    rbox(b, "tealCabinet", (mid, 0.5, face - 0.012), (x1 - x0, 1.0, 0.03), 0.006, seg=1)
+    rbox(b, "sill", (mid, 1.02, face - 0.03), (x1 - x0, 0.05, 0.07), 0.01, seg=1)
+    rbox(b, "teal", (mid, 5.3, face - 0.04), (x1 - x0, 0.3, 0.1), 0.02, seg=1)
+    for x in (x0 + 0.15, -2.55, 2.55, x1 - 0.15):
+        rbox(b, "teal", (x, 2.75, face - 0.07), (0.26, 5.5, 0.14), 0.02)
+        for i in range(18):
+            sphere(b, "teal", (x, 0.3 + i * 0.3, face - 0.145), 0.022, 8, 5)
+
+    # two tall windows
+    for i, (a, c) in enumerate(((-5.9, -3.25), (3.25, 5.75))):
+        pane(f"cityFront{i}", "front", [(c, 1.2, face - 0.012), (a, 1.2, face - 0.012), (a, 4.4, face - 0.012),
+                                        (c, 4.4, face - 0.012)],
+             (((a + c) / 2 + 4.5, -0.5, z + 1.4), (-9.0, 0, 0), (0, 6.7, 0)),
+             (0.04 + 0.3 * i, 0.0, 0.34 + 0.3 * i, 1.0))
+        w = c - a
+        for k in range(4):
+            rbox(b, "frameBlack", (a + k * w / 3, 2.8, face - 0.035), (0.07 if k in (0, 3) else 0.04, 3.27, 0.06), 0.008, seg=1)
+        for y in (1.2, 2.3, 3.4, 4.4):
+            rbox(b, "frameBlack", ((a + c) / 2, y, face - 0.035), (w + 0.07, 0.07 if y in (1.2, 4.4) else 0.035, 0.06), 0.008, seg=1)
+        rbox(b, "oak", ((a + c) / 2, 1.15, face - 0.1), (w + 0.2, 0.06, 0.2), 0.012)
+        for k, x in enumerate((a + 0.3, c - 0.35)):
+            pot(b, "terracotta" if k == i else "potWhite", (x, 1.18, face - 0.11), 0.09, 0.14)
+            bush(b, (x, 1.31, face - 0.11), 0.09, 26, 0.13, 301 + 2 * i + k, upward=1.0)
+
+    # pinboard with notes
+    rbox(b, "oakDark", (-1.35, 2.35, face - 0.025), (1.75, 1.25, 0.04), 0.012)
+    rbox(b, "cork", (-1.35, 2.35, face - 0.045), (1.62, 1.12, 0.02), 0.006, seg=1)
+    rnd = random.Random(77)
+    notes = ("noteYellow", "notePink", "noteBlue", "noteGreen", "paper")
+    for row in range(3):
+        for col in range(5):
+            if rnd.random() < 0.82:
+                quad(b, notes[rnd.randrange(5)], (-1.93 + col * 0.29 + rnd.uniform(-0.03, 0.03),
+                     2.7 - row * 0.34 + rnd.uniform(-0.03, 0.03), face - 0.058), 0.2, 0.22,
+                     yaw=TILT(180), roll=TILT(rnd.uniform(-7, 7)))
+    # big poster
+    rbox(b, "walnut", (0.35, 2.55, face - 0.025), (1.14, 1.54, 0.04), 0.012)
+    quad(b, "poster", (0.35, 2.55, face - 0.05), 1.04, 1.44, yaw=TILT(180))
+    # coat rack
+    rbox(b, "oakDark", (1.75, 1.85, face - 0.03), (1.15, 0.14, 0.05), 0.012)
+    for k in range(5):
+        x = 1.3 + k * 0.22
+        tube(b, "brass", [(x, 1.85, face - 0.05), (x, 1.83, face - 0.14), (x, 1.89, face - 0.16)], 0.018, 8)
+    tube(b, "scarf", [(1.3, 1.84, face - 0.14), (1.27, 1.5, face - 0.11), (1.29, 1.12, face - 0.1)], [0.05, 0.085, 0.07], 10)
+    superellipsoid(b, "mustard", (2.18, 1.48, face - 0.13), (0.19, 0.2, 0.09), 0.6, 0.6)
+    tube(b, "walnut", [(2.08, 1.64, face - 0.13), (2.18, 1.85, face - 0.13), (2.28, 1.64, face - 0.13)], 0.016, 6)
+    # shelves above the rack
+    for y in (2.55, 3.15):
+        rbox(b, "oak", (1.75, y, face - 0.17), (1.2, 0.05, 0.33), 0.012)
+        x = 1.22
+        while x < 1.75:
+            w, h = rnd.uniform(0.045, 0.08), rnd.uniform(0.22, 0.34)
+            rbox(b, ("bookRed", "bookBlue", "bookGreen", "bookGold", "paper")[rnd.randrange(5)],
+                 (x, y + 0.025 + h / 2, face - 0.16), (w - 0.008, h, 0.22), 0.006, seg=1)
+            x += w
+        pot(b, "potWhite", (2.1, y + 0.025, face - 0.18), 0.11, 0.17)
+        bush(b, (2.1, y + 0.18, face - 0.18), 0.12, 32, 0.15, int(y * 100) + 5)
+        if y > 3:
+            for k in range(2):
+                vine(b, (2.0 + 0.16 * k, y + 0.16, face - 0.34), 0.45 + 0.3 * k, 330 + k, 0.11, 0.04)
+
+
+def beams(parts):
     z = GLASS_Z + 0.05
+    b = parts["upper"]
     for y, h in ((3.42, 0.24), (4.55, 0.16)):
-        rbox(b, "teal", (2.95, y, z), (7.2, h, 0.22), 0.02)
-    for x in (-0.46, 3.07, 6.4):
-        rbox(b, "teal", (x, 2.75, z), (0.27, 5.5, 0.25), 0.025)
+        rbox(b, "teal", (2.98, y, z), (6.95, h, 0.22), 0.02)
+    low = parts["glass"]
+    for x in (-0.46, 3.07, 6.33):
+        rbox(low, "teal", (x, 1.7, z), (0.27, 3.4, 0.25), 0.025)
+        rbox(b, "teal", (x, 4.45, z), (0.27, 2.1, 0.25), 0.025)
         for i in range(17):
             for off in (-0.08, 0.08):
-                sphere(b, "teal", (x + off, 0.25 + i * 0.3, z + 0.135), 0.022, 8, 5)
+                y = 0.25 + i * 0.3
+                sphere(low if y < 3.3 else b, "teal", (x + off, y, z + 0.135), 0.022, 8, 5)
         for side in (-1, 1):
-            tube(b, "teal", [(x, 2.75, z + 0.05), (x + side * 0.75, 3.4, z + 0.05)], 0.065, 8)
-    for i in range(36):
+            if x + side * 0.75 < RIGHT_X:
+                tube(low, "teal", [(x, 2.75, z + 0.05), (x + side * 0.75, 3.4, z + 0.05)], 0.065, 8)
+    for i in range(35):
         sphere(b, "teal", (-0.4 + i * 0.195, 3.42, z + 0.12), 0.02, 8, 5)
     # planters and leaves on the upper floor
     rnd = random.Random(5)
@@ -210,28 +435,57 @@ def beams(b):
             vine(b, (x + rnd.uniform(-0.2, 0.2), 3.7, z + 0.15), rnd.uniform(0.25, 0.45), 200 + i, 0.09)
 
 
-def glass_rooms(b):
+DOORS = {"pm": (-0.45, 0.62), "ceo": (3.13, 4.3)}
+
+
+def glass_rooms(parts):
     z = GLASS_Z
-    for u in (727, 762, 1006, 1040, 1098, 1192, 1398):
-        x = px(u, 0, -z)[0]
+    b = parts["glass"]
+    for x in (2.36, 2.72, 5.35, 6.2):
         rbox(b, "frameBlack", (x, 1.63, z), (0.05, 3.3, 0.07), 0.008, seg=1)
-    for y, h in ((0.03, 0.06), (2.73, 0.05), (3.26, 0.08)):
+    for x0, x1 in DOORS.values():
+        for x in (x0, x1):
+            rbox(b, "frameBlack", (x, 1.63, z), (0.055, 3.3, 0.08), 0.008, seg=1)
+        rbox(b, "frameBlack", ((x0 + x1) / 2, 2.73, z), (x1 - x0, 0.06, 0.08), 0.008, seg=1)
+    for y, h in ((2.73, 0.05), (3.26, 0.08)):
         rbox(b, "frameBlack", (2.95, y, z), (6.85, h, 0.08), 0.008, seg=1)
-    for u in (840, 857, 1180, 1204):  # door handles
-        x = px(u, 0, -z)[0]
-        tube(b, "steelDark", [(x, 0.95, z + 0.07), (x, 1.45, z + 0.07)], 0.018, 8)
+    # a low sill everywhere except across the doorways
+    for x0, x1 in ((DOORS["pm"][1], DOORS["ceo"][0]), (DOORS["ceo"][1], 6.38)):
+        rbox(b, "frameBlack", ((x0 + x1) / 2, 0.03, z), (x1 - x0, 0.06, 0.08), 0.008, seg=1)
     glass = Builder()
-    for x, w in ((1.29, 3.45), (4.75, 3.25)):
-        quad(glass, "glass", (x, 1.63, z - 0.01), w, 3.26)
-    glass.build("glazing")
+    for x0, x1 in ((DOORS["pm"][1], 3.02), (DOORS["ceo"][1], 6.38)):
+        quad(glass, "glass", ((x0 + x1) / 2, 1.63, z - 0.01), x1 - x0, 3.26)
+    for x0, x1 in DOORS.values():
+        quad(glass, "glass", ((x0 + x1) / 2, 3.0, z - 0.01), x1 - x0, 0.5)
+    for obj in glass.build("glazing"):
+        obj["cut"] = "glass"
+
+    # the doors, each on a hinge at its left edge
+    for name, (x0, x1) in DOORS.items():
+        a, c = x0 + 0.04, x1 - 0.04
+        d = Builder()
+        for x in (a + 0.025, c - 0.025):
+            rbox(d, "frameBlack", (x, 1.36, z), (0.05, 2.66, 0.05), 0.008, seg=1)
+        for y in (0.06, 2.66):
+            rbox(d, "frameBlack", ((a + c) / 2, y, z), (c - a, 0.07, 0.05), 0.008, seg=1)
+        quad(d, "glass", ((a + c) / 2, 1.36, z), c - a - 0.08, 2.54)
+        for dz in (-0.07, 0.07):
+            hx = c - 0.11
+            tube(d, "brass", [(hx, 0.92, z + dz), (hx, 1.28, z + dz)], 0.02, 8)
+            for y in (0.95, 1.25):
+                tube(d, "brass", [(hx, y, z), (hx, y, z + dz)], 0.012, 6)
+        node(f"door_{name}", (a, 0, z), d, cut="glass", swing=TILT(92))
 
     # hanging signs
     for u, v, width, material in ((937, 106, 136, "sign_pm"), (1277, 104, 110, "sign_ceo")):
         d = -z - 0.2
         c = px(u, v, d)
         w = width * d / CAM["focal"]
-        rbox(b, "oakDark", c, (w + 0.05, 0.33, 0.05), 0.02)
-        quad(b, material, (c[0], c[1], c[2] + 0.028), w, 0.28)
+        rbox(parts["glass"], "oakDark", c, (w + 0.05, 0.33, 0.05), 0.02)
+        quad(parts["glass"], material, (c[0], c[1], c[2] + 0.028), w, 0.28)
+
+
+TIE = 4.5
 
 
 def pendant(b, u, v, depth, radius):
@@ -240,12 +494,15 @@ def pendant(b, u, v, depth, radius):
                           (radius * 0.2, 0.2), (0.04, 0.26), (0.001, 0.27)], 36)
     lathe(b, "shade", c, [(0.001, -0.06), (radius * 0.93, -0.085)], 36)
     sphere(b, "bulb", (c[0], c[1] - 0.09, c[2]), radius * 0.28, 14, 10)
-    tube(b, "frameBlack", [(c[0], c[1] + 0.26, c[2]), (c[0], 6.2, c[2])], 0.012, 6)
+    tube(b, "frameBlack", [(c[0], c[1] + 0.26, c[2]), (c[0], TIE, c[2])], 0.012, 6)
+    near_left = WALL_A[0] + (WALL_B[0] - WALL_A[0]) * (c[2] - WALL_A[1]) / (WALL_B[1] - WALL_A[1])
+    rbox(b, "teal", ((near_left + RIGHT_X) / 2, TIE + 0.05, c[2]), (RIGHT_X - near_left, 0.1, 0.09), 0.015, seg=1)
 
 
 # ---------------------------------------------------------------- coffee
 
-def coffee_corner(b):
+def coffee_corner(parts):
+    b = parts[None]
     z = -13.95
     x0, x1 = -3.2, -0.62
     mid, w = (x0 + x1) / 2, x1 - x0
@@ -287,6 +544,7 @@ def coffee_corner(b):
             0.065, 0.03, roll=rnd.uniform(-0.6, 0.6), pitch=rnd.uniform(-0.6, 0.6))
 
     # two wall shelves
+    b = parts["backCoffee"]
     for y, a, c in ((1.95, 564, 684), (2.6, 556, 690)):
         xa, xb = px(a, 0, 14.4)[0], px(c, 0, 14.4)[0]
         rbox(b, "oak", ((xa + xb) / 2, y, -14.36), (xb - xa, 0.07, 0.34), 0.015)
@@ -626,15 +884,20 @@ def chair(name, L, yaw, s, material="chairTeal"):
     b.build(f"chair_{name}", node, pivot)
 
 
-def monitor(b, spec, desk_y):
-    d = spec["depth"]
-    c = px(spec["at"][0], spec["at"][1], d)
-    yaw = TILT(spec["yaw"])
-    w = spec["widthPx"] * d / CAM["focal"] / max(0.6, math.cos(yaw))
+def monitor(b, spec, origin, yaw, s, desk_y):
+    m = spec["monitor"]
+    c = add3(origin, rot((0, 0, 0.62 * s), yaw))
+    d = -c[2]
+    face = TILT(m["yaw"])
+    w = m["widthPx"] * d / CAM["focal"] / max(0.6, math.cos(face))
+    w = min(w, 0.78)
     h = w * 0.68
-    front = (math.sin(yaw), 0, math.cos(yaw))
-    rbox(b, "plasticDark", sub3(c, mul3(front, 0.022)), (w + 0.035, h + 0.035, 0.035), 0.012, yaw=yaw)
-    quad(b, f"screen_{spec['screen']}", add3(c, mul3(front, 0.002)), w, h, yaw=yaw)
+    y = max(desk_y + h / 2 + 0.085, CAM["eyeHeight"] - (m["v"] - CAM["horizonY"]) * d / CAM["focal"])
+    y = min(y, desk_y + h / 2 + 0.2)
+    c = (c[0], y, c[2])
+    front = (math.sin(face), 0, math.cos(face))
+    rbox(b, "plasticDark", sub3(c, mul3(front, 0.022)), (w + 0.035, h + 0.035, 0.035), 0.012, yaw=face)
+    quad(b, f"screen_{m['screen']}", add3(c, mul3(front, 0.002)), w, h, yaw=face)
     back = sub3(c, mul3(front, 0.07))
     foot = (back[0], desk_y, back[2])
     tube(b, "plasticDark", [sub3(c, mul3(front, 0.04)), (back[0], c[1] - h * 0.3, back[2]), foot], 0.022, 8)
@@ -651,24 +914,33 @@ def desk_lamp(b, base, aim, scale=1.0):
     sphere(b, "bulb", (head[0] + aim[0] * 0.02, head[1] - 0.055 * scale, head[2] + aim[2] * 0.02), 0.04 * scale, 12, 8)
 
 
-def lamp_at(b, head, desk_y, reach, scale=1.0):
-    """Lamp whose shade sits at `head`, standing `reach` metres to one side."""
-    base = (head[0] + reach, desk_y, head[2] - 0.08)
-    elbow = (base[0] + reach * 0.15, (desk_y + head[1]) / 2 + 0.08 * scale, base[2])
-    top = (head[0] + reach * 0.15, head[1] + 0.07 * scale, head[2] - 0.02)
-    cyl(b, "brass", base, 0.075 * scale, 0.022 * scale)
-    tube(b, "brass", [base, elbow, top, head], 0.012 * scale, 8)
-    sphere(b, "brass", elbow, 0.02 * scale, 10, 8)
-    tilt = TILT(32 if reach < 0 else -32)
-    lathe(b, "brass", head, [(0.082 * scale, -0.07 * scale), (0.07 * scale, -0.025 * scale), (0.04 * scale, 0.03 * scale),
-                             (0.001, 0.045 * scale)], 28, roll=tilt)
-    sphere(b, "bulb", (head[0] - math.sin(tilt) * -0.05 * scale, head[1] - 0.06 * scale, head[2] + 0.02), 0.04 * scale, 12, 8)
+def slab(b, material, outline, y0, y1, bevel=0.012):
+    """Extrude any simple outline of (x, z) points, with a small chamfer."""
+    n = len(outline)
+    area = sum(outline[i - 1][0] * outline[i][1] - outline[i][0] * outline[i - 1][1] for i in range(n))
+    pts = outline if area < 0 else outline[::-1]
 
+    def inward(i):
+        (ax, az), (bx, bz), (cx, cz) = pts[i - 1], pts[i], pts[(i + 1) % n]
 
-def front_table(b, pixels, top):
-    """Foreground corner of a desk, outlined in picture pixels."""
-    points = [on(u, v, top) for u, v in pixels]
-    prism(b, "oak", [(p[0], p[2]) for p in points], top - 0.057, top - 0.002, 0.012)
+        def normal(px_, pz, qx, qz):
+            d = math.hypot(qx - px_, qz - pz)
+            return ((qz - pz) / d, -(qx - px_) / d)
+
+        n0, n1 = normal(ax, az, bx, bz), normal(bx, bz, cx, cz)
+        k = 1 + n0[0] * n1[0] + n0[1] * n1[1]
+        return ((n0[0] + n1[0]) / k, (n0[1] + n1[1]) / k)
+
+    moves = [inward(i) for i in range(n)]
+
+    def ring(y, inset):
+        return [(x + moves[i][0] * inset, y, z + moves[i][1] * inset) for i, (x, z) in enumerate(pts)]
+
+    verts = ring(y0, bevel) + ring(y0 + bevel, 0) + ring(y1 - bevel, 0) + ring(y1, bevel)
+    faces = [[r * n + i, r * n + (i + 1) % n, (r + 1) * n + (i + 1) % n, (r + 1) * n + i] for r in range(3) for i in range(n)]
+    faces.append(list(range(n))[::-1])
+    faces.append([3 * n + i for i in range(n)])
+    b.add(material, verts, faces)
 
 
 def books(b, base, yaw, colors, scale=1.0):
@@ -721,126 +993,131 @@ def pencil_cup(b, base):
                            add3(base, (math.cos(a) * 0.05, 0.19 + rnd.uniform(0, 0.04), math.sin(a) * 0.05))], 0.008, 6)
 
 
-def station(b, spec):
-    s = spec["scale"]
-    head = px(spec["head"][0], spec["head"][1], spec["depth"])
-    origin = (head[0], head[1] - 1.12 * s, head[2])
-    mon = px(spec["monitor"]["at"][0], spec["monitor"]["at"][1], spec["monitor"]["depth"])
-    yaw = math.atan2(mon[0] - head[0], mon[2] - head[2])
-    near = 1 if head[0] < 0 else -1  # which local side faces the viewer
+DESK_TOP = 0.70  # robot units; hands rest just above it
+
+
+def station(spec):
+    """One seat: its chair (movable), its single desk top with legs, and what a desk carries."""
+    sid = spec["id"]
+    boss = spec["size"] == "boss"
+    s = LAYOUT["robotScale"][spec["size"]]
+    origin = (spec["at"][0], 0.0, spec["at"][1])
+    yaw = TILT(spec["yaw"])
+    near = 1 if origin[0] < 0 else -1  # which local side faces the viewer
 
     def L(p):
         return add3(origin, rot(mul3(p, s), yaw))
 
-    desk_y = origin[1] + 0.72 * s
-    chair(spec["id"], L, yaw, s)
+    chair(sid, L, yaw, s, "mustard" if sid == "pm" else "walnut" if sid == "ceo" else "chairTeal")
 
-    def outline(points):
-        return [(L((x, 0, z))[0], L((x, 0, z))[2]) for x, z in points]
+    b = Builder()
+    top = DESK_TOP * s
+    wood = "walnut" if sid == "ceo" else "oak"
+    frame = "walnut" if boss else "steelDark"
+    if boss:
+        outline = [(-0.68, 0.27), (0.68, 0.27), (0.68, 0.84), (-0.68, 0.84)]
+        legs = [(-0.62, 0.33), (0.62, 0.33), (-0.62, 0.78), (0.62, 0.78)]
+    else:
+        big = sid in ("green", "red")  # the two desks in the foreground
+        end, back = (1.34, -0.44) if big else (1.12, -0.3)
+        outline = [(-0.8, 0.26), (0.44, 0.26), (0.44, back), (end, back), (end, 0.86), (-0.8, 0.86)]
+        legs = [(-0.74, 0.32), (-0.74, 0.8), (0.5, back + 0.06), (end - 0.06, back + 0.06), (end - 0.06, 0.8)]
+    flip = 1 if boss else near
+    points = [(L((flip * x, 0, z))[0], L((flip * x, 0, z))[2]) for x, z in outline]
+    slab(b, wood, points, top - 0.055, top)
+    for x, z in legs:
+        p = L((flip * x, 0, z))
+        rbox(b, frame, (p[0], (top - 0.05) / 2, p[2]), (0.05 * s, top - 0.05, 0.05 * s), 0.008, yaw=yaw)
+    if boss:
+        p = L((0, 0, 0.74))
+        rbox(b, "walnut", (p[0], top * 0.56, p[2]), (1.24 * s, top * 0.62, 0.04), 0.01, yaw=yaw)  # modesty panel
+    else:
+        for x0, z0, x1, z1 in ((-0.74, 0.8, 1.0, 0.8), (-0.74, 0.32, -0.74, 0.8)):
+            a, c = L((flip * x0, 0, z0)), L((flip * x1, 0, z1))
+            tube(b, "steelDark", [(a[0], top - 0.11, a[2]), (c[0], top - 0.11, c[2])], 0.018, 6)
 
-    top = desk_y
-    prism(b, "oak", outline([(-0.82, 0.2), (0.82, 0.2), (0.82, 0.86), (-0.82, 0.86)]), top - 0.055, top, 0.012)
-    wing = [(near * 0.34, -0.32), (near * 1.12, -0.32), (near * 1.12, 0.86), (near * 0.34, 0.86)]
-    prism(b, "oak", outline(wing), top - 0.056, top - 0.001, 0.012)
-    for x, z in ((-near * 0.76, 0.26), (-near * 0.76, 0.8), (near * 1.06, -0.26), (near * 1.06, 0.8)):
-        p = L((x, 0, z))
-        rbox(b, "steelDark", (p[0], (top - 0.05) / 2, p[2]), (0.045, top - 0.05, 0.045), 0.008, yaw=yaw)
-    for x0, z0, x1, z1 in ((-0.76, 0.8, 0.76, 0.8), (near * 1.06, -0.26, near * 1.06, 0.8)):
-        a, c = L((x0, 0, z0)), L((x1, 0, z1))
-        tube(b, "steelDark", [(a[0], top - 0.12, a[2]), (c[0], top - 0.12, c[2])], 0.018, 6)
-
-    # keyboard and mouse
-    k = L((0, 0, 0.42))
-    rbox(b, "plasticDark", (k[0], top + 0.011, k[2]), (0.42 * s, 0.022, 0.16 * s), 0.008, yaw=yaw)
-    for row in range(4):
-        for col in range(12):
-            p = L(((col - 5.5) * 0.032, 0, 0.42 + (row - 1.5) * 0.034))
-            rbox(b, "keycap", (p[0], top + 0.026, p[2]), (0.025 * s, 0.01, 0.026 * s), 0.003, yaw=yaw, seg=1)
-    m = L((-near * 0.3, 0, 0.42))
-    superellipsoid(b, "plasticGrey", (m[0], top + 0.012, m[2]), (0.033, 0.022, 0.05), 0.8, 0.8, 16, 10, yaw=yaw)
-    monitor(b, spec["monitor"], top)
-    return L, top, yaw, near
-
-
-def desks(b):
-    frames = {st["id"]: station(b, st) for st in LAYOUT["stations"] if "monitor" in st}
-
-    def at(sid, x, z, lift=0.0):
-        L, top, _, _ = frames[sid]
-        p = L((x, 0, z))
+    def at(x, z, lift=0.0):
+        """A spot on the desk; positive x is toward the viewer's side."""
+        p = L((flip * x, 0, z))
         return (p[0], top + lift, p[2])
 
-    def pixel(sid, u, v, lift=0.0):
-        p = on(u, v, frames[sid][1] + lift)
-        return p
+    if boss:
+        laptop(b, at(0.02 if sid == "pm" else -0.06, 0.52), yaw)
+    else:
+        # keyboard and mouse
+        k = L((0, 0, 0.42))
+        rbox(b, "plasticDark", (k[0], top + 0.011, k[2]), (0.42 * s, 0.022, 0.16 * s), 0.008, yaw=yaw)
+        for row in range(4):
+            for col in range(12):
+                p = L(((col - 5.5) * 0.032, 0, 0.42 + (row - 1.5) * 0.034))
+                rbox(b, "keycap", (p[0], top + 0.026, p[2]), (0.025 * s, 0.01, 0.026 * s), 0.003, yaw=yaw, seg=1)
+        m = L((-near * 0.3, 0, 0.42))
+        superellipsoid(b, "plasticGrey", (m[0], top + 0.012, m[2]), (0.033, 0.022, 0.05), 0.8, 0.8, 16, 10, yaw=yaw)
+        monitor(b, spec, origin, yaw, s, top)
+    dress(b, sid, at, yaw, origin, s)
+    node(f"desk_{sid}", (origin[0], 0, origin[2]), b)
 
-    def top_of(sid):
-        return frames[sid][1]
 
-    def pixel_coaster(sid, u, v, material):
-        p = pixel(sid, u, v)
+def dress(b, sid, at, yaw, origin, s):
+    """Personal things on each desk."""
+    def toward(p):
+        """Unit vector from a lamp's foot to the work in front of the robot."""
+        k = add3(origin, rot((0, 0, 0.42 * s), yaw))
+        return norm((k[0] - p[0], 0, k[2] - p[2]))
+
+    def lamp(x, z, scale=1.0):
+        p = at(x, z)
+        desk_lamp(b, p, toward(p), scale)
+
+    def coaster(x, z, material, logo):
+        p = at(x, z)
         cyl(b, "cork", p, 0.072, 0.012)
-        mug(b, material, (p[0], p[1] + 0.012, p[2]), 0.052, 0.115, logo="leaf" if sid == "green" else "robot")
+        mug(b, material, (p[0], p[1] + 0.012, p[2]), 0.052, 0.115, logo=logo)
 
-    front_table(b, ((20, 862), (388, 932), (300, 1090), (-60, 1090)), top_of("green"))
-    pixel_coaster("green", 172, 962, "mugGreen")
-    books(b, pixel("green", 258, 1002), TILT(-24), ("paper", "greenFabric"), 0.95)
-    lamp_at(b, px(76, 708, 3.3), top_of("green"), -0.22)
+    def plant(x, z, seed, size=0.13):
+        p = at(x, z)
+        pot(b, "potWhite", p, 0.085, 0.14)
+        bush(b, (p[0], p[1] + 0.13, p[2]), 0.09, 34, size, seed, upward=1.0)
 
-    mug(b, "mugBlack", at("blue", 0.58, 0.06), 0.058, 0.125, logo="robot")
-    books(b, at("blue", 0.9, 0.12), 0.3, ("bookBlue", "bookGold", "mustard"))
-    rocket(b, at("blue", 0.9, 0.12, 0.096))
+    if sid == "green":
+        coaster(0.72, 0.2, "mugGreen", "leaf")
+        books(b, at(1.02, -0.06), yaw + 0.3, ("paper", "greenFabric"), 0.95)
+        lamp(0.62, 0.72)
+        plant(1.16, 0.66, 401, 0.17)
+    elif sid == "red":
+        coaster(0.68, 0.14, "mugRed", "robot")
+        figurine(b, at(0.9, 0.34))
+        books(b, at(1.06, -0.14), yaw - 0.35, ("bookBlue", "bookPink"))
+        lamp(0.6, 0.72)
+        plant(1.16, 0.66, 402, 0.16)
+    elif sid == "blue":
+        mug(b, "mugBlack", at(0.62, 0.34), 0.058, 0.125, logo="robot")
+        books(b, at(0.92, 0.44), yaw + 0.3, ("bookBlue", "bookGold", "mustard"))
+        rocket(b, at(0.92, 0.44, 0.096))
+    elif sid == "pink":
+        lucky_cat(b, at(0.62, 0.42))
+        mug(b, "white", at(0.56, 0.02), 0.045, 0.09)
+        lamp(0.92, 0.7, 1.2)
+    elif sid == "orange":
+        mug(b, "mugYellow", at(0.62, 0.22), 0.06, 0.125, logo="smile")
+        pencil_cup(b, at(0.86, 0.46))
+        lamp(0.66, 0.72)
+    elif sid == "purple":
+        books(b, at(0.8, 0.1), yaw - 0.2, ("bookPink", "paper"))
+        mug(b, "white", at(0.58, 0.3), 0.045, 0.095)
+        plant(0.9, 0.62, 403)
+    elif sid == "pm":
+        lamp(-0.52, 0.66, 1.1)
+        plant(0.52, 0.66, 404, 0.09)
+        mug(b, "mugYellow", at(0.42, 0.42), 0.045, 0.1)
+    else:
+        lamp(0.5, 0.66, 1.1)
+        books(b, at(-0.48, 0.56), yaw + 0.25, ("bookGreen", "bookGold"))
+        mug(b, "mugBlue", at(0.4, 0.42), 0.045, 0.1)
 
-    lucky_cat(b, at("pink", 0.56, 0.22))
-    mug(b, "white", at("pink", 0.5, -0.06), 0.045, 0.09)
-    lamp_at(b, px(122, 262, 8.3), top_of("pink"), -0.4, 1.6)
 
-    front_table(b, ((1236, 988), (1330, 885), (1640, 880), (1640, 1100), (1270, 1100)), top_of("red"))
-    pixel_coaster("red", 1362, 946, "mugRed")
-    figurine(b, pixel("red", 1442, 958))
-    books(b, pixel("red", 1510, 1000), TILT(20), ("bookBlue", "bookPink"))
-    lamp_at(b, px(1458, 638, 3.45), top_of("red"), 0.2)
-
-    mug(b, "mugYellow", at("orange", -0.56, 0.12), 0.06, 0.125, logo="smile")
-    pencil_cup(b, at("orange", -0.72, 0.32))
-    lamp_at(b, px(1500, 470, 7.0), top_of("orange"), 0.25)
-
-    books(b, at("purple", -0.7, 0.1), -0.2, ("bookPink", "paper"))
-    mug(b, "white", at("purple", -0.5, 0.15), 0.045, 0.095)
-
-
-def private_rooms(b):
-    spec = {st["id"]: st for st in LAYOUT["stations"]}
-    for sid, turn in (("pm", 12), ("ceo", -12)):
-        st = spec[sid]
-        s = st["scale"]
-        head = px(st["head"][0], st["head"][1], st["depth"])
-        origin = (head[0], head[1] - 1.12 * s, head[2])
-        yaw = TILT(turn)
-
-        def L(p, origin=origin, yaw=yaw, s=s):
-            return add3(origin, rot(mul3(p, s), yaw))
-
-        chair(sid, L, yaw, s, "mustard" if sid == "pm" else "walnut")
-
-    # product manager desk
-    d = -14.95
-    rbox(b, "oak", (1.66, 0.84, d), (1.5, 0.07, 0.72), 0.02)
-    for x in (0.99, 2.33):
-        rbox(b, "walnut", (x, 0.4, d), (0.07, 0.8, 0.6), 0.015)
-    rbox(b, "walnut", (1.66, 0.45, d + 0.3), (1.36, 0.72, 0.05), 0.012)
-    laptop(b, (1.98, 0.875, -14.92), TILT(-18))
-    desk_lamp(b, (2.3, 0.875, -14.85), (-1, 0, 0.1), 1.15)
-    pot(b, "potWhite", (2.08, 0.875, -14.72), 0.07, 0.12)
-    bush(b, (2.08, 0.99, -14.72), 0.08, 20, 0.09, 31)
-
-    # CEO desk
-    rbox(b, "walnut", (5.02, 0.84, d), (1.65, 0.08, 0.75), 0.02)
-    rbox(b, "walnut", (5.02, 0.42, d + 0.28), (1.55, 0.78, 0.08), 0.02)
-    for x in (4.3, 5.74):
-        rbox(b, "walnut", (x, 0.4, d), (0.1, 0.8, 0.65), 0.015)
-    laptop(b, (4.62, 0.885, -14.95), TILT(20))
-
+def private_rooms(parts):
+    b = parts["backRooms"]
     # sticky notes and Gantt board
     rnd = random.Random(21)
     notes = ("noteYellow", "notePink", "noteBlue", "noteGreen")
@@ -854,7 +1131,7 @@ def private_rooms(b):
 
     # CEO bookcase across the whole back wall
     books_materials = ("bookRed", "bookBlue", "bookGreen", "bookGold", "paper", "walnut")
-    x0, x1 = 3.2, 6.3
+    x0, x1 = 3.2, 6.25
     rbox(b, "oakDark", ((x0 + x1) / 2, 1.7, BACK_Z + 0.04), (x1 - x0, 3.35, 0.05), 0.01, seg=1)
     shelves = (0.1, 0.62, 1.14, 1.66, 2.18, 2.7, 3.22)
     globe = px(1318, 168, 17.25)
@@ -883,24 +1160,28 @@ def private_rooms(b):
     p = (frame[0], frame[1], BACK_Z + 0.34)
     rbox(b, "brass", p, (0.38, 0.32, 0.04), 0.012)
     quad(b, "picture", (p[0], p[1], p[2] + 0.025), 0.31, 0.25)
-    # floor lamp
-    p = px(1366, 196, 15.3)
-    lathe(b, "shade", p, [(0.26, -0.17), (0.19, 0.19)], 28)
-    tube(b, "brass", [(p[0], 0, p[2]), (p[0], p[1], p[2])], 0.022, 8)
-    cyl(b, "brass", (p[0], 0, p[2]), 0.18, 0.04)
-    sphere(b, "bulb", (p[0], p[1] - 0.08, p[2]), 0.08)
+    # a trailing plant standing on a bracket shelf in front of the books
     p = px(1253, 150, 16.8)
-    pot(b, "potWhite", p, 0.17, 0.22)
-    bush(b, (p[0], p[1] + 0.2, p[2]), 0.26, 60, 0.22, 33)
+    shelf_y = p[1] - 0.04
+    rbox(b, "walnut", (p[0], shelf_y, BACK_Z + 0.6), (0.44, 0.05, 0.5), 0.012)
+    pot(b, "potWhite", (p[0], shelf_y + 0.025, BACK_Z + 0.62), 0.15, 0.2)
+    bush(b, (p[0], shelf_y + 0.22, BACK_Z + 0.62), 0.22, 55, 0.2, 33)
     for i in range(6):
-        vine(b, (p[0] - 0.25 + i * 0.1, p[1] + 0.2, p[2] + 0.1), 0.45 + 0.08 * (i % 3), 340 + i, 0.14)
-    tube(b, "frameBlack", [(p[0], p[1] + 0.2, p[2]), (p[0], 3.5, p[2])], 0.008, 5)
+        vine(b, (p[0] - 0.22 + i * 0.09, shelf_y + 0.2, BACK_Z + 0.82), 0.4 + 0.08 * (i % 3), 340 + i, 0.13, 0.04)
+
+    # floor lamp
+    b = parts[None]
+    lamp = (6.0, 0, -16.9)
+    lathe(b, "shade", (lamp[0], 1.95, lamp[2]), [(0.26, -0.17), (0.19, 0.19)], 28)
+    tube(b, "brass", [(lamp[0], 0, lamp[2]), (lamp[0], 1.95, lamp[2])], 0.022, 8)
+    cyl(b, "brass", lamp, 0.18, 0.04)
+    sphere(b, "bulb", (lamp[0], 1.87, lamp[2]), 0.08)
 
     # rugs inside the rooms
-    for x in (1.6, 4.9):
+    for x in (1.3, 4.8):
         n = 48
         for r, material, y in ((1.3, "creamFabric", 0.012), (1.05, "plasticGrey", 0.016), (0.8, "creamFabric", 0.02)):
-            b.add(material, [(x + r * math.cos(math.tau * i / n), y, -15.3 - 0.75 * r * math.sin(math.tau * i / n)) for i in range(n)],
+            b.add(material, [(x + r * math.cos(math.tau * i / n), y, -15.7 - 0.75 * r * math.sin(math.tau * i / n)) for i in range(n)],
                   [list(range(n))])
 
 
@@ -915,72 +1196,86 @@ def laptop(b, base, yaw):
 
 # ---------------------------------------------------------------- plants
 
-def floor_plant(b, u, v_base, depth, pot_material, pot_r, pot_h, leaves, size, seed, lift=0.0):
-    p = px(u, v_base, depth)
-    base = (p[0], lift, p[2])
-    pot(b, pot_material, base, pot_r, pot_h)
-    bush(b, (base[0], lift + pot_h * 0.9, base[2]), pot_r, leaves, size, seed, upward=1.0)
+def stand(b, x, z, height, radius):
+    """A plant stand: three splayed legs, a ring and a round top."""
+    for i in range(3):
+        a = math.tau * i / 3 + 0.5
+        tube(b, "walnut", [(x + math.cos(a) * radius * 1.25, 0.0, z + math.sin(a) * radius * 1.25),
+                           (x + math.cos(a) * radius * 0.6, height - 0.03, z + math.sin(a) * radius * 0.6)], [0.022, 0.032], 8)
+    torus(b, "walnut", (x, height * 0.35, z), radius * 1.0, 0.016, pitch=TILT(90))
+    cyl(b, "walnut", (x, height - 0.04, z), radius, 0.04, 28)
 
 
-def plants(b):
+def etagere(b, x, z0, z1):
+    """An open steel-and-oak shelf unit that carries the greenery on the right."""
+    w = 0.42
+    height = 2.9
+    for dx in (-w / 2, w / 2):
+        for z in (z0, z1):
+            rbox(b, "teal", (x + dx, height / 2, z), (0.05, height, 0.05), 0.008, seg=1)
+    rnd = random.Random(55)
+    levels = (0.12, 0.82, 1.52, 2.22, height)
+    for k, y in enumerate(levels):
+        rbox(b, "oak", (x, y, (z0 + z1) / 2), (w + 0.04, 0.045, z1 - z0 + 0.05), 0.01)
+        if k in (0, 2):
+            z = z0 + 0.1
+            while z < z0 + 0.7:
+                t, h = rnd.uniform(0.045, 0.08), rnd.uniform(0.22, 0.34)
+                rbox(b, ("bookRed", "bookBlue", "bookGreen", "bookGold", "paper")[rnd.randrange(5)],
+                     (x, y + 0.023 + h / 2, z), (0.24, h, t - 0.008), 0.006, seg=1)
+                z += t
+        for i, z in enumerate((z1 - 0.25, z0 + 0.3) if k == len(levels) - 1 else (z1 - 0.3,)):
+            pot(b, "terracotta" if (k + i) % 2 else "potWhite", (x, y + 0.023, z), 0.13, 0.2)
+            bush(b, (x, y + 0.2, z), 0.17, 44, 0.2, 500 + 10 * k + i)
+            if k >= 2:
+                for j in range(3 if k == len(levels) - 1 else 1):
+                    vine(b, (x - w / 2 - 0.05, y + 0.18, z - 0.16 + 0.16 * j), 0.55 + 0.3 * ((j + i) % 3),
+                         520 + 10 * k + 3 * i + j, 0.14, 0.05)
+
+
+def plants(parts):
+    b = parts[None]
     # tall monstera beside the counter, and the one raised on a stand behind it
     p = px(424, 0, 12.7)
     pot(b, "terracotta", (p[0], 0, p[2]), 0.3, 0.6)
     monstera(b, (p[0], 0.55, p[2]), 1.25, 0.6, 11, 0.55, 41)
     p = px(442, 0, 13.6)
-    cyl(b, "walnut", (p[0], 0, p[2]), 0.05, 1.5)
-    cyl(b, "walnut", (p[0], 1.46, p[2]), 0.24, 0.05)
+    stand(b, p[0], p[2], 1.51, 0.24)
     pot(b, "terracotta", (p[0], 1.51, p[2]), 0.25, 0.44)
     monstera(b, (p[0], 1.9, p[2]), 1.1, 0.75, 12, 0.6, 42)
 
-    # plants along the window sill
-    for i, (t, size, r) in enumerate(((0.55, 0.3, 0.2), (0.64, 0.19, 0.12), (0.74, 0.22, 0.13), (0.84, 0.2, 0.12))):
-        p = wall_point(t, 0.79, 0.28)
-        pot(b, "terracotta" if i % 2 == 0 else "potWhite", p, r, r * 1.6)
-        bush(b, (p[0], p[1] + r * 1.4, p[2]), r, 45, size, 50 + i, upward=1.0)
-    p = px(12, 372, 8.8)
-    pot(b, "terracotta", (p[0], p[1], p[2]), 0.27, 0.42)
-    monstera(b, (p[0], p[1] + 0.35, p[2]), 0.8, 0.55, 8, 0.44, 57)
-    cyl(b, "walnut", (p[0], 0, p[2]), 0.14, p[1])
+    # plants along the window sill; they go down with that wall
+    sill = parts["left"]
+    for i, (t, size, r) in enumerate(((0.55, 0.3, 0.2), (0.64, 0.19, 0.12), (0.74, 0.22, 0.13), (0.84, 0.2, 0.12),
+                                      (0.2, 0.22, 0.13), (0.32, 0.26, 0.15))):
+        p = wall_point(t, 0.785, 0.14)
+        pot(sill, "terracotta" if i % 2 == 0 else "potWhite", p, r * 0.8, r * 1.4)
+        bush(sill, (p[0] + 0.03, p[1] + r * 1.2, p[2]), r, 45, size, 50 + i, upward=1.0)
 
-    # beside the glass rooms
-    floor_plant(b, 776, 0, 14.0, "potWhite", 0.2, 0.55, 80, 0.3, 70)
-    floor_plant(b, 1042, 0, 13.9, "potWhite", 0.2, 0.55, 75, 0.28, 71)
-    floor_plant(b, 1131, 0, 13.9, "potWhite", 0.23, 0.6, 85, 0.32, 72)
-    floor_plant(b, 1392, 0, 13.6, "potWhite", 0.2, 0.55, 70, 0.28, 73)
+    # on stands by the windows
+    stand(b, -4.6, -9.2, 1.45, 0.24)
+    pot(b, "terracotta", (-4.6, 1.45, -9.2), 0.24, 0.38)
+    monstera(b, (-4.6, 1.77, -9.2), 0.8, 0.55, 8, 0.44, 57)
+    stand(b, -4.55, -6.9, 1.15, 0.22)
+    pot(b, "terracotta", (-4.55, 1.15, -6.9), 0.21, 0.32)
+    monstera(b, (-4.55, 1.42, -6.9), 0.75, 0.45, 9, 0.38, 112)
+    pot(b, "terracotta", (-5.9, 0, -2.0), 0.3, 0.55)
+    monstera(b, (-5.9, 0.5, -2.0), 1.2, 0.55, 10, 0.5, 113)
+    pot(b, "potWhite", (5.85, 0, -1.6), 0.26, 0.55)
+    bush(b, (5.85, 0.5, -1.6), 0.3, 90, 0.34, 114, upward=1.0)
 
-    # hanging greenery on the right
-    for i, (u, v, d, length) in enumerate(((1440, 40, 8.6, 0.9), (1480, 20, 8.2, 1.25), (1520, 60, 7.6, 1.5),
-                                            (1455, 0, 9.4, 1.4), (1420, 0, 10.5, 0.8), (1530, 0, 7.0, 0.7),
-                                            (1500, 100, 8.4, 1.0))):
-        p = px(u, v, d)
-        vine(b, (p[0], p[1] + 0.25, p[2]), length, 80 + i, 0.17, 0.12)
-    for i, (u, v, d) in enumerate(((1490, 25, 8.4), (1450, -5, 9.6))):
-        p = px(u, v, d)
-        pot(b, "terracotta", p, 0.2, 0.3)
-        bush(b, (p[0], p[1] + 0.25, p[2]), 0.3, 60, 0.26, 90 + i)
-    # shelf on the right wall
-    for v, d in ((150, 9.0), (265, 9.0)):
-        p = px(1540, v, d)
-        rbox(b, "oakDark", (p[0] + 0.3, p[1] - 0.05, p[2]), (0.9, 0.06, 1.4), 0.015)
-        bush(b, (p[0] + 0.1, p[1], p[2]), 0.2, 40, 0.22, 95)
+    # beside the glass rooms, clear of both doorways
+    # low enough that no leaf crosses the faces behind them
+    for i, (x, r, h, count, size) in enumerate(((1.95, 0.18, 0.42, 65, 0.22), (2.68, 0.18, 0.42, 65, 0.22),
+                                                (4.6, 0.19, 0.42, 65, 0.22), (6.12, 0.18, 0.42, 60, 0.22))):
+        pot(b, "potWhite", (x, 0, -13.95), r, h)
+        bush(b, (x, h * 0.9, -13.95), r, count, size, 70 + i, upward=1.0)
 
-    # foreground plants that frame the view
-    p = px(-70, 1100, 3.0)
-    pot(b, "terracotta", (p[0], 0, p[2]), 0.16, max(0.3, p[1]))
-    monstera(b, (p[0], max(0.3, p[1]) - 0.05, p[2]), 0.36, 0.2, 9, 0.24, 110)
-    p = px(1530, 905, 3.0)
-    cyl(b, "walnut", (p[0], 0, p[2]), 0.1, max(0.1, p[1] - 0.16))
-    pot(b, "potWhite", (p[0], p[1] - 0.17, p[2]), 0.1, 0.17)
-    bush(b, (p[0], p[1], p[2]), 0.12, 45, 0.13, 111, upward=1.0)
-    # tall leafy plant at the near left, by the windows
-    p = px(-5, 320, 6.6)
-    cyl(b, "walnut", (p[0], 0, p[2]), 0.05, p[1] - 0.6)
-    pot(b, "terracotta", (p[0], p[1] - 0.65, p[2]), 0.2, 0.32)
-    monstera(b, (p[0], p[1] - 0.4, p[2]), 0.75, 0.45, 9, 0.38, 112)
+    etagere(parts["right"], 5.3, -10.1, -8.8)
 
 
-def pendants(b):
+def pendants(parts):
+    b = parts["overhead"]
     pendant(b, 505, 45, 8.6, 0.33)
     pendant(b, 1052, 4, 8.0, 0.34)
     pendant(b, 1226, 48, 10.0, 0.37)
@@ -989,19 +1284,24 @@ def pendants(b):
 def build():
     materials()
     floor_and_rug()
-    b = Builder()
-    window_wall(b)
-    back_walls(b)
-    beams(b)
-    glass_rooms(b)
-    pendants(b)
-    coffee_corner(b)
+    parts = Parts()
+    window_wall(parts)
+    back_walls(parts)
+    right_wall(parts)
+    front_wall(parts)
+    entrance(parts)
+    beams(parts)
+    glass_rooms(parts)
+    pendants(parts)
+    coffee_corner(parts)
+    b = parts[None]
     sofa(b)
     blanket(b)
     armchair(b, (-1.34, 0, -8.35), TILT(48), 1)
     armchair(b, (1.47, 0, -6.55), TILT(-58), -1, 0.92)
     coffee_table(b)
-    desks(b)
-    private_rooms(b)
-    plants(b)
-    b.build("set")
+    for spec in LAYOUT["stations"]:
+        station(spec)
+    private_rooms(parts)
+    plants(parts)
+    parts.build()

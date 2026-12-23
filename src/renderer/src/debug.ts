@@ -1,13 +1,10 @@
 // Test hooks for the screenshot and performance scripts. Only installed with ?debug.
 import type { RootState } from '@react-three/fiber';
-import { Color } from 'three';
-import type { View } from '../../shared/camera';
-import { useView } from './view';
+import { DEFAULT_VIEW, type View } from '../../shared/camera';
+import { live, useView } from './view';
 
 export interface OfficeDebug {
   setView: (view: Partial<View>) => View;
-  setBackground: (color: string) => void;
-  hideSet: (hidden: boolean) => void;
   renderer: () => string;
   stats: () => { calls: number; triangles: number };
 }
@@ -20,16 +17,11 @@ declare global {
 
 export function installDebug(get: () => RootState): void {
   window.officeDebug = {
+    // Jumps there at once; unspecified values are those of the default view.
     setView: (view) => {
-      useView.getState().reset();
-      useView.getState().change((current) => ({ ...current, ...view }));
-      return useView.getState().view;
-    },
-    setBackground: (color) => {
-      get().scene.background = new Color(color);
-    },
-    hideSet: (hidden) => {
-      for (const child of get().scene.children) if ('isGroup' in child) child.visible = !hidden;
+      useView.getState().change(() => ({ ...DEFAULT_VIEW, ...view }));
+      live.snap = true;
+      return useView.getState().goal;
     },
     renderer: () => {
       const context = get().gl.getContext();

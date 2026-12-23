@@ -2,18 +2,18 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import { Color, HalfFloatType, LinearMipmapLinearFilter, Matrix4, PerspectiveCamera, WebGLRenderTarget, type Object3D } from 'three';
 import { frustum } from '../../../shared/camera';
-import { useView } from '../view';
+import { live } from '../view';
 import { reflectionUniforms } from './reflection';
 
 const BIAS = new Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
 
-/** Surfaces lying on the floor would hide the room from a camera below it. */
-const HIDDEN = new Set(['floorWood', 'rug']);
+/** Surfaces on or under the floor would hide the room from a camera below it. */
+const HIDDEN = new Set(['floorWood', 'rug', 'plinth']);
 
-/** Where the mirror looks past the ceiling it sees the dim of the roof, not the clear colour. */
+/** Where the mirror looks past the ceiling it sees the dim of the roof, not the sky behind the model. */
 const ROOF = new Color('#3a2c20');
 
-/** Renders the room as seen from below the floor. The camera looks level, so this is exact. */
+/** Renders the room as seen from below the floor, whatever the camera's tilt. */
 export function FloorReflection() {
   const scene = useThree((state) => state.scene);
   const mirror = useMemo(() => new PerspectiveCamera(), []);
@@ -30,9 +30,10 @@ export function FloorReflection() {
 
   useFrame(({ gl, size }) => {
     const near = 0.3;
-    const f = frustum(useView.getState().view, size.width, size.height, near);
+    const f = frustum(live.view, size.width, size.height, near);
+    // Mirroring a camera in the floor negates its height and pitch and flips the picture.
     mirror.position.set(f.position[0], -f.position[1], f.position[2]);
-    mirror.rotation.set(0, f.yaw, 0);
+    mirror.rotation.set(-f.pitch, f.yaw, 0, 'YXZ');
     mirror.updateMatrixWorld();
     mirror.projectionMatrix.makePerspective(f.left, f.right, -f.bottom, -f.top, near, 60);
     mirror.projectionMatrixInverse.copy(mirror.projectionMatrix).invert();

@@ -12,11 +12,11 @@ import {
 import layout from '../../../../assets/layout.json';
 import { surface, type SurfaceKind } from '../surfaces';
 import {
-  cityTexture,
   ganttTexture,
   leafTexture,
   logoTexture,
   pictureTexture,
+  posterTexture,
   rugTexture,
   screenTexture,
   signTexture,
@@ -169,7 +169,8 @@ export function officeMaterial(
 ): Material {
   const name = source.name;
   if (name.startsWith('screen_')) return unlit(screenTexture(name.slice(7) as ScreenKind), 1.1);
-  if (name === 'city') return unlit(cityTexture(), 1.08);
+  // the base of the model, seen only from outside
+  if (name === 'plinth') return new MeshBasicMaterial({ color: '#4a3022' });
   if (name === 'glass') {
     return new MeshStandardMaterial({
       color: '#dcf1f8',
@@ -207,6 +208,9 @@ export function officeMaterial(
       break;
     case 'gantt':
       material = new MeshStandardMaterial({ map: ganttTexture(), roughness: 0.4 });
+      break;
+    case 'poster':
+      material = new MeshStandardMaterial({ map: posterTexture(), roughness: 0.7 });
       break;
     case 'picture':
       material = new MeshStandardMaterial({ map: pictureTexture(), roughness: 0.7 });

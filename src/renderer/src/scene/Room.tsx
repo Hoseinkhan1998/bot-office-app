@@ -1,14 +1,16 @@
 import { useGLTF, useTexture } from '@react-three/drei';
 import { useMemo } from 'react';
 import { CanvasTexture, Mesh, MeshBasicMaterial, NoColorSpace, PlaneGeometry, type Material, type MeshStandardMaterial, type Object3D, type Texture } from 'three';
+import { cityMaterial } from './city';
 import { officeMaterial } from './materials';
+import { PLANES } from './walls';
 
 const OFFICE = './models/office.glb';
-const GROUPS = ['floor', 'rug', 'arch', 'props'] as const;
+const GROUPS = ['floor', 'rug', 'arch', 'props', 'front'] as const;
 const LIGHT_MAPS = GROUPS.map((group) => `./models/light_${group}.webp`);
 
 /** Surfaces that light passes through, or that only stand for the outdoors. */
-const NO_SHADOW = new Set(['city', 'glass', 'jarGlass', 'bulb', 'shade', 'floorWood', 'rug']);
+const NO_SHADOW = new Set(['city', 'glass', 'jarGlass', 'bulb', 'shade', 'floorWood', 'rug', 'plinth']);
 
 let blob: CanvasTexture | null = null;
 
@@ -55,11 +57,18 @@ export function Room() {
       if (!mesh.isMesh) return;
       const source = mesh.material as MeshStandardMaterial;
       const group = mesh.userData['lm'] as string | undefined;
-      const key = `${source.name}:${group ?? ''}`;
+      // Set on the mesh or, for a door, on the node that carries it.
+      const cut = (mesh.userData['cut'] ?? mesh.parent?.userData['cut']) as string | undefined;
+      const plane = mesh.userData['plane'] as number[] | undefined;
+      const key = plane ? mesh.uuid : `${source.name}:${group ?? ''}:${cut ?? ''}`;
       let material = cache.get(key);
       if (!material) {
-        material = officeMaterial(source, group, lightMaps);
+        material = plane
+          ? cityMaterial(plane, mesh.userData['uvRect'] as number[])
+          : officeMaterial(source, group, lightMaps);
         material.name = source.name;
+        const clip = cut ? PLANES[cut] : undefined;
+        if (clip) material.clippingPlanes = [clip];
         cache.set(key, material);
       }
       mesh.material = material;

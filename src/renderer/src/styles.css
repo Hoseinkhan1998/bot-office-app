@@ -14,7 +14,7 @@ canvas {
 }
 
 .brand,
-.reset,
+.views,
 .status {
   position: fixed;
   color: #fff7ea;
@@ -32,16 +32,43 @@ canvas {
   pointer-events: none;
 }
 
-.reset {
+.views {
   inset-inline-end: 16px;
   bottom: 14px;
-  padding: 6px 14px;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(20, 45, 46, 0.6);
+}
+
+.views button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 28px;
+  padding: 0;
   border: 0;
   border-radius: 999px;
-  background: rgba(20, 45, 46, 0.72);
-  font: inherit;
-  font-size: 13px;
+  background: transparent;
+  color: inherit;
   cursor: pointer;
+}
+
+.views button:hover,
+.views button:focus-visible,
+.views button[aria-pressed='true'] {
+  background: rgba(255, 247, 234, 0.18);
+}
+
+.views svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .status {

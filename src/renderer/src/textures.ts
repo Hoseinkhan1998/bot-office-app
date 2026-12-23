@@ -317,6 +317,46 @@ export function screenTexture(kind: ScreenKind): CanvasTexture {
   });
 }
 
+/** A wall poster: a little rocket leaving a hill, in the office's own colours. */
+export function posterTexture(): CanvasTexture {
+  return canvas(512, 720, (ctx) => {
+    box(ctx, 0, 0, 512, 720, '#f1e4c9');
+    disc(ctx, 360, 190, 96, '#e3a62c');
+    ctx.fillStyle = '#3c7a7d';
+    ctx.beginPath();
+    ctx.moveTo(0, 520);
+    ctx.bezierCurveTo(150, 390, 320, 620, 512, 470);
+    ctx.lineTo(512, 720);
+    ctx.lineTo(0, 720);
+    ctx.fill();
+    ctx.fillStyle = '#285c5e';
+    ctx.beginPath();
+    ctx.moveTo(0, 640);
+    ctx.bezierCurveTo(180, 540, 330, 700, 512, 610);
+    ctx.lineTo(512, 720);
+    ctx.lineTo(0, 720);
+    ctx.fill();
+    ctx.save();
+    ctx.translate(220, 300);
+    ctx.rotate(0.5);
+    box(ctx, -34, -86, 68, 150, '#fbf7ee', 34);
+    disc(ctx, 0, -34, 17, '#3c7a7d');
+    ctx.fillStyle = '#c9543c';
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(side * 32, 20);
+      ctx.lineTo(side * 62, 76);
+      ctx.lineTo(side * 30, 60);
+      ctx.fill();
+    }
+    disc(ctx, 0, 90, 22, '#e3a62c');
+    disc(ctx, 0, 124, 13, '#e3872c');
+    ctx.restore();
+    const rnd = random(61);
+    for (let i = 0; i < 26; i++) disc(ctx, rnd() * 512, rnd() * 330, 2 + rnd() * 3, '#c9932f');
+  });
+}
+
 export type LogoKind = 'robot' | 'leaf' | 'smile';
 
 /** Printed decoration on the mugs; transparent around the drawing. */

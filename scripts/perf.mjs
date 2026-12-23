@@ -1,5 +1,5 @@
-// Measures frame rate at 1920x1080 and at the native full screen size, with vsync and uncapped,
-// and the graphics memory used by the app's GPU process (Windows performance counters).
+// Measures frame rate at 1920x1080 (uncapped from several camera angles, then with vsync) and at
+// the native full screen size, and the graphics memory used by the app's GPU process.
 import { _electron as electron } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 
@@ -9,7 +9,17 @@ function gpuMemory(pid) {
   return { dedicatedMB, sharedMB };
 }
 
-async function measure(label, extra, fullScreen = false) {
+const rad = (degrees) => (degrees * Math.PI) / 180;
+const VIEWS = {
+  default: {},
+  'turn 135': { azimuth: rad(135), elevation: rad(30), zoom: 0.72 },
+  'turn 180': { azimuth: rad(180), elevation: rad(17), zoom: 0.9 },
+  'turn 270': { azimuth: rad(270), elevation: rad(30), zoom: 0.72 },
+  'turn 330': { azimuth: rad(330), elevation: rad(30), zoom: 0.5 },
+  top: { azimuth: 0, elevation: rad(88), zoom: 0.34, x: -0.2, z: -9.3 },
+};
+
+async function measure(label, extra, fullScreen = false, view = {}, seconds = 10) {
   const app = await electron.launch({
     // Full screen keeps the system scale; the fixed size is measured in real pixels.
     args: ['.', ...(fullScreen ? [] : ['--force-device-scale-factor=1']), ...extra],
@@ -25,14 +35,15 @@ async function measure(label, extra, fullScreen = false) {
     return { hz: primary.displayFrequency, size: primary.size, scale: primary.scaleFactor };
   }, fullScreen);
   await page.waitForFunction(() => window.officeDebug, null, { timeout: 30000 });
+  await page.evaluate((v) => window.officeDebug.setView(v), view);
   await page.waitForTimeout(3000);
   const result = await page.evaluate(
-    () =>
+    (duration) =>
       new Promise((resolve) => {
         const times = [];
         const tick = (now) => {
           times.push(now);
-          if (now - times[0] < 10000) return requestAnimationFrame(tick);
+          if (now - times[0] < duration) return requestAnimationFrame(tick);
           const deltas = times.slice(1).map((t, i) => t - times[i]).sort((a, b) => a - b);
           resolve({
             fps: (1000 * deltas.length) / (times.at(-1) - times[0]),
@@ -43,6 +54,7 @@ async function measure(label, extra, fullScreen = false) {
         };
         requestAnimationFrame(tick);
       }),
+    seconds * 1000,
   );
   const pid = await app.evaluate(({ app }) => app.getAppMetrics().find((m) => m.type === 'GPU').pid);
   console.log(label, JSON.stringify({ ...result, gpuMemory: gpuMemory(pid), display }));
@@ -50,6 +62,6 @@ async function measure(label, extra, fullScreen = false) {
 }
 
 const UNCAPPED = ['--disable-gpu-vsync', '--disable-frame-rate-limit'];
-await measure('1920x1080 vsync     ', []);
-await measure('1920x1080 uncapped  ', UNCAPPED);
-await measure('full screen vsync   ', [], true);
+for (const [name, view] of Object.entries(VIEWS)) await measure(`uncapped ${name.padEnd(8)}`, UNCAPPED, false, view, 6);
+await measure('1920x1080 vsync  ', []);
+await measure('full screen vsync', [], true);

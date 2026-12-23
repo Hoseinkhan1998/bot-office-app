@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
 
 import bake  # noqa: E402
+import check  # noqa: E402
 import kit  # noqa: E402
 import office  # noqa: E402
 import robot  # noqa: E402
@@ -20,6 +21,9 @@ def main():
 
     kit.reset()
     office.build()
+    check.check()
+    if "--check" in sys.argv:
+        return
     bake.bake("--fast" in sys.argv)
     kit.export("office.glb")
 
