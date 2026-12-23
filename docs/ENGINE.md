@@ -1,0 +1,105 @@
+# Engine
+
+How real agents work in the office. Part 1 is what was measured on this machine on 2026-12-24. Part 2 is the design. Reference scripts, not product code: `docs/reference/engine-spike/`.
+
+## 1. Measured facts
+
+A real team ran end to end twice from one casual Persian request: PM on Codex (61 s), then PM on Antigravity (74 s). Both times a Codex developer wrote the code and tests, an Antigravity reviewer checked them independently, an employee without a route was refused, and the PM gave a final Persian report.
+
+| | Codex 0.180.0 | Antigravity 1.6.3 | Claude Code 2.1.311 |
+|---|---|---|---|
+| Use | `codex app-server`, JSON-RPC lines on stdio | `agy acp`, Agent Client Protocol on stdio | `claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-prompt-tool stdio` |
+| Signed in | yes | yes | **no**; only the parts that need no login were tested |
+| Models and efforts | `model/list` with `supportedReasoningEfforts` | `session/new` returns `configOptions` `model` and `thought_level` | control request `initialize` returns `models[]` with `supportedEffortLevels`, even when signed out |
+| Set them | `thread/start.model`, `turn/start.effort` | `session/set_config_option` | `--model`, `--effort` |
+| Asks us before acting | yes: `item/commandExecution/requestApproval`, `item/fileChange/requestApproval` | yes: `session/request_permission` | control request, **untested** |
+| Refusal respected | yes | yes | untested |
+| Stop | `turn/interrupt` gives `interrupted` | `session/cancel` gives `cancelled` | untested |
+| Remembers after a restart | `thread/resume` | `session/load` | `--resume`, untested |
+| Our own tools over local HTTP MCP | `config.mcp_servers` in `thread/start`, with `http_headers` | `mcpServers` in `session/new`, with `headers` | `--mcp-config`, untested |
+| Usage | `thread/tokenUsage/updated`, `account/rateLimits/updated` | `_meta.antigravity.turnUsage`, `agy usage` | `result.usage` |
+
+One-shot `codex exec` and `agy -p` are **not** enough: they cannot ask for approval.
+
+### Traps found
+
+1. **Success that is not success.** `agy -p` reported `SUCCESS` after its command was refused and nothing was done. Signed-out Claude ended with `result success` too; check `is_error` and the message. Never derive "done" from an exit code or status alone.
+2. **Codex sandbox.** The user's config says `windows.sandbox = "elevated"`, and that sandbox fails to start here (also in `codex doctor`), so every command failed. `-c windows.sandbox=unelevated` works. Detect the failure, say so, and never fall back to no sandbox.
+3. **Inherited personal tools.** Codex employees inherit the user's connected apps: 131 tools. `-c plugins={}` and `-c mcp_servers={}` have **no effect**. `--disable apps --disable plugins --disable browser_use --disable computer_use --disable browser_use_external` removes them, but `node_repl` stays and can run code around our approvals. Disable each remaining server by name and verify with `mcpServerStatus/list`: only `office` may be left, otherwise refuse to start the agent. Do the equivalent for the other two (Claude: `--setting-sources ""`, `--strict-mcp-config`; Antigravity: `--include-default-customizations=false`, unverified).
+4. **Antigravity and Temp.** In an ordinary folder it asks before every write, inside or outside the project. Under the system Temp folder it wrote outside the project **without asking**. Refuse projects under Temp, and check changed paths after each turn.
+5. **The environment leaks.** Remove every `CLAUDE*` and `ANTHROPIC*` variable from child processes, or a child may use someone else's session.
+6. **Paths.** `agy` is not on PATH for processes started before its install; it is under `%LOCALAPPDATA%\Microsoft\WinGet\Packages\Google.AntigravityCLI_*\agy.exe`. `codex` and `claude` on PATH are npm shims; start the real `.exe` without a shell.
+7. **Models ignore rules.** One reviewer sent a report without `status`; one developer ended without reporting. Validate every tool call on our side, return a clear error, and remind once.
+8. **Order.** The Codex PM assigned the review at the same time as the coding and asked the reviewer to wait. Tasks need a real "after" field.
+9. **Codex asks for approval to call our own tools** (`mcpServer/elicitation/request`); Antigravity too (`call_mcp_tool`). Allow these for the `office` server only.
+10. **Cost.** Each model step carries about 16 to 27 thousand input tokens before any work, mostly cached. Do not start agents that have nothing to do.
+
+## 2. Design
+
+### Parts
+
+    renderer  <- typed preload ->  main  ->  engine (no Electron imports)  ->  adapters
+                                               |
+                                    SQLite (node:sqlite works in Electron 45)
+                                               |
+                             office tools: local MCP server on 127.0.0.1
+
+Every adapter offers the same interface: `probe` (installed, version, signed in), `models`, `open` or `resume` a conversation, `send`, `stop`, `close`, and one stream of events: text, thinking, activity, tool started and finished, file changed, approval wanted, usage, limit reached, ended with a reason. Nothing above the adapter knows a provider's name for anything.
+
+A fourth, scripted **fake adapter** drives tests and screenshots. Anything it shows is labelled simulated.
+
+### Office tools
+
+Each running agent gets its own random token, so the server knows who is calling. Agents never state who they are.
+
+| Tool | Who | Does |
+|---|---|---|
+| `team_list` | PM, and employees with outgoing routes | people the caller may hand work to, with role and state |
+| `assign_task` | same | `to`, `title`, `brief`, `acceptance_criteria[]`, `after[]` (task ids), `kind`. Returns a task id at once; the caller then ends its turn |
+| `submit_report` | whoever has a task | `status` done, failed or blocked; `summary`; `changes[]`; `checks[]` (command and result); `problems[]`; `next` |
+| `review_result` | the assigner | accept, or return with reasons |
+| `read_report` | PM | any earlier report in full |
+| `ask_ceo` | PM | a question with options; shown in chat |
+
+### Life of a task
+
+`waiting -> running -> reported -> accepted`, or `returned -> running` again, or `failed`, `blocked`, `stopped`. After the retry limit (default 3) it goes to the CEO. Reports arrive to the assigner as a new message, so nobody waits inside an open turn. Every change is one row in an append-only event log; chat, reports and the 3D office are all drawn from it. After a crash or restart, running tasks become `interrupted` and the user may continue them; nothing restarts by itself.
+
+One task that may write runs at a time per project; reading tasks may run beside each other. At most 3 agents run at once by default. Separate Git worktrees come later.
+
+### Checked by us, not claimed by the agent
+
+Beside what the agent says, the report shows what the engine saw: files really changed, commands really run with exit codes, time, tokens. If the report claims a check that never ran, it is marked.
+
+### Permissions
+
+The engine decides every request. The CLI's own sandbox stays on as a second wall.
+
+| Level | Edit files in the project | Run commands | Outside the project |
+|---|---|---|---|
+| Read only | refused | asks the approver | refused |
+| Project, ask first (default) | allowed | asks the approver | refused |
+| Project, trusted | allowed | allowed | asks the approver |
+| Full access | allowed | allowed | allowed |
+
+- Full access answers the CLI's requests with yes. It never uses a flag that skips permission checks.
+- For Antigravity and Claude a command is not walled in by the operating system, so "allowed command" can reach outside the project. The form says so.
+- The approver is the CEO or one named agent with a higher level. An approval covers one requester, exact command, folder and task, and expires with the task. No agent approves itself. The approver agent sees the exact request and answers through a tool. Everything is logged.
+- Projects are folders the user picked. Drive roots, the home folder, Windows folders and Temp are refused.
+
+### Robot states
+
+| Event | Activity |
+|---|---|
+| text or thinking | thinking |
+| file edit | coding, designing, data or writing, by `kind` of the task, then role |
+| web or many reads | researching |
+| a review task | reviewing |
+| approval or question open | waiting |
+| report accepted | done, then idle |
+| failed, limit reached, signed out | error |
+| nothing assigned | idle |
+
+### Connecting accounts
+
+A "Connections" window lists the three tools: installed or not, version, signed in or not, quota if known. "Connect" starts the tool's own official sign-in (`claude auth login`, `codex login`, `agy login`), which opens the browser, and watches until it is done. The app never sees a password or token.

@@ -40,11 +40,7 @@ The picture is an offline-quality still, so the default view gets the most care,
 
 ## Agent CLIs
 
-Facts from official docs on 2026-12-23. Re-check against the installed version before coding an adapter.
-
-- **Codex**: `codex exec --json`, `--sandbox read-only|workspace-write`, `--output-schema`, `codex exec resume <id>`. `--model` and `-c key=value` exist in 0.180.0; the effort setting is not confirmed yet.
-- **Claude**: `claude -p --output-format stream-json`, `--model`, `--effort`, `--permission-mode`, `--allowedTools`, `--permission-prompt-tool`, `--resume`.
-- **Antigravity**: `agy -p --output-format stream-json`, `--model`, `--effort`, `--json-schema`, `--sandbox`, `--conversation <id>`; `agy models` lists models. Actions that need approval are soft-denied and the run still exits 0, so exit code alone is not success.
+Measured facts, traps and the engine design are in `ENGINE.md`. In short: long-lived two-way connections (`codex app-server`, `agy acp`, Claude's stream-json), not one-shot commands, because only those ask for approval.
 
 All agents on one account share its quota: queue work, cap time and retries, stop cleanly when quota ends.
 
