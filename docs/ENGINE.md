@@ -4,19 +4,19 @@ How real agents work in the office. Part 1 is what was measured on this machine 
 
 ## 1. Measured facts
 
-A real team ran end to end twice from one casual Persian request: PM on Codex (61 s), then PM on Antigravity (74 s). Both times a Codex developer wrote the code and tests, an Antigravity reviewer checked them independently, an employee without a route was refused, and the PM gave a final Persian report.
+A real team ran end to end four times from one casual Persian request: PM on Codex (61 s and, with a Claude developer, 51 s), on Antigravity (74 s) and on Claude (67 s). Each time a developer wrote the code and tests, an Antigravity reviewer checked them independently, an employee without a route got no work, and the PM gave a final Persian report. Developers were Codex and Claude.
 
 | | Codex 0.180.0 | Antigravity 1.6.3 | Claude Code 2.1.311 |
 |---|---|---|---|
 | Use | `codex app-server`, JSON-RPC lines on stdio | `agy acp`, Agent Client Protocol on stdio | `claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-prompt-tool stdio` |
-| Signed in | yes | yes | **no**; only the parts that need no login were tested |
+| Signed in | yes | yes | yes, since 2026-12-24 (Pro plan) |
 | Models and efforts | `model/list` with `supportedReasoningEfforts` | `session/new` returns `configOptions` `model` and `thought_level` | control request `initialize` returns `models[]` with `supportedEffortLevels`, even when signed out |
 | Set them | `thread/start.model`, `turn/start.effort` | `session/set_config_option` | `--model`, `--effort` |
-| Asks us before acting | yes: `item/commandExecution/requestApproval`, `item/fileChange/requestApproval` | yes: `session/request_permission` | control request, **untested** |
-| Refusal respected | yes | yes | untested |
-| Stop | `turn/interrupt` gives `interrupted` | `session/cancel` gives `cancelled` | untested |
-| Remembers after a restart | `thread/resume` | `session/load` | `--resume`, untested |
-| Our own tools over local HTTP MCP | `config.mcp_servers` in `thread/start`, with `http_headers` | `mcpServers` in `session/new`, with `headers` | `--mcp-config`, untested |
+| Asks us before acting | yes: `item/commandExecution/requestApproval`, `item/fileChange/requestApproval` | yes: `session/request_permission` | control request `can_use_tool`; answer `{behavior: "allow", updatedInput}` or `{behavior: "deny", message}` |
+| Refusal respected | yes | yes | yes |
+| Stop | `turn/interrupt` gives `interrupted` | `session/cancel` gives `cancelled` | control request `interrupt` gives `result` `error_during_execution` with `is_error: true`; this is a stop, not a failure |
+| Remembers after a restart | `thread/resume` | `session/load` | `--resume <session id>`, works |
+| Our own tools over local HTTP MCP | `config.mcp_servers` in `thread/start`, with `http_headers` | `mcpServers` in `session/new`, with `headers` | `--mcp-config` with `type: "http"` and `headers`, works |
 | Usage | `thread/tokenUsage/updated`, `account/rateLimits/updated` | `_meta.antigravity.turnUsage`, `agy usage` | `result.usage` |
 
 One-shot `codex exec` and `agy -p` are **not** enough: they cannot ask for approval.
@@ -33,6 +33,11 @@ One-shot `codex exec` and `agy -p` are **not** enough: they cannot ask for appro
 8. **Order.** The Codex PM assigned the review at the same time as the coding and asked the reviewer to wait. Tasks need a real "after" field.
 9. **Codex asks for approval to call our own tools** (`mcpServer/elicitation/request`); Antigravity too (`call_mcp_tool`). Allow these for the `office` server only.
 10. **Cost.** Each model step carries about 16 to 27 thousand input tokens before any work, mostly cached. Do not start agents that have nothing to do.
+
+11. **Claude's extra tools.** By default it also gets tools to schedule jobs, start remote agents and message the user's other Claude sessions (`CronCreate`, `RemoteTrigger`, `SendMessage`, `ListAgents` and more). Pass an explicit `--tools` list: `Read,Edit,Write,Glob,Grep,Bash` for a developer, `""` for the PM, plus web search when the role needs it. Then `init.tools` shows only those and `mcp__office__*`. With `--setting-sources ""` the user's own `CLAUDE.md` was not passed on; the first message `init` is the place to verify all this.
+12. **Double reports are normal.** Claude sent the same `submit_report` twice in one turn. Keep the last valid one, do not fail.
+13. **Usage counts differ.** Claude reports per turn, Codex a running total per thread, Antigravity a running total per session. Convert before adding up.
+14. **Claude Pro has the smallest allowance of the three here.** Warn before several Claude agents run at once.
 
 ## 2. Design
 
