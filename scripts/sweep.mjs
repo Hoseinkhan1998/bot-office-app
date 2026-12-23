@@ -23,7 +23,9 @@ const page = await app.firstWindow();
 await page.waitForFunction(() => window.officeDebug, null, { timeout: 30000 });
 await page.waitForTimeout(2000);
 // overlays are not part of the room
-await page.addStyleTag({ content: '.brand, .views { display: none !important }' });
+await page.addStyleTag({ content: '.brand, .views, .badge { display: none !important }' });
+// two pictures are compared, so nothing pink may move between them
+await page.evaluate(() => (window.officeDebug.office.runtime.paused = true));
 await page.evaluate(() => window.officeDebug.setBackground('#ff00ff'));
 
 const frame = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));

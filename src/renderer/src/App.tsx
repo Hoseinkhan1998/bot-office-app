@@ -1,6 +1,7 @@
 import { Canvas } from '@react-three/fiber';
 import { Component, Suspense, useEffect, type ReactNode } from 'react';
 import { PCFShadowMap } from 'three';
+import { Panel } from './Panel';
 import { Office } from './scene/Office';
 import { isDefaultView, useView } from './view';
 
@@ -40,6 +41,7 @@ export function App() {
           </Suspense>
         </Canvas>
       </SceneBoundary>
+      <Panel />
       <div className="brand">Bot Office</div>
       <div className="views">
         <button

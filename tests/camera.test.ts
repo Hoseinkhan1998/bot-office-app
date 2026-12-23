@@ -20,7 +20,7 @@ import {
   zoomAt,
   type View,
 } from '../src/shared/camera';
-import { HEAD_HEIGHT, ROBOTS } from '../src/shared/robots';
+import { DESKS } from '../src/shared/office/spots';
 
 type Point = [number, number, number];
 
@@ -254,11 +254,11 @@ describe('limits', () => {
 });
 
 describe('seating', () => {
-  it('places all eight robots on the floor with their heads inside the default view', () => {
-    expect(ROBOTS.map((robot) => robot.id).sort()).toEqual(['blue', 'ceo', 'green', 'orange', 'pink', 'pm', 'purple', 'red']);
-    for (const robot of ROBOTS) {
-      expect(robot.position[1]).toBe(0);
-      const head: Point = [robot.position[0], HEAD_HEIGHT * robot.scale, robot.position[2]];
+  it('places all eight robots with their heads inside the default view', () => {
+    expect(DESKS.map((desk) => desk.id).sort()).toEqual(['blue', 'ceo', 'green', 'orange', 'pink', 'pm', 'purple', 'red']);
+    for (const desk of DESKS) {
+      // the seated robot's head centre is 1.12 model units up
+      const head: Point = [desk.home[0], 1.12 * desk.scale, desk.home[1]];
       const [x, y] = pixel(DEFAULT_VIEW, head);
       expect(x).toBeGreaterThan(0.05 * W);
       expect(x).toBeLessThan(0.95 * W);
@@ -268,6 +268,6 @@ describe('seating', () => {
   });
 
   it('uses at most two robot sizes', () => {
-    expect(new Set(ROBOTS.map((robot) => robot.scale)).size).toBe(2);
+    expect(new Set(DESKS.map((desk) => desk.scale)).size).toBe(2);
   });
 });

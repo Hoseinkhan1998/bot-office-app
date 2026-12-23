@@ -39,7 +39,15 @@ async function measure(label, extra, fullScreen = false, view = {}, seconds = 10
   }, fullScreen);
   await page.waitForFunction(() => window.officeDebug, null, { timeout: 30000 });
   await page.evaluate((v) => window.officeDebug.setView(v), view);
-  await page.waitForTimeout(3000);
+  // the heaviest the office gets: everyone either working at a live screen or walking about
+  await page.waitForTimeout(1000);
+  await page.evaluate(() => {
+    const { source, world } = window.officeDebug.office;
+    source.setEnabled(false);
+    for (const [id, job] of [['green', 'data'], ['blue', 'coding'], ['pink', 'designing'], ['pm', 'writing']]) source.setActivity(id, job);
+    for (const [id, scene] of [['orange', 'coffee'], ['purple', 'sofa'], ['red', 'together']]) world.request(id, scene);
+  });
+  await page.waitForTimeout(2500);
   const result = await page.evaluate(
     (duration) =>
       new Promise((resolve) => {

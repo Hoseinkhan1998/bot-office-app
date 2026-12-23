@@ -2,7 +2,8 @@ import { Mesh, type BufferGeometry, type Object3D } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /** Nodes that move on their own and must stay separate. */
-const MOVING = /^(chair_|door_|hand_)/;
+const MOVING = /^(chair_|door_|hand_|item_|screen_)/;
+// The material names of the monitors start with screen_ too; their nodes are what move or redraw.
 
 const moving = (object: Object3D | null): boolean => object !== null && (MOVING.test(object.name) || moving(object.parent));
 

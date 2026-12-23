@@ -1,6 +1,6 @@
 // Every surface picture is drawn here with the 2D canvas, so the app ships no third-party images.
 import { CanvasTexture, RepeatWrapping, SRGBColorSpace } from 'three';
-import type { FaceStyle } from '../../shared/robots';
+import type { FaceStyle } from '../../shared/office/types';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -470,9 +470,18 @@ export function pictureTexture(): CanvasTexture {
   });
 }
 
+export interface Expression {
+  eyes: 'style' | 'open' | 'arc' | 'closed' | 'sleepy' | 'worried' | 'wide';
+  mouth: 'style' | 'smile' | 'laugh' | 'flat' | 'frown' | 'o';
+  /** Where the eyes point, -1..1. */
+  x: number;
+  y: number;
+}
+
 export interface Face {
   texture: CanvasTexture;
-  draw: (blink: boolean) => void;
+  /** Redraws only when something visible changed. */
+  draw: (expression: Expression) => void;
 }
 
 /** Glowing cyan eyes and mouth on the dark visor. */
@@ -480,54 +489,79 @@ export function faceTexture(style: FaceStyle): Face {
   const width = 512;
   const height = 384;
   let ctx: Ctx | null = null;
-  const draw = (blink: boolean) => {
+  let shown = '';
+  const paint = ({ eyes, mouth, x: lookX, y: lookY }: Expression) => {
     if (!ctx) return;
-    box(ctx, 0, 0, width, height, '#05070c');
-    ctx.save();
-    ctx.strokeStyle = ctx.fillStyle = '#4ff0ff';
-    ctx.shadowColor = '#19c8ff';
-    ctx.shadowBlur = 26;
-    ctx.lineCap = 'round';
-    ctx.lineWidth = 30;
     const c = ctx;
+    box(c, 0, 0, width, height, '#05070c');
+    c.save();
+    c.strokeStyle = c.fillStyle = '#4ff0ff';
+    c.shadowColor = '#19c8ff';
+    c.shadowBlur = 26;
+    c.lineCap = 'round';
+    c.lineWidth = 30;
     const arc = (x: number, y: number) => {
       c.beginPath();
       c.arc(x, y + 22, 46, Math.PI * 1.13, Math.PI * 1.87);
       c.stroke();
     };
-    const eye = (x: number, y: number) => {
+    const oval = (x: number, y: number, rx: number, ry: number) => {
       c.beginPath();
-      c.ellipse(x, y, 34, 50, 0, 0, Math.PI * 2);
+      c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
       c.fill();
     };
-    const line = (x: number, y: number) => {
+    const line = (x1: number, y1: number, x2: number, y2: number) => {
       c.beginPath();
-      c.moveTo(x - 36, y);
-      c.lineTo(x + 36, y);
+      c.moveTo(x1, y1);
+      c.lineTo(x2, y2);
       c.stroke();
     };
-    [150, 362].forEach((x, i) => {
-      if (blink) line(x, 160);
-      else if (style === 'happy' || style === 'laugh' || (style === 'wink' && i === 1)) arc(x, 160);
-      else eye(x, 158);
+    [150, 362].forEach((centre, i) => {
+      const x = centre + lookX * 26;
+      const y = 158 + lookY * 22;
+      const kind = eyes === 'style' ? (style === 'happy' || style === 'laugh' || (style === 'wink' && i === 1) ? 'arc' : 'open') : eyes;
+      if (kind === 'closed') line(x - 36, y + 2, x + 36, y + 2);
+      else if (kind === 'arc') arc(x, y + 2);
+      else if (kind === 'sleepy') oval(x, y + 20, 34, 16);
+      else if (kind === 'wide') oval(x, y, 40, 56);
+      else if (kind === 'worried') {
+        oval(x, y + 10, 30, 36);
+        c.lineWidth = 16;
+        line(x - 34, y - 36 - (i ? 22 : 0), x + 34, y - 36 - (i ? 0 : 22));
+        c.lineWidth = 30;
+      } else oval(x, y, 34, 50);
     });
-    ctx.lineWidth = 18;
-    ctx.beginPath();
-    if (style === 'laugh') {
-      ctx.moveTo(204, 248);
-      ctx.quadraticCurveTo(256, 342, 308, 248);
-      ctx.closePath();
-      ctx.fill();
+    c.lineWidth = 18;
+    const kind = mouth === 'style' ? (style === 'laugh' ? 'laugh' : 'smile') : mouth;
+    const mx = 256 + lookX * 10;
+    c.beginPath();
+    if (kind === 'laugh') {
+      c.moveTo(mx - 52, 248);
+      c.quadraticCurveTo(mx, 342, mx + 52, 248);
+      c.closePath();
+      c.fill();
+    } else if (kind === 'o') {
+      c.arc(mx, 275, 22, 0, Math.PI * 2);
+      c.stroke();
     } else {
-      ctx.moveTo(212, 260);
-      ctx.quadraticCurveTo(256, 302, 300, 260);
-      ctx.stroke();
+      const bend = kind === 'smile' ? 42 : kind === 'frown' ? -34 : 0;
+      const base = kind === 'frown' ? 290 : 262;
+      c.moveTo(mx - 44, base);
+      c.quadraticCurveTo(mx, base + bend, mx + 44, base);
+      c.stroke();
     }
-    ctx.restore();
+    c.restore();
   };
   const texture = canvas(width, height, (context) => {
     ctx = context;
   });
-  draw(false);
+  const draw = (expression: Expression) => {
+    const key = `${expression.eyes} ${expression.mouth} ${expression.x.toFixed(1)} ${expression.y.toFixed(1)}`;
+    if (key === shown) return;
+    shown = key;
+    paint(expression);
+    texture.needsUpdate = true;
+  };
+  draw({ eyes: 'style', mouth: 'style', x: 0, y: 0 });
   return { texture, draw };
 }

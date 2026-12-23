@@ -5,16 +5,18 @@ import { CameraRig } from './CameraRig';
 import { Clock } from './Clock';
 import { Effects } from './Effects';
 import { FloorReflection } from './FloorReflection';
+import { Life } from './Life';
 import { Lighting } from './Lighting';
 import { Robots } from './Robots';
 import { Room } from './Room';
+import { Steam } from './Steam';
 
 export function Office() {
   const get = useThree((state) => state.get);
 
   useEffect(() => {
     const { gl } = get();
-    // Nothing in the set moves enough to matter, so shadows are drawn once.
+    // Drawn on demand; Life asks again while things move.
     gl.shadowMap.autoUpdate = false;
     gl.shadowMap.needsUpdate = true;
     if (new URLSearchParams(location.search).has('debug')) installDebug(get);
@@ -26,6 +28,8 @@ export function Office() {
       <CameraRig />
       <Clock />
       <Room />
+      <Life />
+      <Steam />
       <group name="robots">
         <Robots />
       </group>

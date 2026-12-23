@@ -1,13 +1,21 @@
-"""The one robot model, seated, facing +z, head centre at (0, 1.12, 0).
+"""The one robot model, facing +z, built of jointed bones and posed seated.
+
+Head centre of the seated robot is at (0, 1.12, 0).
 
 Variants are separate named nodes the app shows or hides; the accent colour and
 the face are materials the app replaces per robot.
 """
+import json
 import math
+import os
 
 import bpy
+from mathutils import Vector
 
-from kit import Builder, capsule, cyl, leaf, mat, rot, sphere, superellipsoid, torus, tube
+from kit import ROOT, Builder, capsule, cyl, leaf, mat, rbox, sphere, superellipsoid, torus, tube
+
+with open(os.path.join(ROOT, "assets", "rig.json"), encoding="utf-8") as fh:
+    RIG = json.load(fh)
 
 HEAD = (0.0, 1.12, 0.0)
 RADII = (0.235, 0.198, 0.205)
@@ -65,15 +73,8 @@ def part(name, pivot, parent, parent_pivot, fill):
     return node
 
 
-def lower(b):
+def pelvis(b):
     superellipsoid(b, "joint", (0, 0.56, -0.01), (0.115, 0.07, 0.095), 0.7, 0.8)
-    for s in (-1, 1):
-        hip, knee, ankle = (s * 0.075, 0.55, 0.01), (s * 0.11, 0.54, 0.25), (s * 0.11, 0.14, 0.27)
-        capsule(b, "robotWhite", hip, knee, 0.052)
-        sphere(b, "joint", knee, 0.045)
-        capsule(b, "robotWhite", knee, ankle, 0.045)
-        superellipsoid(b, "robotWhite", (s * 0.11, 0.08, 0.3), (0.062, 0.048, 0.098), 0.7, 0.8)
-        superellipsoid(b, "joint", (s * 0.11, 0.045, 0.3), (0.064, 0.022, 0.1), 0.5, 0.8)
 
 
 def torso(b):
@@ -81,6 +82,11 @@ def torso(b):
     torus(b, "joint", (0, 0.63, -0.01), 0.118, 0.014, pitch=math.radians(90))
     superellipsoid(b, "accent", (0, 0.765, 0.108), (0.04, 0.035, 0.012), 0.8, 0.8, 20, 12)
     cyl(b, "joint", (0, 0.895, -0.005), 0.062, 0.05)
+    # the back is seen when a robot walks away: a service hatch and two vents
+    superellipsoid(b, "joint", (0, 0.77, -0.128), (0.078, 0.088, 0.016), 0.55, 0.6, 24, 14)
+    superellipsoid(b, "accent", (0, 0.805, -0.143), (0.048, 0.012, 0.006), 0.7, 0.7, 16, 8)
+    for y in (0.765, 0.74):
+        rbox(b, "robotWhite", (0, y, -0.144), (0.085, 0.008, 0.006), 0.002, seg=1)
 
 
 def head(b):
@@ -89,6 +95,7 @@ def head(b):
     face_patch(b, "face", 0.168, 0.124, 0.0062)
     for s in (-1, 1):
         cyl(b, "joint", (s * 0.222, HEAD[1], 0), 0.064, 0.02, roll=math.radians(-90 * s))
+    superellipsoid(b, "joint", (0, HEAD[1] - 0.055, -0.196), (0.075, 0.036, 0.014), 0.55, 0.6, 24, 12)
 
 
 def cups(b):
@@ -144,39 +151,91 @@ def bowtie(b):
     sphere(b, "joint", (0, 0.865, 0.128), 0.019)
 
 
-def arm(s):
+def quaternion(a, b):
+    """The turn that points a segment hanging down (-y) from joint a to joint b."""
+    d = Vector((b[0] - a[0], -(b[2] - a[2]), b[1] - a[1]))
+    return Vector((0, 0, -1)).rotation_difference(d.normalized())
+
+
+def length(a, b):
+    return math.dist(a, b)
+
+
+def joint(name, location, parent, turn, fill=None):
+    """A bone: an empty at `location` in its parent's frame, turned by `turn`."""
+    node = bpy.data.objects.new(name, None)
+    bpy.context.scene.collection.objects.link(node)
+    node.parent = parent
+    node.location = (location[0], -location[2], location[1])
+    node.rotation_mode = "QUATERNION"
+    node.rotation_quaternion = turn
+    if fill:
+        b = Builder()
+        fill(b)
+        b.build(name, node)
+    return node
+
+
+def segment(radius, size, ball):
     def fill(b):
-        shoulder = (s * 0.172, 0.83, -0.005)
-        elbow = (s * 0.235, 0.715, 0.11)
-        wrist = (s * 0.145, 0.762, 0.33)
-        sphere(b, "joint", shoulder, 0.043)
-        capsule(b, "robotWhite", (s * 0.19, 0.815, 0.01), (s * 0.228, 0.735, 0.09), 0.041)
-        sphere(b, "joint", elbow, 0.036)
-        capsule(b, "robotWhite", (s * 0.22, 0.72, 0.15), (s * 0.158, 0.757, 0.305), 0.039)
-        sphere(b, "joint", wrist, 0.027)
-        hand = (s * 0.122, 0.758, 0.38)
-        superellipsoid(b, "robotWhite", hand, (0.04, 0.022, 0.045), 0.8, 0.8, 16, 10)
-        for i in range(3):
-            x = hand[0] + (i - 1) * 0.024
-            capsule(b, "joint", (x, 0.758, 0.417), (x, 0.744, 0.44), 0.01, 8)
-        capsule(b, "joint", (hand[0] - s * 0.035, 0.752, 0.375), (hand[0] - s * 0.058, 0.742, 0.405), 0.01, 8)
+        sphere(b, "joint", (0, 0, 0), ball)
+        capsule(b, "robotWhite", (0, -radius * 0.7, 0), (0, -size + radius * 0.7, 0), radius)
     return fill
+
+
+def hand(s):
+    def fill(b):
+        sphere(b, "joint", (0, 0, 0), 0.027)
+        z = RIG["palm"]
+        superellipsoid(b, "robotWhite", (-s * 0.012, -0.004, z), (0.04, 0.022, 0.045), 0.8, 0.8, 16, 10)
+        for i in range(3):
+            x = -s * 0.012 + (i - 1) * 0.024
+            capsule(b, "joint", (x, -0.004, z + 0.037), (x, -0.018, z + 0.06), 0.01, 8)
+        capsule(b, "joint", (-s * 0.047, -0.01, z - 0.005), (-s * 0.07, -0.02, z + 0.025), 0.01, 8)
+    return fill
+
+
+def foot(b):
+    superellipsoid(b, "robotWhite", (0, -0.06, 0.03), (0.062, 0.048, 0.098), 0.7, 0.8)
+    superellipsoid(b, "joint", (0, -0.095, 0.03), (0.064, 0.022, 0.1), 0.5, 0.8)
+
+
+def limbs(s, side, hips, torso_node, hips_pivot):
+    """One arm and one leg, posed as if seated at a desk."""
+    def at(key):
+        p = RIG[key]
+        return (p[0] * s, p[1], p[2])
+
+    def rel(p, q):
+        return (p[0] - q[0], p[1] - q[1], p[2] - q[2])
+
+    shoulder, elbow, wrist = at("shoulder"), at("elbow"), at("wrist")
+    upper, fore = quaternion(shoulder, elbow), quaternion(elbow, wrist)
+    a = joint(f"Shoulder{side}", rel(shoulder, hips_pivot), torso_node, upper,
+              segment(0.041, length(shoulder, elbow), 0.043))
+    b = joint(f"Elbow{side}", (0, -length(shoulder, elbow), 0), a, upper.inverted() @ fore,
+              segment(0.039, length(elbow, wrist), 0.036))
+    joint(f"Wrist{side}", (0, -length(elbow, wrist), 0), b, fore.inverted(), hand(s))
+
+    hip, knee, ankle = at("hip"), at("knee"), at("ankle")
+    thigh, shin = quaternion(hip, knee), quaternion(knee, ankle)
+    a = joint(f"Hip{side}", rel(hip, hips_pivot), hips, thigh, segment(0.052, length(hip, knee), 0.045))
+    b = joint(f"Knee{side}", (0, -length(hip, knee), 0), a, thigh.inverted() @ shin,
+              segment(0.045, length(knee, ankle), 0.045))
+    joint(f"Ankle{side}", (0, -length(knee, ankle), 0), b, shin.inverted(), foot)
 
 
 def build():
     materials()
     root = empty("Robot", (0, 0, 0))
-    lower_body = Builder()
-    lower(lower_body)
-    lower_body.build("lower", root)
-
-    torso_pivot = (0, 0.56, 0)
-    torso_node = part("Torso", torso_pivot, root, (0, 0, 0), torso)
-    neck = (0, 0.92, 0)
-    head_node = part("Head", neck, torso_node, torso_pivot, head)
+    hips_pivot = tuple(RIG["hips"])
+    hips = part("Hips", hips_pivot, root, (0, 0, 0), pelvis)
+    torso_node = part("Torso", hips_pivot, hips, hips_pivot, torso)
+    neck = tuple(RIG["neck"])
+    head_node = part("Head", neck, torso_node, hips_pivot, head)
     for name, fill in (("Cups", cups), ("Band", band), ("AntennaBall", antenna_ball),
                        ("AntennaSprout", antenna_sprout), ("Glasses", glasses), ("Star", star)):
         part(name, neck, head_node, neck, fill)
-    part("BowTie", torso_pivot, torso_node, torso_pivot, bowtie)
-    for name, s in (("ArmL", 1), ("ArmR", -1)):
-        part(name, (s * 0.172, 0.83, 0), torso_node, torso_pivot, arm(s))
+    part("BowTie", hips_pivot, torso_node, hips_pivot, bowtie)
+    for s, side in ((1, "L"), (-1, "R")):
+        limbs(s, side, hips, torso_node, hips_pivot)

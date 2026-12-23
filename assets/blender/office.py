@@ -460,7 +460,8 @@ def coffee_corner(parts):
     for i in (-0.18, 0.18):
         cyl(b, "chrome", (m[0] + i, 1.38, -13.68), 0.07, 0.07)
         tube(b, "plasticDark", [(m[0] + i, 1.39, -13.66), (m[0] + i + 0.14, 1.35, -13.55)], 0.022, 8)
-        cyl(b, "white", (m[0] + i, 1.19, -13.66), 0.055, 0.09)
+        if i < 0:
+            cyl(b, "white", (m[0] + i, 1.19, -13.66), 0.055, 0.09)
     for i in range(5):
         cyl(b, "plasticDark", (m[0] - 0.3 + i * 0.15, 1.6, -13.73), 0.025, 0.04, pitch=TILT(90))
         cyl(b, "white", (m[0] - 0.32 + i * 0.16, 1.74, -13.8), 0.07, 0.12)
@@ -834,7 +835,11 @@ def monitor(b, spec, origin, yaw, s, desk_y):
     c = (c[0], y, c[2])
     front = (math.sin(face), 0, math.cos(face))
     rbox(b, "plasticDark", sub3(c, mul3(front, 0.022)), (w + 0.035, h + 0.035, 0.035), 0.012, yaw=face)
-    quad(b, f"screen_{m['screen']}", add3(c, mul3(front, 0.002)), w, h, yaw=face)
+    # the picture is its own node: the app redraws it
+    screen = Builder()
+    at = add3(c, mul3(front, 0.002))
+    quad(screen, f"screen_{m['screen']}", at, w, h, yaw=face)
+    node(f"screen_{spec['id']}", at, screen)
     back = sub3(c, mul3(front, 0.07))
     foot = (back[0], desk_y, back[2])
     tube(b, "plasticDark", [sub3(c, mul3(front, 0.04)), (back[0], c[1] - h * 0.3, back[2]), foot], 0.022, 8)
@@ -1006,51 +1011,67 @@ def dress(b, sid, at, yaw, origin, s):
         p = at(x, z)
         desk_lamp(b, p, toward(p), scale)
 
+    def item(kind, p, fill):
+        """Something loose: picked up, packed or put away, so never baked into the desk."""
+        loose = Builder()
+        fill(loose, p)
+        node(f"item_{sid}_{kind}", p, loose)
+
+    def cup(p, material, r, h, logo=None):
+        item("mug", p, lambda o, q: mug(o, material, q, r, h, logo=logo))
+
     def coaster(x, z, material, logo):
         p = at(x, z)
         cyl(b, "cork", p, 0.072, 0.012)
-        mug(b, material, (p[0], p[1] + 0.012, p[2]), 0.052, 0.115, logo=logo)
+        cup((p[0], p[1] + 0.012, p[2]), material, 0.052, 0.115, logo)
 
     def plant(x, z, seed, size=0.13):
-        p = at(x, z)
-        pot(b, "potWhite", p, 0.085, 0.14)
-        bush(b, (p[0], p[1] + 0.13, p[2]), 0.09, 34, size, seed, upward=1.0)
+        def fill(o, p):
+            pot(o, "potWhite", p, 0.085, 0.14)
+            bush(o, (p[0], p[1] + 0.13, p[2]), 0.09, 34, size, seed, upward=1.0)
+        item("plant", at(x, z), fill)
+
+    def stack(x, z, turn, colors, scale=1.0, top=None):
+        def fill(o, p):
+            books(o, p, turn, colors, scale)
+            if top:
+                top(o, (p[0], p[1] + 0.032 * scale * len(colors), p[2]))
+        item("books", at(x, z), fill)
 
     if sid == "green":
         coaster(0.72, 0.2, "mugGreen", "leaf")
-        books(b, at(1.02, -0.06), yaw + 0.3, ("paper", "greenFabric"), 0.95)
+        stack(1.02, -0.06, yaw + 0.3, ("paper", "greenFabric"), 0.95)
         lamp(0.62, 0.72)
         plant(1.16, 0.66, 401, 0.17)
     elif sid == "red":
         coaster(0.68, 0.14, "mugRed", "robot")
-        figurine(b, at(0.9, 0.34))
-        books(b, at(1.06, -0.14), yaw - 0.35, ("bookBlue", "bookPink"))
+        item("toy", at(0.9, 0.34), figurine)
+        stack(1.06, -0.14, yaw - 0.35, ("bookBlue", "bookPink"))
         lamp(0.6, 0.72)
         plant(1.16, 0.66, 402, 0.16)
     elif sid == "blue":
-        mug(b, "mugBlack", at(0.62, 0.34), 0.058, 0.125, logo="robot")
-        books(b, at(0.92, 0.44), yaw + 0.3, ("bookBlue", "bookGold", "mustard"))
-        rocket(b, at(0.92, 0.44, 0.096))
+        cup(at(0.62, 0.34), "mugBlack", 0.058, 0.125, "robot")
+        stack(0.92, 0.44, yaw + 0.3, ("bookBlue", "bookGold", "mustard"), top=rocket)
     elif sid == "pink":
-        lucky_cat(b, at(0.62, 0.42))
-        mug(b, "white", at(0.56, 0.02), 0.045, 0.09)
+        item("toy", at(0.62, 0.42), lucky_cat)
+        cup(at(0.56, 0.02), "white", 0.045, 0.09)
         lamp(0.92, 0.7, 1.2)
     elif sid == "orange":
-        mug(b, "mugYellow", at(0.62, 0.22), 0.06, 0.125, logo="smile")
-        pencil_cup(b, at(0.86, 0.46))
+        cup(at(0.62, 0.22), "mugYellow", 0.06, 0.125, "smile")
+        item("pencils", at(0.86, 0.46), pencil_cup)
         lamp(0.66, 0.72)
     elif sid == "purple":
-        books(b, at(0.8, 0.1), yaw - 0.2, ("bookPink", "paper"))
-        mug(b, "white", at(0.58, 0.3), 0.045, 0.095)
+        stack(0.8, 0.1, yaw - 0.2, ("bookPink", "paper"))
+        cup(at(0.58, 0.3), "white", 0.045, 0.095)
         plant(0.9, 0.62, 403)
     elif sid == "pm":
         lamp(-0.52, 0.66, 1.1)
         plant(0.52, 0.66, 404, 0.09)
-        mug(b, "mugYellow", at(0.42, 0.42), 0.045, 0.1)
+        cup(at(0.42, 0.42), "mugYellow", 0.045, 0.1)
     else:
         lamp(0.5, 0.66, 1.1)
-        books(b, at(-0.48, 0.56), yaw + 0.25, ("bookGreen", "bookGold"))
-        mug(b, "mugBlue", at(0.4, 0.42), 0.045, 0.1)
+        stack(-0.48, 0.56, yaw + 0.25, ("bookGreen", "bookGold"))
+        cup(at(0.4, 0.42), "mugBlue", 0.045, 0.1)
 
 
 def private_rooms(parts):

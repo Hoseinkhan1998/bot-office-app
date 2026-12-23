@@ -236,8 +236,9 @@ def bake(fast):
         if obj.type != "MESH":
             continue
         name = material_of(obj)
-        if obj.parent and obj.parent.name.startswith(("chair_", "hand_")):
-            # chairs and clock hands move, so their light is not baked
+        if obj.parent and obj.parent.name.startswith(("chair_", "hand_", "item_")):
+            # chairs, clock hands and loose desk things move, so they are neither baked
+            # nor allowed to leave a shadow behind
             obj.hide_render = True
         elif name == "lightBlocker":
             continue

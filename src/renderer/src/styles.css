@@ -85,3 +85,105 @@ canvas {
 canvas.dragging {
   cursor: grabbing;
 }
+
+.badge {
+  position: fixed;
+  left: 16px;
+  top: 14px;
+  padding: 6px 14px;
+  border: 1px solid rgba(255, 214, 140, 0.55);
+  border-radius: 999px;
+  background: rgba(20, 45, 46, 0.78);
+  color: #ffe2a6;
+  font: 600 13px 'Segoe UI', system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.badge[data-on='false'] {
+  color: #fff7ea;
+  border-color: rgba(255, 247, 234, 0.25);
+}
+
+.panel {
+  position: fixed;
+  /* under the badge in both directions */
+  left: 16px;
+  top: 56px;
+  max-height: calc(100% - 120px);
+  width: 420px;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 12px 14px 14px;
+  border-radius: 14px;
+  background: rgba(18, 36, 38, 0.93);
+  color: #fff7ea;
+  font-size: 13px;
+}
+
+.panel header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.panel h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 15px;
+}
+
+.panel p {
+  margin: 6px 0 8px;
+  color: #c8d8d6;
+}
+
+.panel [role='alert'] {
+  color: #ffc27a;
+}
+
+.panel ul {
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.panel li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+}
+
+.panel li span {
+  flex: 1;
+}
+
+.panel i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+
+.panel button,
+.panel select {
+  border: 1px solid rgba(255, 247, 234, 0.2);
+  border-radius: 7px;
+  background: #213f41;
+  color: inherit;
+  font: inherit;
+  padding: 3px 8px;
+}
+
+.panel button {
+  cursor: pointer;
+}
+
+.panel button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.panel .add {
+  width: 100%;
+  padding: 6px;
+}

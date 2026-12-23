@@ -1,0 +1,12 @@
+{
+  "comment": "Robot model units (before the station's scale). +x is the robot's left, +z its front. Shared by robot.py and the app's poser.",
+  "hips": [0, 0.56, 0],
+  "neck": [0, 0.92, 0],
+  "hip": [0.075, 0.55, 0.01],
+  "knee": [0.11, 0.54, 0.25],
+  "ankle": [0.11, 0.14, 0.27],
+  "shoulder": [0.172, 0.83, -0.005],
+  "elbow": [0.235, 0.715, 0.11],
+  "wrist": [0.145, 0.762, 0.33],
+  "palm": 0.05
+}

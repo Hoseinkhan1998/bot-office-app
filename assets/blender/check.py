@@ -1,7 +1,9 @@
 """Checks the built office: nothing cuts through anything at any seat, everyone
 stands on the floor, and every place a robot must walk to can be reached from
 the entrance. A failure stops the asset build."""
+import json
 import math
+import os
 
 import bpy
 from mathutils import Matrix, Vector
@@ -43,7 +45,7 @@ def robot_parts():
     """Builds one robot, returns its meshes at the origin, and removes it again."""
     before = set(bpy.context.scene.objects)
     robot.build()
-    bpy.context.view_layer.update()
+    bpy.context.view_layer.update()  # the bones' transforms
     made = [o for o in bpy.context.scene.objects if o not in before]
     meshes = [world(o) for o in made if o.type == "MESH"]
     for o in made:
@@ -65,7 +67,9 @@ def check():
     problems = []
     stations = kit.LAYOUT["stations"]
     desks = {s["id"]: [world(o) for o in under(scene.objects[f"desk_{s['id']}"])
-                       if not o.name.endswith(("_keycap", "_plasticDark", "_plasticGrey"))] for s in stations}
+                       if not o.name.endswith(("_keycap", "_plasticDark", "_plasticGrey"))]
+             + [world(o) for n in scene.objects if n.name.startswith(f"item_{s['id']}_") for o in under(n)]
+             for s in stations}
     chairs = {s["id"]: [world(o) for o in under(scene.objects[f"chair_{s['id']}"])] for s in stations}
     seated = {s["id"]: placed(bot, s) for s in stations}
 
@@ -90,12 +94,14 @@ def check():
                     problems.append(f"{sid}: desk cuts into {oid}'s {what}")
 
     problems += walkways(stations)
+    floor_plan()
     print(f"checked {len(stations)} seats: {len(problems)} problems", flush=True)
     if problems:
         raise RuntimeError("room check failed:\n" + "\n".join(problems))
 
 
-def walkways(stations):
+def rasterise(skip):
+    """The floor as a grid; a cell is solid when something stands in a walker's way."""
     xs = [p[0] for p in kit.LAYOUT["footprint"]]
     x0, x1, z0, z1 = min(xs), 8.2, -17.8, -0.8
     nx, nz = int((x1 - x0) / CELL) + 1, int((z1 - z0) / CELL) + 1
@@ -106,7 +112,7 @@ def walkways(stations):
 
     def movable(o):
         while o:
-            if o.name.startswith("door_"):
+            if o.name.startswith(skip):
                 return True
             o = o.parent
         return False
@@ -129,7 +135,20 @@ def walkways(stations):
                         cx, cz = cell(p.x, p.z)
                         if 0 <= cx < nx and 0 <= cz < nz:
                             solid[cz * nx + cx] = 1
+    return x0, z0, nx, nz, solid, cell
 
+
+def floor_plan():
+    """What the app's robots walk around. Chairs and doors move, so the app adds them itself."""
+    x0, z0, nx, nz, solid, _ = rasterise(("door_", "chair_", "hand_", "item_"))
+    rows = ["".join("1" if solid[cz * nx + cx] else "0" for cx in range(nx)) for cz in range(nz)]
+    path = os.path.join(kit.ROOT, "assets", "floorplan.json")
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        json.dump({"cell": CELL, "x0": round(x0, 4), "z0": z0, "rows": rows}, fh, indent=0)
+
+
+def walkways(stations):
+    x0, z0, nx, nz, solid, cell = rasterise(("door_",))
     reach = int(BODY / CELL)
     disc = [(i, j) for i in range(-reach, reach + 1) for j in range(-reach, reach + 1) if i * i + j * j <= reach * reach]
     blocked = bytearray(nx * nz)

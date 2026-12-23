@@ -1,9 +1,10 @@
 import { useGLTF, useTexture } from '@react-three/drei';
-import { useMemo } from 'react';
-import { CanvasTexture, Mesh, MeshBasicMaterial, NoColorSpace, PlaneGeometry, type Material, type MeshStandardMaterial, type Object3D, type Texture } from 'three';
+import { useLayoutEffect, useMemo } from 'react';
+import { CanvasTexture, Mesh, MeshBasicMaterial, NoColorSpace, type Material, type MeshStandardMaterial, type Object3D, type Texture } from 'three';
 import { cityMaterial } from './city';
 import { mergeStill } from './merge';
 import { officeMaterial } from './materials';
+import { collect, setStage } from './stage';
 
 const OFFICE = './models/office.glb';
 const GROUPS = ['floor', 'rug', 'arch', 'props'] as const;
@@ -31,14 +32,15 @@ function contactShadow(): CanvasTexture {
   return blob;
 }
 
+/** Things that are not baked: they take the real-time light and its shadows. */
 const movable = (object: Object3D): boolean =>
-  object.name.startsWith('chair_') || (object.parent !== null && movable(object.parent));
+  /^(chair_|item_)/.test(object.name) || (object.parent !== null && movable(object.parent));
 
 export function Room() {
   const { scene } = useGLTF(OFFICE, false, false);
   const loaded = useTexture(LIGHT_MAPS) as Texture[];
 
-  const { room, chairs } = useMemo(() => {
+  const { room, stage } = useMemo(() => {
     const lightMaps: Record<string, Texture> = {};
     GROUPS.forEach((group, i) => {
       const texture = loaded[i]!;
@@ -78,23 +80,10 @@ export function Room() {
       mesh.receiveShadow = movable(mesh);
     });
     mergeStill(copy);
-    return { room: copy, chairs: copy.children.filter((child) => child.name.startsWith('chair_')) };
+    return { room: copy, stage: collect(copy, contactShadow()) };
   }, [scene, loaded]);
 
-  useMemo(() => {
-    // Attach the contact shadow to the chair so that it follows when the chair moves.
-    for (const chair of chairs) {
-      if (chair.getObjectByName('contact')) continue;
-      const shadow = new Mesh(
-        new PlaneGeometry(1, 1),
-        new MeshBasicMaterial({ map: contactShadow(), transparent: true, depthWrite: false }),
-      );
-      shadow.name = 'contact';
-      shadow.rotation.x = -Math.PI / 2;
-      shadow.position.y = 0.004;
-      chair.add(shadow);
-    }
-  }, [chairs]);
+  useLayoutEffect(() => setStage(stage), [stage]);
 
   return <primitive object={room} />;
 }
