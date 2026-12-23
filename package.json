@@ -5,8 +5,19 @@
   "private": true,
   "description": "A 3D office where your AI team does real work",
   "license": "UNLICENSED",
+  "main": "./out/main/index.js",
   "engines": {
     "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "assets": "node scripts/assets.mjs",
+    "screenshots": "node scripts/screenshots.mjs",
+    "perf": "node scripts/perf.mjs"
   },
   "dependencies": {
     "@react-three/drei": "^10.7.9",

@@ -1,0 +1,50 @@
+{
+  "comment": "Shared by the Blender scripts and the app. Pixel coordinates refer to docs/reference/office-reference.png (1536x1024); depth is metres from the camera.",
+  "camera": { "width": 1536, "height": 1024, "focal": 1450, "centerX": 768, "horizonY": 165, "eyeHeight": 2.4 },
+  "stations": [
+    {
+      "id": "green", "head": [304, 752], "depth": 3.4, "scale": 0.93, "color": "#8fd12b",
+      "monitor": { "at": [122, 762], "depth": 3.55, "widthPx": 176, "yaw": 32, "screen": "charts" },
+      "desk": [[-140, 850], [150, 858], [392, 938], [250, 1110], [-140, 1110]],
+      "antenna": "sprout", "headphones": "cups", "face": "wink"
+    },
+    {
+      "id": "blue", "head": [205, 503], "depth": 5.66, "scale": 0.98, "color": "#2f7fe0",
+      "monitor": { "at": [95, 492], "depth": 5.9, "widthPx": 132, "yaw": 28, "screen": "code" },
+      "desk": [[-140, 556], [225, 537], [292, 548], [125, 650], [-140, 640]],
+      "antenna": "ball", "headphones": "band", "face": "smile", "star": true
+    },
+    {
+      "id": "pink", "head": [292, 343], "depth": 9.0, "scale": 1.15, "color": "#f45c95",
+      "monitor": { "at": [177, 345], "depth": 9.2, "widthPx": 132, "yaw": 24, "screen": "art" },
+      "desk": [[40, 405], [365, 368], [395, 378], [120, 445], [40, 436]],
+      "antenna": "ball", "headphones": "cups", "face": "happy"
+    },
+    {
+      "id": "purple", "head": [1392, 364], "depth": 8.0, "scale": 1.18, "color": "#8b52d9",
+      "monitor": { "at": [1496, 366], "depth": 7.85, "widthPx": 100, "yaw": -30, "screen": "cube" },
+      "desk": [[1398, 424], [1440, 397], [1660, 425], [1660, 490]],
+      "antenna": "ball", "headphones": "band", "face": "smile"
+    },
+    {
+      "id": "orange", "head": [1335, 478], "depth": 5.8, "scale": 1.04, "color": "#f5871f",
+      "monitor": { "at": [1466, 478], "depth": 5.7, "widthPx": 116, "yaw": -30, "screen": "ui" },
+      "desk": [[1372, 560], [1400, 515], [1660, 545], [1660, 650], [1385, 605]],
+      "antenna": "ball", "headphones": "cups", "face": "happy"
+    },
+    {
+      "id": "red", "head": [1235, 748], "depth": 3.3, "scale": 0.99, "color": "#e6402f",
+      "monitor": { "at": [1436, 758], "depth": 3.3, "widthPx": 196, "yaw": -32, "screen": "brain" },
+      "desk": [[1236, 990], [1302, 842], [1700, 855], [1700, 1100], [1250, 1100]],
+      "antenna": "ball", "headphones": "band", "face": "laugh"
+    },
+    {
+      "id": "pm", "head": [888, 266], "depth": 15.4, "scale": 1.55, "color": "#f7bd1c",
+      "antenna": "ball", "headphones": "cups", "face": "happy", "glasses": true
+    },
+    {
+      "id": "ceo", "head": [1292, 263], "depth": 15.4, "scale": 1.55, "color": "#3c74e8",
+      "antenna": "ball", "headphones": "cups", "face": "smile", "bowtie": true
+    }
+  ]
+}

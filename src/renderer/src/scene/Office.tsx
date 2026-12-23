@@ -1,0 +1,31 @@
+import { useThree } from '@react-three/fiber';
+import { useEffect } from 'react';
+import { installDebug } from '../debug';
+import { CameraRig } from './CameraRig';
+import { Effects } from './Effects';
+import { Lighting } from './Lighting';
+import { Robots } from './Robots';
+import { Room } from './Room';
+
+export function Office() {
+  const get = useThree((state) => state.get);
+
+  useEffect(() => {
+    const { gl } = get();
+    // Nothing in the set moves enough to matter, so shadows are drawn once.
+    gl.shadowMap.autoUpdate = false;
+    gl.shadowMap.needsUpdate = true;
+    if (new URLSearchParams(location.search).has('debug')) installDebug(get);
+  }, [get]);
+
+  return (
+    <>
+      <color attach="background" args={['#3a2a1e']} />
+      <CameraRig />
+      <Lighting />
+      <Room />
+      <Robots />
+      <Effects />
+    </>
+  );
+}
