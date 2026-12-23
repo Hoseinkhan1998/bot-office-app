@@ -47,6 +47,10 @@ Found while building the engine (prompt 05):
 18. **Claude servers.** `mcpServers` in `initialize` is ignored; `--mcp-config` works. The token is passed as `${BOT_OFFICE_TOKEN}` from the child's environment, so it is not in the process list. The effort really used comes from the control request `get_settings` (`applied.effort`), not from `init`.
 19. **A review inside the task cannot work.** A PM once made "reviewed by Omid" a criterion of the developer's own task, which then could never be finished. It also once assigned a new task for a fix it had already returned. The PM instructions now rule out both.
 20. **Hard kill.** When our own process is killed in the middle of a command, Codex and Antigravity end with everything they started, but Claude's running command went on. So every tool is put into a Windows job (`src/engine/process.ts`) that ends all of it when the app is gone, however it ended.
+21. **The Codex sandbox stops test runners.** Measured with `codex sandbox` in `unelevated` mode: a program inside it cannot start another program with piped output (`spawn EPERM`); with inherited or no output it can. So `node --test` fails, and tools that start helpers the same way (vitest, vite, esbuild) must be expected to fail too. Plain `node test.mjs` works, which is why the first runs did not show it. Codex then asks to run the command again without its sandbox; with that allowed, the same `npm test` passed 6 of 6.
+22. **Persian in the Codex console.** PowerShell output came back as `?????` although the file was correct UTF-8. An employee believed the console, reported "blocked" and cost two returns.
+23. **An approver judged by its own limits.** A colleague with full access refused `npm test` because its own approval session is read-only. The approver must be told what the asker may do.
+24. **A blocked task pulled others down.** When T2 was blocked, the review waiting for it was closed as blocked too. The PM returned T2 and had to create the review again, twice.
 
 Claude is driven through its protocol directly, not through the Agent SDK: the engine needs the same control over process tree and environment for all three tools, it runs the user's own unmodified executable, and it saves several dependencies.
 
@@ -81,7 +85,7 @@ Field names are the ones in `src/engine/tools.ts`. An error names all missing an
 
 ### Life of a task
 
-`waiting -> running -> reported -> accepted`, or `returned -> running` again, or `failed`, `blocked`, `stopped`. After the retry limit (default 3) it goes to the CEO. Reports arrive to the assigner as a new message, so nobody waits inside an open turn. Every change is one row in an append-only event log; chat, reports and the 3D office are all drawn from it. After a crash or restart, running tasks become `interrupted` and the user may continue them; nothing restarts by itself.
+`waiting -> running -> reported -> accepted`, or `returned -> running` again, or `failed`, `blocked`, `stopped`. After the retry limit (default 3) it goes to the CEO. A task that waits for a blocked or failed one keeps waiting while its assigner can still return that one; it is closed only when the assigner gives up on it. Reports arrive to the assigner as a new message, so nobody waits inside an open turn. Every change is one row in an append-only event log; chat, reports and the 3D office are all drawn from it. After a crash or restart, running tasks become `interrupted` and the user may continue them; nothing restarts by itself.
 
 One task that may write runs at a time per project; reading tasks may run beside each other. At most 3 agents run at once by default. Separate Git worktrees come later.
 
@@ -93,16 +97,17 @@ Beside what the agent says, the report shows what the engine saw: files really c
 
 The engine decides every request. The CLI's own sandbox stays on as a second wall.
 
-| Level | Edit files in the project | Run commands | Outside the project |
-|---|---|---|---|
-| Read only | refused | asks the approver; plain reading, as Codex itself classifies it, is free | refused |
-| Project, ask first (default) | allowed | asks the approver | refused |
-| Project, trusted | allowed | allowed | asks the approver |
-| Full access | allowed | allowed | allowed |
+| Level | Edit files in the project | Run commands | Without the Codex sandbox, inside the project | Outside the project |
+|---|---|---|---|---|
+| Read only | refused | asks the approver; plain reading, as Codex itself classifies it, is free | asks the CEO | refused |
+| Project, ask first (default) | allowed | asks the approver | asks the CEO | refused |
+| Project, trusted | allowed | allowed | asks the CEO | asks the approver |
+| Full access | allowed | allowed | allowed | allowed |
 
 - Full access answers the CLI's requests with yes. It never uses a flag that skips permission checks.
 - For Antigravity and Claude a command is not walled in by the operating system, so "allowed command" can reach outside the project. The form says so.
-- The approver is the CEO or one named agent with a higher level. An approval covers one requester, exact command, folder and task, and expires with the task. No agent approves itself. The approver agent sees the exact request and answers through a tool. Everything is logged.
+- "Without the sandbox" and "outside the project" are two different things and are shown as such. The first is the normal way to run tests on Codex (trap 21); a colleague may not approve it.
+- The approver is the CEO or one named agent with a higher level. An approval covers one requester, exact command, folder and task, and expires with the task. Only the CEO may give a wider one: every command inside the project, with the sandbox on where there is one, until this task ends. No agent approves itself. The approver agent sees the exact request and answers through a tool. Everything is logged.
 - Projects are folders the user picked. Drive roots, the home folder, Windows folders and Temp are refused.
 
 ### Robot states
