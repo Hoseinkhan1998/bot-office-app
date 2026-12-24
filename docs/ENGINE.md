@@ -64,6 +64,10 @@ Found while building several writers (prompt 08):
 29. **A folder with two names.** When Bot Office is started from inside a packaged app, such as the Claude desktop app, Windows redirects `%APPDATA%`, and the Codex sandbox refuses to start in the redirected folder. The data folder is resolved to its real path first.
 30. **The launched process is not the app.** Under Playwright, `app.process().pid` is only a starter. Killing it leaves the app running, so a crash test proves nothing, and the next start ends at once because one copy is still open. Ask the app itself: `app.evaluate(() => process.pid)`.
 
+Measured for prompt 11 (`docs/reference/engine-spike/tool-pictures.ts`):
+
+31. **Pictures from our own tools arrive.** An office tool answered after 8 s with a text and an `image` part (JPEG, 900x500). Codex (gpt-6-luna), Antigravity (gemini-4-hydrogen) and Claude (haiku) each read the word, the number, the colours and the shape in it correctly, one run each.
+
 Claude is driven through its protocol directly, not through the Agent SDK: the engine needs the same control over process tree and environment for all three tools, it runs the user's own unmodified executable, and it saves several dependencies.
 
 ## 2. Design
@@ -155,6 +159,7 @@ The engine decides every request. The CLI's own sandbox stays on as a second wal
 
 - **Plain looking** (`src/engine/looking.ts`) is a strict allow-list: one single command that lists, shows or tests paths inside the project, with the sandbox on. Anything not understood there asks as before.
 - **Always the CEO** (`src/engine/human.ts`): deleting many files, publishing, pushing, paying, installing, changing the system, and hidden commands. This holds at every level, full access included, and no colleague may approve it. It is best effort: a deletion inside a script or through an edit tool is not recognised.
+- One single search command (`rg`, `grep`, `findstr`, `Select-String`, `git grep`, `git log`) is not on the always-CEO list, whatever words its pattern has. Anything that could start or write something besides is judged as before.
 - Codex with write access always runs with the approval policy `untrusted`, so the engine sees every command that Codex does not count as harmless.
 - Full access answers the CLI's other requests with yes. It never uses a flag that skips permission checks.
 - For Antigravity and Claude a command is not walled in by the operating system, so "allowed command" can reach outside the project. The form says so.

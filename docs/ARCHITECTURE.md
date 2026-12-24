@@ -28,6 +28,16 @@ Add a dependency only in the phase that needs it.
 
 One event stream drives both the chat and the 3D scene. The engine must be testable without a window. Closing or slowing the scene must not affect work.
 
+## The browser
+
+`src/main/browser/`, with its own typed preload API `window.browser` and the same sender and input checks as the engine.
+
+- Every tab is a sandboxed `WebContentsView` in the partition `persist:browser`, without Node and without anything of ours. Permissions, devices, other protocols and unasked pop-ups are refused. A view lies above our page, so any open dialog makes it give way to a still picture.
+- Picking: the click comes from real input events and the element is read in an isolated world, so a page cannot fake it. The card shows exactly what is sent; hidden text is left out. The engine marks it as content from a page and never an instruction.
+- Run: only the user starts it. The window shows the exact command with its pre and post steps, and a command that changed since is not started. It runs without npm in a Windows job of its own and ends with the app, also after a crash. One run at a time.
+- A download waits in our data folder, up to 50 MB, until the user answers.
+- Limits: width presets change only the width; inside a frame only the whole frame can be picked; HTTP password dialogs do not open.
+
 ## Getting close to the reference in real time
 
 The picture is an offline-quality still, so the default view gets the most care, and the office must look finished from every view the camera allows:
