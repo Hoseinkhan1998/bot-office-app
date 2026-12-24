@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { basename, isAbsolute, join } from 'node:path';
 import {
-  CEO, LEVELS, PM, type Activity, type Approval, type ApprovalAnswer, type Conversation, type Employee, type EmployeeInput, type EngineEvent,
-  type EngineState, type Evidence, type ModelInfo, type Probe, type Project, type Provider, type Report, type Route, type SeenCommand,
+  CEO, LEVELS, MOST_EMPLOYEES, PM, type Activity, type Approval, type ApprovalAnswer, type Attachment, type Cause, type CauseCode, type Conversation, type Employee, type EmployeeInput, type EngineEvent,
+  type EngineState, type Evidence, type FileDiff, type ModelInfo, type Probe, type Project, type Provider, type Report, type Route, type SeenCommand, type Tried,
   type Settings, type Task, type TaskKind,
 } from '../shared/engine-types';
 import { AgentError, type Adapter, type AgentEvent, type EndReason, type Session } from './adapters/types';
@@ -10,12 +10,19 @@ import { OfficeServer } from './mcp';
 import { isInside, projectProblem, realPath } from './paths';
 import { ACCESS, employeeInstructions } from './prompts/employee';
 import { pmInstructions } from './prompts/pm';
+import { founders } from '../shared/office/demo';
+import type { Look } from '../shared/office/types';
 import { decide, isReading, leavesProject, unwrapShell, type Ask } from './rules';
 import { Store, type StoredTask } from './store';
 import type { ToolName } from './tools';
-import { difference, joinRounds, snapshot, unproven, type Snapshot } from './watch';
+import { difference, diffOf, joinRounds, readTexts, snapshot, unproven, type Snapshot, type Texts } from './watch';
 
-const DEFAULTS: Settings = { retryLimit: 3, maxAgents: 3, silenceMinutes: 10, approvalMinutes: 30 };
+const DEFAULTS: Settings = { retryLimit: 3, maxAgents: 3, silenceMinutes: 10, approvalMinutes: 30, tokenLimit: 0, language: 'fa', notifyDone: true, notifyNeeds: true, welcomed: false };
+/** How long a tool may only try to connect before its turn ends. */
+const OFFLINE = 45_000;
+/** Whole numbers with their smallest and largest value; other settings are only checked for their type. */
+const RANGES: Partial<Record<keyof Settings, [number, number]>> = { retryLimit: [1, 10], maxAgents: [1, 6], silenceMinutes: [1, 1000], approvalMinutes: [1, 1000], tokenLimit: [0, 100_000_000] };
+const PLAIN: Look = { color: '#19b3a3', antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false };
 const TICK = 5000;
 /** How long a colleague may take over an approval before the CEO is asked. */
 const COLLEAGUE_MINUTES = 5;
@@ -30,6 +37,7 @@ const REASONS: Record<Exclude<EndReason, 'completed'>, string> = {
   network: 'The tool could not reach its service.',
   sandbox: 'The protected area for commands did not start, so nothing was run.',
   silent: 'The tool gave no sign of life for too long.',
+  budget: 'The token limit for one task is used up.',
   outside: 'A file outside the project was changed without permission. The agent was stopped.',
 };
 
@@ -39,6 +47,8 @@ interface Turn {
   /** Requests waiting for a person. The clock and the number of working agents ignore this turn meanwhile. */
   asking: number;
   cut: EndReason | null;
+  /** Since when the tool has only been trying to reach its service, and what it says about it. */
+  offline: { since: number; why: string } | null;
   /** How the task is marked when we stop it. */
   endAs: 'stopped' | 'interrupted';
   text: string;
@@ -54,6 +64,7 @@ interface Run {
   project: Project;
   taskId: string | null;
   inbox: string[];
+  images: Attachment[];
   session: Session | null;
   token: string | null;
   turn: Turn | null;
@@ -63,6 +74,7 @@ interface Run {
   idleSince: number;
   // what was seen in this round of the task
   before: Snapshot | null;
+  texts: Texts;
   commands: SeenCommand[];
   edits: Evidence['files'];
   allowedEdits: Set<string>;
@@ -96,6 +108,8 @@ export class Engine {
   private readonly paused = new Map<Provider, number>();
   private readonly now: () => number;
   private readonly timer: NodeJS.Timeout;
+  /** Last known text of the files of each project. */
+  private readonly texts = new Map<string, Texts>();
   private lastTick: number;
   private pumping = false;
   private closed = false;
@@ -118,13 +132,13 @@ export class Engine {
   /** After a crash or a restart nothing goes on by itself. */
   private recover(): void {
     if (!this.store.get('employees', PM)) {
-      this.store.put('employees', { id: PM, name: 'PM', title: 'Project manager', job: '', provider: 'codex', model: '', effort: null, level: 'read', approver: CEO, extra: '', removed: false });
+      this.store.put('employees', { id: PM, name: 'PM', title: 'Project manager', job: '', provider: this.adapters.codex ? 'codex' : ((Object.keys(this.adapters)[0] as Provider | undefined) ?? 'codex'), model: '', effort: null, level: 'read', approver: CEO, extra: '', role: 'pm', look: founders().find((one) => one.id === PM)!.look, desk: null, projects: null, removed: false });
     }
     for (const approval of this.store.all('approvals')) {
       if (approval.status === 'pending') this.store.put('approvals', { ...approval, status: 'expired', reason: 'The app was closed.' });
     }
     for (const task of this.store.all('tasks')) {
-      if (['waiting', 'running', 'returned'].includes(task.status)) this.change(task, 'interrupted', 'The app was closed while this was open.');
+      if (['waiting', 'running', 'returned'].includes(task.status)) this.change(task, 'interrupted', 'The app was closed while this was open.', { code: 'interrupted' });
     }
   }
 
@@ -143,8 +157,10 @@ export class Engine {
       conversations: this.store.all('conversations'),
       tasks: this.store.all('tasks').map(({ delivered: _d, parent: _p, abandoned: _a, ...task }) => task),
       approvals: this.store.all('approvals'),
-      questions: this.store.all('questions').map(({ conversationId: _c, ...question }) => question),
+      questions: this.store.all('questions'),
       settings: this.settings(),
+      former: this.store.all('employees').filter((employee) => employee.removed),
+      providers: Object.keys(this.adapters) as Provider[],
     };
   }
 
@@ -168,7 +184,10 @@ export class Engine {
 
   setSettings(change: Partial<Settings>): Settings {
     const settings = { ...this.settings(), ...change };
-    for (const [key, value] of Object.entries(settings)) if (!Number.isInteger(value) || value < 1 || value > 1000) throw new Error(`${key} must be a whole number from 1 to 1000.`);
+    for (const [key, [least, most]] of Object.entries(RANGES)) {
+      const value = settings[key as keyof Settings] as number;
+      if (!Number.isInteger(value) || value < least || value > most) throw new Error(`${key} must be a whole number from ${least} to ${most}.`);
+    }
     this.store.setSettings(settings);
     this.pump();
     return settings;
@@ -197,7 +216,9 @@ export class Engine {
     if (input.id && (!old || old.removed)) throw new Error('This employee does not exist.');
     if (!input.name.trim() || !input.title.trim()) throw new Error('A name and a role title are needed.');
     if (!this.adapters[input.provider]) throw new Error('This tool is not available.');
-    const employee: Employee = { ...input, id, removed: false, ...(id === PM && { level: 'read' as const, approver: CEO }) };
+    if (!old && this.store.all('employees').filter((one) => !one.removed && one.id !== PM).length >= MOST_EMPLOYEES) throw new Error(`All ${MOST_EMPLOYEES} desks are taken.`);
+    const employee: Employee = {
+      role: old?.role ?? 'developer', look: old?.look ?? PLAIN, desk: old?.desk ?? null, projects: old?.projects ?? null, ...input, id, removed: false, ...(id === PM && { level: 'read' as const, approver: CEO, role: 'pm' as const, projects: null }) };
     this.checkApprover(employee);
     this.store.put('employees', employee);
     // changes count from the next task on; a colleague who lost the higher level no longer approves
@@ -222,7 +243,7 @@ export class Engine {
     this.store.put('employees', { ...employee, removed: true });
     this.store.setRoutes(this.store.routes().filter((route) => route.from !== id && route.to !== id));
     for (const other of this.store.all('employees')) if (other.approver === id) this.store.put('employees', { ...other, approver: CEO });
-    await this.stopEmployee(id, 'This employee was removed.');
+    await this.stopEmployee(id, 'This employee was removed.', 'removed');
     this.activities.delete(id);
   }
 
@@ -242,11 +263,18 @@ export class Engine {
     return conversation;
   }
 
-  sendToPm(conversationId: string, text: string): void {
-    if (!text.trim()) throw new Error('The message is empty.');
+  sendToPm(conversationId: string, text: string, attachments: Attachment[] = []): void {
+    if (!text.trim() && !attachments.length) throw new Error('The message is empty.');
     const run = this.pmRun(conversationId);
-    this.log('message', { conversationId, employeeId: null, taskId: null }, { from: CEO, text });
-    this.post(run, text);
+    const kept = attachments.map((file) => {
+      const id = newId('F');
+      this.store.attach(id, file);
+      return { id, name: file.name, mime: file.mime };
+    });
+    const files = attachments.filter((file) => !file.mime.startsWith('image/'));
+    run.images.push(...attachments.filter((file) => file.mime.startsWith('image/')));
+    this.log('message', { conversationId, employeeId: null, taskId: null }, { from: CEO, text, ...(kept.length && { files: kept }) });
+    this.post(run, [text, ...files.map((file) => `Attached file "${file.name}":\n<file>\n${file.data}\n</file>`)].join('\n\n'));
   }
 
   answerQuestion(id: string, answer: string): void {
@@ -264,16 +292,16 @@ export class Engine {
     this.settle(approval, answer === 'refuse' ? 'refused' : 'allowed', answer === 'refuse' ? 'once' : answer, CEO, 'Answered by the CEO.');
   }
 
-  async stopEmployee(id: string, why = REASONS.stopped): Promise<void> {
+  async stopEmployee(id: string, why = REASONS.stopped, code: CauseCode = 'stopped'): Promise<void> {
     const open = this.store.all('tasks').filter((task) => task.to === id && ['waiting', 'returned'].includes(task.status));
     for (const task of open) {
       const run = this.runs.get(`task:${task.id}`);
-      if (!run?.turn) { this.drop(run); this.change(task, 'stopped', why); }
+      if (!run?.turn) { this.drop(run); this.change(task, 'stopped', why, { code }); }
     }
     for (const run of this.runs.values()) if (run.employee.id === id) run.inbox = [];
     await Promise.all([...this.runs.values()].filter((run) => run.employee.id === id && run.turn).map((run) => this.cut(run, 'stopped')));
     // someone who only waits for colleagues has no turn, but has a task
-    for (const task of this.store.all('tasks')) if (task.to === id && task.status === 'running') this.change(task, 'stopped', why);
+    for (const task of this.store.all('tasks')) if (task.to === id && task.status === 'running') this.change(task, 'stopped', why, { code });
     this.tellAssigners();
   }
 
@@ -282,9 +310,9 @@ export class Engine {
     this.pumping = true;
     try {
       for (const run of this.runs.values()) run.inbox = [];
-      for (const task of this.store.all('tasks')) if (['waiting', 'returned'].includes(task.status)) this.change(task, status, why);
+      for (const task of this.store.all('tasks')) if (['waiting', 'returned'].includes(task.status)) this.change(task, status, why, { code: status });
       await Promise.all([...this.runs.values()].filter((run) => run.turn).map((run) => this.cut(run, 'stopped', status)));
-      for (const task of this.store.all('tasks')) if (task.status === 'running') this.change(task, status, why);
+      for (const task of this.store.all('tasks')) if (task.status === 'running') this.change(task, status, why, { code: status });
       for (const run of this.runs.values()) run.inbox = [];
       await Promise.all([...this.runs.values()].map((run) => this.closeSession(run)));
     } finally {
@@ -318,6 +346,52 @@ export class Engine {
     await this.adapter(provider).connect();
     this.paused.delete(provider);
     return this.adapter(provider).probe();
+  }
+
+  attachment(id: string): Attachment | null {
+    return this.store.attachment(id);
+  }
+
+  search(text: string): string[] {
+    return text.trim() ? this.store.search(text.trim()) : [];
+  }
+
+  diff(taskId: string): FileDiff[] {
+    return this.store.files(taskId);
+  }
+
+  /** One tiny question in an empty folder. The agent can reach nothing, and nothing is saved. */
+  async tryEmployee(input: EmployeeInput, folder: string): Promise<Tried> {
+    const started = Date.now();
+    const token = this.server.admit({ tools: ['team_list'], call: () => ({ people: [] }), refused: () => {} });
+    let session: Session | null = null;
+    try {
+      const model = input.model ? (await this.adapter(input.provider).models()).find((one) => one.id === input.model) : null;
+      if (model === undefined) throw new AgentError('failed', `This account does not offer the model "${input.model}".`);
+      let answer = '';
+      type End = Extract<AgentEvent, { type: 'ended' }>;
+      let finish: (end: End) => void = () => {};
+      const ended = new Promise<End>((done) => { finish = done; });
+      session = await this.adapter(input.provider).open({
+        folder, model: input.model, effort: input.effort, resume: null, hands: false, asks: 'all', sandbox: 'read-only',
+        instructions: `You are ${input.name}, ${input.title}, a new employee in a small AI team.${input.job ? ` Your job: ${input.job}` : ''} Use no tools.`,
+        office: { url: this.server.url, token }, onAsk: async () => false,
+        onEvent: (event) => { if (event.type === 'message') answer = event.text; if (event.type === 'ended') finish(event); },
+      });
+      session.send(this.settings().language === 'fa' ? 'در یک جملهٔ کوتاه فارسی خودت را معرفی کن.' : 'Introduce yourself in one short sentence.');
+      const timer = setTimeout(() => finish({ type: 'ended', reason: 'silent', message: '', resetsAt: null }), 90_000);
+      const end = await ended;
+      clearTimeout(timer);
+      if (end.reason !== 'completed') throw new AgentError(end.reason, `${REASONS[end.reason]} ${end.message}`.trim());
+      if (!answer) throw new AgentError('failed', 'The tool gave no answer.');
+      return { ok: true, answer, ms: Date.now() - started };
+    } catch (error) {
+      const code = error instanceof AgentError && error.reason !== 'completed' ? error.reason : 'failed';
+      return { ok: false, code, message: (error as Error).message };
+    } finally {
+      await session?.close().catch(() => {});
+      this.server.dismiss(token);
+    }
   }
 
   /** Ends every agent and what it started. Open work becomes `interrupted`. */
@@ -379,7 +453,7 @@ export class Engine {
     const others = this.store.all('employees').filter((employee) => !employee.removed && employee.id !== PM && employee.id !== run.employee.id);
     const tasks = this.store.all('tasks');
     return {
-      people: others.filter((employee) => reach.has(employee.id)).map((employee) => ({
+      people: others.filter((employee) => reach.has(employee.id) && (!employee.projects || employee.projects.includes(run.project.id))).map((employee) => ({
         id: employee.id, name: employee.name, role: employee.title, job: employee.job.slice(0, 500), 
         may_edit_files: employee.level !== 'read' ? 'yes' : 'no, give only research or review',
         may_run_commands: employee.level === 'read' || employee.level === 'ask' ? 'yes, each one after approval' : 'yes',
@@ -395,6 +469,7 @@ export class Engine {
     const people = this.store.all('employees').filter((employee) => !employee.removed);
     const to = people.find((employee) => employee.id === wanted) ?? people.find((employee) => employee.name.toLowerCase() === wanted.toLowerCase());
     if (!to) throw new Error(`There is no employee "${wanted}". Use an id from team_list.`);
+    if (to.projects && !to.projects.includes(run.project.id)) throw new Error(`Refused: ${to.name} may not work in this project.`);
     if (!this.store.routes().some((route) => route.from === run.employee.id && route.to === to.id)) {
       this.log('route-refused', run, { to: to.id, title: args['title'] });
       throw new Error(`Refused: the CEO has not drawn a route from you to ${to.name}. Do not try to reach them another way.`);
@@ -412,7 +487,7 @@ export class Engine {
     const task: StoredTask = {
       id: `T${this.store.all('tasks').length + 1}`, conversationId: run.conversationId, projectId: run.project.id, from: run.employee.id, to: to.id,
       title: String(args['title']), brief: String(args['brief']), criteria: args['acceptance_criteria'] as string[], after, kind,
-      status: 'waiting', returns: 0, reason: null, report: null, evidence: null, createdAt: this.now(), updatedAt: this.now(), delivered: false, parent: run.taskId,
+      status: 'waiting', returns: 0, reason: null, cause: null, report: null, evidence: null, createdAt: this.now(), updatedAt: this.now(), delivered: false, parent: run.taskId,
     };
     this.store.put('tasks', task);
     this.log('task', { conversationId: task.conversationId, employeeId: to.id, taskId: task.id }, { status: 'waiting', from: task.from, to: to.id, title: task.title, brief: task.brief, criteria: task.criteria, after, kind });
@@ -454,7 +529,7 @@ export class Engine {
     const limit = this.settings().retryLimit;
     if (task.returns >= limit) {
       task.delivered = true;
-      this.change(task, 'failed', `Returned ${limit} times without success. The CEO must decide.`);
+      this.change(task, 'failed', `Returned ${limit} times without success. The CEO must decide.`, { code: 'retry-limit' });
       this.log('needs-ceo', { conversationId: task.conversationId, employeeId: task.to, taskId: task.id }, { why: 'retry limit', reason });
       throw new Error(`This task was already returned ${limit} times, which is the limit. It is now with the CEO. Explain what is still wrong and do not assign it again.`);
     }
@@ -486,8 +561,8 @@ export class Engine {
     if (!employee || employee.removed) throw new Error('This employee no longer works here.');
     if (!project) throw new Error('This project was removed.');
     const run: Run = {
-      key, role, employee, conversationId, project, taskId, inbox: [], session: null, token: null, turn: null, closing: null, reminded: false,
-      idleSince: this.now(), before: null, commands: [], edits: [], allowedEdits: new Set(), unsandboxed: new Set(), walled: null, shared: false, ms: 0, tokens: 0, report: null,
+      key, role, employee, conversationId, project, taskId, inbox: [], images: [], session: null, token: null, turn: null, closing: null, reminded: false,
+      idleSince: this.now(), before: null, texts: new Map(), commands: [], edits: [], allowedEdits: new Set(), unsandboxed: new Set(), walled: null, shared: false, ms: 0, tokens: 0, report: null,
     };
     this.runs.set(key, run);
     return run;
@@ -540,7 +615,7 @@ export class Engine {
       const broken = earlier.find((other) => this.lost(other));
       if (broken && task.status === 'waiting') {
         this.drop(this.runs.get(`task:${task.id}`));
-        this.change(task, 'blocked', `${broken.id} must be done first, but it is ${broken.status}.`);
+        this.change(task, 'blocked', `${broken.id} must be done first, but it is ${broken.status}.`, { code: 'waited-for', tasks: [broken.id] });
         this.tellAssigners();
         continue;
       }
@@ -589,7 +664,7 @@ export class Engine {
       this.drop(this.runs.get(`task:${task.id}`));
       task.delivered = true;
       task.abandoned = true;
-      this.change(task, 'blocked', `It waited for ${task.after.join(', ')}, which was not finished.`);
+      this.change(task, 'blocked', `It waited for ${task.after.join(', ')}, which was not finished.`, { code: 'waited-for', tasks: task.after });
     }
   }
 
@@ -658,12 +733,16 @@ export class Engine {
   private begin(run: Run): void {
     const text = run.inbox.join('\n\n');
     run.inbox = [];
-    const turn: Turn = { startedAt: this.now(), lastSign: this.now(), asking: 0, cut: null, endAs: 'stopped', text: '', tokens: 0 };
+    const turn: Turn = { startedAt: this.now(), lastSign: this.now(), asking: 0, cut: null, offline: null, endAs: 'stopped', text: '', tokens: 0 };
     run.turn = turn;
     if (run.role === 'task') {
       const task = this.store.get('tasks', run.taskId!)!;
       if (task.status === 'waiting' || task.status === 'returned') this.change(task, 'running', null);
-      run.before ??= snapshot(run.project.folder);
+      if (!run.before) {
+        run.before = snapshot(run.project.folder);
+        run.texts = readTexts(run.project.folder, run.before, this.texts.get(run.project.id));
+        this.texts.set(run.project.id, run.texts);
+      }
     }
     for (const other of this.runs.values()) {
       if (other !== run && other.turn && other.role === 'task' && run.role === 'task' && other.project.id === run.project.id) other.shared = run.shared = true;
@@ -677,11 +756,12 @@ export class Engine {
     try {
       const until = this.paused.get(run.employee.provider) ?? 0;
       if (until > this.now()) throw new AgentError('limit', REASONS.limit, until);
+      if (this.overBudget(run, 0)) throw new AgentError('budget', '');
       if (!run.session) text = await this.open(run, text);
       if (run.turn !== turn) return;
       if (turn.cut) return this.finish(run, turn, turn.cut, '');
       turn.lastSign = this.now();
-      run.session!.send(text);
+      run.session!.send(text, run.images.splice(0));
     } catch (error) {
       const known = error instanceof AgentError ? error : new AgentError('failed', (error as Error).message);
       this.finish(run, turn, known.reason, known.message, known.resetsAt);
@@ -730,7 +810,7 @@ export class Engine {
 
   /** When a conversation cannot be continued, for example after a change of tool, the log still remembers it. */
   private recap(run: Run): string {
-    const said = this.store.events({ conversationId: run.conversationId, type: 'message', limit: 40 }).filter((event) => run.role === 'pm' || event.taskId === run.taskId);
+    const said = this.store.events({ conversationId: run.conversationId, types: ['message'], limit: 40 }).filter((event) => run.role === 'pm' || event.taskId === run.taskId);
     return `Your earlier conversation, from the office log:\n${said.map((event) => `${event.data['from'] === CEO ? 'CEO' : this.nameOf(String(event.data['from']))}: ${String(event.data['text']).slice(0, 1500)}`).join('\n')}\n\nNew message:`;
   }
 
@@ -750,6 +830,12 @@ export class Engine {
     const turn = run.turn;
     if (!turn) return;
     turn.lastSign = this.now();
+    if (event.type === 'offline') {
+      if (!turn.offline) this.live('tool-started', run, { kind: 'offline', title: '' });
+      turn.offline ??= { since: turn.lastSign, why: event.message };
+      return;
+    }
+    if (event.type !== 'ended') turn.offline = null;
     switch (event.type) {
       case 'delta':
         this.show(run.employee.id, 'thinking', run);
@@ -763,10 +849,17 @@ export class Engine {
       case 'usage':
         turn.tokens += event.total;
         this.live('usage', run, { ...event });
+        if (this.overBudget(run, turn.tokens)) void this.cut(run, 'budget');
         break;
       case 'tool': this.saw(run, event); break;
       case 'ended': this.finish(run, turn, event.reason, event.message, event.resetsAt); break;
     }
+  }
+
+  private overBudget(run: Run, now: number): boolean {
+    const { tokenLimit } = this.settings();
+    if (!tokenLimit || run.role !== 'task') return false;
+    return (this.store.get('tasks', run.taskId!)?.evidence?.tokens ?? 0) + run.tokens + now >= tokenLimit;
   }
 
   private saw(run: Run, tool: Extract<AgentEvent, { type: 'tool' }>): void {
@@ -828,11 +921,12 @@ export class Engine {
     run.tokens += turn.tokens;
     this.expire(run, 'The turn ended.');
     if (reason === 'limit' && resetsAt && resetsAt > this.now()) this.paused.set(run.employee.provider, resetsAt);
-    const why = reason === 'completed' ? '' : `${REASONS[reason]}${message ? ` ${message}` : ''}`;
-    this.log('turn-ended', run, { reason, message: why, ms: this.now() - turn.startedAt, tokens: turn.tokens });
+    const detail = message || (reason === 'network' ? turn.offline?.why : '');
+    const why = reason === 'completed' ? '' : `${REASONS[reason]}${detail ? ` ${detail}` : ''}`;
+    this.log('turn-ended', run, { reason, message: why, resetsAt, ms: this.now() - turn.startedAt, tokens: turn.tokens });
     this.show(run.employee.id, reason === 'completed' || reason === 'stopped' ? 'idle' : 'error', run);
-    if (run.role === 'task') this.settleTask(run, reason, why, turn.endAs);
-    else if (run.role === 'pm') this.settlePm(run, reason, why);
+    if (run.role === 'task') this.settleTask(run, reason, why, turn.endAs, resetsAt);
+    else if (run.role === 'pm') this.settlePm(run, reason, why, resetsAt);
     else {
       const open = this.store.all('approvals').find((approval) => approval.status === 'pending' && approval.approver === run.employee.id && run.key.endsWith(approval.id));
       if (open) this.passToCeo(open, 'The colleague did not answer.');
@@ -843,9 +937,9 @@ export class Engine {
     this.pump();
   }
 
-  private settlePm(run: Run, reason: EndReason, why: string): void {
+  private settlePm(run: Run, reason: EndReason, why: string, resetsAt: number | null): void {
     if (reason !== 'completed') {
-      if (reason !== 'stopped') this.log('problem', run, { reason, message: why });
+      if (reason !== 'stopped') this.log('problem', run, { reason, message: why, resetsAt });
       return;
     }
     const undecided = this.childrenOf(run).filter((task) => task.status === 'reported' && task.delivered);
@@ -862,7 +956,7 @@ export class Engine {
     this.giveUp(stuck);
   }
 
-  private settleTask(run: Run, reason: EndReason, why: string, endAs: Turn['endAs']): void {
+  private settleTask(run: Run, reason: EndReason, why: string, endAs: Turn['endAs'], resetsAt: number | null): void {
     const task = this.store.get('tasks', run.taskId!)!;
     if (reason === 'completed' && !run.report) {
       const children = this.childrenOf(run);
@@ -882,7 +976,13 @@ export class Engine {
     }
     const reading = !this.writes(run);
     // beside a colleague a reader is only blamed for what it edited, unless it ran something without a sandbox
-    const round = run.shared && reading && !run.unsandboxed.size ? run.edits : difference(run.before ?? new Map(), snapshot(run.project.folder));
+    const now = snapshot(run.project.folder);
+    const round = run.shared && reading && !run.unsandboxed.size ? run.edits : difference(run.before ?? new Map(), now);
+    if (round.length) {
+      const texts = readTexts(run.project.folder, now, run.texts);
+      this.texts.set(run.project.id, texts);
+      for (const file of round.slice(0, 200)) this.store.putFile(task.id, diffOf(file, run.texts, texts));
+    }
     // a returned task keeps what its earlier rounds did
     const files = joinRounds(task.evidence?.files ?? [], round);
     const warnings = [...new Set([
@@ -900,7 +1000,7 @@ export class Engine {
       this.change(task, run.report.status === 'done' ? 'reported' : run.report.status, run.report.status === 'done' ? null : run.report.summary);
       if (run.report.status === 'done') this.show(run.employee.id, 'done', run);
     } else {
-      this.change(task, reason === 'stopped' ? endAs : 'failed', reason === 'completed' ? 'Ended twice without a report.' : why);
+      this.change(task, reason === 'stopped' ? endAs : 'failed', reason === 'completed' ? 'Ended twice without a report.' : why, { code: reason === 'completed' ? 'no-report' : reason === 'stopped' ? endAs : reason, resetsAt });
     }
     this.runs.delete(run.key);
     this.tellAssigners();
@@ -1008,10 +1108,15 @@ export class Engine {
     const { silenceMinutes, approvalMinutes } = this.settings();
     if (gap > 60_000) {
       // the computer slept: nobody was silent, there was no time
-      for (const run of this.runs.values()) if (run.turn) run.turn.lastSign = now;
+      for (const run of this.runs.values()) {
+        if (!run.turn) continue;
+        run.turn.lastSign = now;
+        this.log('slept', run, { ms: gap });
+      }
       return;
     }
     for (const run of this.runs.values()) {
+      if (run.turn?.offline && !run.turn.cut && now - run.turn.offline.since > OFFLINE) void this.cut(run, 'network');
       if (run.turn && !run.turn.asking && !run.turn.cut && now - run.turn.lastSign > silenceMinutes * 60_000) void this.cut(run, 'silent');
       if (run.role === 'pm' && !run.turn && run.session && now - run.idleSince > 60_000) void this.closeSession(run);
     }
@@ -1036,13 +1141,14 @@ export class Engine {
     return adapter;
   }
 
-  private change(task: StoredTask, status: Task['status'], reason: string | null): void {
+  private change(task: StoredTask, status: Task['status'], reason: string | null, cause: Cause | null = null): void {
     task.status = status;
     task.reason = reason;
+    task.cause = cause;
     task.updatedAt = this.now();
     this.store.put('tasks', task);
     this.log('task', { conversationId: task.conversationId, employeeId: task.to, taskId: task.id }, {
-      status, reason, returns: task.returns, ...(['reported', 'failed', 'blocked', 'stopped'].includes(status) && { report: task.report, evidence: task.evidence }),
+      status, reason, cause, returns: task.returns, ...(['reported', 'failed', 'blocked', 'stopped'].includes(status) && { report: task.report, evidence: task.evidence }),
     });
   }
 

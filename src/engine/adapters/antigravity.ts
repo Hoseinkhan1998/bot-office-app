@@ -17,6 +17,9 @@ export class AntigravityAdapter implements Adapter {
    * looser permission settings, and `--include-default-customizations=false` does not change that. The sign-in is kept by the tool
    * elsewhere, so it still works and we never touch it.
    */
+  /** As the tool says itself when it starts. */
+  private images = false;
+
   constructor(private readonly home: string) {}
 
   private exe(): string {
@@ -32,7 +35,8 @@ export class AntigravityAdapter implements Adapter {
     writeFileSync(join(own, 'settings.json'), JSON.stringify({ toolPermission: 'request-review', agentMode: '', allowNonWorkspaceAccess: false }));
     const rpc = new RpcProcess(this.exe(), ['acp', '--gemini-dir', this.home], folder, onRequest, onNote, onCrash);
     try {
-      await rpc.call('initialize', { protocolVersion: 1, clientCapabilities: {} }, 30_000);
+      const hello = await rpc.call<Record<string, unknown>>('initialize', { protocolVersion: 1, clientCapabilities: {} }, 30_000);
+      this.images = record(record(hello['agentCapabilities'])['promptCapabilities'])['image'] === true;
       return rpc;
     } catch (error) {
       await rpc.close();
@@ -68,7 +72,7 @@ export class AntigravityAdapter implements Adapter {
         // the efforts on offer depend on the model, so each one is selected once to ask
         sessionOptions = (await rpc.call<{ configOptions: unknown }>('session/set_config_option', { sessionId, configId: 'model', value: value.id }, 20_000)).configOptions;
         const effort = option(sessionOptions, 'thought_level');
-        found.push({ id: value.id, name: value.name, efforts: effort.values.map((level) => level.id), defaultEffort: effort.current, isDefault: value.id === model.current });
+        found.push({ id: value.id, name: value.name, efforts: effort.values.map((level) => level.id), defaultEffort: effort.current, isDefault: value.id === model.current, images: this.images });
       }
       return found;
     } finally {
@@ -160,6 +164,8 @@ export class AntigravityAdapter implements Adapter {
         if (option(config, configId).current !== value) throw new AgentError('failed', `Antigravity did not accept ${configId} "${value}".`);
       };
       let config: unknown = opened['configOptions'];
+      // signed in, but without its list of models: it could not reach its service, and would only answer with an error
+      if (!record(list(config).find((item) => item['id'] === 'model'))['id']) throw new AgentError('network', 'Antigravity could not load its models.');
       await set('model', options.model);
       await set('thought_level', options.effort);
       await set('mode', 'default');
@@ -172,13 +178,16 @@ export class AntigravityAdapter implements Adapter {
       return {
         id: sessionId,
         tools: ['read, edit and run commands in the project', 'web search', 'office tools', ...(commands as string[]).map((name) => `built-in: /${name}`)],
-        send: (input) => {
+        send: (input, images = []) => {
           busy = true;
           message = '';
-          rpc.call<Record<string, unknown>>('session/prompt', { sessionId, prompt: [{ type: 'text', text: input }] }).then((result) => {
+          rpc.call<Record<string, unknown>>('session/prompt', { sessionId, prompt: [{ type: 'text', text: input }, ...images.map((image) => ({ type: 'image', mimeType: image.mime, data: image.data }))] }).then((result) => {
             const usage = record(result['usage']);
             if (busy) emit({ type: 'usage', input: Number(usage['inputTokens'] ?? 0) + Number(usage['cachedReadTokens'] ?? 0), cached: Number(usage['cachedReadTokens'] ?? 0), output: Number(usage['outputTokens'] ?? 0), total: Number(usage['totalTokens'] ?? 0) });
             const why = text(result['stopReason']);
+            // it writes its own errors as an answer: a warning sign and no work done
+            const broken = why === 'end_turn' && !usage['totalTokens'] ? /^\s*⚠\s*([\s\S]+)/.exec(message)?.[1]?.trim() : undefined;
+            if (broken) { message = ''; return end(reasonOf(broken), broken); }
             end(why === 'end_turn' ? 'completed' : why === 'cancelled' ? 'stopped' : 'failed', why === 'end_turn' ? '' : why);
           }, (error: Error) => end(reasonOf(error.message), error.message));
         },

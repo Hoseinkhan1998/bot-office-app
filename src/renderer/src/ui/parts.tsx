@@ -1,0 +1,157 @@
+// Small pieces the windows share.
+import { memo, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import Markdown, { type Components } from 'react-markdown';
+import rehypeHighlight from 'rehype-highlight';
+import remarkGfm from 'remark-gfm';
+import type { Cause, EngineState, ModelInfo, Provider, Task } from '../../../shared/engine-types';
+import type { Look } from '../../../shared/office/types';
+import { act, engine, modelsOf, useOffice } from '../store';
+import { clock, useText, type Words } from '../text';
+
+export type Person = EngineState['employees'][number];
+
+const PATHS = {
+  close: 'M5 5l10 10M15 5 5 15', plus: 'M10 4v12M4 10h12', send: 'M10 16V4M5 9l5-5 5 5', stop: 'M6 6h8v8H6z', clip: 'M14.5 9.5 9.8 14.2a3 3 0 0 1-4.3-4.3l5.6-5.6a2 2 0 0 1 2.9 2.9l-5.5 5.4a1 1 0 0 1-1.4-1.4l4.7-4.7',
+  list: 'M4 6h12M4 10h12M4 14h8', full: 'M4 8V4h4M16 12v4h-4M4 4l5 5M16 16l-5-5', side: 'M3.5 4.5h13v11h-13zM12 4.5v11', home: 'M3 9.5 10 3.5l7 6M5.5 8v8h9V8',
+  hire: 'M8 9.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM2.8 16c.4-3 2.500-4.500 5.200-4.500s4.800 1.500 5.200 4.500M15.500 6.500v5M13 9h5', report: 'M5.500 3h6l3 3v11h-9zM8 9h4M8 12h4', plug: 'M7 3v4M13 3v4M5 7h10v3a5 5 0 0 1-10 0zM10 15v3',
+  gear: 'M10 12.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5ZM10 2.800v2M10 15.200v2M2.800 10h2M15.200 10h2M4.900 4.900l1.400 1.400M13.700 13.700l1.400 1.400M15.100 4.900l-1.400 1.400M6.300 13.700l-1.400 1.400', copy: 'M7.500 7.500h8v8h-8zM12.500 7.500v-3h-8v8h3', check: 'M4 10.500l4 4 8-9', search: 'M9 14a5 5 0 1 0 0-10 5 5 0 0 0 0 10ZM12.800 12.800 17 17', chat: 'M3.500 4.500h13v9h-7l-3.500 3v-3H3.500z',
+};
+export const Icon = ({ name }: { name: keyof typeof PATHS }) => <svg className="icon" viewBox="0 0 20 20" aria-hidden="true"><path d={PATHS[name]} /></svg>;
+
+export function IconButton({ icon, label, ...rest }: { icon: keyof typeof PATHS; label: string } & ComponentProps<'button'>) {
+  return <button type="button" className="quiet" aria-label={label} title={label} {...rest}><Icon name={icon} /></button>;
+}
+
+/** A person's robot as a small drawing: the same colour, antenna, headphones and face as in the office. */
+export function Face({ look, size = 36 }: { look: Look; size?: number }) {
+  const line = { fill: 'none', stroke: '#8ff3ff', strokeWidth: 2.4, strokeLinecap: 'round' as const };
+  const arc = (x: number) => <path key={x} d={`M${x - 3.5} 27q3.500-5 7 0`} {...line} />;
+  const eye = (x: number) => <ellipse key={x} cx={x} cy={25.500} rx={2.500} ry={3.300} fill="#8ff3ff" />;
+  return (
+    <svg className="face" width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+      {look.antenna === 'sprout'
+        ? <><path d="M24 12V6" stroke="#6b5b4b" strokeWidth="2" /><path d="M24 7c-6 1-7-4-7-4s6-1 7 4c1-5 7-4 7-4s-1 5-7 4" fill="#5fae3a" /></>
+        : <><path d="M24 12V6" stroke="#8d8378" strokeWidth="2" /><circle cx="24" cy="4.500" r="3" fill={look.color} /></>}
+      {look.headphones === 'band' && <path d="M7 27C6 6 42 6 41 27" fill="none" stroke={look.color} strokeWidth="3" />}
+      <rect x="8" y="11" width="32" height="28" rx="12" fill="#fff" stroke="#d9cfc0" />
+      <rect x="12" y="16" width="24" height="18" rx="7" fill="#17252b" />
+      {look.face === 'laugh' ? [arc(18.500), arc(29.500)] : look.face === 'wink' ? [eye(18.500), arc(29.500)] : [eye(18.500), eye(29.500)]}
+      <path d={look.face === 'smile' ? 'M21.500 30q2.500 2 5 0' : 'M21 29.500q3 4 6 0'} {...line} strokeWidth="1.800" />
+      {look.glasses && <g fill="none" stroke="#fff" strokeWidth="1.500"><circle cx="18.500" cy="25" r="5" /><circle cx="29.500" cy="25" r="5" /><path d="M23.500 25h1" /></g>}
+      <rect x="4" y="21" width="6" height="11" rx="3" fill={look.color} /><rect x="38" y="21" width="6" height="11" rx="3" fill={look.color} />
+      {look.bowtie && <path d="M24 42l-6-3v6zM24 42l6-3v6z" fill={look.color} />}
+      {look.star && <path d="M37 37l1.500 3 3.300.4-2.400 2.300.6 3.300-3-1.600-3 1.600.6-3.300-2.400-2.300 3.300-.4z" fill="#f7bd1c" />}
+    </svg>
+  );
+}
+
+/** A window over the office. The browser's own dialog keeps the focus inside and closes on Escape. */
+export function Dialog({ title, onClose, children, wide = false, footer }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; footer?: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const text = useText();
+  useEffect(() => { ref.current?.showModal(); }, []);
+  return (
+    <dialog ref={ref} className={wide ? 'window wide' : 'window'} aria-label={title}
+      onCancel={(event) => { if (event.target === ref.current) { event.preventDefault(); onClose(); } }}
+      onMouseDown={(event) => { if (event.target === ref.current) onClose(); }}>
+      <div className="frame" tabIndex={-1} autoFocus>
+        <header><h2>{title}</h2><IconButton icon="close" label={text.close} onClick={onClose} /></header>
+        <div className="content">{children}</div>
+        {footer && <footer>{footer}</footer>}
+      </div>
+    </dialog>
+  );
+}
+
+const RIGHT = /[\u0590-\u08ff\ufb1d-\ufefc]/g;
+const LEFT = /[a-z\u00c0-\u024f]/gi;
+/** The direction of a text by most of its letters, so that a Persian sentence may begin with a file name. */
+export function dirOf(text: string): 'rtl' | 'ltr' {
+  const right = text.match(RIGHT)?.length ?? 0;
+  return right > 0 && right * 2 >= (text.match(LEFT)?.length ?? 0) * 0.6 ? 'rtl' : 'ltr';
+}
+
+interface Node { type?: string; value?: string; tagName?: string; children?: Node[] }
+/** Words only: code inside a sentence does not decide its direction. */
+const words = (node: Node | undefined): string => (!node || node.tagName === 'code' ? '' : (node.value ?? '') + (node.children ?? []).map(words).join(''));
+
+export function CopyButton({ read }: { read: () => string }) {
+  const text = useText();
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (!done) return;
+    const timer = setTimeout(() => setDone(false), 1500);
+    return () => clearTimeout(timer);
+  }, [done]);
+  const copy = (): void => {
+    // the page has no clipboard permission; the selection command needs none
+    const area = Object.assign(document.createElement('textarea'), { value: read() });
+    (document.querySelector('dialog[open]') ?? document.body).append(area);
+    area.select();
+    setDone(document.execCommand('copy'));
+    area.remove();
+  };
+  return <button type="button" className="copy" onClick={copy}><Icon name={done ? 'check' : 'copy'} />{done ? text.copied : text.copy}</button>;
+}
+
+function Code({ children }: { children?: ReactNode }) {
+  const ref = useRef<HTMLPreElement>(null);
+  return <div className="code" dir="ltr"><CopyButton read={() => ref.current?.textContent ?? ''} /><pre ref={ref} tabIndex={0}>{children}</pre></div>;
+}
+
+const COMPONENTS: Components = {
+  p: ({ node, children }) => <p dir={dirOf(words(node as Node))}>{children}</p>,
+  ul: ({ node, children }) => <ul dir={dirOf(words(node as Node))}>{children}</ul>,
+  ol: ({ node, children, start }) => <ol start={start} dir={dirOf(words(node as Node))}>{children}</ol>,
+  h1: ({ node, children }) => <h3 dir={dirOf(words(node as Node))}>{children}</h3>,
+  h2: ({ node, children }) => <h3 dir={dirOf(words(node as Node))}>{children}</h3>,
+  h3: ({ node, children }) => <h4 dir={dirOf(words(node as Node))}>{children}</h4>,
+  blockquote: ({ node, children }) => <blockquote dir={dirOf(words(node as Node))}>{children}</blockquote>,
+  table: ({ node, children }) => <div className="table" dir={dirOf(words(node as Node))}><table>{children}</table></div>,
+  pre: ({ children }) => <Code>{children}</Code>,
+  code: ({ className, children }) => <code dir="ltr" className={className}>{children}</code>,
+  a: ({ href, children }) => <a href={href} onClick={(event) => { event.preventDefault(); if (href) void act(() => engine.openLink(href)); }}>{children}</a>,
+  // nothing is loaded from the web by itself
+  img: ({ alt, src }) => <span>[{alt || String(src ?? '')}]</span>,
+};
+const REMARK = [remarkGfm];
+const REHYPE = [rehypeHighlight];
+export const Rich = memo(({ text }: { text: string }) => <div className="rich"><Markdown remarkPlugins={REMARK} rehypePlugins={REHYPE} components={COMPONENTS}>{text}</Markdown></div>);
+
+/** One of the engine's own findings in the user's language; names and commands stay as they are. */
+export function Finding({ text: said }: { text: string }) {
+  const known = useText().findings.find(([start]) => said.startsWith(start));
+  if (!known) return <bdi>{said}</bdi>;
+  const rest = said.slice(known[0].length).trim();
+  return <>{known[1]} {rest && <code dir="ltr">{rest}</code>}</>;
+}
+
+export const Chip = ({ status }: { status: Task['status'] }) => <span className="chip" data-status={status}>{useText().states[status]}</span>;
+
+export function causeText(text: Words, cause: Cause): string {
+  return `${text.causes[cause.code]}${cause.resetsAt ? ` ${text.reopens} ${clock(cause.resetsAt)}` : ''}${cause.tasks?.length ? ` (${cause.tasks.join(', ')})` : ''}`;
+}
+
+/** The models of an account: null while they are being read. */
+export function useModels(provider: Provider | undefined): { models: ModelInfo[] | null; problem: string | null; again: () => void } {
+  const [found, setFound] = useState<{ provider?: Provider; models: ModelInfo[] | null; problem: string | null }>({ models: null, problem: null });
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    if (!provider) return;
+    let here = true;
+    setFound({ provider, models: null, problem: null });
+    modelsOf(provider).then((models) => here && setFound({ provider, models, problem: null }), (error: Error) => here && setFound({ provider, models: null, problem: error.message.replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '') }));
+    return () => { here = false; };
+  }, [provider, round]);
+  // while another tool is being read, its answer must not look like this one's
+  return { ...(found.provider === provider ? found : { models: null, problem: null }), again: () => setRound(round + 1) };
+}
+
+export const usePerson = (id: string | null | undefined): Person | undefined => useOffice((office) => office.state.employees.find((one) => one.id === id));
+
+/** Also those who left, so that old reports keep a name. */
+export function nameOf(state: EngineState, id: string, text: Words): string {
+  if (id === 'ceo') return text.you;
+  if (id === 'pm') return text.pm;
+  return [...state.employees, ...state.former].find((one) => one.id === id)?.name ?? id;
+}

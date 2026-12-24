@@ -1,11 +1,19 @@
-// The one office: its demo source and the world that acts it out.
+// The one office: where its robots come from and the world that acts it out.
 import { DemoSource } from '../../shared/office/demo';
+import { LiveSource } from '../../shared/office/live';
 import { World } from '../../shared/office/world';
+import { useOffice } from './store';
 
 const query = matchMedia('(prefers-reduced-motion: reduce)');
 const seed = (Date.now() % 100000) + 1;
 
-export const source = new DemoSource(seed);
+/** Only behind a developer switch; its label is always on screen. */
+export const demo = new URLSearchParams(location.search).has('demo') ? new DemoSource(seed) : null;
+const live = new LiveSource();
+live.follow(useOffice.getState().state);
+useOffice.subscribe((now, before) => { if (now.state !== before.state) live.follow(now.state); });
+
+export const source = demo ?? live;
 export const world = new World(source, { seed, reduced: query.matches });
 query.addEventListener('change', () => (world.reduced = query.matches));
 

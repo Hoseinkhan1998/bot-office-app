@@ -1,0 +1,385 @@
+// The conversation with the PM: messages, live lines, what waits for the user, and the box to write in.
+import { memo, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
+import { MOST_ATTACHED, type Approval, type ApprovalAnswer, type Attachment, type CauseCode, type EngineEvent, type Question } from '../../../shared/engine-types';
+import { unwrapShell } from '../../../shared/shell';
+import { act, addProject, conversationFor, engine, openConversation, openProject, useOffice } from '../store';
+import { clock, duration, number, useText } from '../text';
+import { flyTo } from './Labels';
+import { causeText, Chip, dirOf, Face, Icon, IconButton, nameOf, Rich, useModels, usePerson, type Person } from './parts';
+
+const HALTED = ['stopped', 'interrupted', 'failed', 'blocked'];
+export const canContinue = (status: string): boolean => HALTED.includes(status);
+
+// ------------------------------------------------------------- what waits for the user
+
+export function ApprovalCard({ approval, small = false }: { approval: Approval; small?: boolean }) {
+  const text = useText();
+  const person = usePerson(approval.employeeId);
+  const [busy, setBusy] = useState(false);
+  const answer = (choice: ApprovalAnswer) => (): void => { setBusy(true); void act(() => engine.answerApproval(approval.id, choice)).finally(() => setBusy(false)); };
+  const inner = approval.kind === 'command' ? unwrapShell(approval.what) : approval.what;
+  const wide = approval.kind === 'command' && !approval.outside && !approval.unsandboxed;
+  const name = person?.name ?? '';
+  return (
+    <section className="card ask" aria-label={text.activities.waiting}>
+      <div className="who">{person && <Face look={person.look} size={30} />}<b>{approval.kind === 'command' ? text.asks(name) : approval.kind === 'edit' ? text.asksEdit(name) : text.asksOther(name)}</b></div>
+      <pre className="command" dir="ltr" tabIndex={0}>{inner}</pre>
+      <p className="where">{text.inFolder} <code dir="ltr">{approval.folder}</code></p>
+      {approval.unsandboxed && <p className="warn">{text.unsandboxed}</p>}
+      {approval.outside && <p className="warn">{text.outside}</p>}
+      {approval.kind === 'command' && person && person.provider !== 'codex' && <p className="warn">{text.commandFree}</p>}
+      {inner !== approval.what && !small && <details><summary>{text.fullText}</summary><pre className="command" dir="ltr">{approval.what}</pre></details>}
+      <div className="buttons">
+        <button type="button" className="main" disabled={busy} onClick={answer('once')}>{text.once}</button>
+        <button type="button" disabled={busy} onClick={answer('refuse')}>{text.refuse}</button>
+        {!small && approval.kind === 'command' && <button type="button" className="text" disabled={busy} onClick={answer('task')}>{text.forTask}</button>}
+        {!small && wide && <button type="button" className="text" disabled={busy} onClick={answer('project')}>{text.forProject}</button>}
+      </div>
+    </section>
+  );
+}
+
+function QuestionCard({ question }: { question: Question }) {
+  const text = useText();
+  const [own, setOwn] = useState('');
+  const [busy, setBusy] = useState(false);
+  const answer = (value: string): void => { if (!value.trim()) return; setBusy(true); void act(() => engine.answerQuestion(question.id, value)).finally(() => setBusy(false)); };
+  return (
+    <section className="card ask" aria-label={text.pmAsks}>
+      <b>{text.pmAsks}</b>
+      <Rich text={question.text} />
+      {question.options.length > 0 && <div className="buttons">{question.options.map((option) => <button key={option} type="button" disabled={busy} onClick={() => answer(option)}><bdi>{option}</bdi></button>)}</div>}
+      <form className="row" onSubmit={(event) => { event.preventDefault(); answer(own); }}>
+        <input dir="auto" value={own} onChange={(event) => setOwn(event.target.value)} aria-label={text.answerIt} placeholder={text.answerIt} />
+        <button type="submit" disabled={busy || !own.trim()}>{text.sendAnswer}</button>
+      </form>
+    </section>
+  );
+}
+
+/** Everything the user must decide, oldest first. */
+export function useWaiting(): { approvals: Approval[]; questions: Question[] } {
+  const { approvals, questions } = useOffice((office) => office.state);
+  return { approvals: approvals.filter((one) => one.status === 'pending' && one.approver === 'ceo'), questions: questions.filter((one) => one.answer === null) };
+}
+
+// ------------------------------------------------------------- live lines
+
+function Elapsed({ since }: { since: number }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
+  return <time>{duration(now - since)}</time>;
+}
+
+export const atWork = (person: Person): boolean => !['idle', 'done', 'error'].includes(person.activity);
+
+function LiveLine({ person }: { person: Person }) {
+  const text = useText();
+  const task = useOffice((office) => office.state.tasks.find((one) => one.id === person.taskId));
+  const doing = useOffice((office) => office.doing[person.id]);
+  const since = useOffice((office) => office.since[person.id]);
+  const now = person.activity === 'waiting' || !doing ? text.activities[person.activity] : text.doing[doing.kind] ?? text.doing['other'];
+  const what = person.activity !== 'waiting' && doing && doing.kind !== 'office' ? unwrapShell(doing.title).split('\n')[0]! : '';
+  return (
+    <div className="live">
+      <button type="button" onClick={() => { flyTo(person.id); useOffice.setState((old) => ({ card: person.id, chat: old.chat === 'full' ? 'beside' : old.chat })); }}>
+        <i className="pulse" data-waiting={person.activity === 'waiting'} />
+        <b>{person.id === 'pm' ? text.pm : person.name}</b>
+        {task && <span className="task">· <bdi>{task.title}</bdi></span>}
+        <span className="doing">· {now} {what && <code dir="ltr">{what}</code>}</span>
+        {since && <Elapsed since={since} />}
+      </button>
+      <IconButton icon="stop" label={`${text.stop} · ${person.id === 'pm' ? text.pm : person.name}`} onClick={() => void act(() => engine.stopEmployee(person.id))} />
+    </div>
+  );
+}
+
+// ------------------------------------------------------------- the timeline
+
+const shown = new Map<string, Promise<Attachment | null>>();
+function Picture({ id, name }: { id: string; name: string }) {
+  const [file, setFile] = useState<Attachment | null>(null);
+  useEffect(() => {
+    let here = true;
+    if (!shown.has(id)) shown.set(id, engine.attachment(id));
+    void shown.get(id)!.then((found) => { if (here) setFile(found); });
+    return () => { here = false; };
+  }, [id]);
+  return file ? <img src={`data:${file.mime};base64,${file.data}`} alt={name} /> : <span className="file">{name}</span>;
+}
+
+const goOn = (text: string): void => {
+  const { conversationId } = useOffice.getState();
+  if (conversationId) void act(() => engine.sendToPm(conversationId, text));
+};
+
+function TaskLine({ id }: { id: string }) {
+  const text = useText();
+  const state = useOffice((office) => office.state);
+  const task = state.tasks.find((one) => one.id === id);
+  if (!task) return null;
+  const stays = state.employees.some((one) => one.id === task.to);
+  return (
+    <div className="step">
+      <div className="row">
+        <b>{nameOf(state, task.to, text)}</b>
+        <span className="grow"><bdi>{task.title}</bdi></span>
+        <Chip status={task.status} />
+        <button type="button" className="text" onClick={() => useOffice.setState({ window: { kind: 'reports', task: id } })}>{text.showReport}</button>
+        {stays && canContinue(task.status) && <button type="button" className="text" onClick={() => void act(() => engine.continueTask(id))}>{text.continueTask}</button>}
+      </div>
+      {canContinue(task.status) && (task.cause ? <p className="why">{causeText(text, task.cause)}</p> : task.reason && <p className="why" dir={dirOf(task.reason)}>{task.reason}</p>)}
+    </div>
+  );
+}
+
+const Entry = memo(({ event, last }: { event: EngineEvent; last: boolean }) => {
+  const text = useText();
+  const question = useOffice((office) => (event.type === 'question' ? office.state.questions.find((one) => one.id === event.data['id']) : undefined));
+  const data = event.data;
+  if (event.type === 'message') {
+    const said = String(data['text']);
+    if (data['from'] !== 'ceo') return <article className="pm"><Rich text={said} /></article>;
+    const files = (data['files'] ?? []) as { id: string; name: string; mime: string }[];
+    return (
+      <article className="me">
+        {files.length > 0 && <div className="files">{files.map((file) => (file.mime.startsWith('image/') ? <Picture key={file.id} id={file.id} name={file.name} /> : <span key={file.id} className="file"><Icon name="clip" /><bdi>{file.name}</bdi></span>))}</div>}
+        {said && <p dir={dirOf(said)}>{said}</p>}
+        <time>{clock(event.at)}</time>
+      </article>
+    );
+  }
+  if (event.type === 'task') return <TaskLine id={event.taskId!} />;
+  if (event.type === 'question') return question?.answer ? <div className="step"><p><bdi>{question.text}</bdi></p><p className="why">{text.answered}: <bdi>{question.answer}</bdi></p></div> : null;
+  if (event.type === 'needs-ceo') return <p className="note">{text.needsCeo}</p>;
+  if (event.type === 'slept') return <p className="note">{text.slept}</p>;
+  if (event.type === 'turn-ended') return <div className="note">{text.stoppedHere} {last && <button type="button" className="text" onClick={() => goOn(text.goOnText)}>{text.goOn}</button>}</div>;
+  if (event.type === 'problem') {
+    const code = (String(data['reason']) in text.causes ? data['reason'] : 'failed') as CauseCode;
+    return (
+      <section className="card trouble" role={last ? 'alert' : undefined}>
+        <p>{causeText(text, { code, resetsAt: data['resetsAt'] as number | null })}</p>
+        {data['message'] ? <details><summary>{text.fullText}</summary><pre className="command" dir="ltr">{String(data['message'])}</pre></details> : null}
+        {last && <div className="buttons">
+          {code === 'signed-out' && <button type="button" onClick={() => useOffice.setState({ window: { kind: 'accounts' } })}>{text.openAccounts}</button>}
+          {code === 'limit' && <button type="button" onClick={() => useOffice.setState({ window: { kind: 'person', id: 'pm' } })}>{text.changePm}</button>}
+          <button type="button" className="main" onClick={() => goOn(text.goOnText)}>{text.goOn}</button>
+        </div>}
+      </section>
+    );
+  }
+  return null;
+});
+
+function Timeline() {
+  const text = useText();
+  const timeline = useOffice((office) => office.timeline);
+  const stream = useOffice((office) => office.stream);
+  const conversationId = useOffice((office) => office.conversationId);
+  const people = useOffice((office) => office.state.employees);
+  const projects = useOffice((office) => office.state.projects.length);
+  const { approvals, questions } = useWaiting();
+  const ref = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  const busy = people.filter(atWork);
+
+  useEffect(() => { follow.current = true; }, [conversationId]);
+  // stays at the end while the user is there, and never pulls them back when they read above
+  useLayoutEffect(() => { const box = ref.current; if (box && follow.current) box.scrollTop = box.scrollHeight; });
+  useEffect(() => {
+    const box = ref.current!;
+    const watch = new ResizeObserver(() => { if (follow.current) box.scrollTop = box.scrollHeight; });
+    watch.observe(box);
+    watch.observe(box.firstElementChild!);
+    return () => watch.disconnect();
+  }, []);
+
+  const lastKey = timeline.at(-1)?.seq;
+  return (
+    <div className="timeline" ref={ref} tabIndex={0} role="log" aria-label={text.chatWithPm} onScroll={(event) => { const box = event.currentTarget; follow.current = box.scrollHeight - box.scrollTop - box.clientHeight < 60; }}>
+      <div className="flow">
+        {!timeline.length && !stream && (
+          <div className="empty">
+            <Icon name="chat" />
+            <p>{projects ? text.emptyChat : text.noProject}</p>
+            {projects ? people.length > 1
+              ? <button type="button" className="example" onClick={() => useOffice.setState({ draft: text.example })}>{text.example}</button>
+              : <><p className="soft">{text.noTeam}</p><button type="button" className="main" onClick={() => useOffice.setState({ window: { kind: 'person' } })}>{text.hire}</button></>
+              : <button type="button" className="main" onClick={() => void addProject()}>{text.pickProject}</button>}
+          </div>
+        )}
+        {timeline.map((event) => <Entry key={event.seq} event={event} last={event.seq === lastKey} />)}
+        {stream && <article className="pm" aria-busy="true"><Rich text={stream} /></article>}
+        {questions.filter((one) => one.conversationId === conversationId).map((one) => <QuestionCard key={one.id} question={one} />)}
+        {approvals.map((one) => <ApprovalCard key={one.id} approval={one} />)}
+        {busy.length > 0 && <div className="lives">
+          {busy.map((person) => <LiveLine key={person.id} person={person} />)}
+          {busy.length > 1 && <button type="button" className="text" onClick={() => void act(() => engine.stopAll())}>{text.stopAll}</button>}
+        </div>}
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------- the box to write in
+
+const PICTURES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+
+function Composer() {
+  const text = useText();
+  const draft = useOffice((office) => office.draft);
+  const ready = useOffice((office) => office.projectId !== null);
+  const pm = usePerson('pm');
+  const [files, setFiles] = useState<Attachment[]>([]);
+  const [trouble, setTrouble] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const area = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const pictures = files.some((file) => file.mime.startsWith('image/'));
+  const { models } = useModels(pictures ? pm?.provider : undefined);
+  const model = models?.find((one) => (pm?.model ? one.id === pm.model : one.isDefault));
+  const blind = pictures && model?.images === false;
+
+  useEffect(() => { area.current?.focus(); }, []);
+  useLayoutEffect(() => {
+    const box = area.current!;
+    box.style.height = 'auto';
+    box.style.height = `${Math.min(box.scrollHeight, 180)}px`;
+  }, [draft]);
+
+  const add = async (list: Iterable<File>): Promise<void> => {
+    setTrouble(null);
+    for (const file of list) {
+      if (file.size > MOST_ATTACHED * 0.7) { setTrouble(text.tooLarge(file.name)); continue; }
+      if (PICTURES.includes(file.type)) {
+        const data = await new Promise<string>((done) => { const reader = new FileReader(); reader.onload = () => done(String(reader.result).split(',')[1] ?? ''); reader.readAsDataURL(file); });
+        setFiles((old) => [...old, { name: file.name, mime: file.type, data }].slice(0, 10));
+      } else {
+        const data = await file.text();
+        if (data.includes('\0') || data.includes('\ufffd')) setTrouble(text.badFile(file.name));
+        else setFiles((old) => [...old, { name: file.name, mime: 'text/plain', data }].slice(0, 10));
+      }
+    }
+  };
+  const send = async (): Promise<void> => {
+    if (sending || blind || (!draft.trim() && !files.length)) return;
+    setSending(true);
+    const sent = await act(async () => {
+      const id = await conversationFor(draft.trim() || files[0]!.name);
+      if (!id) throw new Error(text.noProject);
+      await engine.sendToPm(id, draft, files);
+      return true;
+    });
+    setSending(false);
+    if (!sent) return;
+    setFiles([]);
+    useOffice.setState({ draft: '' });
+    area.current?.focus();
+  };
+
+  return (
+    <form className="composer" onSubmit={(event) => { event.preventDefault(); void send(); }}
+      onDragOver={(event: DragEvent) => event.preventDefault()} onDrop={(event: DragEvent) => { event.preventDefault(); void add(event.dataTransfer.files); }}>
+      {files.length > 0 && <div className="files">{files.map((file, index) => (
+        <span key={index} className="file">
+          {file.mime.startsWith('image/') ? <img src={`data:${file.mime};base64,${file.data}`} alt="" /> : <Icon name="clip" />}<bdi>{file.name}</bdi>
+          <IconButton icon="close" label={`${text.remove} ${file.name}`} onClick={() => setFiles(files.filter((one) => one !== file))} />
+        </span>))}</div>}
+      {(blind || trouble) && <p className="warn" role="alert">{blind ? text.noImages : trouble}</p>}
+      <div className="box">
+        <textarea ref={area} rows={1} dir={draft ? dirOf(draft) : undefined} value={draft} placeholder={text.composer} aria-label={text.composer}
+          onChange={(event) => useOffice.setState({ draft: event.target.value })}
+          onPaste={(event: ClipboardEvent) => { if (event.clipboardData.files.length) { event.preventDefault(); void add(event.clipboardData.files); } }}
+          // while a word is still being composed, Enter belongs to the keyboard
+          onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
+        <input ref={picker} type="file" multiple hidden onChange={(event) => { void add([...event.target.files!]); event.target.value = ''; }} />
+        <IconButton icon="clip" label={text.attach} onClick={() => picker.current?.click()} />
+        <button type="submit" className="main round" disabled={!ready || sending || blind || (!draft.trim() && !files.length)} aria-label={text.send} title={text.send}><Icon name="send" /></button>
+      </div>
+    </form>
+  );
+}
+
+// ------------------------------------------------------------- old conversations
+
+function Conversations({ onPick }: { onPick: () => void }) {
+  const text = useText();
+  const { conversations, projects } = useOffice((office) => office.state);
+  const current = useOffice((office) => office.conversationId);
+  const [query, setQuery] = useState('');
+  const [found, setFound] = useState<string[]>([]);
+  useEffect(() => {
+    let here = true;
+    const timer = setTimeout(() => void engine.search(query).then((ids) => { if (here) setFound(ids); }, () => {}), 150);
+    return () => { here = false; clearTimeout(timer); };
+  }, [query]);
+  const wanted = query.trim().toLowerCase();
+  const list = conversations.filter((one) => !wanted || one.title.toLowerCase().includes(wanted) || found.includes(one.id)).toReversed();
+  return (
+    <div className="chats">
+      <label className="search"><Icon name="search" /><input autoFocus type="search" dir="auto" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={text.search} aria-label={text.search} /></label>
+      {!list.length && <p className="soft">{wanted ? text.nothingFound : text.noChats}</p>}
+      <ul>{list.map((one) => (
+        <li key={one.id}><button type="button" aria-current={one.id === current} onClick={() => { void openConversation(one.id); onPick(); }}>
+          <span dir={dirOf(one.title)}>{one.title}</span><small><bdi>{projects.find((project) => project.id === one.projectId)?.name ?? '—'}</bdi> · {clock(one.createdAt)}</small>
+        </button></li>))}
+      </ul>
+    </div>
+  );
+}
+
+export function ProjectPicker() {
+  const text = useText();
+  const projects = useOffice((office) => office.state.projects);
+  const projectId = useOffice((office) => office.projectId);
+  if (!projects.length) return <button type="button" className="text" onClick={() => void addProject()}>{text.pickProject}</button>;
+  return (
+    <select aria-label={text.project} title={projects.find((one) => one.id === projectId)?.folder} value={projectId ?? ''}
+      onChange={(event) => { if (event.target.value === '+') void addProject(); else openProject(event.target.value); }}>
+      {projects.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}
+      <option value="+">{text.addProject}</option>
+    </select>
+  );
+}
+
+export function Chat() {
+  const text = useText();
+  const chat = useOffice((office) => office.chat);
+  const [list, setList] = useState(false);
+  return (
+    <aside className="chat" aria-label={text.chatWithPm} onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); if (list) setList(false); else useOffice.setState({ chat: 'closed' }); } }}>
+      <header>
+        <h2>{text.pm}</h2>
+        <ProjectPicker />
+        <span className="grow" />
+        <IconButton icon="plus" label={text.newChat} onClick={() => { setList(false); void openConversation(null); }} />
+        <IconButton icon="list" label={text.chats} aria-expanded={list} onClick={() => setList(!list)} />
+        <IconButton icon={chat === 'full' ? 'side' : 'full'} label={chat === 'full' ? text.besideChat : text.fullChat} onClick={() => useOffice.setState({ chat: chat === 'full' ? 'beside' : 'full' })} />
+        <IconButton icon="close" label={text.close} onClick={() => useOffice.setState({ chat: 'closed' })} />
+      </header>
+      {list ? <Conversations onPick={() => setList(false)} /> : <><Timeline /><Composer /></>}
+    </aside>
+  );
+}
+
+/** At the bottom of the office while the chat is closed: what waits, and the way in. */
+export function Doorway() {
+  const text = useText();
+  const { approvals, questions } = useWaiting();
+  const working = useOffice((office) => office.state.employees.filter(atWork).length);
+  const show = (): void => {
+    const [question] = questions;
+    if (!approvals.length && question && question.conversationId !== useOffice.getState().conversationId) void openConversation(question.conversationId);
+    useOffice.setState({ chat: 'beside' });
+  };
+  const more = approvals.length + questions.length - 1;
+  return (
+    <div className="doorway">
+      {approvals[0] ? <ApprovalCard key={approvals[0].id} approval={approvals[0]} small />
+        : questions[0] && <button type="button" className="card ask" onClick={show}><b>{text.pmAsks}</b><p dir={dirOf(questions[0].text)}>{questions[0].text}</p></button>}
+      {more > 0 && <button type="button" className="pill" onClick={show}>{text.more(number(more))}</button>}
+      <button type="button" className="enter" onClick={show}><Icon name="chat" /><span>{text.composer}</span>{working > 0 && <i className="pulse" />}</button>
+    </div>
+  );
+}
+

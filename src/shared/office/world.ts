@@ -143,7 +143,15 @@ export class World {
       wanted.add(record.id);
       const actor = this.actors.get(record.id);
       if (!actor) this.enter(record, false);
-      else actor.activity = record.activity;
+      else {
+        actor.activity = record.activity;
+        // an edited employee gets the new look at once
+        if (actor.look !== record.look || actor.role !== record.role) {
+          actor.look = record.look;
+          actor.role = record.role;
+          for (const listener of this.listeners) listener();
+        }
+      }
     }
     for (const actor of this.actors.values()) {
       if (wanted.has(actor.id) || actor.leaving) continue;

@@ -1,14 +1,15 @@
-import type { ModelInfo, Probe, Provider, Quota } from '../../shared/engine-types';
+import type { Attachment, CauseCode, ModelInfo, Probe, Provider, Quota } from '../../shared/engine-types';
 import type { Ask } from '../rules';
 
-export type EndReason =
-  | 'completed' | 'stopped' | 'failed' | 'crashed' | 'limit' | 'signed-out' | 'network' | 'sandbox' | 'silent' | 'outside';
+export type EndReason = 'completed' | Exclude<CauseCode, 'interrupted' | 'no-report' | 'waited-for' | 'retry-limit' | 'removed'>;
 
 /** The one stream every tool is translated into. Nothing above an adapter knows a tool's own names. */
 export type AgentEvent =
   | { type: 'delta'; text: string }
   | { type: 'message'; text: string }
   | { type: 'thinking' }
+  /** The tool cannot reach its service and tries again by itself. */
+  | { type: 'offline'; message: string }
   | {
       type: 'tool';
       phase: 'start' | 'end';
@@ -53,7 +54,7 @@ export interface Session {
   readonly id: string;
   /** What the agent can reach, as reported by the tool at start. */
   readonly tools: string[];
-  send(text: string): void;
+  send(text: string, images?: Attachment[]): void;
   /** Asks the tool to stop the running turn; an `ended` event follows. */
   stop(): Promise<void>;
   /** Ends the tool and everything it started. */

@@ -4,7 +4,8 @@ export const WORK = ['thinking', 'coding', 'researching', 'designing', 'data', '
 export const ACTIVITIES = ['idle', ...WORK] as const;
 export type Activity = (typeof ACTIVITIES)[number];
 
-export type Role = 'developer' | 'researcher' | 'designer' | 'analyst' | 'writer' | 'reviewer' | 'pm' | 'ceo';
+export const ROLES = ['developer', 'researcher', 'designer', 'analyst', 'writer', 'reviewer', 'pm', 'ceo'] as const;
+export type Role = (typeof ROLES)[number];
 
 export const USUAL: Record<Role, Activity> = {
   developer: 'coding',
@@ -17,7 +18,8 @@ export const USUAL: Record<Role, Activity> = {
   ceo: 'thinking',
 };
 
-export type FaceStyle = 'happy' | 'smile' | 'wink' | 'laugh';
+export const FACES = ['happy', 'smile', 'wink', 'laugh'] as const;
+export type FaceStyle = (typeof FACES)[number];
 
 export interface Look {
   color: string;

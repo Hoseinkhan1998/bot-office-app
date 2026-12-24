@@ -19,7 +19,7 @@ console.log('node in page:', await page.evaluate(() => [typeof window.require, t
 console.log('bad inputs:', await page.evaluate(async () => {
   const say = (call) => call.then(() => 'ACCEPTED', (error) => error.message.replace(/^.*Error: /, ''));
   return Promise.all([
-    say(window.engine.probe('powershell')), say(window.engine.sendToPm('x', '')), say(window.engine.stopEmployee({ id: 1 })),
+    say(window.engine.probe('powershell')), say(window.engine.answerQuestion('x', '')), say(window.engine.stopEmployee({ id: 1 })),
     say(window.engine.saveEmployee({ name: 'x', command: 'calc' })), say(window.engine.setSettings({ maxAgents: 0 })), say(window.engine.stopEmployee('a', 'b')),
   ]);
 }));

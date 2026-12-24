@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import type { Approval, Conversation, Employee, EngineEvent, Project, Question, Route, Settings, Task } from '../shared/engine-types';
+import type { Approval, Attachment, Conversation, Employee, EngineEvent, FileDiff, Project, Question, Route, Settings, Task } from '../shared/engine-types';
 
 /** Each entry runs once, in order. Never edit a released one; add another. */
 const MIGRATIONS = [
@@ -19,6 +19,12 @@ const MIGRATIONS = [
    CREATE INDEX events_task ON events (task, seq);
    CREATE TRIGGER events_keep BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT, 'the event log is append-only'); END;
    CREATE TRIGGER events_stay BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT, 'the event log is append-only'); END;`,
+  `UPDATE employees SET data = json_set(data, '$.role', CASE id WHEN 'pm' THEN 'pm' ELSE 'developer' END, '$.desk', NULL, '$.projects', NULL,
+     '$.look', json('{"color":"#19b3a3","antenna":"ball","headphones":"cups","face":"happy","glasses":false,"star":false,"bowtie":false}'));
+   UPDATE employees SET data = json_set(data, '$.look', json('{"color":"#f7bd1c","antenna":"ball","headphones":"cups","face":"happy","glasses":true,"star":false,"bowtie":false}')) WHERE id = 'pm';
+   UPDATE tasks SET data = json_set(data, '$.cause', NULL);
+   CREATE TABLE attachments (id TEXT PRIMARY KEY, name TEXT NOT NULL, mime TEXT NOT NULL, data TEXT NOT NULL);
+   CREATE TABLE files (task TEXT NOT NULL, path TEXT NOT NULL, before TEXT, after TEXT, hidden INTEGER NOT NULL, PRIMARY KEY (task, path));`,
 ];
 
 /** What the engine also remembers about a task and does not show. */
@@ -30,7 +36,6 @@ export interface StoredTask extends Task {
   /** The assigner gave up on it, so nothing waits for it any more. */
   abandoned?: boolean;
 }
-export interface StoredQuestion extends Question { conversationId: string }
 
 interface Kinds {
   employees: Employee;
@@ -38,7 +43,7 @@ interface Kinds {
   conversations: Conversation;
   tasks: StoredTask;
   approvals: Approval;
-  questions: StoredQuestion;
+  questions: Question;
 }
 
 export class Store {
@@ -90,6 +95,32 @@ export class Store {
     this.db.prepare('INSERT INTO sessions VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET provider = excluded.provider, native = excluded.native').run(key, provider, native);
   }
 
+  attach(id: string, file: Attachment): void {
+    this.db.prepare('INSERT INTO attachments VALUES (?, ?, ?, ?)').run(id, file.name, file.mime, file.data);
+  }
+
+  attachment(id: string): Attachment | null {
+    return (this.db.prepare('SELECT name, mime, data FROM attachments WHERE id = ?').get(id) as Attachment | undefined) ?? null;
+  }
+
+  /** Keeps how a file was before the first round of a task and how it is after the last one. */
+  putFile(task: string, file: FileDiff): void {
+    this.db.prepare('INSERT INTO files VALUES (?, ?, ?, ?, ?) ON CONFLICT (task, path) DO UPDATE SET after = excluded.after, hidden = max(hidden, excluded.hidden)')
+      .run(task, file.path, file.before, file.after, file.hidden ? 1 : 0);
+  }
+
+  files(task: string): FileDiff[] {
+    return this.db.prepare('SELECT * FROM files WHERE task = ? ORDER BY path').all(task).map((row) => ({
+      path: row['path'] as string, before: row['before'] as string | null, after: row['after'] as string | null, hidden: row['hidden'] === 1,
+    }));
+  }
+
+  /** Conversations in which someone said this. */
+  search(text: string): string[] {
+    const like = `%${text.replace(/[\\%_]/g, '\\$&')}%`;
+    return this.db.prepare(`SELECT DISTINCT conversation FROM events WHERE type = 'message' AND task IS NULL AND json_extract(data, '$.text') LIKE ? ESCAPE '\\'`).all(like).map((row) => row['conversation'] as string);
+  }
+
   settings(): Partial<Settings> {
     const row = this.db.prepare('SELECT data FROM settings').get();
     return row ? (JSON.parse(row['data'] as string) as Partial<Settings>) : {};
@@ -107,12 +138,12 @@ export class Store {
   }
 
   /** The newest `limit` matching rows, oldest first. */
-  events(filter: { conversationId?: string; taskId?: string; type?: string; after?: number; limit?: number }): EngineEvent[] {
+  events(filter: { conversationId?: string; taskId?: string; types?: string[]; after?: number; before?: number; limit?: number }): EngineEvent[] {
     const rows = this.db
-      .prepare(`SELECT * FROM events WHERE seq > ? AND (? IS NULL OR conversation = ?) AND (? IS NULL OR task = ?) AND (? IS NULL OR type = ?) ORDER BY seq DESC LIMIT ?`)
+      .prepare(`SELECT * FROM events WHERE seq > ? AND (? IS NULL OR conversation = ?) AND (? IS NULL OR task = ?) AND (? IS NULL OR type IN (SELECT value FROM json_each(?))) AND seq < ? ORDER BY seq DESC LIMIT ?`)
       .all(
         filter.after ?? 0, filter.conversationId ?? null, filter.conversationId ?? null, filter.taskId ?? null, filter.taskId ?? null,
-        filter.type ?? null, filter.type ?? null, Math.min(filter.limit ?? 1000, 5000));
+        filter.types ? 1 : null, JSON.stringify(filter.types ?? []), filter.before ?? Number.MAX_SAFE_INTEGER, Math.min(filter.limit ?? 1000, 5000));
     return rows.reverse().map((row) => ({
       seq: row['seq'] as number, at: row['at'] as number, type: row['type'] as string,
       conversationId: row['conversation'] as string | null, employeeId: row['employee'] as string | null, taskId: row['task'] as string | null,

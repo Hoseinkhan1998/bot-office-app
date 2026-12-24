@@ -1,0 +1,187 @@
+// What the screens know: the engine's state, the open conversation and what is happening right now.
+import { create } from 'zustand';
+import type { Conversation, EngineEvent, EngineState, ModelInfo, Probe, Provider } from '../../shared/engine-types';
+
+export type Window =
+  | { kind: 'person'; id?: string; desk?: string }
+  | { kind: 'reports'; task?: string; person?: string }
+  | { kind: 'accounts' } | { kind: 'settings' } | { kind: 'welcome' };
+
+/** The last thing a person was seen doing. */
+export interface Doing { kind: string; title: string }
+
+export interface Office {
+  state: EngineState;
+  projectId: string | null;
+  conversationId: string | null;
+  timeline: EngineEvent[];
+  /** The PM's answer while it is being written. */
+  stream: string;
+  doing: Record<string, Doing>;
+  /** When each person's current turn began. */
+  since: Record<string, number>;
+  accounts: Partial<Record<Provider, Probe>>;
+  chat: 'closed' | 'beside' | 'full';
+  window: Window | null;
+  /** The employee whose card is open. */
+  card: string | null;
+  draft: string;
+  /** The last thing that could not be done, in the engine's words. */
+  failure: string | null;
+}
+
+const EMPTY: EngineState = {
+  employees: [], routes: [], projects: [], conversations: [], tasks: [], approvals: [], questions: [], former: [], providers: [],
+  settings: { retryLimit: 3, maxAgents: 3, silenceMinutes: 10, approvalMinutes: 30, tokenLimit: 0, language: 'fa', notifyDone: true, notifyNeeds: true, welcomed: true },
+};
+
+export const useOffice = create<Office>()(() => ({
+  state: EMPTY, projectId: null, conversationId: null, timeline: [], stream: '', doing: {}, since: {}, accounts: {}, chat: 'closed', window: null, card: null, draft: '', failure: null,
+}));
+const { setState: set, getState: get } = useOffice;
+export const engine = window.engine;
+
+/** What the chat shows; everything else belongs to the reports. */
+const SHOWN = ['message', 'task', 'question', 'problem', 'needs-ceo', 'slept', 'turn-ended'];
+const inChat = (event: EngineEvent): boolean =>
+  SHOWN.includes(event.type)
+  && (event.type !== 'task' || event.data['title'] !== undefined)
+  && (event.type !== 'message' || event.taskId === null)
+  && (event.type !== 'turn-ended' || (event.taskId === null && event.employeeId === 'pm' && event.data['reason'] === 'stopped'));
+
+let asked = false;
+let again = false;
+/** Reads the state once more soon; many events in a row cost one reading. */
+export function refresh(): void {
+  if (asked) { again = true; return; }
+  asked = true;
+  setTimeout(() => {
+    void engine.state().then((state) => set({ state }), fail).finally(() => {
+      asked = false;
+      if (again) { again = false; refresh(); }
+    });
+  }, 40);
+}
+
+export function fail(error: unknown): void {
+  // Electron puts its own words before the engine's
+  set({ failure: (error as Error).message.replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '') });
+}
+
+/** Runs something the user asked for and shows what went wrong, if anything. */
+export async function act<T>(work: () => Promise<T>): Promise<T | undefined> {
+  try {
+    const result = await work();
+    refresh();
+    return result;
+  } catch (error) {
+    fail(error);
+    return undefined;
+  }
+}
+
+let waiting = '';
+let frame = 0;
+function hear(event: EngineEvent): void {
+  const { conversationId } = get();
+  const here = event.conversationId === conversationId;
+  const pmSpeaks = event.employeeId === 'pm' && event.taskId === null;
+  if (event.type === 'delta') {
+    if (!here || !pmSpeaks) return;
+    waiting += String(event.data['text']);
+    // at most one drawing per frame, however fast the words come
+    frame ||= requestAnimationFrame(() => { frame = 0; const more = waiting; waiting = ''; set((old) => ({ stream: old.stream + more })); });
+    return;
+  }
+  if (event.type === 'activity') {
+    const { activity } = event.data as { activity: EngineState['employees'][number]['activity'] };
+    set((old) => ({ state: { ...old.state, employees: old.state.employees.map((one) => (one.id === event.employeeId ? { ...one, activity } : one)) } }));
+    return;
+  }
+  if (event.type === 'quota') {
+    const { provider, quota } = event.data as { provider: Provider; quota: Probe['quota'] };
+    set((old) => ({ accounts: { ...old.accounts, ...(old.accounts[provider] && { [provider]: { ...old.accounts[provider], quota } }) } }));
+    return;
+  }
+  if (event.employeeId && event.type === 'tool-started') {
+    set((old) => ({ doing: { ...old.doing, [event.employeeId!]: { kind: String(event.data['kind']), title: String(event.data['title']) } } }));
+    return;
+  }
+  if (event.seq === null) return;
+  if (event.employeeId && event.type === 'turn-started') set((old) => { const { [event.employeeId!]: _gone, ...doing } = old.doing; return { doing, since: { ...old.since, [event.employeeId!]: event.at } }; });
+  if (here && pmSpeaks && (event.type === 'message' || event.type === 'turn-ended')) { waiting = ''; set({ stream: '' }); }
+  if (here && inChat(event)) set((old) => ({ timeline: [...old.timeline, event] }));
+  if (!['message', 'tool', 'permission', 'settings', 'tools'].includes(event.type)) refresh();
+}
+
+export async function openConversation(id: string | null): Promise<void> {
+  waiting = '';
+  set({ conversationId: id, timeline: [], stream: '' });
+  if (!id) return;
+  const project = get().state.conversations.find((one) => one.id === id)?.projectId;
+  if (project) set({ projectId: project });
+  const events = await engine.events({ conversationId: id, types: SHOWN, limit: 2000 });
+  if (get().conversationId !== id) return;
+  // events that came while reading are already there
+  set((old) => ({ timeline: [...events.filter(inChat), ...old.timeline.filter((event) => event.seq! > (events.at(-1)?.seq ?? 0))] }));
+}
+
+export function openProject(id: string): void {
+  const last = get().state.conversations.filter((one) => one.projectId === id).at(-1);
+  set({ projectId: id });
+  void openConversation(last?.id ?? null);
+}
+
+export async function addProject(): Promise<string | null> {
+  const project = await act(() => engine.addProject());
+  if (!project) return null;
+  set({ state: await engine.state() });
+  openProject(project.id);
+  return project.id;
+}
+
+/** The open conversation, or a new one named after its first message. */
+export async function conversationFor(text: string): Promise<Conversation['id'] | null> {
+  const { conversationId, projectId } = get();
+  if (conversationId) return conversationId;
+  if (!projectId) return null;
+  const { id } = await engine.newConversation(projectId, text.replace(/\s+/g, ' ').slice(0, 60));
+  set({ state: await engine.state(), conversationId: id, timeline: [] });
+  return id;
+}
+
+export function checkAccounts(): void {
+  for (const provider of get().state.providers) {
+    void engine.probe(provider).then((probe) => set((old) => ({ accounts: { ...old.accounts, [provider]: probe } })), fail);
+  }
+}
+
+const models = new Map<Provider, Promise<ModelInfo[]>>();
+/** The models an account offers. A failure is not kept, so asking again tries again. */
+export function modelsOf(provider: Provider): Promise<ModelInfo[]> {
+  let found = models.get(provider);
+  if (!found) {
+    found = engine.models(provider);
+    models.set(provider, found);
+    found.catch(() => models.delete(provider));
+  }
+  return found;
+}
+export const forgetModels = (provider: Provider): void => void models.delete(provider);
+
+/** Must be finished before the office is built, so that everyone already sits at their desk. */
+/** What must survive a page that starts again in the middle, after a graphics crash. Closing the app forgets it. */
+const KEPT = 'kept';
+
+export async function boot(): Promise<void> {
+  const { conversationId = null, ...before } = JSON.parse(sessionStorage.getItem(KEPT) ?? '{}') as Partial<Pick<Office, 'chat' | 'draft' | 'conversationId'>>;
+  engine.subscribe(hear);
+  const state = await engine.state();
+  set({ state, window: state.settings.welcomed ? null : { kind: 'welcome' }, ...before });
+  useOffice.subscribe(({ chat, draft, conversationId }) => sessionStorage.setItem(KEPT, JSON.stringify({ chat, draft, conversationId })));
+  const last = state.conversations.find((one) => one.id === conversationId)
+    ?? state.conversations.filter((one) => state.projects.some((project) => project.id === one.projectId)).at(-1);
+  if (last) await openConversation(last.id);
+  else set({ projectId: state.projects.at(-1)?.id ?? null });
+  checkAccounts();
+}

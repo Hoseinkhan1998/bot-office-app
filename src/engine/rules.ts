@@ -1,6 +1,9 @@
 import { isAbsolute } from 'node:path';
 import type { Level, TaskKind } from '../shared/engine-types';
+import { unwrapShell } from '../shared/shell';
 import { isInside } from './paths';
+
+export { unwrapShell };
 
 export interface Ask {
   /** `read`: only looks at files, as judged by the tool itself while its sandbox stays on. */
@@ -55,12 +58,4 @@ export function pathsIn(command: string): string[] {
     found.push(/^(~|\$|%)/.test(path) ? 'Z:\\unresolved' : path);
   }
   return found;
-}
-
-/** `powershell.exe -Command '...'` and friends: only the inner command matters. */
-export function unwrapShell(command: string): string {
-  const match = /^\s*"?[^"]*?(?:powershell|pwsh|cmd|bash|sh)(?:\.exe)?"?\s+(?:-\w+\s+(?:Bypass\s+)?)*?(?:-Command|-c|-lc|\/c|\/d \/s \/c)\s+([\s\S]+)$/i.exec(command);
-  const inner = (match?.[1] ?? command).trim();
-  const quote = inner[0];
-  return (quote === '"' || quote === "'") && inner.endsWith(quote) && inner.length > 1 && match ? inner.slice(1, -1) : inner;
 }

@@ -1,0 +1,64 @@
+// Starts the built app with the simulated team for the checks of the screens.
+import { _electron as electron } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, rmSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
+/** `fresh` empties the office first. The folder dialog answers with `project`. */
+export async function start({ data = 'out/e2e', fresh = true, simulated = true, project, size = [1920, 1080], env = {}, args = [] } = {}) {
+  const folder = resolve(data);
+  if (fresh) {
+    if (!folder.startsWith(resolve('out'))) throw new Error('Only folders under out/ are emptied.');
+    rmSync(folder, { recursive: true, force: true });
+  }
+  mkdirSync(folder, { recursive: true });
+  const work = project ?? join(folder, 'shop');
+  mkdirSync(work, { recursive: true });
+  const app = await electron.launch({
+    args: ['.', '--force-device-scale-factor=1', ...args],
+    env: { ...process.env, BOT_OFFICE_DEBUG: '1', BOT_OFFICE_DATA: folder, ...(simulated && { BOT_OFFICE_SIMULATED: '1' }), ...env },
+  });
+  const page = await app.firstWindow();
+  const problems = [];
+  page.on('pageerror', (error) => problems.push(error.message));
+  page.on('console', (message) => { if (message.type() === 'error') problems.push(message.text()); });
+  await app.evaluate(({ BrowserWindow, dialog }, { folder: picked, size: [w, h] }) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [picked] });
+    BrowserWindow.getAllWindows()[0].setContentSize(w, h);
+  }, { folder: work, size });
+  await page.waitForFunction(() => window.officeDebug, null, { timeout: 30000 });
+  return { app, page, problems, work, folder };
+}
+
+/** Waits until the engine's state passes a test. Playwright's own `waitForFunction` does not wait for a promise. */
+export async function untilState(page, test, ms = 30000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (test(await page.evaluate(() => window.engine.state()))) return;
+    await page.waitForTimeout(150);
+  }
+  throw new Error(`The office did not get there: ${test}`);
+}
+
+/** Keeps a picture of the window every quarter of a second; the returned function makes a clip of them, `speed` times faster. */
+export async function record(app, frames) {
+  rmSync(frames, { recursive: true, force: true });
+  mkdirSync(frames, { recursive: true });
+  await app.evaluate(({ BrowserWindow }, folder) => {
+    const fs = process.getBuiltinModule('node:fs');
+    let count = 0;
+    let busy = false;
+    globalThis.recording = setInterval(async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const picture = await BrowserWindow.getAllWindows()[0].webContents.capturePage();
+        fs.writeFileSync(`${folder}/${String(count++).padStart(5, '0')}.jpg`, picture.toJPEG(80));
+      } finally { busy = false; }
+    }, 250);
+  }, resolve(frames));
+  return async (file, speed = 1) => {
+    await app.evaluate(() => clearInterval(globalThis.recording));
+    execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-framerate', String(4 * speed), '-i', join(frames, '%05d.jpg'), '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-r', '24', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '27', file]);
+  };
+}

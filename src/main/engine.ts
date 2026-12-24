@@ -1,71 +1,116 @@
-import { app, BrowserWindow, dialog, ipcMain } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Notification, shell } from 'electron';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { AntigravityAdapter } from '../engine/adapters/antigravity';
 import { ClaudeAdapter } from '../engine/adapters/claude';
 import { CodexAdapter } from '../engine/adapters/codex';
 import { problemWith, type Schema } from '../engine/check';
 import { Engine } from '../engine/engine';
-import { LEVELS, type ApprovalAnswer, type EmployeeInput, type Provider, type Route, type Settings } from '../shared/engine-types';
+import { FACES, ROLES } from '../shared/office/types';
+import { LEVELS, MOST_ATTACHED, type ApprovalAnswer, type Attachment, type EngineEvent, type Task, type EmployeeInput, type Provider, type Route, type Settings } from '../shared/engine-types';
+import { simulatedTeam } from './simulated';
 import { channelOf, EVENTS_CHANNEL, METHODS, type Method } from '../shared/ipc';
 
 const id: Schema = { type: 'string', minLength: 1, maxLength: 100 };
 const short: Schema = { type: 'string', maxLength: 200 };
 const long: Schema = { type: 'string', maxLength: 20_000 };
 const number: Schema = { type: 'number', minimum: 0 };
-/** Only real tools; the scripted one is for tests. */
-const provider: Schema = { type: 'string', enum: ['codex', 'antigravity', 'claude'] };
+const flag: Schema = { type: 'boolean' };
+/** The scripted team exists only behind a developer switch of an unpackaged app. */
+export const SIMULATED = !app.isPackaged && process.env['BOT_OFFICE_DEBUG'] === '1' && process.env['BOT_OFFICE_SIMULATED'] === '1';
+const provider: Schema = { type: 'string', enum: SIMULATED ? ['fake'] : ['codex', 'antigravity', 'claude'] };
+const attachment: Schema = {
+  type: 'object', required: ['name', 'mime', 'data'],
+  properties: { name: { ...short, minLength: 1 }, mime: { type: 'string', enum: ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'text/plain'] }, data: { type: 'string', maxLength: MOST_ATTACHED } },
+};
+const look: Schema = {
+  type: 'object', required: ['color', 'antenna', 'headphones', 'face', 'glasses', 'star', 'bowtie'],
+  properties: {
+    color: { type: 'string', maxLength: 7, minLength: 7 }, antenna: { type: 'string', enum: ['ball', 'sprout'] }, headphones: { type: 'string', enum: ['cups', 'band'] },
+    face: { type: 'string', enum: FACES }, glasses: flag, star: flag, bowtie: flag, mug: { type: 'string', maxLength: 7 },
+  },
+};
+const employee: Schema = {
+  type: 'object',
+  required: ['name', 'title', 'job', 'provider', 'model', 'effort', 'level', 'approver', 'extra'],
+  properties: {
+    id, name: { ...short, minLength: 1 }, title: { ...short, minLength: 1 }, job: long, provider, model: short, effort: short, level: { type: 'string', enum: LEVELS }, approver: id, extra: long,
+    role: { type: 'string', enum: ROLES }, look, desk: short, projects: { type: 'array', items: id, maxItems: 1000 },
+  },
+};
 
 /** What each call must look like. The window is treated as untrusted. */
 export const INPUTS: Record<Method, Schema[]> = {
   state: [],
-  events: [{ type: 'object', properties: { conversationId: id, taskId: id, after: number, limit: number } }],
+  events: [{ type: 'object', properties: { conversationId: id, taskId: id, types: { type: 'array', items: id, maxItems: 30 }, after: number, before: number, limit: number } }],
   newConversation: [id, short],
-  sendToPm: [id, { type: 'string', minLength: 1, maxLength: 100_000 }],
+  sendToPm: [id, { type: 'string', maxLength: 100_000 }, { type: 'array', items: attachment, maxItems: 10 }],
   answerApproval: [id, { type: 'string', enum: ['once', 'task', 'project', 'refuse'] }],
   answerQuestion: [id, { ...long, minLength: 1 }],
   stopEmployee: [id],
   stopAll: [],
   continueTask: [id],
-  saveEmployee: [{
-    type: 'object',
-    required: ['name', 'title', 'job', 'provider', 'model', 'effort', 'level', 'approver', 'extra'],
-    properties: { id, name: { ...short, minLength: 1 }, title: { ...short, minLength: 1 }, job: long, provider, model: short, effort: short, level: { type: 'string', enum: LEVELS }, approver: id, extra: long },
-  }],
+  saveEmployee: [employee],
   removeEmployee: [id],
   setRoutes: [{ type: 'array', maxItems: 1000, items: { type: 'object', required: ['from', 'to'], properties: { from: id, to: id } } }],
   addProject: [],
   removeProject: [id],
-  setSettings: [{ type: 'object', properties: { retryLimit: number, maxAgents: number, silenceMinutes: number, approvalMinutes: number } }],
+  setSettings: [{ type: 'object', properties: { retryLimit: number, maxAgents: number, silenceMinutes: number, approvalMinutes: number, tokenLimit: number, language: { type: 'string', enum: ['fa', 'en'] }, notifyDone: flag, notifyNeeds: flag, welcomed: flag } }],
   probe: [provider],
   models: [provider],
   connect: [provider],
+  attachment: [id],
+  search: [short],
+  diff: [id],
+  tryEmployee: [employee],
+  openLink: [{ type: 'string', maxLength: 2000 }],
 };
 
 export function inputProblem(method: Method, args: unknown[]): string | null {
   const schemas = INPUTS[method];
+  // messages without attachments are common
+  if (method === 'sendToPm' && args.length === 2) args = [...args, []];
   if (args.length !== schemas.length) return `${method} needs ${schemas.length} values`;
   for (const [i, schema] of schemas.entries()) {
     let value = args[i];
-    // the only value that may be null: a model without efforts
-    if (method === 'saveEmployee' && value && typeof value === 'object' && 'effort' in value && value.effort === null) value = { ...value, effort: '' };
+    // values that may be null: a model without efforts, any desk, all projects
+    if ((method === 'saveEmployee' || method === 'tryEmployee') && value && typeof value === 'object') {
+      value = Object.fromEntries(Object.entries(value).filter(([key, one]) => !(one === null && ['effort', 'desk', 'projects'].includes(key))));
+      if (!('effort' in (value as object))) value = { ...(value as object), effort: '' };
+    }
     const problem = problemWith(schema, value, `${method}[${i}]`);
     if (problem) return problem;
   }
   return null;
 }
 
+/** A Windows notification when something ends or needs the user, and only while the window is not in front. */
+function notify(engine: Engine, event: EngineEvent): void {
+  if (BrowserWindow.getFocusedWindow() || !Notification.isSupported()) return;
+  const { language, notifyDone, notifyNeeds } = engine.settings();
+  const fa = language === 'fa';
+  const who = engine.state().employees.find((one) => one.id === event.employeeId)?.name ?? '';
+  const needs = (event.type === 'approval' && event.data['approver'] === 'ceo') || event.type === 'question' || event.type === 'needs-ceo' || event.type === 'problem';
+  const ended = event.type === 'message' && event.data['from'] === 'pm' && !engine.state().tasks.some((task: Task) => task.conversationId === event.conversationId && ['waiting', 'running', 'returned'].includes(task.status));
+  if (!(needs && notifyNeeds) && !(ended && notifyDone)) return;
+  const title = needs ? (fa ? `${who} منتظر شماست` : `${who} needs you`) : fa ? 'مدیر پروژه جواب داد' : 'Your PM answered';
+  const note = new Notification({ title, body: String(event.data['what'] ?? event.data['text'] ?? event.data['message'] ?? '').slice(0, 140) });
+  note.on('click', () => { const window = BrowserWindow.getAllWindows()[0]; window?.restore(); window?.focus(); });
+  note.show();
+}
+
 /** Starts the engine and answers the window. `trusted` says whether a page is really ours. Calls that come early wait for the start. */
 export function startEngine(trusted: (url: string) => boolean): Promise<Engine> {
   const data = app.getPath('userData');
   const starting = Engine.start({
-    file: join(data, 'office.sqlite'),
-    adapters: { codex: new CodexAdapter(), antigravity: new AntigravityAdapter(join(data, 'antigravity')), claude: new ClaudeAdapter() },
+    file: join(data, SIMULATED ? 'simulated.sqlite' : 'office.sqlite'),
+    adapters: SIMULATED ? { fake: simulatedTeam() } : { codex: new CodexAdapter(), antigravity: new AntigravityAdapter(join(data, 'antigravity')), claude: new ClaudeAdapter() },
   });
   const answersOf = (engine: Engine): Record<Method, (...args: never[]) => unknown> => ({
     state: () => engine.state(),
     events: (filter: { conversationId?: string }) => engine.events(filter),
     newConversation: (project: string, title: string) => engine.newConversation(project, title),
-    sendToPm: (conversation: string, text: string) => engine.sendToPm(conversation, text),
+    sendToPm: (conversation: string, text: string, files?: Attachment[]) => engine.sendToPm(conversation, text, files),
     answerApproval: (approval: string, answer: ApprovalAnswer) => engine.answerApproval(approval, answer),
     answerQuestion: (question: string, answer: string) => engine.answerQuestion(question, answer),
     stopEmployee: (employee: string) => engine.stopEmployee(employee),
@@ -85,6 +130,18 @@ export function startEngine(trusted: (url: string) => boolean): Promise<Engine> 
     probe: (name: Provider) => engine.probe(name),
     models: (name: Provider) => engine.models(name),
     connect: (name: Provider) => engine.connect(name),
+    attachment: (file: string) => engine.attachment(file),
+    search: (text: string) => engine.search(text),
+    diff: (task: string) => engine.diff(task),
+    tryEmployee: (input: EmployeeInput) => {
+      const folder = join(data, 'try');
+      mkdirSync(folder, { recursive: true });
+      return engine.tryEmployee(input, folder);
+    },
+    openLink: (url: string) => {
+      if (!/^https?:$/.test(new URL(url).protocol)) throw new Error('Only web pages can be opened.');
+      return shell.openExternal(url);
+    },
   });
   for (const method of METHODS) {
     ipcMain.handle(channelOf(method), async (event, ...args: unknown[]) => {
@@ -96,6 +153,7 @@ export function startEngine(trusted: (url: string) => boolean): Promise<Engine> 
   }
   return starting.then((engine) => {
     engine.subscribe((event) => {
+      notify(engine, event);
       for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send(EVENTS_CHANNEL, event);
     });
     return engine;

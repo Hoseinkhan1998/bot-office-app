@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { ModelInfo, Probe } from '../../shared/engine-types';
+import type { Attachment, ModelInfo, Probe } from '../../shared/engine-types';
 import type { Adapter, EndReason, OpenOptions, Session } from './types';
 
 /** What a script can do. Office tools go through the real local server, with the real token. */
@@ -7,6 +7,9 @@ export interface FakeAgent {
   /** The message that started this turn. */
   text: string;
   instructions: string;
+  /** Cannot reach its service and tries again by itself. */
+  offline(why: string): void;
+  images: Attachment[];
   /** Messages of this conversation so far, also from before a restart. */
   history: string[];
   tool(name: string, args?: object): Promise<{ ok: boolean; text: string; data: Record<string, unknown> }>;
@@ -38,7 +41,7 @@ export class FakeAdapter implements Adapter {
   }
 
   async models(): Promise<ModelInfo[]> {
-    return ['fake', 'pm', 'dev', 'review', 'help'].map((id) => ({ id, name: `Simulated ${id}`, efforts: ['low', 'high'], defaultEffort: 'low', isDefault: id === 'fake' }));
+    return ['fake', 'pm', 'dev', 'review', 'help'].map((id) => ({ id, name: `Simulated ${id}`, efforts: ['low', 'high'], defaultEffort: 'low', isDefault: id === 'fake', images: id !== 'dev' }));
   }
 
   async connect(): Promise<void> {}
@@ -72,7 +75,7 @@ export class FakeAdapter implements Adapter {
     return {
       id,
       tools: ['simulated'],
-      send: (text) => {
+      send: (text, images = []) => {
         const mine = ++turn;
         busy = true;
         history.push(text);
@@ -86,7 +89,7 @@ export class FakeAdapter implements Adapter {
           return allowed;
         };
         const agent: FakeAgent = {
-          text, history, instructions: options.instructions,
+          text, images, history, instructions: options.instructions,
           tools: async () => ((await rpc('tools/list', {}))['tools'] as { name: string }[]).map((tool) => tool.name),
           tool: async (name, args = {}) => {
             const result = await rpc('tools/call', { name, arguments: args });
@@ -97,6 +100,7 @@ export class FakeAdapter implements Adapter {
           },
           command: (what, { exitCode = 0, folder = options.folder, unsandboxed = false, sandboxed = false } = {}) => act('command', what, [], exitCode, folder, unsandboxed, () => {}, sandboxed),
           edit: (path, write) => act('edit', path, [path], null, options.folder, false, write),
+          offline: (why) => emit({ type: 'offline', message: why }),
           say: (words) => { emit({ type: 'delta', text: words }); emit({ type: 'message', text: words }); },
           end: (reason, message, resetsAt) => end(mine, reason, message, resetsAt ?? null),
           stopped: new Promise<void>((done) => { release = done; }),

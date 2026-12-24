@@ -2,6 +2,7 @@ import { useThree } from '@react-three/fiber';
 import { useEffect } from 'react';
 import { installDebug } from '../debug';
 import { CameraRig } from './CameraRig';
+import { LabelDriver } from '../ui/Labels';
 import { Clock } from './Clock';
 import { Effects } from './Effects';
 import { FloorReflection } from './FloorReflection';
@@ -29,6 +30,7 @@ export function Office() {
       <Clock />
       <Room />
       <Life />
+      <LabelDriver />
       <Steam />
       <group name="robots">
         <Robots />

@@ -19,6 +19,9 @@ export const useView = create<ViewState>()((set) => ({
   reset: () => set({ goal: DEFAULT_VIEW, follow: FOLLOW.glide }),
 }));
 
+/** What a press that was not a drag does. The interface sets it; the camera only reports it. */
+export const onPress: { current: (x: number, y: number) => void } = { current: () => {} };
+
 /** The view being drawn this frame. Written by the camera rig only. */
 export const live: { view: View; snap: boolean } = { view: { ...DEFAULT_VIEW }, snap: false };
 

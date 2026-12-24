@@ -43,7 +43,7 @@ export class ClaudeAdapter implements Adapter {
       const { models } = await link.control({ subtype: 'initialize' });
       return list(models).map((model): ModelInfo => {
         const efforts = (model['supportedEffortLevels'] ?? []) as string[];
-        return { id: text(model['value']), name: text(model['displayName']), efforts, defaultEffort: null, isDefault: model['value'] === 'default' };
+        return { id: text(model['value']), name: text(model['displayName']), efforts, defaultEffort: null, isDefault: model['value'] === 'default', images: true };
       });
     } finally {
       await link.lines.close();
@@ -139,9 +139,9 @@ export class ClaudeAdapter implements Adapter {
     return {
       id,
       tools,
-      send: (input) => {
+      send: (input, images = []) => {
         busy = true;
-        lines.write({ type: 'user', message: { role: 'user', content: input } });
+        lines.write({ type: 'user', message: { role: 'user', content: images.length ? [{ type: 'text', text: input }, ...images.map((image) => ({ type: 'image', source: { type: 'base64', media_type: image.mime, data: image.data } }))] : input } });
       },
       stop: async () => { reader.stopping = true; await control({ subtype: 'interrupt' }, 5000); },
       close: () => { busy = false; return lines.close(); },
@@ -181,7 +181,11 @@ export class ClaudeReader {
 
   read(message: Record<string, unknown>): void {
     switch (message['type']) {
-      case 'system': if (message['subtype'] === 'init') this.init(message); break;
+      case 'system':
+        if (message['subtype'] === 'init') this.init(message);
+        // without a status there was no answer at all, so it is the way there that fails
+        else if (message['subtype'] === 'api_retry' && message['error_status'] === null) this.emit({ type: 'offline', message: `Attempt ${Number(message['attempt'])} of ${Number(message['max_retries'])} got no answer.` });
+        break;
       case 'stream_event': {
         const delta = record(record(message['event'])['delta']);
         if (message['parent_tool_use_id']) break;

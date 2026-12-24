@@ -2,7 +2,16 @@ import { Canvas } from '@react-three/fiber';
 import { Component, Suspense, useEffect, type ReactNode } from 'react';
 import { PCFShadowMap } from 'three';
 import { Panel } from './Panel';
+import { demo } from './office';
 import { Office } from './scene/Office';
+import { useOffice } from './store';
+import { useText } from './text';
+import { Chat, Doorway } from './ui/Chat';
+import { Labels } from './ui/Labels';
+import { dirOf, Icon, IconButton } from './ui/parts';
+import { PersonCard, PersonForm } from './ui/People';
+import { Reports } from './ui/Reports';
+import { Accounts, SettingsWindow, Welcome } from './ui/Windows';
 import { isDefaultView, useView } from './view';
 
 class SceneBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
@@ -11,51 +20,100 @@ class SceneBoundary extends Component<{ children: ReactNode }, { error: string |
     return { error: error instanceof Error ? error.message : String(error) };
   }
   override render() {
-    return this.state.error ? <div className="status">3D scene failed: {this.state.error}</div> : this.props.children;
+    return this.state.error ? <NoScene why={this.state.error} /> : this.props.children;
   }
+}
+
+function NoScene({ why }: { why: string }) {
+  const text = useText();
+  return <div className="status"><div><p>{text.noScene}</p><p><code dir="ltr">{why}</code></p><button type="button" className="main" onClick={() => location.reload()}>{text.retry}</button></div></div>;
+}
+
+/** Keys that belong to a field or a window must not move the camera. */
+const typing = (target: EventTarget | null): boolean => target instanceof Element && target.closest('input, textarea, select, dialog, .chat, [contenteditable]') !== null;
+
+function Windows() {
+  const open = useOffice((office) => office.window);
+  const close = (): void => useOffice.setState({ window: null });
+  switch (open?.kind) {
+    case 'person': return <PersonForm key={open.id ?? 'new'} id={open.id} desk={open.desk} onClose={close} />;
+    case 'reports': return <Reports task={open.task} person={open.person} onClose={close} />;
+    case 'accounts': return <Accounts onClose={close} />;
+    case 'settings': return <SettingsWindow onClose={close} />;
+    case 'welcome': return <Welcome onClose={close} />;
+    default: return null;
+  }
+}
+
+function Failure() {
+  const text = useText();
+  const failure = useOffice((office) => office.failure);
+  useEffect(() => {
+    if (!failure) return;
+    const timer = setTimeout(() => useOffice.setState({ failure: null }), 12_000);
+    return () => clearTimeout(timer);
+  }, [failure]);
+  if (!failure) return null;
+  // a popover lies over an open window too
+  return <div className="toast" role="alert" popover="manual" ref={(node) => { node?.showPopover(); }}><b>{text.failure}</b><span dir={dirOf(failure)}>{failure}</span><IconButton icon="close" label={text.close} onClick={() => useOffice.setState({ failure: null })} /></div>;
 }
 
 export function App() {
   const atDefault = useView((state) => isDefaultView(state.goal));
   const reset = useView((state) => state.reset);
+  const text = useText();
+  const language = useOffice((office) => office.state.settings.language);
+  const chat = useOffice((office) => office.chat);
+  const card = useOffice((office) => office.card);
+  const simulated = useOffice((office) => office.state.providers.includes('fake'));
+
+  useEffect(() => {
+    document.documentElement.lang = language;
+    document.documentElement.dir = language === 'fa' ? 'rtl' : 'ltr';
+  }, [language]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (typing(event.target)) return;
       if (event.key === 'Home' || event.key === '0') reset();
+      if (event.key === 'Escape') useOffice.setState({ card: null });
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [reset]);
 
   return (
-    <>
-      <SceneBoundary>
-        <Canvas
-          shadows={{ type: PCFShadowMap }}
-          dpr={[1, 1.5]}
-          camera={{ manual: true, near: 0.3, far: 60 }}
-          gl={{ antialias: false, powerPreference: 'high-performance' }}
-        >
-          <Suspense fallback={null}>
-            <Office />
-          </Suspense>
-        </Canvas>
-      </SceneBoundary>
-      <Panel />
-      <div className="brand">Bot Office</div>
-      <div className="views">
-        <button
-          type="button"
-          onClick={reset}
-          aria-pressed={atDefault}
-          aria-label="نمای اصلی · Default view"
-          title="نمای اصلی · Default view (Home)"
-        >
-          <svg viewBox="0 0 20 20" aria-hidden="true">
-            <path d="M3 9.5 10 3.5l7 6M5.5 8v8h9V8" />
-          </svg>
-        </button>
-      </div>
-    </>
+    <div className="app" data-chat={demo ? 'closed' : chat}>
+      <main className="stage">
+        <SceneBoundary>
+          <Canvas
+            shadows={{ type: PCFShadowMap }}
+            dpr={[1, 1.5]}
+            camera={{ manual: true, near: 0.3, far: 60 }}
+            gl={{ antialias: false, powerPreference: 'high-performance' }}
+          >
+            <Suspense fallback={null}>
+              <Office />
+            </Suspense>
+          </Canvas>
+        </SceneBoundary>
+        <Labels />
+        {demo ? <Panel /> : <>
+          <nav className="menu" aria-label="Bot Office">
+            <button type="button" onClick={() => useOffice.setState({ window: { kind: 'person' } })}><Icon name="hire" />{text.hire}</button>
+            <button type="button" onClick={() => useOffice.setState({ window: { kind: 'reports' } })}><Icon name="report" />{text.reports}</button>
+            <button type="button" onClick={() => useOffice.setState({ window: { kind: 'accounts' } })}><Icon name="plug" />{text.accounts}</button>
+            <button type="button" onClick={() => useOffice.setState({ window: { kind: 'settings' } })}><Icon name="gear" />{text.settings}</button>
+          </nav>
+          {simulated && <div className="simulated" title={text.simulatedNote}>{text.simulated}</div>}
+          {card && <PersonCard key={card} id={card} />}
+          {chat === 'closed' && <Doorway />}
+        </>}
+        <div className="views"><IconButton icon="home" label={`${text.homeView} (Home)`} aria-pressed={atDefault} onClick={reset} /></div>
+      </main>
+      {!demo && chat !== 'closed' && <Chat />}
+      {!demo && <Windows />}
+      <Failure />
+    </div>
   );
 }

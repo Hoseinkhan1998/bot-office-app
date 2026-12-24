@@ -524,7 +524,7 @@ describe('endings', () => {
     expect(seen).toEqual([]);
     second.engine.sendToPm(second.chat, 'which word?');
     await until(() => seen.length > 0);
-    expect(second.engine.events({ type: 'message' }).map((event) => event.data['text'])).toContain('remember zeitoon');
+    expect(second.engine.events({ types: ['message'] }).map((event) => event.data['text'])).toContain('remember zeitoon');
     second.engine.continueTask('T1');
     await until(() => task(second).status === 'reported');
     expect(seen.some((text) => text.includes('was interrupted'))).toBe(true);
@@ -611,6 +611,23 @@ describe('endings', () => {
     expect(calls).toBe(1);
   });
 
+  it('ends a tool that only tries to connect, unless it gets through', async () => {
+    let through = false;
+    const o = await office({ PM: async (agent) => { agent.offline('refused'); if (through) { agent.say('hello'); through = false; } await agent.stopped; } });
+    o.engine.sendToPm(o.chat, 'one');
+    await until(() => o.log.some((event) => event.type === 'tool-started' && event.data['kind'] === 'offline'));
+    o.clock.now += 46_000;
+    await until(() => o.log.some((event) => event.type === 'problem'));
+    expect(o.log.find((event) => event.type === 'problem')!.data).toMatchObject({ reason: 'network', message: expect.stringContaining('refused') });
+    through = true;
+    o.engine.sendToPm(o.chat, 'two');
+    await until(() => o.log.some((event) => event.type === 'message' && event.data['text'] === 'hello'));
+    o.clock.now += 46_000;
+    await new Promise((r) => setTimeout(r, 80));
+    expect(o.log.filter((event) => event.type === 'problem')).toHaveLength(1);
+    await o.engine.stopAll();
+  });
+
   it('ends a silent agent, but not one that slept with the computer', async () => {
     let o: Office;
     o = await office({ PM: async (agent) => { if (agent.history.length === 1) await give(agent, 'Sara'); }, Sara: busy(() => o) });
@@ -664,6 +681,59 @@ describe('the local server', () => {
   });
 });
 
+describe('what the screens need', () => {
+  it('shows what a task changed in each file, over all its rounds', async () => {
+    const o = await office({
+      PM: async (agent) => { if (agent.history.length === 1) await give(agent, 'Sara'); else if (/T1 .*: reported/.test(agent.text)) await agent.tool('review_result', { task_id: 'T1', decision: agent.history.length === 2 ? 'return' : 'accept', reason: 'more' }); },
+      Sara: async (agent) => { writeFileSync(join(o.folder, 'a.txt'), agent.history.length === 1 ? 'one\ntwo\n' : 'one\nthree\n'); if (agent.history.length === 1) writeFileSync(join(o.folder, 'b.bin'), Buffer.from([0, 1])); await done(agent); },
+    });
+    writeFileSync(join(o.folder, 'a.txt'), 'one\n');
+    o.engine.sendToPm(o.chat, 'go');
+    await until(() => task(o)?.status === 'accepted');
+    expect(o.engine.diff('T1')).toEqual([{ path: 'a.txt', before: 'one\n', after: 'one\nthree\n', hidden: false }, { path: 'b.bin', before: null, after: null, hidden: true }]);
+  });
+
+  it('gives attached files and pictures to the PM and keeps them', async () => {
+    let heard = '';
+    const o = await office({ PM: (agent) => { heard = `${agent.text}|${agent.images.map((image) => image.mime).join()}`; } });
+    o.engine.sendToPm(o.chat, 'look', [{ name: 'a.md', mime: 'text/plain', data: 'inside' }, { name: 'b.png', mime: 'image/png', data: 'AAAA' }]);
+    await until(() => heard !== '');
+    expect(heard).toContain('inside');
+    expect(heard).toContain('|image/png');
+    const files = o.engine.events({ types: ['message'] })[0]!.data['files'] as { id: string }[];
+    expect(o.engine.attachment(files[1]!.id)).toMatchObject({ name: 'b.png', data: 'AAAA' });
+    expect(o.engine.search('LOOK')).toEqual([o.chat]);
+    expect(o.engine.search('lo_k')).toEqual([]);
+  });
+
+  it('has six desks and keeps people out of projects that are not theirs', async () => {
+    const o = await office({ PM: async (agent) => { refused = (await give(agent, 'Sara')).text; }, Sara: () => {} });
+    let refused = '';
+    const { activity: _a, taskId: _t, removed: _r, ...input } = o.engine.state().employees.find((one) => one.name === 'Sara')!;
+    o.engine.saveEmployee({ ...input, projects: [] });
+    for (let i = 0; i < 5; i++) o.engine.saveEmployee(person(`P${i}`));
+    expect(() => o.engine.saveEmployee(person('P6'))).toThrow(/desks/);
+    o.engine.sendToPm(o.chat, 'go');
+    await until(() => refused !== '');
+    expect(refused).toMatch(/may not work in this project/);
+  });
+
+  it('stops a task at the token limit and says why', async () => {
+    const o = await office({ PM: async (agent) => { if (agent.history.length === 1) await give(agent, 'Sara'); else await agent.tool('review_result', { task_id: 'T1', decision: 'return', reason: 'more' }); }, Sara: async (agent) => { await done(agent); } });
+    o.engine.setSettings({ tokenLimit: 10 });
+    o.engine.sendToPm(o.chat, 'go');
+    await until(() => task(o)?.cause?.code === 'budget');
+    expect(() => o.engine.setSettings({ tokenLimit: -1 })).toThrow();
+  });
+
+  it('tries a person without saving anything, and shows the real error', async () => {
+    const o = await office({ PM: () => {} });
+    await expect(o.engine.tryEmployee(person('PM'), o.folder)).resolves.toMatchObject({ ok: false });
+    await expect(o.engine.tryEmployee({ ...person('PM'), model: 'gone' }, o.folder)).resolves.toMatchObject({ ok: false, message: expect.stringContaining('gone') });
+    expect(o.engine.state().employees).toHaveLength(1);
+  });
+});
+
 describe('projects and the log', () => {
   it('refuses dangerous folders', async () => {
     const o = await office({});
@@ -684,7 +754,7 @@ describe('projects and the log', () => {
     expect(() => db.exec("UPDATE events SET type = 'x'")).toThrow(/append-only/);
     db.close();
     const again = await office({}, {}, o);
-    expect(again.engine.events({ conversationId: o.chat, type: 'message' }).map((event) => event.data['text'])).toEqual(['hi', 'hello']);
+    expect(again.engine.events({ conversationId: o.chat, types: ['message'] }).map((event) => event.data['text'])).toEqual(['hi', 'hello']);
   });
 
   it('removes an employee cleanly and keeps the PM', async () => {

@@ -1,6 +1,12 @@
 # Third-party assets
 
-**None.** The app ships no third-party models, textures, images, fonts, sounds or HDR maps.
+One font. The app ships no other third-party models, textures, images, sounds or HDR maps.
+
+| Asset | Source | Licence | Commercial use |
+|---|---|---|---|
+| Vazirmatn, variable font (Persian and Latin text of the windows, the chat and the role titles) | npm `@fontsource-variable/vazirmatn`, project by Saber Rastikerdar | SIL Open Font License 1.1 | Allowed, also inside a sold app. The font may not be sold by itself, and its licence text must travel with the app: add it to the installer in the release phase |
+
+Everything else is our own:
 
 | What | Where it comes from |
 |---|---|
@@ -10,6 +16,7 @@
 | Floor planks, rug pattern, leaf veins, city view, live screen contents, mug prints, signs, the wall poster, faces, state marks over heads, steam, contact shadows | Drawn at run time by `src/renderer/src/textures.ts` |
 | Wall clock | Modelled by `assets/blender/office.py`; its hands are turned at run time (`scene/Clock.tsx`) |
 | Environment lighting and reflections | Captured at run time from the office itself (`scene/Lighting.tsx`, `scene/FloorReflection.tsx`) |
-| Text on signs | Rendered with the system font (Segoe UI); no font file is distributed |
+| Icons and robot faces in the windows | Drawn as SVG in `src/renderer/src/ui/parts.tsx` |
+| Text on signs | Rendered with the system font (Segoe UI), which is not distributed |
 
 Libraries from npm are dependencies, not assets; their licences are checked before release (phase 5).

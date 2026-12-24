@@ -1,8 +1,10 @@
-// The temporary demo panel: a label that is always there while the office is
+// The panel of the demo office, which only a developer switch starts: a label that is always there while the office is
 // simulated, and behind it a few controls for trying things out.
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { ACTIVITIES, type Activity, type Role } from '../../shared/office/types';
-import { source, world } from './office';
+import { demo, world } from './office';
+
+const source = demo!;
 
 type Language = 'fa' | 'en';
 
@@ -42,7 +44,7 @@ const TEXT = {
 } satisfies Record<Language, unknown>;
 
 let version = 0;
-source.subscribe(() => version++);
+source?.subscribe(() => version++);
 world.subscribe(() => version++);
 const subscribe = (changed: () => void) => {
   const stop = [source.subscribe(changed), world.subscribe(changed)];

@@ -1,4 +1,6 @@
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { join } from 'node:path';
 import type { ModelInfo, Probe, Quota } from '../../shared/engine-types';
 import { RpcProcess, runOnce } from '../process';
 import { findExe, list, reasonOf, record, remember, text, version } from './common';
@@ -69,6 +71,8 @@ export class CodexAdapter implements Adapter {
     try {
       const exe = this.exe();
       probe.installed = true;
+      const personal = join(process.env['CODEX_HOME'] || join(homedir(), '.codex'), 'AGENTS.md');
+      if (existsSync(personal)) probe.personalFile = '~/.codex/AGENTS.md';
       probe.version = version((await runOnce(exe, ['--version'])).out);
       probe.signedIn = (await runOnce(exe, ['login', 'status'])).code === 0;
       if (probe.signedIn) probe.quota = await this.ask(async (rpc) => quotaOf(record((await rpc.call<Record<string, unknown>>('account/rateLimits/read', null, 20_000))['rateLimits'])));
@@ -86,6 +90,7 @@ export class CodexAdapter implements Adapter {
       efforts: list(model['supportedReasoningEfforts']).map((effort) => text(effort['reasoningEffort'])),
       defaultEffort: text(model['defaultReasoningEffort']) || null,
       isDefault: model['isDefault'] === true,
+      images: !Array.isArray(model['inputModalities']) || model['inputModalities'].includes('image'),
     }));
   }));
 
@@ -169,6 +174,11 @@ export class CodexAdapter implements Adapter {
           break;
         }
         case 'model/rerouted': emit({ type: 'settings', model: text(params['toModel']), effort: null }); break;
+        case 'error': {
+          const error = record(params['error']);
+          if (params['willRetry'] && codexReason(error) === 'network') emit({ type: 'offline', message: text(error['additionalDetails']) || text(error['message']) });
+          break;
+        }
         case 'turn/completed': {
           const finished = record(params['turn']);
           const error = record(finished['error']);
@@ -210,9 +220,9 @@ export class CodexAdapter implements Adapter {
       session = {
         id: thread,
         tools,
-        send: (input) => {
+        send: (input, images = []) => {
           busy = true;
-          rpc.call<Record<string, unknown>>('turn/start', { threadId: thread, input: [{ type: 'text', text: input }], ...(options.effort && { effort: options.effort }) }, 60_000)
+          rpc.call<Record<string, unknown>>('turn/start', { threadId: thread, input: [{ type: 'text', text: input }, ...images.map((image) => ({ type: 'image', url: `data:${image.mime};base64,${image.data}` }))], ...(options.effort && { effort: options.effort }) }, 60_000)
             .catch((error: Error) => end(reasonOf(error.message), error.message));
         },
         stop: async () => {

@@ -1,6 +1,6 @@
-import { readdirSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import type { Evidence, Report, SeenCommand } from '../shared/engine-types';
+import type { Evidence, FileDiff, Report, SeenCommand } from '../shared/engine-types';
 import { unwrapShell } from './rules';
 
 export type Snapshot = Map<string, string>;
@@ -26,6 +26,36 @@ export function snapshot(folder: string): Snapshot {
     }
   }
   return files;
+}
+
+const LARGEST = 256 * 1024;
+const ALL = 30 * 1024 * 1024;
+export type Texts = Map<string, { mark: string; text: string | null }>;
+
+/** The text of every small text file, so that a change can be shown later. Unchanged files come from the last reading. */
+export function readTexts(folder: string, files: Snapshot, last: Texts = new Map()): Texts {
+  const texts: Texts = new Map();
+  let total = 0;
+  for (const [path, mark] of files) {
+    const size = Number(mark.split(':')[0]);
+    if (size > LARGEST || total + size > ALL) continue;
+    total += size;
+    const old = last.get(path);
+    if (old?.mark === mark) { texts.set(path, old); continue; }
+    try {
+      const data = readFileSync(join(folder, path));
+      texts.set(path, { mark, text: data.includes(0) ? null : data.toString('utf8') });
+    } catch { /* gone in the meantime */ }
+  }
+  return texts;
+}
+
+/** One changed file before and after a round. */
+export function diffOf(file: Evidence['files'][number], before: Texts, after: Texts): FileDiff {
+  const was = file.change === 'added' ? null : before.get(file.path)?.text;
+  const is = file.change === 'deleted' ? null : after.get(file.path)?.text;
+  const hidden = (file.change !== 'added' && typeof was !== 'string') || (file.change !== 'deleted' && typeof is !== 'string');
+  return { path: file.path, before: was ?? null, after: is ?? null, hidden };
 }
 
 export function difference(before: Snapshot, after: Snapshot): Evidence['files'] {

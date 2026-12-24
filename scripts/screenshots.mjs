@@ -26,7 +26,7 @@ const SHOTS = {
 
 const app = await electron.launch({
   args: ['.', '--force-device-scale-factor=1'],
-  env: { ...process.env, BOT_OFFICE_DEBUG: '1' },
+  env: { ...process.env, BOT_OFFICE_DEBUG: '1', BOT_OFFICE_DEMO: '1' },
 });
 const errors = [];
 const page = await app.firstWindow();

@@ -19,7 +19,7 @@ export interface OfficeDebug {
   setBackground: (color: string) => void;
   renderer: () => string;
   stats: () => { calls: number; triangles: number; geometries: number; textures: number };
-  /** The demo and the world, so that scripts can stage a scene. */
+  /** The source of the robots and the world, so that scripts can stage a scene. */
   office: { source: typeof source; world: typeof world; runtime: typeof runtime };
 }
 

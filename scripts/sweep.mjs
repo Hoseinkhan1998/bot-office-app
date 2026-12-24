@@ -17,7 +17,7 @@ const rad = (degrees) => (degrees * Math.PI) / 180;
 
 const app = await electron.launch({
   args: ['.', '--force-device-scale-factor=1'],
-  env: { ...process.env, BOT_OFFICE_DEBUG: '1' },
+  env: { ...process.env, BOT_OFFICE_DEBUG: '1', BOT_OFFICE_DEMO: '1' },
 });
 const page = await app.firstWindow();
 await page.waitForFunction(() => window.officeDebug, null, { timeout: 30000 });

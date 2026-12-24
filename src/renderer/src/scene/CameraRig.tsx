@@ -2,7 +2,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect } from 'react';
 import { Raycaster, Vector2, type PerspectiveCamera } from 'three';
 import { clampView, ease, frustum, orbit, pan, REF, visibleSize, wheelSteps, zoomAt } from '../../../shared/camera';
-import { FOLLOW, live, useView } from '../view';
+import { FOLLOW, live, onPress, useView } from '../view';
 
 /** A press that moves less than this many pixels is a click, not a drag. */
 const CLICK = 4;
@@ -94,6 +94,7 @@ export function CameraRig() {
       // Releasing some other button does not end the drag.
       if (event.type === 'pointerup' && event.buttons & drag.button) return;
       dragged = drag.moved;
+      if (event.type === 'pointerup' && drag.button === 1 && !drag.pan && !drag.moved) onPress.current(event.clientX, event.clientY);
       end();
     };
 

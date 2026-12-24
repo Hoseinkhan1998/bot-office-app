@@ -5,7 +5,7 @@ import { _electron as electron } from '@playwright/test';
 const cycles = Number(process.argv[2] ?? 40);
 const app = await electron.launch({
   args: ['.', '--force-device-scale-factor=1', '--js-flags=--expose-gc', '--enable-precise-memory-info'],
-  env: { ...process.env, BOT_OFFICE_DEBUG: '1' },
+  env: { ...process.env, BOT_OFFICE_DEBUG: '1', BOT_OFFICE_DEMO: '1' },
 });
 const page = await app.firstWindow();
 await page.waitForFunction(() => window.officeDebug, null, { timeout: 30000 });

@@ -19,15 +19,23 @@
     "engine-check": "vite build --config vite.cli.config.ts --logLevel error && node --disable-warning=ExperimentalWarning out/cli/check.mjs",
     "assets": "node scripts/assets.mjs",
     "screenshots": "node scripts/screenshots.mjs",
-    "perf": "node scripts/perf.mjs"
+    "perf": "node scripts/perf.mjs",
+    "e2e": "node scripts/e2e.mjs",
+    "ui-shots": "node scripts/ui-shots.mjs",
+    "chat-perf": "node scripts/chat-perf.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/vazirmatn": "^5.3.1",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
     "@react-three/postprocessing": "^3.2.2",
+    "diff": "^9.0.0",
     "postprocessing": "^6.39.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "rehype-highlight": "^7.0.2",
+    "remark-gfm": "^4.0.1",
     "three": "^0.187.0",
     "zustand": "^5.1.1"
   },

@@ -6,13 +6,17 @@ import { startEngine } from './engine';
 
 // Laptops with two GPUs: ask for the fast one.
 app.commandLine.appendSwitch('force_high_performance_gpu');
+// After a graphics crash the page may use 3D again; how often is decided below.
+app.disableDomainBlockingFor3DAPIs();
 
 const RENDERER_DIR = join(__dirname, '../renderer');
 const DEV_URL = app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL'];
 const DEBUG = process.env['BOT_OFFICE_DEBUG'] === '1';
+/** The demo office: scripted robots without agents, for looking at the scene. Always labelled. */
+const DEMO = !app.isPackaged && process.env['BOT_OFFICE_DEMO'] === '1';
 const CSP =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-  "img-src 'self' data: blob:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'";
+  "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'";
 
 // Check scripts never touch the real office.
 if (DEBUG) app.setPath('userData', process.env['BOT_OFFICE_DATA'] ?? join(app.getAppPath(), 'out/debug-data'));
@@ -56,6 +60,7 @@ function createWindow(): void {
 
   const url = new URL(DEV_URL ?? 'app://office/index.html');
   if (DEBUG) url.searchParams.set('debug', '1');
+  if (DEMO) url.searchParams.set('demo', '1');
   void window.loadURL(url.toString());
 }
 
@@ -83,6 +88,17 @@ if (alone) void app.whenReady().then(() => {
   engine = startEngine(trusted);
   engine.catch((error: Error) => dialog.showErrorBox('Bot Office', `The office could not start its engine, so no agent can work.\n\n${error.message}`));
   createWindow();
+});
+
+// The baked light, the reflections and a half loaded office do not come back after a graphics crash, so the page
+// starts again. The engine lives here and does not notice. A computer that keeps crashing is left alone.
+const crashes: number[] = [];
+app.on('child-process-gone', (_event, { type, reason }) => {
+  if (type !== 'GPU' || reason === 'clean-exit') return;
+  const now = Date.now();
+  crashes.push(now);
+  if (crashes.filter((at) => now - at < 5 * 60_000).length > 3) return;
+  setTimeout(() => BrowserWindow.getAllWindows()[0]?.webContents.reload(), 1000);
 });
 
 app.on('window-all-closed', () => app.quit());

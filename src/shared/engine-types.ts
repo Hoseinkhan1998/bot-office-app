@@ -1,5 +1,7 @@
 /** Words the engine, the preload API and the screens share. No code that touches the system. */
 
+import type { Look, Role } from './office/types';
+
 export type Provider = 'codex' | 'antigravity' | 'claude' | 'fake';
 export type Level = 'read' | 'ask' | 'trusted' | 'full';
 export type TaskKind = 'code' | 'design' | 'data' | 'writing' | 'research' | 'review';
@@ -27,6 +29,12 @@ export interface Employee {
   /** `ceo`, or the id of an employee with a higher level. */
   approver: string;
   extra: string;
+  /** What kind of work the robot's desk and screen show. */
+  role: Role;
+  look: Look;
+  desk: string | null;
+  /** Projects this person may work in; null means all of them. */
+  projects: string[] | null;
   removed: boolean;
 }
 
@@ -74,11 +82,25 @@ export interface Task {
   returns: number;
   /** Why it ended, when it did not end with an accepted report. */
   reason: string | null;
+  /** The same as a code the screens can translate, when the office and not the employee ended it. */
+  cause?: Cause | null;
   report: Report | null;
   evidence: Evidence | null;
   createdAt: number;
   updatedAt: number;
 }
+
+/** Why the office ended a turn or a task. */
+export type CauseCode =
+  | 'stopped' | 'failed' | 'crashed' | 'limit' | 'signed-out' | 'network' | 'sandbox' | 'silent' | 'outside' | 'budget'
+  | 'interrupted' | 'no-report' | 'waited-for' | 'retry-limit' | 'removed';
+export interface Cause { code: CauseCode; resetsAt?: number | null; tasks?: string[] }
+
+/** A file as it was before a task and after it. Null means it did not exist. */
+export interface FileDiff { path: string; before: string | null; after: string | null; /** Too large or not text. */ hidden: boolean }
+
+/** What the user adds to a message: an image as base64, or the text of a file. */
+export interface Attachment { name: string; mime: string; data: string }
 
 export type ApprovalStatus = 'pending' | 'allowed' | 'refused' | 'expired';
 export interface Approval {
@@ -102,9 +124,9 @@ export interface Approval {
 }
 export type ApprovalAnswer = 'once' | 'task' | 'project' | 'refuse';
 
-export interface Question { id: string; text: string; options: string[]; answer: string | null }
+export interface Question { id: string; conversationId: string; text: string; options: string[]; answer: string | null }
 
-export interface ModelInfo { id: string; name: string; efforts: string[]; defaultEffort: string | null; isDefault: boolean }
+export interface ModelInfo { id: string; name: string; efforts: string[]; defaultEffort: string | null; isDefault: boolean; /** Can look at pictures. */ images: boolean }
 export interface Quota { name: string; usedPercent: number; resetsAt: number | null }
 export interface Probe {
   provider: Provider;
@@ -113,6 +135,8 @@ export interface Probe {
   signedIn: boolean;
   quota: Quota[];
   problem: string | null;
+  /** A personal instruction file that employees of this tool also read. */
+  personalFile?: string;
 }
 
 export type Activity =
@@ -132,7 +156,24 @@ export interface EngineEvent {
   data: Record<string, unknown>;
 }
 
-export interface Settings { retryLimit: number; maxAgents: number; silenceMinutes: number; approvalMinutes: number }
+export interface Settings {
+  retryLimit: number;
+  maxAgents: number;
+  silenceMinutes: number;
+  approvalMinutes: number;
+  /** Most tokens one employee may use on one task; 0 means no limit. */
+  tokenLimit: number;
+  language: 'fa' | 'en';
+  notifyDone: boolean;
+  notifyNeeds: boolean;
+  /** The first-start path was finished or skipped. */
+  welcomed: boolean;
+}
+
+/** Desks for employees. */
+export const MOST_EMPLOYEES = 6;
+/** Largest attachment, in characters as sent. */
+export const MOST_ATTACHED = 8_000_000;
 
 export interface EngineState {
   employees: (Employee & { activity: Activity; taskId: string | null })[];
@@ -143,17 +184,32 @@ export interface EngineState {
   approvals: Approval[];
   questions: Question[];
   settings: Settings;
+  /** People who left; their reports stay. */
+  former: Employee[];
+  /** Tools this office can use. */
+  providers: Provider[];
 }
 
-export type EmployeeInput = Omit<Employee, 'id' | 'removed'> & { id?: string };
+type Optional = 'role' | 'look' | 'desk' | 'projects';
+export type EmployeeInput = Omit<Employee, 'id' | 'removed' | Optional> & Partial<Pick<Employee, Optional>> & { id?: string };
+export type Tried = { ok: true; answer: string; ms: number } | { ok: false; code: CauseCode; message: string };
 
 /** What the renderer may ask for. There is deliberately no general "run a command". */
 export interface EngineApi {
   state(): Promise<EngineState>;
-  events(filter: { conversationId?: string; taskId?: string; after?: number; limit?: number }): Promise<EngineEvent[]>;
+  events(filter: { conversationId?: string; taskId?: string; types?: string[]; after?: number; before?: number; limit?: number }): Promise<EngineEvent[]>;
   subscribe(listener: (event: EngineEvent) => void): () => void;
   newConversation(projectId: string, title: string): Promise<Conversation>;
-  sendToPm(conversationId: string, text: string): Promise<void>;
+  sendToPm(conversationId: string, text: string, attachments?: Attachment[]): Promise<void>;
+  attachment(id: string): Promise<Attachment | null>;
+  /** Conversations with a message that contains this text. */
+  search(text: string): Promise<string[]>;
+  /** What a task changed in the text files of the project. */
+  diff(taskId: string): Promise<FileDiff[]>;
+  /** Asks one tiny question with these settings, without saving anything. */
+  tryEmployee(employee: EmployeeInput): Promise<Tried>;
+  /** Opens a web page in the user's own browser. */
+  openLink(url: string): Promise<void>;
   answerApproval(approvalId: string, answer: ApprovalAnswer): Promise<void>;
   answerQuestion(questionId: string, answer: string): Promise<void>;
   stopEmployee(employeeId: string): Promise<void>;

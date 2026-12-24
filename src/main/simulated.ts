@@ -1,0 +1,52 @@
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { FakeAdapter, type FakeAgent } from '../engine/adapters/fake';
+
+const wait = (agent: FakeAgent, ms: number): Promise<void> => Promise.race([new Promise<void>((done) => setTimeout(done, ms)), agent.stopped]);
+
+/**
+ * A scripted team for tests of the screens. Only a developer switch starts it, and everything it does is labelled as simulated.
+ * Words in the message choose what happens: "table", "ask", "fail", "offline", "limit", "slow".
+ */
+export const simulatedTeam = (): FakeAdapter => new FakeAdapter(async (agent, { folder }) => {
+  const fa = /[\u0600-\u06ff]/.test(agent.text);
+  if (/a new employee/.test(agent.instructions)) return agent.say(fa ? 'سلام، من آماده‌ام.' : 'Hello, I am ready.');
+
+  if (/project manager/.test(agent.instructions)) {
+    const reported = [...agent.text.matchAll(/^(T\d+) ".*: (reported|failed|blocked|stopped)/gm)];
+    if (reported.length) {
+      for (const [, id, status] of reported) if (status === 'reported') await agent.tool('review_result', { task_id: id, decision: 'accept' });
+      const good = reported.every((match) => match[2] === 'reported');
+      return agent.say(good ? (fa || /فارسی/.test(agent.history[0] ?? '') ? 'کار تمام شد و بررسی شد.' : 'The work is done and checked.') : 'The work was not finished. The report says why.');
+    }
+    if (/^The CEO answers/.test(agent.text)) return agent.say('Thank you, that is clear now.');
+    if (/offline/.test(agent.text)) return agent.end('network', 'connect ECONNREFUSED');
+    if (/limit/.test(agent.text)) return agent.end('limit', '', Date.now() + 3_600_000);
+    if (/table/.test(agent.text)) {
+      return agent.say('**Result**\n\n| File | State |\n|---|---|\n| `price.js` | done |\n\n```js\nexport const add = (a, b) => a + b;\n```');
+    }
+    if (/ask/.test(agent.text)) {
+      await agent.tool('ask_ceo', { question: 'Which colour?', options: ['Teal', 'Yellow'] });
+      return agent.say('I have one question.');
+    }
+    const people = (await agent.tool('team_list')).data['people'] as { id: string; may_edit_files: string }[];
+    const first = people.find((one) => one.may_edit_files === 'yes');
+    if (!first || /hello|سلام/i.test(agent.text)) return agent.say(fa ? 'سلام! چه کاری انجام بدهیم؟' : 'Hello! What shall we do?');
+    // people who only read can work at the same time as someone who writes
+    const team = /three|سه/.test(agent.text) ? [first, ...people.filter((one) => one.may_edit_files !== 'yes').slice(0, 2)] : [first];
+    for (const one of team) {
+      await agent.tool('assign_task', { to: one.id, title: fa ? 'نوشتن یادداشت' : 'Write a note', brief: agent.text, acceptance_criteria: ['note.md exists'], kind: one === first ? 'writing' : 'research' });
+    }
+    return agent.say(fa ? 'کار را سپردم.' : 'I handed it out.');
+  }
+
+  const ends = /slow/.test(agent.text) ? 60_000 : 400;
+  await wait(agent, ends);
+  await agent.edit(join(folder, 'note.md'), () => writeFileSync(join(folder, 'note.md'), '# Note\n\nsimulated\n'));
+  const ran = await agent.command('"C:\\\\WINDOWS\\\\powershell.exe" -Command \'node --version\'');
+  if (/fail/.test(agent.text)) return agent.end('crashed', 'code 1');
+  await agent.tool('submit_report', {
+    status: ran ? 'done' : 'blocked', summary: fa ? 'یادداشت نوشته شد.' : 'The note is written.', changes: ['note.md'],
+    checks: [{ command: 'node --version', result: ran ? 'ok' : 'refused' }, { command: 'npm test', result: 'passed' }],
+  });
+});
