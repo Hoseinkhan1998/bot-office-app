@@ -73,9 +73,11 @@ class Window implements Eye {
   private async make(): Promise<WebContents> {
     this.window?.destroy();
     this.fault = '';
+    // Drawn without a window of the system: a hidden window draws only now and then, so that a picture of it may never come.
+    // Playwright starts Electron with switches that hide this; scripts/plain-eyes.mjs looks at it without them.
     const window = new BrowserWindow({
       show: false, width: 1280, height: 800, focusable: false, skipTaskbar: true, title: 'Page of a task',
-      webPreferences: { session: this.session, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: false, backgroundThrottling: false },
+      webPreferences: { offscreen: true, session: this.session, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: false, backgroundThrottling: false },
     });
     this.window = window;
     window.setMenu(null);
@@ -140,10 +142,10 @@ class Window implements Eye {
   }
 
   /** A page that is caught in a loop of its own must not hold the employee. It is given up, and the next one gets a new window. */
-  private within<T>(ms: number, work: Promise<T>): Promise<T> {
+  private within<T>(ms: number, work: Promise<T>, why?: string): Promise<T> {
     let timer: NodeJS.Timeout;
     const late = new Promise<never>((_done, fail) => { timer = setTimeout(() => {
-      this.fault ||= `The page did not answer within ${ms / 1000} seconds, so the office closed it. It may be caught in an endless loop. Open it again with page_open.`;
+      this.fault ||= why ?? `The page did not answer within ${ms / 1000} seconds, so the office closed it. It may be caught in an endless loop. Open it again with page_open.`;
       fail(new Error(this.fault));
       this.window?.destroy();
     }, ms); });
@@ -151,7 +153,7 @@ class Window implements Eye {
   }
 
   private inside(code: string): Promise<unknown> { return this.within(8000, this.contents().executeJavaScriptInIsolatedWorld(WORLD, [{ code }])); }
-  private order(method: string, params: object): Promise<unknown> { return this.within(method.endsWith('Screenshot') ? 20_000 : 8000, this.contents().debugger.sendCommand(method, params)); }
+  private order(method: string, params: object): Promise<unknown> { return this.within(8000, this.contents().debugger.sendCommand(method, params)); }
 
   /** Until nothing was loaded for a moment. A page that never rests is taken as it is. */
   private async rest(most: number): Promise<void> {
@@ -249,13 +251,11 @@ class Window implements Eye {
       clip = { ...clip, width: Math.min(1600, Math.max(width, Math.ceil(size.width))), height: Math.min(LONGEST, Math.max(height, Math.ceil(size.height))) };
       clip.scale = Math.min(1, Math.sqrt(DOTS / (clip.width * clip.height)));
     }
-    // A hidden window draws a new picture only while somebody watches it; without this the order below waits for ever.
-    // Playwright starts Electron with switches that hide this, so it is checked in the app as users have it.
-    await this.order('Page.startScreencast', { format: 'jpeg', quality: 1, maxWidth: 16, maxHeight: 16 });
-    let data: string | undefined;
-    try {
-      ({ data } = (await this.order('Page.captureScreenshot', { format: 'jpeg', quality: 75, ...(whole && { captureBeyondViewport: true, clip }) })) as { data?: string });
-    } finally { if (!this.fault) await this.order('Page.stopScreencast', {}).catch(() => {}); }
+    const take = async (): Promise<string | undefined> => ((await this.contents().debugger.sendCommand('Page.captureScreenshot', { format: 'jpeg', quality: 75, ...(whole && { captureBeyondViewport: true, clip }) })) as { data?: string }).data;
+    // one picture that never comes is no fault of the page; the second time the page is given up
+    let timer: NodeJS.Timeout | undefined;
+    const first = await Promise.race([take(), new Promise<null>((done) => { timer = setTimeout(() => done(null), 6000); })]).finally(() => clearTimeout(timer));
+    const data = first ?? await this.within(14_000, take(), 'No picture of the page could be taken within 20 seconds, so the office closed it. This may be the computer and not the page. Open it once more with page_open; if that fails too, report that you could not see it.');
     if (!data) throw new Error('No picture could be taken.');
     return data;
   }

@@ -4,7 +4,7 @@ One font. The app ships no other third-party models, textures, images, sounds or
 
 | Asset | Source | Licence | Commercial use |
 |---|---|---|---|
-| Vazirmatn, variable font (Persian and Latin text of the windows, the chat and the role titles) | npm `@fontsource-variable/vazirmatn`, project by Saber Rastikerdar | SIL Open Font License 1.1 | Allowed, also inside a sold app. The font may not be sold by itself, and its licence text must travel with the app: add it to the installer in the release phase |
+| Vazirmatn, variable font (Persian and Latin text of the windows, the chat and the role titles) | npm `@fontsource-variable/vazirmatn`, project by Saber Rastikerdar | SIL Open Font License 1.1 | Allowed, also inside a sold app. The font may not be sold by itself, and its licence text must travel with the app: it stands in full in `resources/NOTICES.txt` of the installed app, and the build fails without it |
 
 Everything else is our own:
 
@@ -17,7 +17,9 @@ Everything else is our own:
 | Wall clock | Modelled by `assets/blender/office.py`; its hands are turned at run time (`scene/Clock.tsx`) |
 | Environment lighting and reflections | Captured at run time from the office itself (`scene/Lighting.tsx`, `scene/FloorReflection.tsx`) |
 | Icons and robot faces in the windows | Drawn as SVG in `src/renderer/src/ui/parts.tsx` |
+| Icon of the app and of the installer | Drawn from our own robot by `scripts/icon.mjs`; no name or mark of another company |
 | Text on signs | Rendered with the system font (Segoe UI), which is not distributed |
 
-Libraries from npm are dependencies, not assets; their licences are checked before release (phase 5).
+Libraries from npm are dependencies, not assets. `npm run dist` collects the licences of what is really shipped (105 packages on 2026-12-24: MIT, ISC, BSD-3-Clause, Zlib, CC0-1.0, OFL-1.1) into `NOTICES.txt` and stops at a missing or unknown licence (`scripts/notices.mjs`).
+Two were looked at by hand on 2026-12-24. `n8ao` (soft shadows in corners) carries the full CC0 1.0 text: commercial use is allowed without conditions. `webgl-constants` carries an MIT licence (2019, Tim van Scherpenzeel): allowed; it only comes along with a development package and is not in the finished app.
 React Flow (`@xyflow/react` 13.1.0, the drawing of how work moves) is MIT, checked on 2026-12-24: commercial use is allowed. Its small "React Flow" credit in the corner stays visible.

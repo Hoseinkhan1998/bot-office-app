@@ -29,11 +29,11 @@ export function Pace({ drawn }: { drawn: boolean }) {
     let drew = false;
     const tick = (now: number): void => {
       next = requestAnimationFrame(tick);
-      // one slow picture says nothing, and a longer gap means that the window was away
-      if (drew && now - last < 1000) took += (now - last - took) * 0.1;
+      // one slow picture says nothing, a few quick ones say that it is over, and a longer gap means that the window was away
+      if (drew && now - last < 1000) took += (now - last - took) * (now - last < SLOW / 2 ? 0.5 : 0.1);
       drew = false;
       const due = took > SLOW ? took * 4 : document.hasFocus() ? DUE : DUE_BESIDE;
-      if (now - last < due && !pace.everyFrame && (took > SLOW || !moving())) return;
+      if (now - last < due && !pace.everyFrame && !moving()) return;
       drew = true;
       // after a pause the clock goes on from where it stood
       const { clock, advance } = get();
