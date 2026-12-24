@@ -7,9 +7,11 @@ import { resolve } from 'node:path';
 const folder = resolve(process.argv[2] ?? '');
 const app = await electron.launch({ args: ['.'], env: { ...process.env, BOT_OFFICE_DEBUG: '1', BOT_OFFICE_DATA: `${folder}-app-data` } });
 const page = await app.firstWindow();
+// Playwright's own process is only a starter; the app itself is another one
+const main = await app.evaluate(() => process.pid);
 const tree = () => {
   const all = JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name | ConvertTo-Json -Compress'], { encoding: 'utf8', windowsHide: true, maxBuffer: 1e8 }));
-  const ids = new Set([app.process().pid]);
+  const ids = new Set([main]);
   for (let size = 0; size !== ids.size;) { size = ids.size; for (const p of all) if (ids.has(p.ParentProcessId)) ids.add(p.ProcessId); }
   return all.filter((p) => ids.has(p.ProcessId));
 };

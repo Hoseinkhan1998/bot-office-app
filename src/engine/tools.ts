@@ -62,6 +62,7 @@ export const TOOLS: Record<ToolName, Tool> = {
         task_id: line,
         decision: { type: 'string', enum: ['accept', 'return'] },
         reason: { type: 'string', maxLength: 10_000, description: 'Needed when you return it: what is wrong and what you expect.' },
+        other_way: { type: 'string', maxLength: 4000, description: 'Only when something was refused in this task: how exactly to reach the goal without it.' },
       },
     },
   },

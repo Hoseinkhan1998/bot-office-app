@@ -48,6 +48,14 @@ const REASONS: Record<Exclude<EndReason, 'completed'>, string> = {
   outside: 'A file outside the project was changed without permission. The agent was stopped.',
 };
 
+/** Ends that no work of the team can change. */
+const BEYOND = {
+  sandbox: 'the protected area for commands does not start for this person.',
+  'signed-out': 'the tool of this person is not signed in.',
+  limit: 'the usage limit of this account is reached.',
+  budget: 'the token limit for one task is used up.',
+} satisfies Partial<Record<CauseCode, string>>;
+
 interface Turn {
   startedAt: number;
   lastSign: number;
@@ -93,6 +101,8 @@ interface Run {
   unsandboxed: Set<string>;
   /** Commands that were not allowed, and who did not allow them. */
   denied: Map<string, string>;
+  /** Everything that was refused in this round, also edits. */
+  walls: Set<string>;
   /** A command the tool's sandbox kept from working, until it is asked for without it. */
   walled: string | null;
   shared: boolean;
@@ -404,6 +414,8 @@ export class Engine {
     task.abandoned = false;
     task.passed = undefined;
     task.onward = [];
+    task.walls = [];
+    task.detours = 0;
     // the CEO's word starts the counting again
     const head = this.store.get('tasks', task.chain ?? task.id)!;
     if (head.id === task.id) task.fired = {}; else this.store.put('tasks', { ...head, fired: {} });
@@ -672,6 +684,8 @@ export class Engine {
     if (!['reported', 'failed', 'blocked'].includes(task.status)) throw new Error(`This task is ${task.status}; it cannot be returned now.`);
     const reason = String(args['reason'] ?? '').trim();
     if (!reason) throw new Error('Say in "reason" what is wrong and what you expect.');
+    const wall = this.wallBefore(task, reason, String(args['other_way'] ?? '').trim());
+    if (wall) throw new Error(wall);
     const limit = this.limitFor(task);
     if (task.returns >= limit) {
       task.delivered = true;
@@ -679,9 +693,28 @@ export class Engine {
       this.log('needs-ceo', { conversationId: task.conversationId, employeeId: task.to, taskId: task.id }, { why: 'retry limit', reason });
       throw new Error(`This task was already returned ${limit} times, which is the limit. It is now with the CEO. Explain what is still wrong and do not assign it again.`);
     }
-    this.sendBack(task, task.from, reason, `Your task ${task.id} was returned. Reasons:\n${reason}\n\nCorrect it, check it again, and call submit_report with a new full report.`);
+    const way = String(args['other_way'] ?? '').trim();
+    if (way && task.walls?.length) task.detours = (task.detours ?? 0) + 1;
+    this.sendBack(task, task.from, reason, `Your task ${task.id} was returned. Reasons:\n${reason}\n${way ? `\nAnother way to get there, without what was refused:\n${way}\n` : ''}\nCorrect it, check it again, and call submit_report with a new full report.`);
     queueMicrotask(() => this.pump());
     return { ok: true, status: 'returned', returns: task.returns, limit };
+  }
+
+  /** Why sending this task back cannot help: what stopped it is not in the hands of the team. Null when it can. */
+  private wallBefore(task: StoredTask, reason: string, way: string): string | null {
+    // the CEO has said something since, so it may be different now
+    const events = this.store.events({ conversationId: task.conversationId, types: ['message', 'question-answered', 'task'], limit: 200 });
+    const ended = events.findLast((event) => event.type === 'task' && event.taskId === task.id)?.seq ?? 0;
+    if (events.some((event) => event.seq! > ended && (event.type === 'question-answered' || (event.type === 'message' && event.data['from'] === CEO)))) return null;
+    const tell = 'This was not counted as a return. Tell the CEO plainly what is missing, or ask with ask_ceo; after the answer you can return the task.';
+    const code = task.cause?.code;
+    if (code && code in BEYOND && !(code === 'limit' && task.cause?.resetsAt && task.cause.resetsAt <= this.now())) return `Refused: ${BEYOND[code as keyof typeof BEYOND]} Returning the task does not change that. ${tell}`;
+    const walls = task.walls ?? [];
+    if (!walls.length || (task.status === 'reported' && !walls.some((one) => reason.includes(unwrapShell(one))))) return null;
+    const what = walls.slice(-3).map((one) => `"${unwrapShell(one).slice(0, 200)}"`).join(', ');
+    if (task.detours) return `Refused: ${what} was not allowed, and another way was already tried without any result. ${tell}`;
+    if (!way) return `Refused: ${what} was not allowed, and nobody in the team can change that. Only if the goal can really be reached without it, return the task with "other_way": how exactly. Otherwise: ${tell}`;
+    return null;
   }
 
   // ---------------------------------------------------------------- work that moves along the drawing
@@ -834,7 +867,7 @@ export class Engine {
     if (!project) throw new Problem('no-project', 'This project was removed.');
     const run: Run = {
       key, role, employee, conversationId, project, folder: project.folder, taskId, inbox: [], images: [], session: null, token: null, turn: null, closing: null, reminded: false,
-      idleSince: this.now(), before: null, texts: new Map(), commands: [], edits: [], allowedEdits: new Set(), unsandboxed: new Set(), denied: new Map(), walled: null, shared: false, ms: 0, tokens: 0, report: null,
+      idleSince: this.now(), before: null, texts: new Map(), commands: [], edits: [], allowedEdits: new Set(), unsandboxed: new Set(), denied: new Map(), walls: new Set(), walled: null, shared: false, ms: 0, tokens: 0, report: null,
     };
     this.runs.set(key, run);
     return run;
@@ -1289,6 +1322,10 @@ export class Engine {
       const command = this.asProject(run.taskId, raw);
       if (!run.commands.some((seen) => seen.command === command)) run.commands.push({ command, exitCode: null, approved: 'refused', by });
     }
+    // what stood in the way stays known until a round gets past it
+    const walls = [...run.walls].map((one) => this.asProject(run.taskId, one));
+    if (run.report?.status === 'done') Object.assign(task, { walls, detours: 0 });
+    else Object.assign(task, { walls: [...new Set([...(task.walls ?? []), ...walls])], detours: round.length ? 0 : task.detours });
     const warnings = [...new Set([
       ...(task.evidence?.warnings ?? []),
       ...(reading && round.length ? [`Files changed during a task that may only read${run.shared ? ' (someone else also worked in the project)' : ''}: ${round.slice(0, 10).map((file) => file.path).join(', ')}${round.length > 10 ? ` and ${round.length - 10} more` : ''}`] : []),
@@ -1346,7 +1383,10 @@ export class Engine {
     if (decision !== 'ask') {
       note(decision === 'allow' ? 'allowed' : 'refused', { outside, unsandboxed, by: looking ? 'looking' : 'level' });
       if (decision === 'allow') this.remember(run, ask);
-      else if (ask.kind === 'command') run.denied.set(ask.what, 'level');
+      else {
+        run.walls.add(ask.what);
+        if (ask.kind === 'command') run.denied.set(ask.what, 'level');
+      }
       return decision === 'allow';
     }
     if (unsandboxed) run.walled = null;
@@ -1393,7 +1433,11 @@ export class Engine {
     this.store.put('approvals', { ...approval, status, scope, reason });
     const task = approval.taskId ? this.store.get('tasks', approval.taskId) : undefined;
     this.log('approval-answered', { conversationId: task?.conversationId ?? null, employeeId: approval.employeeId, taskId: approval.taskId }, { id: approval.id, status, scope, by, reason, what: approval.what });
-    if (status !== 'allowed' && approval.kind === 'command') this.runs.get(`task:${approval.taskId}`)?.denied.set(approval.what, status === 'expired' ? 'nobody' : by);
+    const run = this.runs.get(`task:${approval.taskId}`);
+    if (status !== 'allowed' && approval.kind !== 'handover' && run) {
+      run.walls.add(approval.what);
+      if (approval.kind === 'command') run.denied.set(approval.what, status === 'expired' ? 'nobody' : by);
+    }
     this.answers.get(approval.id)?.(status === 'allowed');
     this.answers.delete(approval.id);
   }
@@ -1872,7 +1916,7 @@ const succeeded = (task: Task): boolean => isDone(task) && task.report?.verdict 
 /** Someone looked at the work and says it is not good enough, as against a tool that broke down. */
 const judged = (task: Task): boolean => task.report?.verdict === 'fail' || (task.kind !== 'review' && task.report !== null && task.report.status !== 'done');
 /** Without what only the engine needs to know. */
-const shown = ({ delivered: _d, parent: _p, abandoned: _a, rules: _r, chain: _c, sender: _s, handed: _h, word: _w, passed: _l, onward: _o, fired: _f, gate: _g, forNext: _n, separate: _x, ...task }: StoredTask): Task => task;
+const shown = ({ delivered: _d, parent: _p, abandoned: _a, rules: _r, chain: _c, sender: _s, handed: _h, word: _w, passed: _l, onward: _o, fired: _f, gate: _g, forNext: _n, separate: _x, walls: _wl, detours: _dt, ...task }: StoredTask): Task => task;
 /** Halted in the middle; the CEO can let it go on. */
 const paused = (task: Task): boolean => ['stopped', 'interrupted'].includes(task.status) && task.cause?.code !== 'removed' && task.cause?.code !== 'no-project';
 

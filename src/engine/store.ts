@@ -63,6 +63,10 @@ export interface StoredTask extends Task {
   forNext?: string;
   /** On the first task: the user wants it done beside others, so it gets a copy of the project. */
   separate?: boolean;
+  /** What was refused and still stands in the way. */
+  walls?: string[];
+  /** How often another way was tried since, without changing a file. */
+  detours?: number;
 }
 
 /** A copy of a project that belongs to one task and everything that grows out of it. Gone from here once the work is joined. */
