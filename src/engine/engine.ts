@@ -10,6 +10,7 @@ import { OfficeServer } from './mcp';
 import { isInside, projectProblem, realPath } from './paths';
 import { ACCESS, employeeInstructions } from './prompts/employee';
 import { pmInstructions } from './prompts/pm';
+import { Problem } from '../shared/problem';
 import { founders } from '../shared/office/demo';
 import type { Look } from '../shared/office/types';
 import { decide, isReading, leavesProject, unwrapShell, type Ask } from './rules';
@@ -53,6 +54,8 @@ interface Turn {
   endAs: 'stopped' | 'interrupted';
   text: string;
   tokens: number;
+  /** What the PM is told along the way; kept for later when this turn does not end well. */
+  notes: string[];
 }
 
 /** One agent with one conversation: the PM in a chat, an employee on a task, or a colleague asked to approve. */
@@ -137,8 +140,22 @@ export class Engine {
     for (const approval of this.store.all('approvals')) {
       if (approval.status === 'pending') this.store.put('approvals', { ...approval, status: 'expired', reason: 'The app was closed.' });
     }
-    for (const task of this.store.all('tasks')) {
-      if (['waiting', 'running', 'returned'].includes(task.status)) this.change(task, 'interrupted', 'The app was closed while this was open.', { code: 'interrupted' });
+    const open = this.store.all('tasks').filter((task) => ['waiting', 'running', 'returned'].includes(task.status) && !this.held(task));
+    for (const task of open) this.change(task, 'interrupted', 'The app was closed while this was open.', { code: 'interrupted' });
+    this.noteFor(open, 'The app was closed in the middle of');
+  }
+
+  /** It could not start now anyway, because an earlier task is not done. It needs no stop of its own. */
+  private held(task: StoredTask): boolean {
+    return task.status !== 'running' && !this.runs.get(`task:${task.id}`)?.turn && !task.after.every((id) => isDone(this.store.get('tasks', id)));
+  }
+
+  /** The PM hears what the CEO did to its tasks with the next message it gets anyway. That costs no model step of its own. */
+  private noteFor(tasks: StoredTask[], what: string): void {
+    for (const task of tasks) {
+      if (task.from !== PM) continue;
+      const after = this.store.all('tasks').filter((other) => other.status === 'waiting' && other.after.includes(task.id)).map((other) => other.id);
+      this.store.addNote(task.conversationId, `${what} ${this.nameOf(task.to)}'s task ${task.id} "${task.title}".${after.length ? ` ${after.join(', ')} still waits for it and starts by itself once it is done.` : ''}`);
     }
   }
 
@@ -186,7 +203,7 @@ export class Engine {
     const settings = { ...this.settings(), ...change };
     for (const [key, [least, most]] of Object.entries(RANGES)) {
       const value = settings[key as keyof Settings] as number;
-      if (!Number.isInteger(value) || value < least || value > most) throw new Error(`${key} must be a whole number from ${least} to ${most}.`);
+      if (!Number.isInteger(value) || value < least || value > most) throw new Problem('setting-range', `${key} must be a whole number from ${least} to ${most}.`, { least, most });
     }
     this.store.setSettings(settings);
     this.pump();
@@ -195,7 +212,7 @@ export class Engine {
 
   addProject(folder: string): Project {
     const problem = projectProblem(folder);
-    if (problem) throw new Error(problem);
+    if (problem) throw problem;
     const real = realPath(folder);
     const known = this.store.all('projects').find((project) => project.folder.toLowerCase() === real.toLowerCase());
     if (known) return known;
@@ -206,17 +223,17 @@ export class Engine {
 
   /** Only forgets the folder; nothing on disk is touched. */
   removeProject(id: string): void {
-    if ([...this.runs.values()].some((run) => run.project.id === id && (run.turn || run.inbox.length))) throw new Error('People are still working in this project.');
+    if ([...this.runs.values()].some((run) => run.project.id === id && (run.turn || run.inbox.length))) throw new Problem('project-busy', 'People are still working in this project.');
     this.store.remove('projects', id);
   }
 
   saveEmployee(input: EmployeeInput): Employee {
     const id = input.id ?? newId('E');
     const old = this.store.get('employees', id);
-    if (input.id && (!old || old.removed)) throw new Error('This employee does not exist.');
-    if (!input.name.trim() || !input.title.trim()) throw new Error('A name and a role title are needed.');
-    if (!this.adapters[input.provider]) throw new Error('This tool is not available.');
-    if (!old && this.store.all('employees').filter((one) => !one.removed && one.id !== PM).length >= MOST_EMPLOYEES) throw new Error(`All ${MOST_EMPLOYEES} desks are taken.`);
+    if (input.id && (!old || old.removed)) throw new Problem('no-employee', 'This employee does not exist.');
+    if (!input.name.trim() || !input.title.trim()) throw new Problem('needs-name', 'A name and a role title are needed.');
+    if (!this.adapters[input.provider]) throw new Problem('no-tool', 'This tool is not available.');
+    if (!old && this.store.all('employees').filter((one) => !one.removed && one.id !== PM).length >= MOST_EMPLOYEES) throw new Problem('desks-full', `All ${MOST_EMPLOYEES} desks are taken.`, { most: MOST_EMPLOYEES });
     const employee: Employee = {
       role: old?.role ?? 'developer', look: old?.look ?? PLAIN, desk: old?.desk ?? null, projects: old?.projects ?? null, ...input, id, removed: false, ...(id === PM && { level: 'read' as const, approver: CEO, role: 'pm' as const, projects: null }) };
     this.checkApprover(employee);
@@ -227,8 +244,8 @@ export class Engine {
 
   private checkApprover(employee: Employee): void {
     if (employee.approver === CEO) return;
-    if (employee.approver === employee.id) throw new Error('Nobody can approve their own requests.');
-    if (!this.mayApprove(employee.approver, employee.level)) throw new Error('The approver must be an employee with a higher level.');
+    if (employee.approver === employee.id) throw new Problem('approver-self', 'Nobody can approve their own requests.');
+    if (!this.mayApprove(employee.approver, employee.level)) throw new Problem('approver-level', 'The approver must be an employee with a higher level.');
   }
 
   private mayApprove(id: string, level: Employee['level']): boolean {
@@ -237,9 +254,9 @@ export class Engine {
   }
 
   async removeEmployee(id: string): Promise<void> {
-    if (id === PM) throw new Error('The PM cannot be removed.');
+    if (id === PM) throw new Problem('pm-stays', 'The PM cannot be removed.');
     const employee = this.store.get('employees', id);
-    if (!employee || employee.removed) throw new Error('This employee does not exist.');
+    if (!employee || employee.removed) throw new Problem('no-employee', 'This employee does not exist.');
     this.store.put('employees', { ...employee, removed: true });
     this.store.setRoutes(this.store.routes().filter((route) => route.from !== id && route.to !== id));
     for (const other of this.store.all('employees')) if (other.approver === id) this.store.put('employees', { ...other, approver: CEO });
@@ -249,22 +266,22 @@ export class Engine {
 
   setRoutes(routes: Route[]): void {
     for (const route of routes) {
-      if (route.from === route.to) throw new Error('A route must join two different people.');
-      if (route.to === PM) throw new Error('Reports return to the PM by themselves; work cannot be assigned to the PM.');
-      for (const id of [route.from, route.to]) if (this.store.get('employees', id)?.removed !== false) throw new Error(`There is no employee "${id}".`);
+      if (route.from === route.to) throw new Problem('route-self', 'A route must join two different people.');
+      if (route.to === PM) throw new Problem('route-pm', 'Reports return to the PM by themselves; work cannot be assigned to the PM.');
+      for (const id of [route.from, route.to]) if (this.store.get('employees', id)?.removed !== false) throw new Problem('no-employee', `There is no employee "${id}".`);
     }
     this.store.setRoutes(routes);
   }
 
   newConversation(projectId: string, title: string): Conversation {
-    if (!this.store.get('projects', projectId)) throw new Error('This project does not exist.');
+    if (!this.store.get('projects', projectId)) throw new Problem('no-project', 'This project does not exist.');
     const conversation = { id: newId('C'), projectId, title: title.trim() || 'New conversation', createdAt: this.now() };
     this.store.put('conversations', conversation);
     return conversation;
   }
 
   sendToPm(conversationId: string, text: string, attachments: Attachment[] = []): void {
-    if (!text.trim() && !attachments.length) throw new Error('The message is empty.');
+    if (!text.trim() && !attachments.length) throw new Problem('empty-message', 'The message is empty.');
     const run = this.pmRun(conversationId);
     const kept = attachments.map((file) => {
       const id = newId('F');
@@ -279,7 +296,7 @@ export class Engine {
 
   answerQuestion(id: string, answer: string): void {
     const question = this.store.get('questions', id);
-    if (!question || question.answer !== null) throw new Error('This question is no longer open.');
+    if (!question || question.answer !== null) throw new Problem('question-closed', 'This question is no longer open.');
     this.store.put('questions', { ...question, answer });
     this.log('question-answered', { conversationId: question.conversationId, employeeId: PM, taskId: null }, { id, answer });
     this.post(this.pmRun(question.conversationId), `The CEO answers your question "${question.text}":\n${answer}`);
@@ -287,51 +304,73 @@ export class Engine {
 
   answerApproval(id: string, answer: ApprovalAnswer): void {
     const approval = this.store.get('approvals', id);
-    if (!approval || approval.status !== 'pending') throw new Error('This request is no longer open.');
-    if (answer === 'project' && !mayWiden(approval)) throw new Error('Only a command inside the project, with the sandbox on, can be allowed for the whole task.');
+    if (!approval || approval.status !== 'pending') throw new Problem('request-closed', 'This request is no longer open.');
+    if (answer === 'project' && !mayWiden(approval)) throw new Problem('too-wide', 'Only a command inside the project, with the sandbox on, can be allowed for the whole task.');
     this.settle(approval, answer === 'refuse' ? 'refused' : 'allowed', answer === 'refuse' ? 'once' : answer, CEO, 'Answered by the CEO.');
   }
 
   async stopEmployee(id: string, why = REASONS.stopped, code: CauseCode = 'stopped'): Promise<void> {
-    const open = this.store.all('tasks').filter((task) => task.to === id && ['waiting', 'returned'].includes(task.status));
-    for (const task of open) {
+    const stopped: StoredTask[] = [];
+    const stop = (task: StoredTask): void => { this.change(task, 'stopped', why, { code }); stopped.push(task); };
+    const mine = this.store.all('tasks').filter((task) => task.to === id);
+    for (const task of mine.filter((one) => ['waiting', 'returned'].includes(one.status))) {
       const run = this.runs.get(`task:${task.id}`);
-      if (!run?.turn) { this.drop(run); this.change(task, 'stopped', why, { code }); }
+      if (!run?.turn) { this.drop(run); stop(task); }
     }
     for (const run of this.runs.values()) if (run.employee.id === id) run.inbox = [];
     await Promise.all([...this.runs.values()].filter((run) => run.employee.id === id && run.turn).map((run) => this.cut(run, 'stopped')));
-    // someone who only waits for colleagues has no turn, but has a task
-    for (const task of this.store.all('tasks')) if (task.to === id && task.status === 'running') this.change(task, 'stopped', why, { code });
+    for (const { id: one } of mine.filter((task) => task.status === 'running')) {
+      const task = this.store.get('tasks', one)!;
+      // someone who only waits for colleagues has no turn, but has a task
+      if (task.status === 'running') stop(task);
+      else if (task.status === 'stopped') { if (code !== 'stopped') this.change(task, 'stopped', why, { code }); stopped.push(task); }
+    }
+    if (code === 'stopped') this.noteFor(stopped, 'The CEO stopped');
     this.tellAssigners();
+    this.pump();
   }
 
-  /** Stops every person and forgets everything still in line. Nobody is told, so nothing starts again. */
+  /** Stops every person. Nobody is told, so nothing starts again; what only waits for a stopped task goes on waiting for it. */
   async stopAll(why = REASONS.stopped, status: 'stopped' | 'interrupted' = 'stopped'): Promise<void> {
     this.pumping = true;
     try {
       for (const run of this.runs.values()) run.inbox = [];
-      for (const task of this.store.all('tasks')) if (['waiting', 'returned'].includes(task.status)) this.change(task, status, why, { code: status });
+      const open = this.store.all('tasks').filter((task) => ['waiting', 'running', 'returned'].includes(task.status)).map((task) => task.id);
       await Promise.all([...this.runs.values()].filter((run) => run.turn).map((run) => this.cut(run, 'stopped', status)));
-      for (const task of this.store.all('tasks')) if (task.status === 'running') this.change(task, status, why, { code: status });
+      for (const task of this.store.all('tasks')) {
+        if (!['waiting', 'running', 'returned'].includes(task.status) || this.held(task)) continue;
+        this.change(task, status, why, { code: status });
+      }
       for (const run of this.runs.values()) run.inbox = [];
+      this.noteFor(open.map((id) => this.store.get('tasks', id)!).filter((task) => task.status === status), status === 'stopped' ? 'The CEO stopped' : 'The app was closed in the middle of');
       await Promise.all([...this.runs.values()].map((run) => this.closeSession(run)));
     } finally {
       this.pumping = false;
     }
   }
 
+  /** The task goes on, and with it what was closed only because it waited for this one, and the parts of it that were stopped too. */
   continueTask(id: string): void {
     const task = this.store.get('tasks', id);
-    if (!task || !['stopped', 'interrupted', 'failed', 'blocked'].includes(task.status)) throw new Error('Only a task that stopped can be continued.');
+    if (!task || !['stopped', 'interrupted', 'failed', 'blocked'].includes(task.status)) throw new Problem('not-stopped', 'Only a task that stopped can be continued.');
     const employee = this.store.get('employees', task.to);
-    if (!employee || employee.removed) throw new Error('This employee no longer works here.');
-    if (!this.store.get('projects', task.projectId)) throw new Error('This project was removed.');
-    const earlier = task.after.map((one) => this.store.get('tasks', one)!).find((one) => ['failed', 'blocked', 'stopped', 'interrupted'].includes(one.status));
-    if (earlier) throw new Error(`${earlier.id} must be done first. Continue that one.`);
+    if (!employee || employee.removed) throw new Problem('no-employee', 'This employee no longer works here.');
+    if (!this.store.get('projects', task.projectId)) throw new Problem('no-project', 'This project was removed.');
+    const earlier = task.after.map((one) => this.store.get('tasks', one)!).find((one) => ['failed', 'blocked'].includes(one.status));
+    if (earlier) throw new Problem('do-first', `${earlier.id} must be done first. Continue that one.`, { task: earlier.title });
+    this.revive(task);
+    this.noteFor([task], 'The CEO let go on:');
+    this.pump();
+  }
+
+  private revive(task: StoredTask): void {
     task.delivered = false;
     task.abandoned = false;
     this.change(task, 'waiting', null);
-    this.pump();
+    for (const other of this.store.all('tasks')) {
+      const waited = other.status === 'blocked' && other.cause?.code === 'waited-for' && !other.abandoned && other.after.includes(task.id);
+      if (waited || (other.parent === task.id && paused(other))) this.revive(other);
+    }
   }
 
   async probe(provider: Provider): Promise<Probe> {
@@ -458,10 +497,16 @@ export class Engine {
         may_edit_files: employee.level !== 'read' ? 'yes' : 'no, give only research or review',
         may_run_commands: employee.level === 'read' || employee.level === 'ask' ? 'yes, each one after approval' : 'yes',
         may_work_outside_the_project: { read: 'no', ask: 'no', trusted: 'only after approval', full: 'yes' }[employee.level],
-        state: tasks.some((task) => task.to === employee.id && task.status === 'running') ? 'working' : 'free',
+        state: this.stateOf(employee.id, tasks),
       })),
       ...(run.role === 'pm' && { you_may_not_assign_to: others.filter((employee) => !reach.has(employee.id)).map(({ name, title }) => ({ name, role: title, why: 'The CEO has not drawn a route from you to them.' })) }),
     };
+  }
+
+  private stateOf(id: string, tasks: StoredTask[]): string {
+    if (tasks.some((task) => task.to === id && task.status === 'running')) return 'working';
+    const halted = tasks.filter((task) => task.to === id && paused(task)).map((task) => task.id);
+    return halted.length ? `free, but ${halted.join(', ')} was stopped and goes on when the CEO says so` : 'free';
   }
 
   private assign(run: Run, args: Record<string, unknown>): unknown {
@@ -523,6 +568,7 @@ export class Engine {
       this.change(task, 'accepted', null);
       return { ok: true, status: 'accepted' };
     }
+    if (paused(task)) throw new Error('This task was stopped. Only the CEO can let it go on, and it then goes on by itself. Do not hand it out again.');
     if (!['reported', 'failed', 'blocked'].includes(task.status)) throw new Error(`This task is ${task.status}; it cannot be returned now.`);
     const reason = String(args['reason'] ?? '').trim();
     if (!reason) throw new Error('Say in "reason" what is wrong and what you expect.');
@@ -549,7 +595,7 @@ export class Engine {
 
   private pmRun(conversationId: string): Run {
     const conversation = this.store.get('conversations', conversationId);
-    if (!conversation) throw new Error('This conversation does not exist.');
+    if (!conversation) throw new Problem('no-conversation', 'This conversation does not exist.');
     return this.run(`pm:${conversationId}`, 'pm', PM, conversationId, conversation.projectId, null);
   }
 
@@ -558,8 +604,8 @@ export class Engine {
     if (old) return old;
     const employee = this.store.get('employees', employeeId);
     const project = this.store.get('projects', projectId);
-    if (!employee || employee.removed) throw new Error('This employee no longer works here.');
-    if (!project) throw new Error('This project was removed.');
+    if (!employee || employee.removed) throw new Problem('no-employee', 'This employee no longer works here.');
+    if (!project) throw new Problem('no-project', 'This project was removed.');
     const run: Run = {
       key, role, employee, conversationId, project, taskId, inbox: [], images: [], session: null, token: null, turn: null, closing: null, reminded: false,
       idleSince: this.now(), before: null, texts: new Map(), commands: [], edits: [], allowedEdits: new Set(), unsandboxed: new Set(), walled: null, shared: false, ms: 0, tokens: 0, report: null,
@@ -620,7 +666,7 @@ export class Engine {
         continue;
       }
       const old = this.runs.get(`task:${task.id}`);
-      const ready = earlier.every((other) => other.status === 'accepted' || (other.status === 'reported' && other.report?.status === 'done'));
+      const ready = earlier.every(isDone);
       if (!ready) { if (old && !old.turn) old.inbox = []; continue; }
       if (old && (old.inbox.length || old.turn || old.closing)) continue;
       if (old) this.runs.delete(old.key);
@@ -628,16 +674,16 @@ export class Engine {
       try {
         run = this.run(`task:${task.id}`, 'task', task.to, task.conversationId, task.projectId, task.id);
       } catch (error) {
-        this.change(task, 'stopped', (error as Error).message);
+        this.change(task, 'stopped', (error as Error).message, { code: error instanceof Problem && error.code === 'no-project' ? 'no-project' : 'removed' });
         continue;
       }
       run.inbox.push(task.status === 'returned' ? `Your task ${task.id} was returned. Reasons:\n${task.reason ?? ''}\n\nCorrect it, check it again, and call submit_report with a new full report.` : this.briefOf(task, earlier));
     }
   }
 
-  /** Ended without success, and its assigner cannot return it any more. */
+  /** Ended without success, and nobody can bring it back: not its assigner, and not the CEO by letting it go on. */
   private lost(task: StoredTask): boolean {
-    return ['stopped', 'interrupted'].includes(task.status) || (['failed', 'blocked'].includes(task.status) && (task.abandoned === true || task.returns >= this.settings().retryLimit));
+    return (['stopped', 'interrupted'].includes(task.status) && !paused(task)) || (['failed', 'blocked'].includes(task.status) && (task.abandoned === true || task.returns >= this.settings().retryLimit));
   }
 
   /** Waiting tasks of one group that cannot start unless the assigner returns a failed or blocked one. */
@@ -668,10 +714,18 @@ export class Engine {
     }
   }
 
-  /** True when work of this assigner is on its way, so a report will come by itself. */
+  /** Stopped, or waiting for something that was stopped: nothing happens here until the CEO lets it go on. */
+  private resting(task: StoredTask): boolean {
+    return paused(task) || (['waiting', 'returned'].includes(task.status) && task.after.some((id) => this.resting(this.store.get('tasks', id)!)));
+  }
+
+  /**
+   * True when work of this assigner is on its way, so a report will come by itself.
+   * The PM goes on without what the CEO stopped; an employee has nothing else to do and waits for it.
+   */
   private moving(group: StoredTask[]): boolean {
     const stuck = new Set(this.stuckIn(group).map((task) => task.id));
-    return group.some((task) => ['waiting', 'running', 'returned'].includes(task.status) && !stuck.has(task.id));
+    return group.some((task) => (this.resting(task) ? task.parent !== null : ['waiting', 'running', 'returned'].includes(task.status) && !stuck.has(task.id)));
   }
 
   private stuckText(stuck: StoredTask[]): string {
@@ -701,7 +755,7 @@ export class Engine {
       groups.set(key, [...(groups.get(key) ?? []), task]);
     }
     for (const group of groups.values()) {
-      const news = group.filter((task) => !task.delivered && ['reported', 'failed', 'blocked', 'stopped'].includes(task.status));
+      const news = group.filter((task) => !task.delivered && (['reported', 'failed', 'blocked'].includes(task.status) || (task.status === 'stopped' && !paused(task))));
       const open = this.moving(group);
       if (!news.length || (open && news.every((task) => task.status === 'reported'))) continue;
       const { parent, conversationId } = news[0]!;
@@ -731,9 +785,10 @@ export class Engine {
   // ---------------------------------------------------------------- one turn
 
   private begin(run: Run): void {
-    const text = run.inbox.join('\n\n');
+    const notes = run.role === 'pm' ? this.store.takeNotes(run.conversationId) : [];
+    const text = [...(notes.length ? [`From the office, only for you to know:\n${notes.map((note) => `- ${note}`).join('\n')}\nA stopped task goes on when the CEO says so. Do not return it, replace it or hand it out again unless the CEO asks you to.`] : []), ...run.inbox].join('\n\n');
     run.inbox = [];
-    const turn: Turn = { startedAt: this.now(), lastSign: this.now(), asking: 0, cut: null, offline: null, endAs: 'stopped', text: '', tokens: 0 };
+    const turn: Turn = { notes, startedAt: this.now(), lastSign: this.now(), asking: 0, cut: null, offline: null, endAs: 'stopped', text: '', tokens: 0 };
     run.turn = turn;
     if (run.role === 'task') {
       const task = this.store.get('tasks', run.taskId!)!;
@@ -781,7 +836,7 @@ export class Engine {
     const reading = run.role !== 'task' || !task || isReading(task.kind, employee.level);
     const instructions = run.role === 'pm' ? pmInstructions(employee, project)
       : run.role === 'approver' ? APPROVER
-      : employeeInstructions(employee, project, { kind: task!.kind, reading, from: this.nameOf(task!.from) }, this.canAssign(employee.id));
+      : employeeInstructions(employee, project, { kind: task!.kind, reading, from: this.nameOf(task!.from), walled: this.store.walled(project.id) }, this.canAssign(employee.id));
     run.token = this.server.admit({ tools: this.toolsOf(run), call: (name, args) => this.callTool(run, name, args), refused: (tool, why) => this.log('call-refused', run, { tool, why }) });
     const old = run.role === 'approver' ? undefined : this.store.session(run.key);
     const options = {
@@ -869,7 +924,10 @@ export class Engine {
     const data = { kind: tool.kind, title: tool.title.slice(0, 4000), paths: tool.paths, exitCode: tool.exitCode, ran: tool.ran };
     if (tool.phase === 'start') return this.live('tool-started', run, data);
     this.log('tool', run, data);
-    if (tool.sandboxed && !run.unsandboxed.has(tool.title)) run.walled = tool.title;
+    if (tool.sandboxed && !run.unsandboxed.has(tool.title)) {
+      run.walled = tool.title;
+      this.store.addWalled(run.project.id, unwrapShell(tool.title));
+    }
     if (tool.kind === 'command' || (tool.kind === 'read' && tool.exitCode !== null)) {
       run.commands.push({ command: tool.title, exitCode: tool.ran ? tool.exitCode : null, approved: tool.ran ? 'allowed' : 'refused', ...(run.unsandboxed.has(tool.title) && { unsandboxed: true }) });
     }
@@ -926,7 +984,10 @@ export class Engine {
     this.log('turn-ended', run, { reason, message: why, resetsAt, ms: this.now() - turn.startedAt, tokens: turn.tokens });
     this.show(run.employee.id, reason === 'completed' || reason === 'stopped' ? 'idle' : 'error', run);
     if (run.role === 'task') this.settleTask(run, reason, why, turn.endAs, resetsAt);
-    else if (run.role === 'pm') this.settlePm(run, reason, why, resetsAt);
+    else if (run.role === 'pm') {
+      if (reason !== 'completed') for (const note of turn.notes) this.store.addNote(run.conversationId, note);
+      this.settlePm(run, reason, why, resetsAt);
+    }
     else {
       const open = this.store.all('approvals').find((approval) => approval.status === 'pending' && approval.approver === run.employee.id && run.key.endsWith(approval.id));
       if (open) this.passToCeo(open, 'The colleague did not answer.');
@@ -1032,9 +1093,9 @@ export class Engine {
       return fine;
     }
     const task = this.store.get('tasks', run.taskId!)!;
-    const { decision, outside, unsandboxed } = decide(run.employee.level, isReading(task.kind, run.employee.level), ask, run.project.folder);
+    const { decision, outside, unsandboxed, looking } = decide(run.employee.level, isReading(task.kind, run.employee.level), ask, run.project.folder);
     if (decision !== 'ask') {
-      note(decision === 'allow' ? 'allowed' : 'refused', { outside, unsandboxed, by: 'level' });
+      note(decision === 'allow' ? 'allowed' : 'refused', { outside, unsandboxed, by: looking ? 'looking' : 'level' });
       if (decision === 'allow') this.remember(run, ask);
       return decision === 'allow';
     }
@@ -1189,6 +1250,11 @@ Call the office tool answer_approval once with one sentence as the reason, then 
 
 /** A wide allowance never starts from a request that leaves the project or the sandbox. */
 export const mayWiden = (approval: Approval): boolean => approval.kind === 'command' && !approval.outside && !approval.unsandboxed;
+
+/** Its result is there for whoever waits for it. */
+const isDone = (task: Task | undefined): boolean => task?.status === 'accepted' || (task?.status === 'reported' && task.report?.status === 'done');
+/** Halted in the middle; the CEO can let it go on. */
+const paused = (task: Task): boolean => ['stopped', 'interrupted'].includes(task.status) && task.cause?.code !== 'removed' && task.cause?.code !== 'no-project';
 
 const newId = (letter: string): string => letter + randomBytes(5).toString('hex');
 

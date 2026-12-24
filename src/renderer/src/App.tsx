@@ -1,5 +1,6 @@
 import { Canvas } from '@react-three/fiber';
-import { Component, Suspense, useEffect, type ReactNode } from 'react';
+import { Component, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { PCFShadowMap } from 'three';
 import { Panel } from './Panel';
 import { demo } from './office';
@@ -8,7 +9,7 @@ import { useOffice } from './store';
 import { useText } from './text';
 import { Chat, Doorway } from './ui/Chat';
 import { Labels } from './ui/Labels';
-import { dirOf, Icon, IconButton } from './ui/parts';
+import { Icon, IconButton, Trouble } from './ui/parts';
 import { PersonCard, PersonForm } from './ui/People';
 import { Reports } from './ui/Reports';
 import { Accounts, SettingsWindow, Welcome } from './ui/Windows';
@@ -48,14 +49,17 @@ function Windows() {
 function Failure() {
   const text = useText();
   const failure = useOffice((office) => office.failure);
+  const open = useOffice((office) => office.window);
+  const [host, setHost] = useState<Element | null>(null);
+  // everything outside an open window is out of reach, so the note must be inside it
+  useEffect(() => { setHost(document.querySelector('dialog[open]') ?? document.querySelector('.app')); }, [open, failure]);
   useEffect(() => {
     if (!failure) return;
     const timer = setTimeout(() => useOffice.setState({ failure: null }), 12_000);
     return () => clearTimeout(timer);
   }, [failure]);
-  if (!failure) return null;
-  // a popover lies over an open window too
-  return <div className="toast" role="alert" popover="manual" ref={(node) => { node?.showPopover(); }}><b>{text.failure}</b><span dir={dirOf(failure)}>{failure}</span><IconButton icon="close" label={text.close} onClick={() => useOffice.setState({ failure: null })} /></div>;
+  if (!failure || !host) return null;
+  return createPortal(<div className="toast" role="alert" popover="manual" ref={(node) => { node?.showPopover(); }}><b>{text.failure}</b><div><Trouble told={failure} /></div><IconButton icon="close" label={text.close} onClick={() => useOffice.setState({ failure: null })} /></div>, host);
 }
 
 export function App() {

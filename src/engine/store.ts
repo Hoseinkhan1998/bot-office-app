@@ -25,6 +25,8 @@ const MIGRATIONS = [
    UPDATE tasks SET data = json_set(data, '$.cause', NULL);
    CREATE TABLE attachments (id TEXT PRIMARY KEY, name TEXT NOT NULL, mime TEXT NOT NULL, data TEXT NOT NULL);
    CREATE TABLE files (task TEXT NOT NULL, path TEXT NOT NULL, before TEXT, after TEXT, hidden INTEGER NOT NULL, PRIMARY KEY (task, path));`,
+  `CREATE TABLE notes (id INTEGER PRIMARY KEY, conversation TEXT NOT NULL, text TEXT NOT NULL);
+   CREATE TABLE walled (project TEXT NOT NULL, command TEXT NOT NULL, PRIMARY KEY (project, command));`,
 ];
 
 /** What the engine also remembers about a task and does not show. */
@@ -93,6 +95,27 @@ export class Store {
 
   setSession(key: string, provider: string, native: string): void {
     this.db.prepare('INSERT INTO sessions VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET provider = excluded.provider, native = excluded.native').run(key, provider, native);
+  }
+
+  /** Something the PM hears with its next message, whenever that is. */
+  addNote(conversation: string, text: string): void {
+    this.db.prepare('INSERT INTO notes (conversation, text) VALUES (?, ?)').run(conversation, text);
+  }
+
+  takeNotes(conversation: string): string[] {
+    const found = this.db.prepare('SELECT text FROM notes WHERE conversation = ? ORDER BY id').all(conversation).map((row) => row['text'] as string);
+    if (found.length) this.db.prepare('DELETE FROM notes WHERE conversation = ?').run(conversation);
+    return found;
+  }
+
+  /** A command that a tool's own sandbox kept from working in this project. */
+  addWalled(project: string, command: string): void {
+    this.db.prepare('INSERT OR IGNORE INTO walled VALUES (?, ?)').run(project, command);
+  }
+
+  /** The newest ones, oldest first. */
+  walled(project: string): string[] {
+    return this.db.prepare('SELECT command FROM walled WHERE project = ? ORDER BY rowid DESC LIMIT 20').all(project).map((row) => row['command'] as string).reverse();
   }
 
   attach(id: string, file: Attachment): void {

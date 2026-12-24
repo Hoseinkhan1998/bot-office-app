@@ -1,5 +1,6 @@
 // What the screens know: the engine's state, the open conversation and what is happening right now.
 import { create } from 'zustand';
+import { unpack, type Told } from '../../shared/problem';
 import type { Conversation, EngineEvent, EngineState, ModelInfo, Probe, Provider } from '../../shared/engine-types';
 
 export type Window =
@@ -26,8 +27,8 @@ export interface Office {
   /** The employee whose card is open. */
   card: string | null;
   draft: string;
-  /** The last thing that could not be done, in the engine's words. */
-  failure: string | null;
+  /** The last thing that could not be done. */
+  failure: Told | null;
 }
 
 const EMPTY: EngineState = {
@@ -64,8 +65,7 @@ export function refresh(): void {
 }
 
 export function fail(error: unknown): void {
-  // Electron puts its own words before the engine's
-  set({ failure: (error as Error).message.replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '') });
+  set({ failure: unpack(error) });
 }
 
 /** Runs something the user asked for and shows what went wrong, if anything. */

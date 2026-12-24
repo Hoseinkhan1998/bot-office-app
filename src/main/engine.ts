@@ -7,7 +7,8 @@ import { CodexAdapter } from '../engine/adapters/codex';
 import { problemWith, type Schema } from '../engine/check';
 import { Engine } from '../engine/engine';
 import { FACES, ROLES } from '../shared/office/types';
-import { LEVELS, MOST_ATTACHED, type ApprovalAnswer, type Attachment, type EngineEvent, type Task, type EmployeeInput, type Provider, type Route, type Settings } from '../shared/engine-types';
+import { LEVELS, MOST_ATTACHED, type ApprovalAnswer, type Attachment, type EngineEvent, type EmployeeInput, type Provider, type Route, type Settings } from '../shared/engine-types';
+import { pack } from '../shared/problem';
 import { simulatedTeam } from './simulated';
 import { channelOf, EVENTS_CHANNEL, METHODS, type Method } from '../shared/ipc';
 
@@ -91,7 +92,7 @@ function notify(engine: Engine, event: EngineEvent): void {
   const fa = language === 'fa';
   const who = engine.state().employees.find((one) => one.id === event.employeeId)?.name ?? '';
   const needs = (event.type === 'approval' && event.data['approver'] === 'ceo') || event.type === 'question' || event.type === 'needs-ceo' || event.type === 'problem';
-  const ended = event.type === 'message' && event.data['from'] === 'pm' && !engine.state().tasks.some((task: Task) => task.conversationId === event.conversationId && ['waiting', 'running', 'returned'].includes(task.status));
+  const ended = event.type === 'message' && event.data['from'] === 'pm' && !engine.state().employees.some((one) => one.id !== 'pm' && engine.busy(one.id));
   if (!(needs && notifyNeeds) && !(ended && notifyDone)) return;
   const title = needs ? (fa ? `${who} منتظر شماست` : `${who} needs you`) : fa ? 'مدیر پروژه جواب داد' : 'Your PM answered';
   const note = new Notification({ title, body: String(event.data['what'] ?? event.data['text'] ?? event.data['message'] ?? '').slice(0, 140) });
@@ -148,7 +149,11 @@ export function startEngine(trusted: (url: string) => boolean): Promise<Engine> 
       if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame || !trusted(event.senderFrame.url)) throw new Error('This page may not use the engine.');
       const problem = inputProblem(method, args);
       if (problem) throw new Error(problem);
-      return answersOf(await starting)[method](...(args as never[]));
+      try {
+        return await answersOf(await starting)[method](...(args as never[]));
+      } catch (error) {
+        throw new Error(pack(error));
+      }
     });
   }
   return starting.then((engine) => {

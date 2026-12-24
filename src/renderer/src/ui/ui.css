@@ -203,7 +203,12 @@ html, body, #root { font: 400 14px/1.75 'Vazirmatn Variable', 'Segoe UI', sans-s
 .steps li[data-done='true'] { background: var(--wash); color: var(--accent-dark); }
 .fields > button { justify-self: start; }
 .team { display: flex; gap: 12px; }
-.team li { display: grid; flex: 1; justify-items: center; padding: 14px 8px; border: 1px solid var(--line); border-radius: 14px; background: var(--raised); text-align: center; }
+.team li { display: grid; flex: 1; justify-items: center; padding: 14px 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--raised); text-align: center; min-width: 0; align-content: start; }
+.team .fields { width: 100%; gap: 4px; margin-top: 6px; text-align: start; font-size: 13px; }
+.team .who { justify-self: start; text-align: start; }
+.team .who b, .team .who small { display: block; line-height: 1.5; }
+.team .fields label { gap: 0; }
+.team select { width: 100%; min-width: 0; }
 .reports { display: grid; grid-template-columns: 300px 1fr; gap: 22px; height: 100%; min-height: 0; }
 .wide .content { overflow: hidden; }
 .side { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; padding: 3px; }

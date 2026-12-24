@@ -1,6 +1,7 @@
 // The conversation with the PM: messages, live lines, what waits for the user, and the box to write in.
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
 import { MOST_ATTACHED, type Approval, type ApprovalAnswer, type Attachment, type CauseCode, type EngineEvent, type Question } from '../../../shared/engine-types';
+import { Problem } from '../../../shared/problem';
 import { unwrapShell } from '../../../shared/shell';
 import { act, addProject, conversationFor, engine, openConversation, openProject, useOffice } from '../store';
 import { clock, duration, number, useText } from '../text';
@@ -266,7 +267,7 @@ function Composer() {
     setSending(true);
     const sent = await act(async () => {
       const id = await conversationFor(draft.trim() || files[0]!.name);
-      if (!id) throw new Error(text.noProject);
+      if (!id) throw new Problem('no-project', 'No project is chosen.');
       await engine.sendToPm(id, draft, files);
       return true;
     });

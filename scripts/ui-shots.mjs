@@ -40,7 +40,7 @@ async function visit(language, { app, page }) {
   await page.locator('dialog .fields > button').first().click();
   await page.waitForSelector('dialog .fields code');
   await footer(2);
-  await page.waitForFunction(() => document.querySelectorAll('dialog select').length === 3 && !document.querySelector('dialog select:disabled'));
+  await page.waitForFunction(() => document.querySelectorAll('dialog select').length === 12 && !document.querySelector('dialog select:disabled'));
   await shot('03-start-team');
   await page.locator('dialog .fields > button.main').click();
   await untilState(page, (s) => s.employees.length === 4 && s.routes.length === 3);

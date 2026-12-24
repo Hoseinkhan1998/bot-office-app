@@ -3,11 +3,12 @@ import { useEffect, useState } from 'react';
 import { LEVELS, MOST_EMPLOYEES, type EmployeeInput, type Level, type Provider, type Tried } from '../../../shared/engine-types';
 import { EMPLOYEE_DESKS } from '../../../shared/office/spots';
 import { FACES, type Look } from '../../../shared/office/types';
+import { unpack } from '../../../shared/problem';
 import { act, engine, useOffice } from '../store';
 import { duration, TEXT, TOOLS, useText, type Template } from '../text';
 import { atWork } from './Chat';
 import { onLeft } from './Labels';
-import { causeText, Chip, Dialog, dirOf, Face, IconButton, useModels, usePerson } from './parts';
+import { Chip, Dialog, dirOf, Face, IconButton, Trouble, useModels, usePerson } from './parts';
 
 const COLORS = ['#19b3a3', '#2f7fe0', '#8fd12b', '#f5871f', '#f45c95', '#8b52d9', '#e6402f', '#f2c230', '#5566e0', '#d156c9'];
 export const TEMPLATES: Template[] = ['developer', 'reviewer', 'researcher', 'designer', 'analyst', 'writer'];
@@ -56,7 +57,7 @@ export function ModelFields({ provider, model, effort, onChange }: { provider: P
     const first = models.find((one) => one.isDefault) ?? models[0]!;
     onChange(first.id, first.defaultEffort ?? null);
   }, [models, model]);
-  if (problem) return <p className="warn">{text.noModels} <code dir="ltr">{problem.slice(0, 200)}</code> <button type="button" className="text" onClick={again}>{text.retry}</button></p>;
+  if (problem) return <div className="warn"><Trouble told={problem} say={text.noModels} /><button type="button" className="text" onClick={again}>{text.retry}</button></div>;
   return (
     <>
       <label>{text.model}
@@ -119,7 +120,7 @@ export function PersonForm({ id, desk, onClose }: { id?: string; desk?: string; 
   const tryIt = async (): Promise<void> => {
     setTrying(true);
     setTried(null);
-    try { setTried(await engine.tryEmployee(person)); } catch (error) { setTried({ ok: false, code: 'failed', message: (error as Error).message }); }
+    try { setTried(await engine.tryEmployee(person)); } catch (error) { setTried({ ok: false, code: 'failed', message: unpack(error).text }); }
     setTrying(false);
   };
 
@@ -191,7 +192,7 @@ export function PersonForm({ id, desk, onClose }: { id?: string; desk?: string; 
         {trying && <p className="soft" role="status"><i className="pulse" /> {text.trying}</p>}
         {tried && (tried.ok
           ? <div className="card" role="status"><p dir={dirOf(tried.answer)}>{tried.answer}</p><small>{text.triedIn(duration(tried.ms))}</small></div>
-          : <div className="card trouble" role="alert"><p>{causeText(text, { code: tried.code })}</p><pre className="command" dir="ltr">{tried.message}</pre></div>)}
+          : <div className="card trouble" role="alert"><Trouble told={{ code: tried.code, values: {}, text: tried.message }} /></div>)}
       </form>
     </Dialog>
   );

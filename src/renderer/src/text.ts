@@ -1,6 +1,7 @@
 // Every word on screen, in both languages.
 import type { Activity, CauseCode, Level, TaskKind, TaskStatus } from '../../shared/engine-types';
 import type { Role } from '../../shared/office/types';
+import type { ProblemCode, Values } from '../../shared/problem';
 import { useOffice } from './store';
 
 export type Template = Exclude<Role, 'pm' | 'ceo'>;
@@ -50,8 +51,17 @@ const en = {
   causes: {
     stopped: 'You stopped this.', failed: 'The tool reported an error.', crashed: 'The tool ended unexpectedly. Your files are as it left them.', limit: 'This account has reached its usage limit.', 'signed-out': 'The tool is not signed in any more. Sign in again, then go on.', network: 'The tool could not reach its service. Check your internet connection, then go on.',
     sandbox: 'The protected area for commands did not start, so nothing was run.', silent: 'There was no sign of life for a long time, so this was ended.', outside: 'A file outside the project was changed without permission, so this was stopped.', budget: 'The token limit for one task is used up. Raise it in settings to go on.',
-    interrupted: 'Bot Office was closed in the middle of this.', 'no-report': 'It ended twice without a report.', 'waited-for': 'It waited for a task that was not finished.', 'retry-limit': 'It was sent back too often. You decide how to go on.', removed: 'This employee was removed.',
+    interrupted: 'Bot Office was closed in the middle of this.', 'no-report': 'It ended twice without a report.', 'waited-for': 'It waited for a task that was not finished.', 'retry-limit': 'It was sent back too often. You decide how to go on.', removed: 'This employee was removed.', 'no-project': 'This project was removed from the list.',
   } as Record<CauseCode, string>,
+  toolProblem: 'This tool reported a problem.', unknownProblem: 'Something went wrong. The full text says more.',
+  troubles: {
+    'setting-range': (v) => `Choose a whole number from ${v['least']} to ${v['most']}.`,
+    'folder-remote': () => 'The project must be a folder on this computer.', 'folder-missing': () => 'This folder does not exist any more.', 'folder-drive': () => 'A whole drive cannot be a project. Choose a folder in it.', 'folder-home': () => 'Your whole home folder cannot be a project. Choose a folder in it.', 'folder-temp': () => 'The Temp folder cannot hold a project, because some tools do not ask for permission there.', 'folder-system': () => 'A folder of Windows or of installed programs cannot be a project.', 'folder-tool': () => 'This folder belongs to another tool.',
+    'project-busy': () => 'People are still working in this project. Stop them first.', 'no-employee': () => 'This person does not work here any more.', 'needs-name': () => 'A name and a role title are needed.', 'no-tool': () => 'This tool cannot be used here.', 'desks-full': (v) => `All ${v['most']} desks are taken. Remove someone first.`,
+    'approver-self': () => 'Nobody can approve their own requests.', 'approver-level': () => 'Only you or someone with a higher permission can approve.', 'pm-stays': () => 'The PM always stays.', 'route-self': () => 'A line must join two different people.', 'route-pm': () => 'Nobody gives work to the PM. Reports return to the PM by themselves.',
+    'no-project': () => 'This project is not on the list any more. Add its folder again.', 'empty-message': () => 'The message is empty.', 'question-closed': () => 'This question is already answered.', 'request-closed': () => 'This request is over. It was answered, or its work has ended.', 'too-wide': () => 'Only a command that stays inside the project and its protected area can be allowed for a whole task.',
+    'not-stopped': () => 'Only a task that stopped can be continued.', 'do-first': (v) => `“${v['task']}” must be done first. Continue that one.`, 'no-conversation': () => 'This conversation does not exist.',
+  } as Record<ProblemCode, (values: Values) => string>,
 };
 
 const fa: typeof en = {
@@ -104,7 +114,16 @@ const fa: typeof en = {
   causes: {
     stopped: 'شما این را متوقف کردید.', failed: 'ابزار خطا داد.', crashed: 'ابزار ناگهان بسته شد. فایل‌ها همان‌طور که بودند مانده‌اند.', limit: 'سهمیهٔ این حساب تمام شده است.', 'signed-out': 'ابزار دیگر وارد حساب نیست. دوباره وارد شوید و ادامه بدهید.', network: 'ابزار به سرویس خود نرسید. اینترنت را بررسی کنید و ادامه بدهید.',
     sandbox: 'محیط محافظت‌شدهٔ فرمان‌ها بالا نیامد، برای همین چیزی اجرا نشد.', silent: 'مدت زیادی خبری نشد، برای همین پایان داده شد.', outside: 'فایلی بیرون از پروژه بدون اجازه تغییر کرد، برای همین متوقف شد.', budget: 'سقف توکن یک کار پر شد. برای ادامه، سقف را در تنظیمات بالا ببرید.',
-    interrupted: 'وسط این کار Bot Office بسته شد.', 'no-report': 'دو بار بدون گزارش تمام شد.', 'waited-for': 'منتظر کاری بود که تمام نشد.', 'retry-limit': 'بیش از حد برگشت خورد. تصمیم با شماست.', removed: 'این کارمند حذف شد.',
+    interrupted: 'وسط این کار Bot Office بسته شد.', 'no-report': 'دو بار بدون گزارش تمام شد.', 'waited-for': 'منتظر کاری بود که تمام نشد.', 'retry-limit': 'بیش از حد برگشت خورد. تصمیم با شماست.', removed: 'این کارمند حذف شد.', 'no-project': 'این پروژه از فهرست برداشته شد.',
+  },
+  toolProblem: 'این ابزار مشکلی گزارش کرد.', unknownProblem: 'مشکلی پیش آمد. متن کامل توضیح بیشتری دارد.',
+  troubles: {
+    'setting-range': (v) => `یک عدد درست از ${number(Number(v['least']))} تا ${number(Number(v['most']))} انتخاب کنید.`,
+    'folder-remote': () => 'پروژه باید پوشه‌ای روی همین رایانه باشد.', 'folder-missing': () => 'این پوشه دیگر وجود ندارد.', 'folder-drive': () => 'یک درایو کامل نمی‌تواند پروژه باشد. پوشه‌ای داخل آن را انتخاب کنید.', 'folder-home': () => 'کل پوشهٔ کاربری نمی‌تواند پروژه باشد. پوشه‌ای داخل آن را انتخاب کنید.', 'folder-temp': () => 'پوشهٔ Temp نمی‌تواند پروژه باشد، چون بعضی ابزارها آنجا اجازه نمی‌گیرند.', 'folder-system': () => 'پوشهٔ ویندوز یا برنامه‌های نصب‌شده نمی‌تواند پروژه باشد.', 'folder-tool': () => 'این پوشه مال ابزار دیگری است.',
+    'project-busy': () => 'هنوز کسانی در این پروژه کار می‌کنند. اول متوقفشان کنید.', 'no-employee': () => 'این فرد دیگر اینجا کار نمی‌کند.', 'needs-name': () => 'نام و عنوان نقش لازم است.', 'no-tool': () => 'این ابزار اینجا قابل استفاده نیست.', 'desks-full': (v) => `هر ${number(Number(v['most']))} میز پر است. اول یک نفر را بردارید.`,
+    'approver-self': () => 'هیچ‌کس نمی‌تواند درخواست خودش را تأیید کند.', 'approver-level': () => 'فقط شما یا کسی با سطح دسترسی بالاتر می‌تواند اجازه بدهد.', 'pm-stays': () => 'مدیر پروژه همیشه می‌ماند.', 'route-self': () => 'خط باید دو نفر مختلف را به هم وصل کند.', 'route-pm': () => 'کسی به مدیر پروژه کار نمی‌دهد. گزارش‌ها خودشان به او برمی‌گردند.',
+    'no-project': () => 'این پروژه دیگر در فهرست نیست. پوشه‌اش را دوباره اضافه کنید.', 'empty-message': () => 'پیام خالی است.', 'question-closed': () => 'به این سؤال قبلاً جواب داده شده است.', 'request-closed': () => 'این درخواست تمام شده است؛ یا جواب گرفته یا کارش پایان یافته.', 'too-wide': () => 'فقط فرمانی که داخل پروژه و محیط محافظت‌شده می‌ماند برای کل کار قابل اجازه است.',
+    'not-stopped': () => 'فقط کاری که متوقف شده ادامه پیدا می‌کند.', 'do-first': (v) => `اول باید «${v['task']}» تمام شود. همان را ادامه بدهید.`, 'no-conversation': () => 'این گفت‌وگو وجود ندارد.',
   },
 };
 

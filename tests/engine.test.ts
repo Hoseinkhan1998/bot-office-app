@@ -1,73 +1,12 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
 import { FakeAdapter, type FakeAgent } from '../src/engine/adapters/fake';
-import { Engine } from '../src/engine/engine';
-import type { EmployeeInput, EngineEvent, Level, Task, TaskKind } from '../src/shared/engine-types';
-
-type Role = (agent: FakeAgent) => Promise<void> | void;
-interface Office {
-  engine: Engine; adapter: FakeAdapter; folder: string; file: string; chat: string; log: EngineEvent[]; clock: { now: number };
-  roles: Record<string, Role>; ids: Record<string, string>;
-}
-
-let root = '';
-const open: Office[] = [];
-beforeEach(() => {
-  // not under Temp: the engine refuses projects there
-  root = resolve('out/tests', `${process.pid}-${Math.random().toString(36).slice(2)}`);
-  mkdirSync(join(root, 'project'), { recursive: true });
-});
-afterEach(async () => {
-  for (const office of open.splice(0)) await office.engine.close();
-  rmSync(root, { recursive: true, force: true });
-});
-
-const person = (name: string, level: Level = 'ask', extra: Partial<EmployeeInput> = {}): EmployeeInput =>
-  ({ name, title: name, job: '', provider: 'fake', model: name === 'PM' ? 'pm' : 'fake', effort: null, level, approver: 'ceo', extra: name, ...extra });
-
-async function office(roles: Record<string, Role>, levels: Record<string, Level> = {}, old?: Office): Promise<Office> {
-  const adapter = old?.adapter ?? new FakeAdapter(async (agent) => {
-    const name = /You are (\w+),/.exec(agent.instructions)?.[1] ?? 'Approver';
-    await current.roles[name]?.(agent);
-  });
-  const clock = old?.clock ?? { now: 1_000_000 };
-  const file = join(root, 'office.sqlite');
-  const engine = await Engine.start({ file, adapters: { fake: adapter }, now: () => clock.now, tick: 20 });
-  const current: Office = { engine, adapter, folder: join(root, 'project'), file, chat: old?.chat ?? '', log: [], clock, roles, ids: old?.ids ?? {} };
-  engine.subscribe((event) => current.log.push(event));
-  if (!old) {
-    engine.saveEmployee({ ...person('PM', 'read'), id: 'pm' });
-    for (const name of Object.keys(roles)) {
-      if (name !== 'PM' && name !== 'Approver') current.ids[name] = engine.saveEmployee(person(name, levels[name])).id;
-    }
-    engine.setRoutes(Object.values(current.ids).map((to) => ({ from: 'pm', to })));
-    current.chat = engine.newConversation(engine.addProject(current.folder).id, '').id;
-  }
-  open.push(current);
-  return current;
-}
-
-async function until(what: () => boolean, ms = 4000): Promise<void> {
-  const start = Date.now();
-  while (!what()) {
-    if (Date.now() - start > ms) throw new Error(`Timed out waiting for: ${what.toString()}`);
-    await new Promise((done) => setTimeout(done, 5));
-  }
-}
-const quiet = (o: Office) => until(() => o.engine.state().employees.every((employee) => employee.activity !== 'thinking' && !employee.taskId) && o.adapter.live <= 1);
-const task = (o: Office, id = 'T1'): Task => o.engine.state().tasks.find((item) => item.id === id)!;
-const give = (agent: FakeAgent, to: string, kind: TaskKind = 'code', extra: object = {}) =>
-  agent.tool('assign_task', { to, title: 'work', brief: 'do it', acceptance_criteria: ['works'], kind, ...extra });
-const done = (agent: FakeAgent, extra: object = {}) => agent.tool('submit_report', { status: 'done', summary: 'finished', ...extra });
-/** A PM that hands out work on the first message and accepts whatever comes back. */
-const simplePm = (first: Role): Role => async (agent) => {
-  if (agent.history.length === 1) return first(agent);
-  for (const [, id] of agent.text.matchAll(/^(T\d+) ".*: reported/gm)) await agent.tool('review_result', { task_id: id, decision: 'accept' });
-  agent.say('final answer');
-};
-const pending = (o: Office) => o.engine.state().approvals.filter((approval) => approval.status === 'pending');
+import { employeeInstructions } from '../src/engine/prompts/employee';
+import { Store } from '../src/engine/store';
+import type { Level, TaskKind } from '../src/shared/engine-types';
+import { done, give, office, pending, person, quiet, root, simplePm, task, until, type Office, type Role } from './office';
 
 describe('routes and order', () => {
   it('runs a request from the chat to an accepted report and one final answer', async () => {
@@ -452,6 +391,24 @@ describe('permission', () => {
     expect(said[0]).toContain('"npm test" failed only because of your sandbox');
   });
 
+  it('tells Codex people which commands the sandbox stopped before in this project', () => {
+    const who = { ...person('Sara'), id: 'E1', provider: 'codex' as const, removed: false, role: 'developer' as const, look: {} as never, desk: null, projects: null };
+    const text = (walled: string[]): string => employeeInstructions(who, { id: 'P', name: 'p', folder: 'D:/p' }, { kind: 'code', reading: false, from: 'PM', walled }, false);
+    expect(text(['npm test'])).toMatch(/already stopped exactly these commands[\s\S]*\n  npm test\n/);
+    expect(text([])).not.toContain('already stopped');
+  });
+
+  it('remembers a command the sandbox stopped, for this project only', async () => {
+    const o = await asking(async (agent) => { await agent.command(`"C:\\x\\powershell.exe" -Command 'npm test'`, { exitCode: 1, sandboxed: true }); await done(agent); await agent.command('npm test', { unsandboxed: true }); }, 'trusted');
+    o.engine.sendToPm(o.chat, 'go');
+    await until(() => pending(o).length === 1);
+    await o.engine.close();
+    const store = new Store(o.file);
+    expect(store.walled(store.all('projects')[0]!.id)).toEqual(['npm test']);
+    expect(store.walled('other')).toEqual([]);
+    store.close();
+  });
+
   it('allows every command in the project for one task, but no way out of it', async () => {
     const o = await asking(async (agent) => {
       for (const what of ['node a.mjs', 'node b.mjs']) await agent.command(what);
@@ -519,7 +476,7 @@ describe('endings', () => {
     first.roles = roles;
     first.adapter = new FakeAdapter(async (agent) => { await (roles as Record<string, Role>)[/You are (\w+),/.exec(agent.instructions)![1]!]!(agent); });
     const second = await office(roles, {}, first);
-    expect(second.engine.state().tasks.map((item) => item.status)).toEqual(['interrupted', 'interrupted']);
+    expect(second.engine.state().tasks.map((item) => item.status)).toEqual(['interrupted', 'waiting']);
     await new Promise((r) => setTimeout(r, 80));
     expect(seen).toEqual([]);
     second.engine.sendToPm(second.chat, 'which word?');
@@ -550,7 +507,7 @@ describe('endings', () => {
     o.engine.sendToPm(o.chat, 'go');
     await until(() => task(o, 'T2') !== undefined && (stage === 'waiting' ? task(o).status === 'waiting' : stage === 'approval' ? pending(o).length === 1 : existsSync(join(o.folder, 'started'))));
     await o.engine.stopAll();
-    expect(o.engine.state().tasks.map((item) => item.status)).toEqual(['stopped', 'stopped']);
+    expect(o.engine.state().tasks.map((item) => item.status)).toEqual(['stopped', 'waiting']);
     expect(pending(o)).toEqual([]);
     expect(o.adapter.live).toBe(0);
     const turns = o.log.filter((event) => event.type === 'turn-started').length;
@@ -568,14 +525,80 @@ describe('endings', () => {
     expect(o.adapter.live).toBe(0);
   });
 
-  it('stops one person and tells the PM', async () => {
-    let o: Office, news = '';
-    o = await office({ PM: async (agent) => { if (agent.history.length === 1) await give(agent, 'Sara'); else news = agent.text; }, Sara: busy(() => o) });
+  it('stops one person, and the PM hears of it with the next message only', async () => {
+    let o: Office;
+    const heard: string[] = [];
+    o = await office({ PM: async (agent) => { heard.push(agent.text); if (agent.history.length === 1) { await give(agent, 'Sara'); await give(agent, 'Omid', 'review', { after: ['T1'] }); } }, Sara: busy(() => o), Omid: () => {} });
+    o.engine.sendToPm(o.chat, 'go');
+    await until(() => task(o, 'T2') !== undefined && existsSync(join(o.folder, 'started')));
+    await o.engine.stopEmployee(o.ids['Sara']!);
+    await new Promise((r) => setTimeout(r, 80));
+    expect(heard).toHaveLength(1);
+    expect(task(o, 'T2').status).toBe('waiting');
+    o.engine.sendToPm(o.chat, 'how is it going?');
+    await until(() => heard.length === 2);
+    expect(heard[1]).toMatch(/The CEO stopped Sara's task T1 .*T2 still waits for it[\s\S]*how is it going\?/);
+    o.engine.sendToPm(o.chat, 'and now?');
+    await until(() => heard.length === 3);
+    expect(heard[2]).toBe('and now?');
+  });
+
+  it('goes on after a stop without the PM: the review that waited starts by itself', async () => {
+    let o: Office, stopped = false;
+    const heard: string[] = [];
+    o = await office({
+      PM: async (agent) => {
+        heard.push(agent.text);
+        if (agent.history.length === 1) { await give(agent, 'Sara'); await give(agent, 'Omid', 'review', { after: ['T1'] }); return; }
+        for (const [, id] of agent.text.matchAll(/^(T\d+) ".*: reported/gm)) await agent.tool('review_result', { task_id: id, decision: 'accept' });
+      },
+      Sara: async (agent) => { if (stopped) return void await done(agent); await busy(() => o)(agent); }, Omid: async (agent) => { await done(agent); },
+    });
+    o.engine.sendToPm(o.chat, 'go');
+    await until(() => task(o, 'T2') !== undefined && existsSync(join(o.folder, 'started')));
+    stopped = true;
+    await o.engine.stopEmployee(o.ids['Sara']!);
+    o.engine.continueTask('T1');
+    await until(() => task(o, 'T2').status === 'accepted');
+    expect(heard).toHaveLength(2);
+    expect(heard[1]).toContain("The CEO let go on: Sara's task T1");
+    expect(o.engine.state().tasks).toHaveLength(2);
+  });
+
+  it('brings back what was closed only because it waited for a task the CEO lets go on', async () => {
+    let good = false;
+    const o = await office({
+      PM: async (agent) => {
+        if (agent.history.length === 1) { await give(agent, 'Sara'); await give(agent, 'Omid', 'review', { after: ['T1'] }); }
+        else for (const [, id] of agent.text.matchAll(/^(T\d+) ".*: failed/gm)) await agent.tool('review_result', { task_id: id, decision: 'return', reason: 'again' });
+      },
+      Sara: async (agent) => { await agent.tool('submit_report', { status: good ? 'done' : 'failed', summary: 'x' }); }, Omid: async (agent) => { await done(agent); },
+    });
+    o.engine.setSettings({ retryLimit: 1 });
+    o.engine.sendToPm(o.chat, 'go');
+    await until(() => task(o, 'T2')?.status === 'blocked');
+    await quiet(o);
+    good = true;
+    o.engine.continueTask('T1');
+    await until(() => task(o, 'T2').status === 'reported');
+  });
+
+  it('keeps an employee waiting for a part of the task that the CEO stopped', async () => {
+    let o: Office, stopped = false;
+    o = await office({
+      PM: async (agent) => { if (agent.history.length === 1) await give(agent, 'Sara'); },
+      Sara: async (agent) => { if (agent.history.length === 1) await give(agent, 'Omid'); else { for (const [, id] of agent.text.matchAll(/^(T\d+) ".*: reported/gm)) await agent.tool('review_result', { task_id: id, decision: 'accept' }); await done(agent); } },
+      Omid: async (agent) => { if (stopped) await done(agent); else await busy(() => o)(agent); },
+    });
+    o.engine.setRoutes([{ from: 'pm', to: o.ids['Sara']! }, { from: o.ids['Sara']!, to: o.ids['Omid']! }]);
     o.engine.sendToPm(o.chat, 'go');
     await until(() => existsSync(join(o.folder, 'started')));
-    await o.engine.stopEmployee(o.ids['Sara']!);
-    await until(() => news !== '');
-    expect(news).toMatch(/T1 .*stopped/);
+    stopped = true;
+    await o.engine.stopEmployee(o.ids['Omid']!);
+    await new Promise((r) => setTimeout(r, 80));
+    expect(task(o).status).toBe('running');
+    o.engine.continueTask('T2');
+    await until(() => task(o).status === 'reported');
   });
 
   it('ends a tool that does not listen', async () => {

@@ -17,6 +17,8 @@ export interface OfficeDebug {
   /** Distance from the camera to the nearest surface, in metres, up to 2. */
   clearance: () => number;
   setBackground: (color: string) => void;
+  /** Gives the canvas another size behind the office's back, as the effects can do while they load. */
+  misplace: (width: number, height: number) => void;
   renderer: () => string;
   stats: () => { calls: number; triangles: number; geometries: number; textures: number };
   /** The source of the robots and the world, so that scripts can stage a scene. */
@@ -81,6 +83,7 @@ export function installDebug(get: () => RootState): void {
     setBackground: (color) => {
       get().scene.background = new Color(color);
     },
+    misplace: (width, height) => get().gl.setSize(width, height),
     renderer: () => {
       const context = get().gl.getContext();
       const info = context.getExtension('WEBGL_debug_renderer_info');

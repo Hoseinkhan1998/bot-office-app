@@ -1,6 +1,7 @@
 import { isAbsolute } from 'node:path';
 import type { Level, TaskKind } from '../shared/engine-types';
 import { unwrapShell } from '../shared/shell';
+import { isLooking } from './looking';
 import { isInside } from './paths';
 
 export { unwrapShell };
@@ -21,7 +22,7 @@ const READING: TaskKind[] = ['research', 'review'];
 export const isReading = (kind: TaskKind, level: Level): boolean => level === 'read' || READING.includes(kind);
 
 /** The table in docs/ENGINE.md. A reading task never edits, whoever does it. */
-export function decide(level: Level, reading: boolean, ask: Ask, project: string): { decision: Decision; outside: boolean; unsandboxed: boolean } {
+export function decide(level: Level, reading: boolean, ask: Ask, project: string): { decision: Decision; outside: boolean; unsandboxed: boolean; looking?: boolean } {
   // looking something up on the web changes nothing here; the log still shows it
   if (ask.kind === 'web') return { decision: 'allow', outside: false, unsandboxed: false };
   const outside = leavesProject(ask, project);
@@ -29,6 +30,7 @@ export function decide(level: Level, reading: boolean, ask: Ask, project: string
   const say = (decision: Decision) => ({ decision, outside, unsandboxed });
   if (ask.kind === 'edit' && reading) return say('refuse');
   if (level === 'full') return say('allow');
+  if (!outside && !unsandboxed && ask.kind === 'command' && isLooking(ask.what, ask.folder, project)) return { ...say('allow'), looking: true };
   if (outside) return say(level === 'trusted' ? 'ask' : 'refuse');
   // the normal way to run tests on Codex; the engine takes this one to the CEO only
   if (unsandboxed) return say('ask');

@@ -1,10 +1,10 @@
 // Accounts, settings and the first start.
 import { useEffect, useState } from 'react';
-import { MOST_EMPLOYEES, type Provider, type Settings } from '../../../shared/engine-types';
+import { MOST_EMPLOYEES, type EmployeeInput, type Provider, type Settings } from '../../../shared/engine-types';
 import { act, addProject, checkAccounts, engine, fail, forgetModels, refresh, useOffice } from '../store';
 import { clock, number, percent, TOOLS, useText, type Template } from '../text';
 import { draftOf, hire, ModelFields, usableTools } from './People';
-import { Dialog, Face, Icon, IconButton, usePerson } from './parts';
+import { Dialog, Face, Icon, IconButton, Trouble, usePerson } from './parts';
 
 const connecting = new Set<Provider>();
 
@@ -34,7 +34,7 @@ function Account({ provider }: { provider: Provider }) {
       </div>
       {busy && <p className="soft" role="status"><i className="pulse" /> {text.connecting}</p>}
       {probe && !probe.installed && <p className="soft">{text.installHelp}</p>}
-      {probe?.problem && probe.installed && <pre className="command" dir="ltr">{probe.problem}</pre>}
+      {probe?.problem && probe.installed && <div className="warn"><Trouble told={{ code: null, values: {}, text: probe.problem }} say={text.toolProblem} /></div>}
       {probe?.signedIn && probe.quota.map((quota) => (
         <div key={quota.name} className="quota"><span title={quota.name}><bdi>{/week/i.test(quota.name) ? text.weekly : /\b(5|five).?hour/i.test(quota.name) ? text.fiveHours : quota.name}</bdi></span><meter min={0} max={100} high={80} value={quota.usedPercent} aria-label={quota.name} /><small>{percent(quota.usedPercent)} {text.used}{quota.resetsAt && <> · {text.opensAgain} {clock(quota.resetsAt)}</>}</small></div>
       ))}
@@ -98,6 +98,8 @@ export function Welcome({ onClose }: { onClose: () => void }) {
   const pm = usePerson('pm');
   const [chosen, setChosen] = useState<{ provider: Provider; model: string; effort: string | null }>({ provider: pm!.provider, model: pm!.model, effort: pm!.effort });
   const [busy, setBusy] = useState(false);
+  // what the user changed on the cards of the first team
+  const [picked, setPicked] = useState<Partial<Record<Template, Pick<EmployeeInput, 'provider' | 'model' | 'effort'>>>>({});
   const tools = usableTools();
   const provider = tools.includes(chosen.provider) || !tools.length ? chosen.provider : tools[0]!;
   const finish = (): void => { change({ welcomed: true }); onClose(); };
@@ -106,17 +108,11 @@ export function Welcome({ onClose }: { onClose: () => void }) {
     const { activity: _a, taskId: _t, removed: _r, ...rest } = pm!;
     return (await act(() => engine.saveEmployee({ ...rest, ...chosen, provider }))) !== undefined;
   };
+  // different tools check each other's work better
+  const team = !tools.length ? [] : TRIO.slice(0, MOST_EMPLOYEES + 1 - employees.length).reduce<EmployeeInput[]>((all, role, i) => [...all, { ...draftOf(role, tools[i % tools.length]!, all), ...picked[role] }], []);
   const hireThree = async (): Promise<void> => {
     setBusy(true);
     if (await savePm()) {
-      // different tools check each other's work better; each person starts with that tool's own default model
-      const team: ReturnType<typeof draftOf>[] = [];
-      for (const [i, role] of TRIO.slice(0, MOST_EMPLOYEES + 1 - employees.length).entries()) {
-        const person = draftOf(role, tools[i % tools.length]!, team);
-        const models = await engine.models(person.provider).catch(() => []);
-        const model = models.find((one) => one.isDefault) ?? models[0];
-        team.push({ ...person, model: model?.id ?? '', effort: model?.defaultEffort ?? null });
-      }
       await hire(team);
     }
     setBusy(false);
@@ -132,8 +128,18 @@ export function Welcome({ onClose }: { onClose: () => void }) {
           <ModelFields key={provider} provider={provider} model={provider === chosen.provider ? chosen.model : ''} effort={chosen.effort} onChange={(model, effort) => setChosen({ provider, model, effort })} /></div>
         <ul className="team">{employees.length > 1
           ? employees.filter((one) => one.id !== 'pm').map((one) => <li key={one.id}><Face look={one.look} size={48} /><b><bdi>{one.name}</bdi></b><small>{one.title} · <bdi>{TOOLS[one.provider]}</bdi></small></li>)
-          : TRIO.reduce<ReturnType<typeof draftOf>[]>((team, role, i) => [...team, draftOf(role, tools[i % tools.length]!, team)], []).map((one) => <li key={one.name}><Face look={one.look!} size={48} /><b>{one.name}</b><small>{one.title} · <bdi>{TOOLS[one.provider]}</bdi></small></li>)}</ul>
-        {employees.length === 1 && <button type="button" className="main" disabled={busy} onClick={() => void hireThree()}>{busy ? text.loading : text.teamOffer}</button>}
+          : team.map((one) => {
+            const role = one.role as Template;
+            const set = (some: Pick<EmployeeInput, 'provider' | 'model' | 'effort'>): void => setPicked((old) => ({ ...old, [role]: some }));
+            return (
+              <li key={role}><div className="who"><Face look={one.look!} size={40} /><div><b>{one.name}</b><small>{one.title}</small></div></div>
+                <div className="fields">
+                  <label>{text.tool}<select value={one.provider} onChange={(event) => set({ provider: event.target.value as Provider, model: '', effort: null })}>{tools.map((tool) => <option key={tool} value={tool}>{TOOLS[tool]}</option>)}</select></label>
+                  <ModelFields key={one.provider} provider={one.provider} model={one.model} effort={one.effort} onChange={(model, effort) => set({ provider: one.provider, model, effort })} />
+                </div>
+              </li>);
+          })}</ul>
+        {employees.length === 1 && <button type="button" className="main" disabled={busy || team.some((one) => !one.model)} onClick={() => void hireThree()}>{busy ? text.loading : text.teamOffer}</button>}
       </>}</> },
     { title: text.stepReady, done: true, body: <><p className="soft">{text.stepReadyNote}</p><button type="button" className="example" onClick={() => { useOffice.setState({ draft: text.example, chat: 'beside' }); finish(); }}>{text.example}</button></> },
   ];

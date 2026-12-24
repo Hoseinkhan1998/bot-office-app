@@ -5,6 +5,7 @@ import rehypeHighlight from 'rehype-highlight';
 import remarkGfm from 'remark-gfm';
 import type { Cause, EngineState, ModelInfo, Provider, Task } from '../../../shared/engine-types';
 import type { Look } from '../../../shared/office/types';
+import { unpack, type ProblemCode, type Told } from '../../../shared/problem';
 import { act, engine, modelsOf, useOffice } from '../store';
 import { clock, useText, type Words } from '../text';
 
@@ -118,6 +119,13 @@ const REMARK = [remarkGfm];
 const REHYPE = [rehypeHighlight];
 export const Rich = memo(({ text }: { text: string }) => <div className="rich"><Markdown remarkPlugins={REMARK} rehypePlugins={REHYPE} components={COMPONENTS}>{text}</Markdown></div>);
 
+/** What went wrong in the user's language, with the original words folded below it. */
+export function Trouble({ told, say }: { told: Told; say?: string }) {
+  const text = useText();
+  const words = say ?? (told.code && told.code in text.troubles ? text.troubles[told.code as ProblemCode](told.values) : told.code && told.code in text.causes ? text.causes[told.code as Cause['code']] : text.unknownProblem);
+  return <><p>{words}</p>{told.text && <details><summary>{text.fullText}</summary><pre className="command" dir="ltr">{told.text}</pre></details>}</>;
+}
+
 /** One of the engine's own findings in the user's language; names and commands stay as they are. */
 export function Finding({ text: said }: { text: string }) {
   const known = useText().findings.find(([start]) => said.startsWith(start));
@@ -133,14 +141,14 @@ export function causeText(text: Words, cause: Cause): string {
 }
 
 /** The models of an account: null while they are being read. */
-export function useModels(provider: Provider | undefined): { models: ModelInfo[] | null; problem: string | null; again: () => void } {
-  const [found, setFound] = useState<{ provider?: Provider; models: ModelInfo[] | null; problem: string | null }>({ models: null, problem: null });
+export function useModels(provider: Provider | undefined): { models: ModelInfo[] | null; problem: Told | null; again: () => void } {
+  const [found, setFound] = useState<{ provider?: Provider; models: ModelInfo[] | null; problem: Told | null }>({ models: null, problem: null });
   const [round, setRound] = useState(0);
   useEffect(() => {
     if (!provider) return;
     let here = true;
     setFound({ provider, models: null, problem: null });
-    modelsOf(provider).then((models) => here && setFound({ provider, models, problem: null }), (error: Error) => here && setFound({ provider, models: null, problem: error.message.replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '') }));
+    modelsOf(provider).then((models) => here && setFound({ provider, models, problem: null }), (error: Error) => here && setFound({ provider, models: null, problem: unpack(error) }));
     return () => { here = false; };
   }, [provider, round]);
   // while another tool is being read, its answer must not look like this one's
