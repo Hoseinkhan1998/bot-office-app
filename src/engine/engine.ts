@@ -85,6 +85,8 @@ interface Run {
   allowedEdits: Set<string>;
   /** Commands that were allowed to run without the tool's sandbox. */
   unsandboxed: Set<string>;
+  /** Commands that were not allowed, and who did not allow them. */
+  denied: Map<string, string>;
   /** A command the tool's sandbox kept from working, until it is asked for without it. */
   walled: string | null;
   shared: boolean;
@@ -804,7 +806,7 @@ export class Engine {
     if (!project) throw new Problem('no-project', 'This project was removed.');
     const run: Run = {
       key, role, employee, conversationId, project, taskId, inbox: [], images: [], session: null, token: null, turn: null, closing: null, reminded: false,
-      idleSince: this.now(), before: null, texts: new Map(), commands: [], edits: [], allowedEdits: new Set(), unsandboxed: new Set(), walled: null, shared: false, ms: 0, tokens: 0, report: null,
+      idleSince: this.now(), before: null, texts: new Map(), commands: [], edits: [], allowedEdits: new Set(), unsandboxed: new Set(), denied: new Map(), walled: null, shared: false, ms: 0, tokens: 0, report: null,
     };
     this.runs.set(key, run);
     return run;
@@ -1133,7 +1135,7 @@ export class Engine {
       this.store.addWalled(run.project.id, unwrapShell(tool.title));
     }
     if (tool.kind === 'command' || (tool.kind === 'read' && tool.exitCode !== null)) {
-      run.commands.push({ command: tool.title, exitCode: tool.ran ? tool.exitCode : null, approved: tool.ran ? 'allowed' : 'refused', ...(run.unsandboxed.has(tool.title) && { unsandboxed: true }) });
+      run.commands.push({ command: tool.title, exitCode: tool.ran ? tool.exitCode : null, approved: tool.ran ? 'allowed' : 'refused', ...(!tool.ran && run.denied.has(tool.title) && { by: run.denied.get(tool.title)! }), ...(run.unsandboxed.has(tool.title) && { unsandboxed: true }) });
     }
     if (tool.kind !== 'edit' || !tool.ran) return;
     for (const path of tool.paths) {
@@ -1250,6 +1252,8 @@ export class Engine {
     }
     // a returned task keeps what its earlier rounds did
     const files = joinRounds(task.evidence?.files ?? [], round);
+    // not every tool mentions a refused command again
+    for (const [command, by] of run.denied) if (!run.commands.some((seen) => seen.command === command)) run.commands.push({ command, exitCode: null, approved: 'refused', by });
     const warnings = [...new Set([
       ...(task.evidence?.warnings ?? []),
       ...(reading && round.length ? [`Files changed during a task that may only read${run.shared ? ' (someone else also worked in the project)' : ''}: ${round.slice(0, 10).map((file) => file.path).join(', ')}${round.length > 10 ? ` and ${round.length - 10} more` : ''}`] : []),
@@ -1257,7 +1261,7 @@ export class Engine {
     task.evidence = {
       files, shared: run.shared || (task.evidence?.shared ?? false), commands: run.commands, warnings,
       ms: (task.evidence?.ms ?? 0) + run.ms, tokens: (task.evidence?.tokens ?? 0) + run.tokens,
-      unproven: run.report ? unproven(run.report, { files, commands: run.commands }, this.writes(run)) : [],
+      unproven: run.report ? unproven(run.report, { files, commands: run.commands }, this.writes(run), (id) => this.nameOf(id)) : [],
     };
     task.report = run.report ?? task.report;
     if (run.report) task.word = null;
@@ -1307,6 +1311,7 @@ export class Engine {
     if (decision !== 'ask') {
       note(decision === 'allow' ? 'allowed' : 'refused', { outside, unsandboxed, by: looking ? 'looking' : 'level' });
       if (decision === 'allow') this.remember(run, ask);
+      else if (ask.kind === 'command') run.denied.set(ask.what, 'level');
       return decision === 'allow';
     }
     if (unsandboxed) run.walled = null;
@@ -1352,6 +1357,7 @@ export class Engine {
     this.store.put('approvals', { ...approval, status, scope, reason });
     const task = approval.taskId ? this.store.get('tasks', approval.taskId) : undefined;
     this.log('approval-answered', { conversationId: task?.conversationId ?? null, employeeId: approval.employeeId, taskId: approval.taskId }, { id: approval.id, status, scope, by, reason, what: approval.what });
+    if (status !== 'allowed' && approval.kind === 'command') this.runs.get(`task:${approval.taskId}`)?.denied.set(approval.what, status === 'expired' ? 'nobody' : by);
     this.answers.get(approval.id)?.(status === 'allowed');
     this.answers.delete(approval.id);
   }
@@ -1488,7 +1494,7 @@ function reportText(task: Task, name: string): string {
   } else if (task.status !== 'accepted') lines.push('There is no report.');
   if (evidence) {
     lines.push(`Seen by the office: files ${evidence.files.slice(0, 40).map((file) => `${file.path} (${file.change})`).join(', ') || 'unchanged'}${evidence.shared ? ', while others also worked' : ''}`);
-    for (const seen of evidence.commands.slice(-15)) lines.push(`Seen by the office: ${seen.approved === 'refused' ? 'REFUSED or not run' : `exit code ${seen.exitCode ?? 'unknown'}`}: ${seen.command.slice(0, 300)}`);
+    for (const seen of evidence.commands.slice(-15)) lines.push(`Seen by the office: ${seen.approved === 'refused' ? `REFUSED${seen.by ? ` ${{ ceo: 'by the CEO', level: 'by the rules of their level', nobody: 'because nobody answered in time' }[seen.by] ?? 'by a colleague'}` : ' or not run'}` : `exit code ${seen.exitCode ?? 'unknown'}`}: ${seen.command.slice(0, 300)}`);
     for (const claim of evidence.unproven) lines.push(`NOT PROVEN: ${claim}`);
     for (const warning of evidence.warnings ?? []) lines.push(`ATTENTION: ${warning}`);
   }

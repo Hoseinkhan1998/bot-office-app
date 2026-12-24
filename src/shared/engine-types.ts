@@ -69,7 +69,7 @@ export interface Report {
   next: string;
 }
 
-export interface SeenCommand { command: string; exitCode: number | null; approved: 'sandbox' | 'allowed' | 'refused'; unsandboxed?: boolean }
+export interface SeenCommand { command: string; exitCode: number | null; approved: 'sandbox' | 'allowed' | 'refused'; unsandboxed?: boolean; /** Who did not allow it: a person's id, `level` for the rules of their level, or `nobody` when no answer came. */ by?: string }
 /** What the engine itself saw while the task ran. */
 export interface Evidence {
   files: { path: string; change: 'added' | 'changed' | 'deleted' }[];

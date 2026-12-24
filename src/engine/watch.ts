@@ -84,23 +84,35 @@ function partOf(whole: string, part: string): boolean {
   return at >= 0 && !/[\w.-]/.test(whole[at - 1] ?? ' ') && !/[\w.-]/.test(whole[at + part.length] ?? ' ');
 }
 
-/** The run that proves a claimed check: the same command, alone or as a part of a longer one. */
-export function proofOf(claim: string, commands: SeenCommand[]): SeenCommand | undefined {
+function sameAs(claim: string, commands: SeenCommand[]): SeenCommand | undefined {
   const wanted = bare(claim);
   if (!wanted) return undefined;
   return commands.findLast((seen) => {
-    if (seen.approved === 'refused' || seen.exitCode === null) return false;
     const ran = bare(seen.command);
     return partOf(ran, wanted) || partOf(wanted, ran);
   });
 }
 
+/** The run that proves a claimed check: the same command, alone or as a part of a longer one. */
+export const proofOf = (claim: string, commands: SeenCommand[]): SeenCommand | undefined =>
+  sameAs(claim, commands.filter((seen) => seen.approved !== 'refused' && seen.exitCode !== null));
+
+/** Why a claimed check has no proof. */
+function missing(claim: string, commands: SeenCommand[], nameOf: (id: string) => string): string {
+  const refused = sameAs(claim, commands.filter((seen) => seen.approved === 'refused'));
+  if (!refused?.by) return `Reported check was never seen running: ${claim}`;
+  if (refused.by === 'ceo') return `Reported check did not run, the CEO did not allow it: ${claim}`;
+  if (refused.by === 'level') return `Reported check did not run, this person's level does not allow it: ${claim}`;
+  if (refused.by === 'nobody') return `Reported check did not run, nobody allowed it in time: ${claim}`;
+  return `Reported check did not run, a colleague did not allow it: ${nameOf(refused.by)}: ${claim}`;
+}
+
 /** Claims in a report that nothing the engine saw supports. */
-export function unproven(report: Report, evidence: Pick<Evidence, 'files' | 'commands'>, writes: boolean): string[] {
+export function unproven(report: Report, evidence: Pick<Evidence, 'files' | 'commands'>, writes: boolean, nameOf: (id: string) => string = (id) => id): string[] {
   const found: string[] = [];
   for (const check of report.checks) {
     const proof = proofOf(check.command, evidence.commands);
-    if (!proof) found.push(`Reported check was never seen running: ${check.command}`);
+    if (!proof) found.push(missing(check.command, evidence.commands, nameOf));
     else if (proof.exitCode !== 0 && /\b(pass(ed|es)?|succe\w+|ok|exit(ed)?( with)?( code)? 0)\b|موفق|پاس/i.test(check.result) && !/fail|error|ناموفق|شکست|خطا/i.test(check.result)) {
       found.push(`Reported as successful, but it ended with code ${proof.exitCode}: ${check.command}`);
     }

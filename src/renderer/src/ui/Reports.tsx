@@ -1,7 +1,7 @@
 // Every task with its brief, its report and what the office itself saw.
 import { structuredPatch } from 'diff';
 import { useEffect, useMemo, useState } from 'react';
-import type { EngineEvent, EngineState, FileDiff, Task, TaskStatus } from '../../../shared/engine-types';
+import type { EngineEvent, EngineState, FileDiff, SeenCommand, Task, TaskStatus } from '../../../shared/engine-types';
 import { unwrapShell } from '../../../shared/shell';
 import { act, engine, useOffice } from '../store';
 import { clock, duration, number, useText, type Words } from '../text';
@@ -19,7 +19,7 @@ function asMarkdown(task: Task, state: EngineState, diffs: FileDiff[], text: Wor
     ...(evidence ? [
       [text.unproven, list(evidence.unproven)], [text.attention, list(evidence.warnings ?? [])],
       [text.files, list(evidence.files.map((file) => `${file.path} (${file.change})`))],
-      [text.commands, evidence.commands.map((one) => fence(`${unwrapShell(one.command)}\n# ${one.approved === 'refused' ? text.refused : `${text.exit} ${one.exitCode ?? '?'}`}`, 'sh')).join('\n\n')],
+      [text.commands, evidence.commands.map((one) => fence(`${unwrapShell(one.command)}\n# ${one.approved === 'refused' ? refusal(one, (id) => nameOf(state, id, text), text) : `${text.exit} ${one.exitCode ?? '?'}`}`, 'sh')).join('\n\n')],
     ] as [string, string][] : []),
     [text.changes, diffs.filter((file) => !file.hidden).map((file) => fence(hunksOf(file).flatMap((hunk) => [hunk.head, ...hunk.lines]).join('\n'), 'diff')).join('\n\n')],
   ];
@@ -42,6 +42,9 @@ function Diff({ file, mark }: { file: FileDiff | undefined; mark: string }) {
     </details>
   );
 }
+
+const refusal = (one: SeenCommand, name: (id: string) => string, text: Words): string =>
+  !one.by ? text.refused : one.by === 'level' ? text.refusedLevel : one.by === 'nobody' ? text.refusedNobody : text.refusedBy(one.by === 'ceo' ? text.ceo : name(one.by));
 
 const MARKS = { added: '+', changed: '±', deleted: '−' } as const;
 
@@ -132,7 +135,7 @@ function Detail({ task }: { task: Task }) {
         {evidence.files.map((file) => <Diff key={file.path} mark={MARKS[file.change]} file={diffs.find((one) => one.path === file.path) ?? { path: file.path, before: null, after: null, hidden: true }} />)}
         <h4>{text.commands}</h4>
         {!evidence.commands.length && <p className="soft">{text.noCommands}</p>}
-        <ul className="commands">{evidence.commands.map((one, i) => <li key={i}><code dir="ltr" title={one.command}>{unwrapShell(one.command)}</code><small data-bad={one.approved === 'refused' || (one.exitCode ?? 0) !== 0}>{one.approved === 'refused' ? text.refused : one.exitCode === null ? '—' : `${text.exit} ${number(one.exitCode)}`}{one.unsandboxed && ` · ${text.withoutSandbox}`}</small></li>)}</ul>
+        <ul className="commands">{evidence.commands.map((one, i) => <li key={i}><code dir="ltr" title={one.command}>{unwrapShell(one.command)}</code><small data-bad={one.approved === 'refused' || (one.exitCode ?? 0) !== 0}>{one.approved === 'refused' ? refusal(one, (id) => nameOf(state, id, text), text) : one.exitCode === null ? '—' : `${text.exit} ${number(one.exitCode)}`}{one.unsandboxed && ` · ${text.withoutSandbox}`}</small></li>)}</ul>
       </>}
       <History task={task} />
       {canContinue(task.status) && state.employees.some((one) => one.id === task.to) && <div className="buttons"><button type="button" onClick={() => void act(() => engine.continueTask(task.id))}>{text.continueTask}</button></div>}

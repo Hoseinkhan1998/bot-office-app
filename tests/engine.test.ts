@@ -239,6 +239,26 @@ describe('reports', () => {
     expect(evidence?.unproven).toHaveLength(2);
     expect(evidence?.unproven.join()).toMatch(/code 1.*node test[\s\S]*npm test/);
   });
+
+  it('says of a check that was not allowed who did not allow it', async () => {
+    const o = await office({
+      PM: simplePm(async (agent) => { await give(agent, 'Sara'); }),
+      Sara: async (agent) => {
+        await agent.command('Remove-Item old.txt');
+        await agent.command('node ../out.mjs', { folder: join(o.folder, '..') });
+        await done(agent, { checks: [{ command: 'Remove-Item old.txt', result: 'refused' }, { command: 'node ../out.mjs', result: 'refused' }, { command: 'npm test', result: 'passed' }] });
+      },
+    });
+    o.engine.sendToPm(o.chat, 'go');
+    await until(() => pending(o).length === 1);
+    o.engine.answerApproval(pending(o)[0]!.id, 'refuse');
+    await until(() => task(o)?.status === 'accepted');
+    expect(task(o).evidence!.commands.map((seen) => seen.by)).toEqual(['ceo', 'level']);
+    const [first, second, third] = task(o).evidence!.unproven;
+    expect(first).toBe('Reported check did not run, the CEO did not allow it: Remove-Item old.txt');
+    expect(second).toMatch(/level does not allow it: node/);
+    expect(third).toMatch(/never seen running: npm test/);
+  });
 });
 
 describe('permission', () => {
