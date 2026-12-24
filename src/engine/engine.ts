@@ -1776,6 +1776,8 @@ ${sides.join('\n\n')}`;
     const projects = new Set<string>();
     // no copy starts or ends while this runs
     const all = this.store.all('places');
+    // the app's data may have moved since
+    for (const place of all) this.store.put('places', { ...place, folder: this.places.folderOf(place.projectId, place.id) });
     for (const place of all) { projects.add(place.projectId); this.joining.add(place.projectId); }
     try {
       for (const { id } of all) {

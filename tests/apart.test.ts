@@ -94,6 +94,22 @@ describe('several writers', () => {
     expect(task(o, 'T2')).toMatchObject({ returns: 1, apart: { state: 'joined', clashes: [{ path: 'one.txt', with: o.ids['Sara'] }] } });
   }, LONG);
 
+  it('start the join again when the user changes a file in the middle of it', async () => {
+    let o!: Office;
+    o = await team({ PM: simplePm(async (agent) => { await give(agent, 'Sara'); }), Sara: writes(() => o, 'Sara', 'one.txt', () => text({ 2: 'Sara' })) });
+    const { places } = o.engine as unknown as { places: import('../src/engine/places').Places };
+    const write = places.write.bind(places);
+    let tries = 0;
+    places.write = async (...args) => {
+      if (tries++ === 0) put(o.folder, 'one.txt', text({ 11: 'typed' }));
+      return write(...args);
+    };
+    o.engine.sendToPm(o.chat, 'go');
+    await until(() => task(o)?.apart?.state === 'joined', LONG);
+    expect(tries).toBe(2);
+    expect(read(o, 'one.txt')).toBe(text({ 2: 'Sara', 11: 'typed' }));
+  }, LONG);
+
   it('leave the decision to the CEO after too many clashes, and can go on or be thrown away', async () => {
     let o!: Office;
     let round = 0;
@@ -224,7 +240,7 @@ describe('after a stop or a crash', () => {
     expect(read(o, 'half.txt')).toBe('whole');
   }, LONG);
 
-  it('a join that was cut off is finished at the next start, and what nobody owns is removed', async () => {
+  it.each([['before', 0], ['during', 1], ['after', 2]])('a join that was cut off %s writing is finished at the next start, and what nobody owns is removed', async (_when, written) => {
     let o!: Office;
     o = await team({
       PM: simplePm(async (agent) => { await give(agent, 'Sara'); }),
@@ -246,14 +262,15 @@ describe('after a stop or a crash', () => {
     const work = await places.snapshotOf(project, 'T1', o.folder);
     const steps = await places.steps(project, now, work);
     expect(steps.map((one) => one.path)).toEqual(['one.txt', 'two.txt']);
-    put(o.folder, 'one.txt', text({ 2: 'Sara' }));
+    if (written > 0) put(o.folder, 'one.txt', text({ 2: 'Sara' }));
+    if (written > 1) put(o.folder, 'two.txt', 'new\n');
     const db = new DatabaseSync(o.file);
     const change = (table: string, id: string, more: object): void => {
       const old = JSON.parse((db.prepare(`SELECT data FROM ${table} WHERE id = ?`).get(id) as { data: string }).data) as object;
       db.prepare(`UPDATE ${table} SET data = ? WHERE id = ?`).run(JSON.stringify({ ...old, ...more }), id);
     };
     change('tasks', 'T1', { status: 'reported', cause: null, reason: null, delivered: false, report: { status: 'done', verdict: null, summary: 's', changes: [], checks: [], problems: [], next: '' } });
-    change('places', 'T1', { state: 'joining', writing: { into: 'project', steps, base: now } });
+    change('places', 'T1', { state: 'joining', writing: written ? { into: 'project', steps, base: now } : null });
     db.close();
     await places.create(project, 'T77', o.folder, now);
     const turns = o.adapter.opened.length;

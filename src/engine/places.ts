@@ -31,7 +31,13 @@ export class Places {
   private git: string | null | undefined;
   private old: boolean | undefined;
 
-  constructor(readonly root: string) {}
+  readonly root: string;
+
+  constructor(root: string) {
+    mkdirSync(root, { recursive: true });
+    // Windows may keep the data of an app somewhere else than its name says; the sandbox of Codex does not start in a folder with two names
+    this.root = realpathSync.native(root);
+  }
 
   private async run(args: string[], { cwd, index, input, fine = [0] }: Call = {}): Promise<{ code: number; out: Buffer }> {
     this.git ??= findExe('git', [join(process.env['ProgramFiles'] ?? 'C:\\Program Files', 'Git', 'cmd', 'git.exe')]);
@@ -95,12 +101,8 @@ export class Places {
     const store = this.store(project);
     if (existsSync(join(store, 'info', 'attributes'))) return;
     mkdirSync(store, { recursive: true });
-    await this.run(['init', '-q', '--bare', '--object-format=sha1', store]);
-    const settings = { 'core.autocrlf': 'false', 'core.safecrlf': 'false', 'core.longpaths': 'true', 'core.fileMode': 'false', 'core.symlinks': 'false', 'core.logAllRefUpdates': 'false', 'gc.auto': '0', 'gc.pruneExpire': '14.days.ago', 'gc.worktreePruneExpire': 'never', 'commit.gpgSign': 'false' };
-    for (const [key, value] of Object.entries(settings)) await this.run(this.in(project, 'config', key, value));
-    mkdirSync(join(store, 'info'), { recursive: true });
-    // written last: with it the store is complete
-    writeFileSync(join(store, 'info', 'attributes'), EXACT);
+    await this.run(['init', '-q', '--template=', '--bare', '--object-format=sha1', store]);
+    settle(store);
   }
 
   // ---------------------------------------------------------------- snapshots
@@ -169,8 +171,18 @@ export class Places {
     const place = this.folderOf(project, name);
     await this.remove(project, name);
     await this.keep(project, `base/${name}`, commit);
-    await this.run(this.in(project, 'worktree', 'add', '--detach', '--force', place, commit));
+    // this file is also the proof that the folder is ours
     await this.run(this.in(project, 'read-tree', commit), { index: this.index(project, name) });
+    // A small repository of its own that reads from the store. Not a worktree: worktrees share branches, stash and settings,
+    // so people in two copies could still disturb each other.
+    mkdirSync(place, { recursive: true });
+    await this.run(['init', '-q', '--template=', '--object-format=sha1', place]);
+    const own = join(place, '.git');
+    mkdirSync(join(own, 'objects', 'info'), { recursive: true });
+    writeFileSync(join(own, 'objects', 'info', 'alternates'), `${join(this.store(project), 'objects').replaceAll('\\', '/')}\n`);
+    settle(own);
+    await this.run(['update-ref', '--no-deref', 'HEAD', commit], { cwd: place });
+    await this.run(['reset', '-q', '--hard', commit], { cwd: place });
     this.share(project, folder);
     return place;
   }
@@ -209,8 +221,6 @@ export class Places {
     if (!/^T\d+$/.test(name)) throw new Error(`"${name}" is not a copy of the office.`);
     await removeTree(this.home(project), this.folderOf(project, name));
     if (!existsSync(this.store(project))) return;
-    // only the record of a folder that is gone; `git worktree remove` would follow links
-    await this.run(this.in(project, 'worktree', 'prune', '--expire=now'));
     if (existsSync(this.index(project, name))) unlinkSync(this.index(project, name));
     for (const kind of ['base', 'work']) await this.run(this.in(project, 'update-ref', '-d', `refs/office/${kind}/${name}`));
   }
@@ -219,11 +229,9 @@ export class Places {
   copies(): { project: string; name: string }[] {
     if (!existsSync(this.root)) return [];
     return readdirSync(this.root, { withFileTypes: true }).filter((one) => one.isDirectory()).flatMap(({ name: project }) => {
-      const records = join(this.store(project), 'worktrees');
-      if (!existsSync(records)) return [];
-      const ours = new Set(readdirSync(records).map((one) => { try { return resolve(dirname(readFileSync(join(records, one, 'gitdir'), 'utf8').trim())).toLowerCase(); } catch { return ''; } }));
+      if (!existsSync(this.store(project))) return [];
       return readdirSync(this.home(project), { withFileTypes: true })
-        .filter((one) => one.isDirectory() && /^T\d+$/.test(one.name) && ours.has(resolve(this.home(project), one.name).toLowerCase()))
+        .filter((one) => one.isDirectory() && /^T\d+$/.test(one.name) && existsSync(this.index(project, one.name)))
         .map((one) => ({ project, name: one.name }));
     });
   }
@@ -326,6 +334,26 @@ export class Places {
     }
     return clean ? 'changed' : 'half';
   }
+}
+
+/** The settings of a repository of ours. Written in one go, the attributes last: with them it is complete. */
+function settle(git: string): void {
+  const config = join(git, 'config');
+  writeFileSync(config, `${readFileSync(config, 'utf8')}[core]
+\tautocrlf = false
+\tsafecrlf = false
+\tlongpaths = true
+\tfileMode = false
+\tsymlinks = false
+\tlogAllRefUpdates = false
+[gc]
+\tauto = 0
+\tpruneExpire = 14.days.ago
+[commit]
+\tgpgSign = false
+`);
+  mkdirSync(join(git, 'info'), { recursive: true });
+  writeFileSync(join(git, 'info', 'attributes'), EXACT);
 }
 
 /** Packages that lead back into the project: a copy would test the project's files instead of its own. */
