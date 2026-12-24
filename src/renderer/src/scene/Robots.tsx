@@ -3,10 +3,10 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { Quaternion, Vector3 } from 'three';
 import { SPOUT } from '../../../shared/office/spots';
-import { SIT_HIPS, type Actor } from '../../../shared/office/world';
+import type { Actor } from '../../../shared/office/world';
 import { world } from '../office';
-import type { Vec } from './poser';
 import { Rig } from './rig';
+import { reachFor, toOther } from './skeleton';
 import { stage } from './stage';
 
 const ROBOT = './models/robot.glb';
@@ -34,24 +34,7 @@ function Robot({ actor, index }: { actor: Actor; index: number }) {
     const spout = new Vector3(...SPOUT);
     const rest = actor.reach === 'spout' || actor.mug === 'spout' ? spout : mug?.home;
 
-    // the wrist target that puts the hand on the mug, in seated model units
-    let reach: Vec = [-0.3, 0.78, 0.3];
-    if (rest) {
-      const local = rest.clone();
-      local.x -= actor.x;
-      local.z -= actor.z;
-      local.applyAxisAngle(UP, -actor.yaw).divideScalar(actor.desk.scale);
-      const side = local.x < 0 ? -1 : 1;
-      const hips = actor.sit > 0.5 ? actor.hips : 0.75;
-      reach = [local.x + (local.x < -0.1 || side > 0 ? -side * 0.03 : 0), local.y + 0.07 - (hips - SIT_HIPS), local.z - 0.09];
-    }
-    const other = actor.lookAt
-      ? Math.atan2(
-          Math.sin(Math.atan2(actor.lookAt[0] - actor.x, actor.lookAt[1] - actor.z) - actor.yaw),
-          Math.cos(Math.atan2(actor.lookAt[0] - actor.x, actor.lookAt[1] - actor.z) - actor.yaw),
-        )
-      : null;
-    rig.update(actor, world.time, dt, get().camera.position, { other, reach });
+    rig.update(actor, world.time, dt, get().camera.position, { other: toOther(actor), reach: reachFor(actor, rest) });
 
     // its own mug: on the desk, in the hand or under the spout
     if (!mug || world.desks.get(actor.desk.id)!.owner !== actor.id) return;
