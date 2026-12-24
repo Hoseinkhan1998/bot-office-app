@@ -68,7 +68,7 @@ Measured for prompt 11 (`docs/reference/engine-spike/tool-pictures.ts`):
 
 31. **Pictures from our own tools arrive.** An office tool answered after 8 s with a text and an `image` part (JPEG, 900x500). Codex (gpt-6-luna), Antigravity (gemini-4-hydrogen) and Claude (haiku) each read the word, the number, the colours and the shape in it correctly, one run each.
 32. **Codex can print a picture as text.** When its script prints the whole answer of a tool, the picture costs about 20,000 tokens and is not seen. It must be told to use `image(r.content[1])`.
-33. **Codex destroys Persian text in files on Windows.** It reads with `Get-Content` in Windows PowerShell 5.1, which takes UTF-8 for the ANSI code page ("منو" becomes "U.U+U^"); with `-Encoding utf8` the console, code page 437 here, still turns it into "???". When the model then writes the whole file with a script, the broken letters are saved. Measured with gpt-6-luna, effort low, on a file with two Persian words (`docs/reference/engine-spike/persian-text.ts`): with the instruction of prompt 11, 6 of 9 runs damaged the file; with `-Encoding utf8` as the only hint 2 of 3; with "show files with `rg -n "" path`, change them only with apply_patch" 0 of 3; with `[Console]::OutputEncoding` set to UTF-8 as well, `-Encoding utf8` and only apply_patch 0 of 3. A patch that contains broken letters fails by itself, because it does not match the file.
+33. **Codex destroys Persian text in files on Windows.** It reads with `Get-Content` in Windows PowerShell 5.1, which takes UTF-8 for the ANSI code page ("منو" becomes "U.U+U^"); with `-Encoding utf8` the console, code page 437 here, still turns it into "???". When the model then writes the whole file with a script, the broken letters are saved. Measured with gpt-6-luna, effort low, on a file with two Persian words (`docs/reference/engine-spike/persian-text.ts`): with the instruction of prompt 11, 6 of 9 runs damaged the file; with `-Encoding utf8` as the only hint 2 of 3; with "show files with `rg -n "" path`, change them only with apply_patch" 0 of 3; with `[Console]::OutputEncoding` set to UTF-8 as well, `-Encoding utf8` and only apply_patch 0 of 3. A patch that contains broken letters fails by itself, because it does not match the file. Later runs of the coding chat through the engine: 0 of 13 damaged with the instruction of prompt 11b, but also 0 of 6 with the old one, so the damage comes and goes and the wording is not proven to be the cure; that is why the engine compares the text itself. `rg -n "" path` shows nothing in Windows PowerShell 5.1, because the empty argument is dropped: `rg -n '^' path` and `cmd /c type path` are right. A UTF-8 code page at the start of Codex does not reach its shells, and `[Console]::OutputEncoding` is refused in its sandbox.
 
 Claude is driven through its protocol directly, not through the Agent SDK: the engine needs the same control over process tree and environment for all three tools, it runs the user's own unmodified executable, and it saves several dependencies.
 
@@ -147,6 +147,14 @@ When something was refused in a task, `review_result` returns it only with `othe
 ### Checked by us, not claimed by the agent
 
 Beside what the agent says, the report shows what the engine saw: files really changed, commands really run with exit codes, time, tokens. If the report claims a check that never ran, it is marked. The comparison ignores shell wrappers and quoting and accepts a claimed command that is a whole-word part of what ran.
+
+### Destroyed letters
+
+After every round, before the work goes on or a copy is joined, the engine compares each changed text file with its state before (`src/engine/letters.ts`). For the words outside ASCII that were lost it computes every form a wrong reading gives (UTF-8 taken for a code page of Windows or of the console, question marks) and looks for it in the new lines, so a translation, a deletion or a file that was broken before raises nothing. A file that was valid UTF-8 and is not any more counts too. The work goes back once by itself with file, line, right and broken text; still broken, the task fails with the cause `damaged` and the CEO sees the places. Works for every tool and without Git.
+
+Not noticed: new text that was broken from the start, files over 4 MB or beyond 30 MB in total, an added BOM.
+
+The PM also hears whether something a report calls old was there before the round.
 
 ### Permissions
 

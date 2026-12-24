@@ -66,9 +66,15 @@ All agents on one account share its quota: queue work, cap time and retries, sto
 
 ## Release constraint
 
-Anthropic's legal page says third-party developers may not offer Claude.ai login in their apps or route requests through users' plan credentials, and should use API keys. It also says an end user may sign in to the unmodified Claude Code binary. It does not settle whether an app that launches that binary is allowed. So: personal use through the official CLI now, API-key adapters as a first-class option, and a written check of all three providers' terms before any release.
+What the providers say, read on 2026-12-24. This is our reading, not legal advice; read again before a release. What we do now, personal use of the official programs that the user signed in to, is untouched by it.
 
-Source: https://code.claude.com/docs/en/legal-and-compliance
+| Provider | Starting the user's own unmodified program in a sold app | Source |
+|---|---|---|
+| Google, Antigravity | **Allowed as we do it.** Section 6 permits running the unmodified program through its supported interfaces and names a third-party window over ACP. Forbidden: using its tokens elsewhere, turning it into a model proxy, sharing or reselling accounts. Nothing is said about apps for many buyers | https://antigravity.google/terms, https://antigravity.google/docs/faq |
+| Anthropic, Claude Code | **Probably allowed, ask first.** Products may run the unmodified program if they accept the commercial terms, remove no way to sign in, do not pay for or resell usage, and every person uses their own account. But developers who build with the Agent SDK should use API keys and may not route requests through users' plans. The page does not say on which side an app that starts `claude -p` falls. No names or logos in our product name or icon | https://code.claude.com/docs/en/legal-and-compliance |
+| OpenAI, Codex | **Not with a ChatGPT plan as we do it.** The page of the app-server offers it for integration in one's own product, but says that "App-server authentication has never been permitted for commercial or hosted services" and sends these to "Sign in with ChatGPT", which has a waiting list for partners. Local and open-source apps may go on. API keys are not part of that sentence | https://learn.chatgpt.com/docs/app-server#auth-endpoints |
+
+So before anything is sold: every tool must also work with an API key that the user gives to the official program itself, OpenAI and Anthropic must be asked in writing, and the buyer must be told that each tool's own terms and data rules apply.
 
 ## Working defaults, open to change
 
