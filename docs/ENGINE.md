@@ -53,6 +53,12 @@ Found while building the engine (prompt 05):
 24. **A blocked task pulled others down.** When T2 was blocked, the review waiting for it was closed as blocked too. The PM returned T2 and had to create the review again, twice.
 25. **No network.** Codex and Claude retry silently for over two minutes, and Antigravity writes its error as a normal answer. The adapters report "offline" and the engine ends the turn after 45 s without a connection (reported by the coding chat: about 67, 52 and 2 s until the message).
 
+Found while preparing several writers (prompt 08), in a throwaway project with Git 2.49:
+
+26. **Removing a worktree can empty the user's folder.** With a junction `node_modules` in the worktree that led to the project's own one, `git worktree remove --force` followed it and deleted everything in the project's `node_modules`, with exit code 0. Take every link out first, as a link, and check that none is left before anything is removed.
+27. **A snapshot does not need the user's index.** `git add -A`, `write-tree` and `commit-tree` with an own `GIT_INDEX_FILE` give a commit of the folder as it is now, also in a project without any commit. Status, staged parts, HEAD, branches and stash stayed the same. A worktree from that commit has the uncommitted work too, but nothing that Git ignores (`node_modules`, `.env`).
+28. **Joining without a merge in the user's folder.** `git merge-tree --write-tree --merge-base=<snapshot> <folder now> <work>` joins outside the folder and ends with 1 on a clash, leaving every file alone. Writing only the changed files with `checkout-index` from an own index kept CRLF, the user's staged part and a line the user typed in the meantime.
+
 Claude is driven through its protocol directly, not through the Agent SDK: the engine needs the same control over process tree and environment for all three tools, it runs the user's own unmodified executable, and it saves several dependencies.
 
 ## 2. Design
@@ -78,8 +84,8 @@ Field names are the ones in `src/engine/tools.ts`. An error names all missing an
 | Tool | Who | Does |
 |---|---|---|
 | `team_list` | PM, and employees with outgoing routes | people the caller may hand work to, with role and state |
-| `assign_task` | same | `to`, `title`, `brief`, `acceptance_criteria[]`, `after[]` (task ids), `kind`. Returns a task id at once; the caller then ends its turn |
-| `submit_report` | whoever has a task | `status` done, failed or blocked; `summary`; `changes[]`; `checks[]` (command and result); `problems[]`; `next` |
+| `assign_task` | same | `to`, `title`, `brief`, `acceptance_criteria[]`, `after[]` (task ids), `kind`, `why` (needed when the PM could choose between several people), `for_next` (what the people further along the lines should know). Returns a task id at once; the caller then ends its turn |
+| `submit_report` | whoever has a task | `status` done, failed or blocked; `verdict` pass or fail (a finished review must have one); `summary`; `changes[]`; `checks[]` (command and result); `problems[]`; `next` |
 | `review_result` | the assigner | accept, or return with a `reason` |
 | `read_report` | PM | any earlier report in full |
 | `ask_ceo` | PM | a question with options; shown in chat |
@@ -87,6 +93,19 @@ Field names are the ones in `src/engine/tools.ts`. An error names all missing an
 ### Life of a task
 
 `waiting -> running -> reported -> accepted`, or `returned -> running` again, or `failed`, `blocked`, `stopped`. After the retry limit (default 3) it goes to the CEO. A task that waits for a blocked or failed one keeps waiting while its assigner can still return that one; it is closed only when the assigner gives up on it. Reports arrive to the assigner as a new message, so nobody waits inside an open turn. Every change is one row in an append-only event log; chat, reports and the 3D office are all drawn from it. After a crash or restart, running tasks become `interrupted` and the user may continue them; nothing restarts by itself.
+
+When the CEO stops a task or closes the app, tasks that only wait for it go on waiting. The PM hears of a stop or a continue with its next message, which costs no model step of its own, and may not hand out stopped work again. "Continue" also revives what was closed only because it waited for this task.
+
+### Lines
+
+The drawing is a list of lines between people (`src/shared/flow.ts`). The engine enforces it; the screen only edits it.
+
+- `assign`: may give work to; the report comes back to the giver. `pass`: finished work goes on by itself, without asking a model, `always`, on `success` or on `failure`. A review with the verdict "fail" is a failure of the work; a tool that broke down is not, and sends nobody back to work.
+- All tasks that grow out of one form a chain. The giver hears once, when the chain has come to rest, and accepts it as a whole. A task that waits for the first one waits for the end of the chain.
+- `retry` limits how often a line may send work to someone who already had it. A circle without any limit gets the general one. After that the CEO decides, and "continue" starts the counting again.
+- `approval` holds the hand-over until the CEO agrees. No model runs meanwhile, there is no time limit, and it survives a restart.
+- Work under way keeps the lines it started with. The PM always sees the drawing of now.
+- The event `handover` is written when work really passes from one person to the next. The walk with the folder is drawn from it and never delays work.
 
 One task that may write runs at a time per project; reading tasks may run beside each other. At most 3 agents run at once by default. Separate Git worktrees come later.
 
@@ -100,12 +119,15 @@ The engine decides every request. The CLI's own sandbox stays on as a second wal
 
 | Level | Edit files in the project | Run commands | Without the Codex sandbox, inside the project | Outside the project |
 |---|---|---|---|---|
-| Read only | refused | asks the approver; plain reading, as Codex itself classifies it, is free | asks the CEO | refused |
-| Project, ask first (default) | allowed | asks the approver | asks the CEO | refused |
+| Read only | refused | asks the approver; plain looking is free | asks the CEO | refused |
+| Project, ask first (default) | allowed | asks the approver; plain looking is free | asks the CEO | refused |
 | Project, trusted | allowed | allowed | asks the CEO | asks the approver |
 | Full access | allowed | allowed | allowed | allowed |
 
-- Full access answers the CLI's requests with yes. It never uses a flag that skips permission checks.
+- **Plain looking** (`src/engine/looking.ts`) is a strict allow-list: one single command that lists, shows or tests paths inside the project, with the sandbox on. Anything not understood there asks as before.
+- **Always the CEO** (`src/engine/human.ts`): deleting many files, publishing, pushing, paying, installing, changing the system, and hidden commands. This holds at every level, full access included, and no colleague may approve it. It is best effort: a deletion inside a script or through an edit tool is not recognised.
+- Codex with write access always runs with the approval policy `untrusted`, so the engine sees every command that Codex does not count as harmless.
+- Full access answers the CLI's other requests with yes. It never uses a flag that skips permission checks.
 - For Antigravity and Claude a command is not walled in by the operating system, so "allowed command" can reach outside the project. The form says so.
 - "Without the sandbox" and "outside the project" are two different things and are shown as such. The first is the normal way to run tests on Codex (trap 21); a colleague may not approve it.
 - The approver is the CEO or one named agent with a higher level. An approval covers one requester, exact command, folder and task, and expires with the task. Only the CEO may give a wider one: every command inside the project, with the sandbox on where there is one, until this task ends. No agent approves itself. The approver agent sees the exact request and answers through a tool. Everything is logged.
