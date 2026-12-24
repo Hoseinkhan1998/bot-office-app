@@ -7,7 +7,9 @@ export type Point = [number, number];
 
 export const CELL = plan.cell;
 /** Half the room a walking robot needs. */
-export const BODY = 0.23;
+export const BODY = 0.3;
+/** The PM is bigger. */
+export const BIG = 0.35;
 
 const NX = plan.rows[0]!.length;
 const NZ = plan.rows.length;
@@ -37,9 +39,9 @@ function cameraArc(): Point[] {
   return points;
 }
 
-const blocked = new Uint8Array(NX * NZ);
-{
-  const reach = Math.ceil(BODY / CELL);
+function widened(body: number): Uint8Array {
+  const blocked = new Uint8Array(NX * NZ);
+  const reach = Math.ceil(body / CELL);
   const arc = cameraArc();
   for (let k = 0; k < solid.length; k++) {
     const [x, z] = centre(k);
@@ -49,12 +51,16 @@ const blocked = new Uint8Array(NX * NZ);
     const j0 = Math.floor(k / NX);
     for (let j = -reach; j <= reach; j++) {
       for (let i = -reach; i <= reach; i++) {
-        if (i * i + j * j > (BODY / CELL) ** 2) continue;
+        if (i * i + j * j > (body / CELL) ** 2) continue;
         if (i0 + i >= 0 && i0 + i < NX && j0 + j >= 0 && j0 + j < NZ) blocked[(j0 + j) * NX + i0 + i] = 1;
       }
     }
   }
+  return blocked;
 }
+
+const blocked = widened(BODY);
+const blockedBig = widened(BIG);
 
 /** Something solid at this very spot. */
 export const isSolid = (x: number, z: number) => {
@@ -73,49 +79,93 @@ export interface Circle {
   r: number;
 }
 
-const inside = (circles: readonly Circle[], x: number, z: number) => circles.some((c) => Math.hypot(c.x - x, c.z - z) < c.r);
+/** A piece of floor that is taken: a circle, or a rectangle turned by `yaw`. */
+export type Taken = Circle | { x: number; z: number; yaw: number; side: number; front: number; back: number };
+
+/** How far a point is from taken floor; 0 or less inside. */
+export function farFrom(t: Taken, x: number, z: number): number {
+  const dx = x - t.x;
+  const dz = z - t.z;
+  if ('r' in t) return Math.hypot(dx, dz) - t.r;
+  const c = Math.cos(t.yaw), s = Math.sin(t.yaw);
+  const across = Math.abs(dx * c - dz * s) - t.side;
+  const along = dx * s + dz * c;
+  const over = Math.max(along - t.front, t.back - along);
+  return across > 0 && over > 0 ? Math.hypot(across, over) : Math.max(across, over);
+}
 
 /** The free point closest to the one asked for. */
-export function nearestFree(x: number, z: number, avoid: readonly Circle[] = [], limit = 1.5): Point | null {
-  if (isFree(x, z) && !inside(avoid, x, z)) return [x, z];
+export function nearestFree(x: number, z: number, limit = 1.5): Point | null {
+  if (isFree(x, z)) return [x, z];
   for (let radius = CELL; radius <= limit; radius += CELL) {
     for (let a = 0; a < 32; a++) {
       const px = x + Math.cos((a / 32) * Math.PI * 2) * radius;
       const pz = z + Math.sin((a / 32) * Math.PI * 2) * radius;
-      if (isFree(px, pz) && !inside(avoid, px, pz)) return [px, pz];
+      if (isFree(px, pz)) return [px, pz];
     }
   }
   return null;
 }
 
-function clear(a: Point, b: Point, avoid: readonly Circle[]): boolean {
+/** The whole floor for one walk: furniture, plus whatever else is taken, widened by a body. */
+export type Ground = Uint8Array;
+
+export function ground(taken: readonly Taken[], body = BODY): Ground {
+  const mask = (body > BODY ? blockedBig : blocked).slice();
+  for (const t of taken) {
+    const reach = body + ('r' in t ? t.r : Math.hypot(t.side, Math.max(t.front, -t.back)));
+    const i0 = Math.max(0, Math.floor((t.x - reach - plan.x0) / CELL)), i1 = Math.min(NX - 1, Math.ceil((t.x + reach - plan.x0) / CELL));
+    const j0 = Math.max(0, Math.floor((t.z - reach - plan.z0) / CELL)), j1 = Math.min(NZ - 1, Math.ceil((t.z + reach - plan.z0) / CELL));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const k = j * NX + i;
+      if (!mask[k] && farFrom(t, ...centre(k)) < body) mask[k] = 1;
+    }
+  }
+  return mask;
+}
+
+/** Whether the straight line from a to b stays on open ground. */
+export function clear(a: Point, b: Point, on: Ground = blocked): boolean {
   const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / (CELL * 0.5));
   for (let i = 1; i <= n; i++) {
-    const x = a[0] + ((b[0] - a[0]) * i) / n;
-    const z = a[1] + ((b[1] - a[1]) * i) / n;
-    if (!isFree(x, z) || inside(avoid, x, z)) return false;
+    const k = index(a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n);
+    if (k < 0 || on[k]) return false;
   }
   return true;
 }
 
-const cost = new Float32Array(NX * NZ);
+const cost = new Float64Array(NX * NZ);
 const from = new Int32Array(NX * NZ);
 const stamp = new Int32Array(NX * NZ);
 let search = 0;
 
+/** The open cell at a point or right beside it. */
+function openCell(p: Point, on: Ground): number {
+  const at = index(...p);
+  if (at < 0) return -1;
+  if (!on[at]) return at;
+  let best = -1;
+  let far = 0.2;
+  const i0 = at % NX, j0 = Math.floor(at / NX);
+  for (let j = Math.max(0, j0 - 3); j <= Math.min(NZ - 1, j0 + 3); j++) for (let i = Math.max(0, i0 - 3); i <= Math.min(NX - 1, i0 + 3); i++) {
+    const k = j * NX + i;
+    const c = centre(k);
+    const d = Math.hypot(c[0] - p[0], c[1] - p[1]);
+    if (!on[k] && d < far) {
+      far = d;
+      best = k;
+    }
+  }
+  return best;
+}
+
 /** Corner points from `start` to `goal`, or null when the way is shut. */
-export function findPath(start: Point, goal: Point, avoid: readonly Circle[] = []): Point[] | null {
-  const first = nearestFree(start[0], start[1]);
-  const last = nearestFree(goal[0], goal[1]);
-  if (!first || !last) return null;
-  const s = index(...first);
-  const g = index(...last);
-  // A circle that reaches over either end shrinks until that end is outside it,
-  // so that someone standing close is still walked round.
-  const circles = avoid.map((c) => ({
-    ...c,
-    r: Math.min(c.r, Math.hypot(c.x - start[0], c.z - start[1]) - CELL, Math.hypot(c.x - goal[0], c.z - goal[1]) - CELL),
-  })).filter((c) => c.r > 0.1);
+export function findPath(start: Point, goal: Point, on: Ground = blocked): Point[] | null {
+  const s = openCell(start, on);
+  const g = openCell(goal, on);
+  if (s < 0 || g < 0) return null;
+  const first = s === index(...start) ? start : centre(s);
+  const last = g === index(...goal) ? goal : centre(g);
   search++;
   const open: [number, number][] = [[0, s]];
   cost[s] = 0;
@@ -165,7 +215,7 @@ export function findPath(start: Point, goal: Point, avoid: readonly Circle[] = [
       let i = 0;
       while (i < points.length - 1) {
         let j = points.length - 1;
-        while (j > i + 1 && !clear(points[i]!, points[j]!, circles)) j--;
+        while (j > i + 1 && !clear(points[i]!, points[j]!, on)) j--;
         path.push(points[j]!);
         i = j;
       }
@@ -177,8 +227,7 @@ export function findPath(start: Point, goal: Point, avoid: readonly Circle[] = [
       for (let di = -1; di <= 1; di++) {
         if ((!di && !dj) || i + di < 0 || i + di >= NX || j + dj < 0 || j + dj >= NZ) continue;
         const q = (j + dj) * NX + i + di;
-        if (blocked[q] || (di && dj && (blocked[j * NX + i + di] || blocked[(j + dj) * NX + i]))) continue;
-        if (circles.length && inside(circles, ...centre(q))) continue;
+        if (on[q] || (di && dj && (on[j * NX + i + di] || on[(j + dj) * NX + i]))) continue;
         const next = cost[k]! + (di && dj ? 1.4142 : 1);
         if (stamp[q] === search && cost[q]! <= next) continue;
         stamp[q] = search;

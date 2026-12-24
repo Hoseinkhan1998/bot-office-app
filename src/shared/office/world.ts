@@ -4,14 +4,17 @@
 // Each robot runs one script, a generator that yields once per step and receives the
 // step's length. Work never waits for the script: `activity` is taken over at once,
 // and the script only decides how the robot gets back to its desk.
-import { findPath, isFree, nearestFree, type Circle, type Point } from './floor';
+import { BIG, BODY, nearestFree, type Point, type Taken } from './floor';
 import { between, pick, random, type Random } from './random';
-import { BREW, DESKS, DRINK, EMPLOYEE_DESKS, ENTRANCE, PM_DOOR, SEATS, WAVE, towards, type Desk, type Seat } from './spots';
+import { forwardOf } from './sitting';
+import { axisOf, BREW, chairOn, comingOut, DESKS, deskFloor, DRINK, EMPLOYEE_DESKS, ENTRANCE, PM_DOOR, seatFloor, seatOf, SEATS, WAVE, type ChairState, type Desk, type Seat, type Stand } from './spots';
+import { hold, plan, resting, standing, type Claim, type Goal } from './traffic';
 import type { Activity, Look, OfficeSource, RobotRecord, Role } from './types';
+import { endOfWalk, momentAt, type Moment } from './walks';
 
 export type Gesture =
   | 'rest' | 'work' | 'reach' | 'hold' | 'sip' | 'phone' | 'stretch' | 'doze' | 'wave'
-  | 'lean' | 'chat' | 'nod' | 'laugh' | 'look' | 'pack' | 'carry' | 'spin';
+  | 'lean' | 'chat' | 'nod' | 'laugh' | 'look' | 'pack' | 'carry' | 'spin' | 'push';
 
 export type Scene = 'desk' | 'coffee' | 'sofa' | 'phone' | 'together' | 'stretch' | 'spin' | 'doze' | 'arrive' | 'leave';
 
@@ -43,7 +46,7 @@ export interface Actor {
   mug: 'desk' | 'hand' | 'spout';
   holding: 'phone' | 'box' | null;
   /** What `reach` reaches for. */
-  reach: 'desk' | 'spout';
+  reach: 'desk' | 'spout' | 'chair';
   lookAt: Point | null;
   scene: Scene;
   last: Scene | null;
@@ -56,8 +59,10 @@ export interface Actor {
   chat: string | null;
   /** A scene asked for by a test or a tool; played as soon as the robot is free. */
   asked: Scene | null;
-  /** Someone needs the place it stands on to get up or sit down. */
-  nudged: boolean;
+  /** The floor it has, now and for as long as its walk is planned. */
+  claim: Claim;
+  /** The pace of that walk. */
+  pace: number;
   /** World time at which something last landed on its desk. */
   got: number;
 }
@@ -67,18 +72,21 @@ export interface DeskState {
   /** 0 cleared away, 1 all personal things out. */
   items: number;
   screen: boolean;
-  chair: { back: number; turn: number };
+  chair: ChairState;
+  /** The chair stands out on the floor, or is about to. */
+  out: boolean;
 }
 
-type Script = Generator<void, void, number>;
+type Script<T = void> = Generator<void, T, number>;
 
 const SPEED = { stroll: 1.05, brisk: 3.2, visit: 1.25 };
-/** Closest two robots' centres come when one of them is walking. */
-export const APART = 0.5;
 const MAX_AWAY = 3;
-const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 const ease = (p: number) => p * p * (3 - 2 * p);
 const lerp = (a: Point, b: Point, p: number): Point => [a[0] + (b[0] - a[0]) * p, a[1] + (b[1] - a[1]) * p];
+/** Ground the way is tried on again after this many seconds. */
+const AGAIN = 0.3;
+/** Something done for fun is given up when there is no way for this long. */
+const PATIENCE = 12;
 const distance = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
 export class World {
@@ -90,8 +98,6 @@ export class World {
   readonly reserved = new Map<string, string>();
   /** True while coffee is pouring. */
   pouring = false;
-  /** Times a robot had to brush past another because no way round was found. */
-  squeezes = 0;
   reduced: boolean;
   /** Nobody starts something new for fun, because the user looks at something else. */
   calm = false;
@@ -102,7 +108,7 @@ export class World {
   constructor(private source: OfficeSource, { seed = 1, reduced = false } = {}) {
     this.rnd = random(seed);
     this.reduced = reduced;
-    for (const desk of DESKS) this.desks.set(desk.id, { owner: null, items: 0, screen: false, chair: { back: 0, turn: 0 } });
+    for (const desk of DESKS) this.desks.set(desk.id, { owner: null, items: 0, screen: false, chair: { back: 0, turn: 0 }, out: false });
     for (const record of source.list()) this.enter(record, true);
   }
 
@@ -180,7 +186,11 @@ export class World {
     if (!desk) return;
     const state = this.desks.get(desk.id)!;
     state.owner = record.id;
-    state.chair = { back: 0, turn: 0 };
+    // whoever left last left the chair standing out; it is used as it is
+    if (seated || this.reduced) {
+      state.chair = { back: 0, turn: 0 };
+      state.out = false;
+    }
     const actor: Actor = {
       id: record.id,
       role: record.role,
@@ -210,7 +220,8 @@ export class World {
       invite: null,
       chat: null,
       asked: null,
-      nudged: false,
+      claim: resting([]),
+      pace: 0,
       got: -Infinity,
     };
     if (seated) {
@@ -336,21 +347,15 @@ export class World {
     this.pose(a, 'rest');
   }
 
-  private *tween(seconds: number, apply: (p: number) => void): Script {
+  private *tween(seconds: number, apply: (p: number) => void, even = false): Script {
     for (let t = 0; t < seconds; ) {
       t += yield;
-      apply(ease(Math.min(1, t / seconds)));
+      const p = Math.min(1, t / seconds);
+      apply(even ? p : ease(p));
     }
   }
 
-  private *turn(a: Actor, yaw: number): Script {
-    const start = a.yaw;
-    const by = wrap(yaw - start);
-    if (Math.abs(by) < 0.02) return;
-    yield* this.tween(Math.min(0.35, Math.abs(by) / 7), (p) => (a.yaw = start + by * p));
-  }
-
-  private claim(a: Actor, spot: string): boolean {
+  private book(a: Actor, spot: string): boolean {
     const by = this.reserved.get(spot);
     if (by && by !== a.id) return false;
     this.reserved.set(spot, a.id);
@@ -367,334 +372,241 @@ export class World {
 
   // --------------------------------------------------------------- walking
 
-  /** Robots and empty chairs, as things to walk round. */
-  private obstacles(a: Actor): Circle[] {
-    const circles: Circle[] = [];
-    for (const other of this.actors.values()) {
-      if (other !== a && other.where !== 'queued' && other.where !== 'seat') circles.push({ x: other.x, z: other.z, r: APART + 0.04 });
-    }
-    for (const desk of DESKS) {
-      const state = this.desks.get(desk.id)!;
-      const owner = state.owner ? this.actors.get(state.owner) : null;
-      if (desk === a.desk || owner?.where === 'desk') continue;
-      const [x, z] = lerp(desk.home, desk.rolled, state.chair.back);
-      circles.push({ x, z, r: 0.42 });
-    }
-    return circles;
-  }
-
-  private blocker(a: Actor, x: number, z: number): Actor | null {
-    for (const other of this.actors.values()) {
-      if (other === a || other.where === 'queued') continue;
-      const next = Math.hypot(other.x - x, other.z - z);
-      if (next < APART && next < Math.hypot(other.x - a.x, other.z - a.z)) return other;
-    }
-    return null;
-  }
-
-  /** A door must be open before anyone walks through it. */
-  private shut(a: Actor, x: number, z: number): boolean {
-    const entering = Math.abs(x - ENTRANCE.centre[0]) < 0.4 && Math.abs(z - ENTRANCE.centre[1]) < 0.8;
-    const pm = Math.abs(z - PM_DOOR[1]) < 0.35 && Math.abs(x - PM_DOOR[0]) < 0.8;
-    return (entering && this.doors.entrance < 0.85 && Math.abs(x - 6.45) < Math.abs(a.x - 6.45)) ||
-      (pm && this.doors.pm < 0.85 && Math.abs(z - PM_DOOR[1]) < Math.abs(a.z - PM_DOOR[1]));
-  }
-
   private pace(a: Actor): number {
     if (a.leaving || a.arriving) return SPEED.visit;
     return a.activity !== 'idle' ? SPEED.brisk : SPEED.stroll;
   }
 
-  /** One step toward `to`; false when someone or a door is in the way. */
-  private advance(a: Actor, to: Point, dt: number, last: boolean, through = false): boolean {
-    const dx = to[0] - a.x;
-    const dz = to[1] - a.z;
-    const left = Math.hypot(dx, dz);
-    if (left < 1e-4) return true;
-    const off = wrap(Math.atan2(dx, dz) - a.yaw);
-    a.yaw += Math.max(-10 * dt, Math.min(10 * dt, off));
-    let want = this.pace(a);
-    if (last) want = Math.min(want, want > 2 ? 0.9 + left * 6 : 0.35 + left * 3.5);
-    // turn on the spot before setting off
-    if (Math.abs(off) > 1.3) want = 0;
-    a.speed += Math.max(-9 * dt, Math.min(5 * dt, want - a.speed));
-    const move = Math.min(left, Math.max(0, a.speed) * dt);
-    let x = a.x + (dx / left) * move;
-    let z = a.z + (dz / left) * move;
-    if (this.shut(a, x, z)) {
-      a.speed = 0;
-      return false;
+  private others(a: Actor): Claim[] {
+    const claims: Claim[] = [];
+    for (const other of this.actors.values()) if (other !== a && other.where !== 'queued') claims.push(other.claim);
+    return claims;
+  }
+
+  /** Every chair, under its desk or out on the floor. */
+  private chairs(): Taken[] {
+    const taken: Taken[] = [];
+    for (const desk of DESKS) {
+      taken.push(chairOn(desk, { back: 0, turn: 0 }));
+      if (this.desks.get(desk.id)!.out) taken.push(chairOn(desk, { back: 1, turn: desk.turn }));
     }
-    let clear = true;
-    if (!through && this.blocker(a, x, z)) {
-      clear = false;
-      // slip past on whichever side is open; both keep to their own right first
-      for (const turn of [-0.8, -1.45, 0.8, 1.45]) {
-        const angle = Math.atan2(dx, dz) + turn;
-        const sx = a.x + Math.sin(angle) * move;
-        const sz = a.z + Math.cos(angle) * move;
-        if (!isFree(sx, sz) || !isFree(a.x + Math.sin(angle) * 0.15, a.z + Math.cos(angle) * 0.15) || this.blocker(a, sx, sz)) continue;
-        x = sx;
-        z = sz;
-        clear = true;
-        break;
-      }
+    return taken;
+  }
+
+  private toStand(stand: Stand): Goal {
+    return { at: stand.at, face: stand.yaw, rest: standing(stand.at) };
+  }
+
+  private toDesk(desk: Desk): Goal {
+    return { at: desk.approach, face: desk.yaw + desk.turn, back: desk.stand, rest: deskFloor(desk) };
+  }
+
+  private toSeat(seat: Seat): Goal {
+    return { at: seat.approach, face: seat.yaw, back: seat.stand, rest: seatFloor(seat) };
+  }
+
+  /** Puts the robot where its walk says it is by now; true once it has arrived. */
+  private place(a: Actor): boolean {
+    const { walk } = a.claim;
+    if (!walk) return true;
+    if (this.time >= walk.start) {
+      const m = momentAt(walk, this.time);
+      a.x = m.x;
+      a.z = m.z;
+      a.yaw = m.yaw;
+      a.speed = m.speed;
     }
-    if (!clear) {
-      a.speed = 0;
-      return false;
-    }
-    a.x = x;
-    a.z = z;
+    if (this.time < endOfWalk(walk)) return false;
+    a.speed = 0;
+    a.claim = resting(a.claim.rest);
     return true;
   }
 
+  private here(a: Actor): Moment {
+    return { x: a.x, z: a.z, yaw: a.yaw, speed: a.speed };
+  }
+
+  /** The claim for a walk from where it stands or walks now, or null. */
+  private wayTo(a: Actor, goal: Goal): Claim | null {
+    const { walk } = a.claim;
+    const from = this.here(a);
+    // right in front of a seat the first step is out into the open
+    const seat = [a.desk, ...SEATS].find((p) => distance([a.x, a.z], p.stand) < distance(p.stand, p.approach) - 0.03 && distance([a.x, a.z], p.approach) < distance(p.stand, p.approach) + 0.05);
+    const claim = plan({ time: this.time, from, walk, first: seat?.approach, hold: standing([a.x, a.z]), leaves: [], body: a.role === 'pm' ? BIG : BODY }, goal, this.pace(a), this.time, this.others(a), this.chairs());
+    if (claim) a.pace = this.pace(a);
+    return claim;
+  }
+
   /**
-   * Walks to `goal` round furniture and other robots. With `breakable`, stops
-   * where it is as soon as there is something better to do.
+   * Walks to `goal`. The whole way is settled with everyone else's before the first step;
+   * until then the robot stays where it is, or on the walk it already has. With
+   * `breakable` it gives up as soon as there is something better to do.
    */
-  private *walk(a: Actor, goal: Point, breakable = false): Script {
+  private *go(a: Actor, goal: Goal, breakable = false): Script<boolean> {
     a.where = 'floor';
-    let path = findPath([a.x, a.z], goal, this.obstacles(a)) ?? findPath([a.x, a.z], goal) ?? [goal];
-    let next = 1;
-    let held = 0;
-    let replanned = 0;
-    // two robots can dance round each other for ever, always moving and never nearer
-    let nearest = distance([a.x, a.z], goal);
-    let since = 0;
+    // it no longer needs the floor for sitting down where it was going
+    if (!a.claim.walk) a.claim = resting(standing([a.x, a.z]));
     let waited = 0;
-    // for a moment after a jam that nothing else solves, others can be brushed past
-    let squeeze = 0;
-    const brushPast = () => {
-      this.squeezes++;
-      squeeze = 1.5;
-      path = findPath([a.x, a.z], goal) ?? [goal];
-      next = 1;
-    };
-    for (;;) {
-      if (breakable && this.interrupted(a)) break;
-      const target = path[next] ?? goal;
-      if (distance([a.x, a.z], target) < 0.03) {
-        if (next >= path.length - 1) break;
-        next++;
-        continue;
+    for (let next = 0; ; ) {
+      if (breakable && this.interrupted(a)) return false;
+      if (next <= 0) {
+        const claim = this.wayTo(a, goal);
+        if (claim) {
+          a.claim = claim;
+          break;
+        }
+        next = AGAIN;
       }
       const dt: number = yield;
-      const left = distance([a.x, a.z], goal);
-      if (left < nearest - 0.25) [nearest, since, waited] = [left, 0, 0];
-      else {
-        since += dt;
-        waited += dt;
-      }
-      // no nearer for a while: step right out of the other's way and think again
-      if (waited > 3 + this.rank(a) * 0.7) {
-        waited = 0;
-        const aside = this.aside(a);
-        if (aside) {
-          yield* this.glide(a, aside);
-          yield* this.wait(a, 0.8);
-          path = findPath([a.x, a.z], goal, this.obstacles(a)) ?? findPath([a.x, a.z], goal) ?? [goal];
-          next = 1;
-          continue;
-        }
-      }
-      squeeze -= dt;
-      if (a.nudged) {
-        a.nudged = false;
-        const aside = this.aside(a);
-        if (aside) {
-          yield* this.glide(a, aside);
-          yield* this.wait(a, 0.6);
-          path = findPath([a.x, a.z], goal, this.obstacles(a)) ?? findPath([a.x, a.z], goal) ?? path;
-          next = Math.min(1, path.length - 1);
-          continue;
-        }
-      }
-      // Stepping round someone leaves the path, and from there the straight line to
-      // its next corner may cut through furniture.
-      {
-        const to = path[next] ?? goal;
-        const far = distance([a.x, a.z], to);
-        // a brisk walker covers 16 cm in a slow frame, so look further than that
-        const clear = [0.08, 0.16, 0.24, 0.32].every((d) => d >= far || isFree(...lerp([a.x, a.z], to, d / far)));
-        if (isFree(a.x, a.z) && !clear) {
-          const round = findPath([a.x, a.z], goal, this.obstacles(a)) ?? findPath([a.x, a.z], goal);
-          if (round && round.length > 1) {
-            path = round;
-            next = 1;
-          }
-        }
-      }
-      if (since > 14) {
-        since = 0;
-        held = 0;
-        brushPast();
-        continue;
-      }
-      if (this.advance(a, path[next] ?? goal, dt, next >= path.length - 1, squeeze > 0)) {
-        held = Math.max(0, held - dt);
-        continue;
-      }
-      held += dt;
-      replanned += dt;
-      if (replanned > 0.4) {
-        replanned = 0;
-        const round = findPath([a.x, a.z], goal, this.obstacles(a));
-        if (round) {
-          path = round;
-          next = 1;
-        }
-      }
-      // Two robots face to face: the one later in the list gives way.
-      if (held > 1.2 + this.rank(a) * 0.35) {
-        const aside = this.aside(a);
-        if (aside) {
-          yield* this.glide(a, aside);
-          path = findPath([a.x, a.z], goal, this.obstacles(a)) ?? findPath([a.x, a.z], goal) ?? [goal];
-          next = 1;
-          held = 0.6;
-        }
-      }
-      if (held > 7) {
-        held = 0;
-        brushPast();
-      }
+      next -= dt;
+      waited += dt;
+      this.place(a);
+      if (breakable && waited > PATIENCE) return false;
     }
-    a.speed = 0;
+    return yield* this.follow(a, goal, breakable);
   }
 
-  private rank(a: Actor): number {
-    let n = 0;
-    for (const other of this.actors.values()) {
-      if (other === a) break;
-      n++;
-    }
-    return n;
-  }
-
-  private aside(a: Actor): Point | null {
-    const start = this.rnd() * Math.PI * 2;
-    for (let i = 0; i < 12; i++) {
-      const angle = start + (i / 12) * Math.PI * 2;
-      const p: Point = [a.x + Math.cos(angle) * 0.6, a.z + Math.sin(angle) * 0.6];
-      const half = lerp([a.x, a.z], p, 0.5);
-      const clear = [0.25, 0.5, 0.75, 1].every((k) => isFree(...lerp([a.x, a.z], p, k)));
-      if (clear && !this.blocker(a, ...half) && !this.blocker(a, ...p)) return p;
-    }
-    return null;
-  }
-
-  /** A short straight walk, for the last step to a seat or out of someone's way. */
-  private *glide(a: Actor, to: Point, through = false): Script {
-    a.where = 'floor';
-    let held = 0;
-    while (distance([a.x, a.z], to) > 0.03) {
+  private *follow(a: Actor, goal: Goal, breakable: boolean): Script<boolean> {
+    for (let next = 0; ; ) {
       const dt: number = yield;
-      if (through || held > 4) {
-        if (!through) {
-          this.squeezes++;
-          through = true;
-        }
-        const left = distance([a.x, a.z], to);
-        [a.x, a.z] = lerp([a.x, a.z], to, Math.min(1, (0.9 * dt) / left));
-        a.speed = 0.9;
-      } else if (!this.advance(a, to, dt, true)) held += dt;
+      if (this.place(a)) return true;
+      if (breakable && this.interrupted(a)) return false;
+      next -= dt;
+      // called to work on the way home: the same way, but faster
+      if (this.pace(a) > a.pace + 0.5 && next <= 0) {
+        next = AGAIN;
+        a.claim = this.wayTo(a, goal) ?? a.claim;
+      }
     }
-    a.speed = 0;
   }
 
   // ------------------------------------------------------- sitting and rising
 
   private placeInChair(a: Actor): void {
-    const state = this.desks.get(a.desk.id)!;
-    [a.x, a.z] = lerp(a.desk.home, a.desk.rolled, state.chair.back);
-    a.yaw = a.desk.yaw + state.chair.turn;
+    const { chair } = this.desks.get(a.desk.id)!;
+    [a.x, a.z] = seatOf(a.desk, chair);
+    a.yaw = a.desk.yaw + chair.turn;
+  }
+
+  private standPose(a: Actor): void {
+    this.pose(a, a.holding === 'box' ? 'carry' : a.mug === 'hand' ? 'hold' : 'rest');
   }
 
   /**
-   * Like `tween`, for a move that carries a sitting robot: it holds while someone
-   * is passing through the place it is about to take, but not for ever.
+   * Gets up and walks to `goal`. It stays seated until both are possible. The chair rolls
+   * out and turns to the free side, the feet go down, the weight comes over them, and only
+   * then does the robot stand, in front of its seat.
    */
-  private *shift(a: Actor, seconds: number, at: (p: number) => Point, apply: (p: number) => void): Script {
-    for (let t = 0, held = 0; t < seconds; ) {
-      const dt: number = yield;
-      const p = ease(Math.min(1, (t + dt) / seconds));
-      const inTheWay = held < 6 ? this.blocker(a, ...at(p)) : null;
-      if (inTheWay) {
-        held += dt;
-        if (held > 0.7) inTheWay.nudged = true;
-        continue;
-      }
-      t += dt;
-      apply(p);
-    }
-  }
-
-  private *chairTo(a: Actor, back: number, turn: number, seconds: number, occupied: boolean): Script {
-    const chair = this.desks.get(a.desk.id)!.chair;
-    const from = { ...chair };
-    const by = wrap(turn - from.turn);
-    if (Math.abs(back - from.back) < 0.01 && Math.abs(by) < 0.01) return;
-    const apply = (p: number) => {
-      chair.back = from.back + (back - from.back) * p;
-      chair.turn = from.turn + by * p;
-      if (occupied) this.placeInChair(a);
-    };
-    if (occupied) yield* this.shift(a, seconds, (p) => lerp(a.desk.home, a.desk.rolled, from.back + (back - from.back) * p), apply);
-    else yield* this.tween(seconds, apply);
-  }
-
-  private exitTurn(desk: Desk): number {
-    return wrap(towards(desk.rolled, desk.approach) - desk.yaw);
-  }
-
-  private *getUp(a: Actor): Script {
-    const turn = this.exitTurn(a.desk);
-    yield* this.chairTo(a, 1, 0, 0.3, true);
-    yield* this.chairTo(a, 1, turn, 0.25, true);
-    yield* this.tween(0.35, (p) => (a.sit = 1 - p));
-    yield* this.glide(a, a.desk.approach);
-  }
-
-  private *sitDown(a: Actor): Script {
-    const turn = this.exitTurn(a.desk);
+  private *leaveSeat(a: Actor, goal: Goal, breakable = false): Script<boolean> {
+    const state = this.desks.get(a.desk.id)!;
+    const place = a.seat ?? a.desk;
     const brisk = this.pace(a) > 2;
-    yield* this.walk(a, a.desk.approach);
-    yield* this.chairTo(a, 1, turn, brisk ? 0.1 : 0.35, false);
-    yield* this.glide(a, a.desk.rolled);
-    yield* this.turn(a, a.desk.yaw + turn);
-    a.hips = SIT_HIPS;
-    yield* this.tween(brisk ? 0.2 : 0.4, (p) => (a.sit = p));
-    a.where = 'desk';
-    this.placeInChair(a);
-    yield* this.chairTo(a, 1, 0, brisk ? 0.12 : 0.3, true);
-    yield* this.chairTo(a, 0, 0, brisk ? 0.18 : 0.35, true);
-  }
-
-  private *sitOn(a: Actor, seat: Seat, breakable = true): Script {
-    yield* this.walk(a, seat.approach, breakable);
-    if (breakable && this.interrupted(a)) return;
-    yield* this.turn(a, seat.yaw);
-    a.hips = seat.hips;
-    a.seat = seat;
-    a.where = 'seat';
-    yield* this.shift(a, 0.55, (p) => lerp(seat.approach, seat.at, p), (p) => {
-      a.sit = p;
-      [a.x, a.z] = lerp(seat.approach, seat.at, p);
-    });
-  }
-
-  private *rise(a: Actor): Script {
-    const seat = a.seat;
-    if (!seat) return;
-    this.pose(a, a.mug === 'hand' ? 'hold' : 'rest');
-    yield* this.shift(a, 0.4, (p) => lerp(seat.at, seat.approach, p), (p) => {
+    const roll = a.seat ? 0 : brisk ? 0.6 : 1.1;
+    const up = brisk ? 0.5 : 0.85;
+    const yaw = a.seat ? a.seat.yaw : a.desk.yaw + a.desk.turn;
+    const from: Moment = { x: place.stand[0], z: place.stand[1], yaw, speed: 0 };
+    let waited = 0;
+    for (let next = 0; ; ) {
+      if (breakable && this.interrupted(a)) return false;
+      if (next <= 0) {
+        const chair = a.seat ? [] : [chairOn(a.desk, { back: 1, turn: a.desk.turn })];
+        const [x, z] = axisOf(a.desk, { back: 1, turn: a.desk.turn });
+        const claim = plan({
+          time: this.time + roll + up + 0.2,
+          from,
+          walk: null,
+          first: place.approach,
+          hold: a.seat ? seatFloor(a.seat) : deskFloor(a.desk),
+          leaves: a.seat ? [] : [{ x, z, r: 0.36 * a.desk.scale }],
+          body: a.role === 'pm' ? BIG : BODY,
+        }, goal, this.pace(a), this.time, this.others(a), [...this.chairs(), ...chair]);
+        if (claim) {
+          a.claim = claim;
+          a.pace = this.pace(a);
+          break;
+        }
+        next = AGAIN;
+      }
+      const dt: number = yield;
+      next -= dt;
+      waited += dt;
+      if (breakable && waited > PATIENCE) return false;
+    }
+    const held = a.gesture;
+    if (a.mug !== 'hand' && a.holding !== 'box') this.pose(a, 'push');
+    else if (held !== 'carry') this.standPose(a);
+    const base: Point = a.seat ? a.seat.at : a.desk.rolled;
+    if (!a.seat) {
+      state.out = true;
+      yield* this.tween(roll, (p) => {
+        Object.assign(state.chair, comingOut(a.desk, p));
+        this.placeInChair(a);
+      }, true);
+    }
+    yield* this.tween(up, (p) => {
       a.sit = 1 - p;
-      [a.x, a.z] = lerp(seat.at, seat.approach, p);
-    });
+      [a.x, a.z] = lerp(base, place.stand, forwardOf(a.sit));
+    }, true);
+    if (a.seat) this.free(a, a.seat.id);
     a.seat = null;
     a.where = 'floor';
-    this.free(a, seat.id);
+    this.standPose(a);
+    return yield* this.follow(a, goal, breakable);
+  }
+
+  /** The first time at a desk: draws the chair out from under it, standing in front. */
+  private *pullOut(a: Actor): Script {
+    const state = this.desks.get(a.desk.id)!;
+    if (state.out) return;
+    const { approach, stand } = a.desk;
+    const face = Math.atan2(stand[0] - approach[0], stand[1] - approach[1]);
+    if (!(yield* this.go(a, { at: approach, face, rest: deskFloor(a.desk) }, true))) return;
+    state.out = true;
+    a.reach = 'chair';
+    this.pose(a, 'reach');
+    yield* this.wait(a, 0.3);
+    yield* this.tween(1.1, (p) => Object.assign(state.chair, comingOut(a.desk, p)), true);
+    this.pose(a, 'rest');
+    a.reach = 'desk';
+  }
+
+  /** From standing with its back to the seat: feels for it, sits, and rolls in at a desk. */
+  private *sitDown(a: Actor, seat: Seat | null): Script {
+    const brisk = this.pace(a) > 2;
+    const place = seat ?? a.desk;
+    const base: Point = seat ? seat.at : a.desk.rolled;
+    a.hips = seat ? seat.hips : SIT_HIPS;
+    a.seat = seat;
+    if (a.mug !== 'hand' && a.holding !== 'box') this.pose(a, 'push');
+    yield* this.tween(brisk ? 0.5 : 0.85, (p) => {
+      a.sit = p;
+      [a.x, a.z] = lerp(base, place.stand, forwardOf(a.sit));
+    }, true);
+    a.where = seat ? 'seat' : 'desk';
+    if (!seat) {
+      const state = this.desks.get(a.desk.id)!;
+      yield* this.tween(brisk ? 0.6 : 1.1, (p) => {
+        Object.assign(state.chair, comingOut(a.desk, 1 - p));
+        this.placeInChair(a);
+      }, true);
+      state.chair = { back: 0, turn: 0 };
+      state.out = false;
+      this.placeInChair(a);
+    }
+    a.claim = resting(seat ? [seatFloor(seat)[0]!] : []);
+    this.pose(a, a.mug === 'hand' ? 'hold' : 'rest');
+  }
+
+  private *sitOn(a: Actor, seat: Seat): Script {
+    const goal = this.toSeat(seat);
+    const there = a.where === 'desk' ? yield* this.leaveSeat(a, goal, true) : yield* this.go(a, goal, true);
+    if (there) yield* this.sitDown(a, seat);
+  }
+
+  /** The way to a place to stand, from the desk or from anywhere else. */
+  private *stepTo(a: Actor, stand: Stand): Script<boolean> {
+    const goal = this.toStand(stand);
+    return a.where === 'floor' ? yield* this.go(a, goal, true) : yield* this.leaveSeat(a, goal, true);
   }
 
   /** From wherever it is: put the phone away, get to the desk, sit, set the mug down. */
@@ -710,15 +622,11 @@ export class World {
       yield* this.takeMug(a, 'spout');
     }
     if (a.where !== 'desk') {
-      this.pose(a, a.mug === 'hand' ? 'hold' : 'rest');
-      if (a.where === 'seat') yield* this.rise(a);
-      yield* this.sitDown(a);
-    } else {
-      const chair = this.desks.get(a.desk.id)!.chair;
-      if (chair.back > 0.01 || Math.abs(chair.turn) > 0.01) {
-        yield* this.chairTo(a, chair.back, 0, 0.2, true);
-        yield* this.chairTo(a, 0, 0, 0.2, true);
-      }
+      this.standPose(a);
+      const goal = this.toDesk(a.desk);
+      if (a.where === 'seat') yield* this.leaveSeat(a, goal);
+      else yield* this.go(a, goal);
+      yield* this.sitDown(a, null);
     }
     for (const seat of SEATS) this.free(a, seat.id);
     for (const spot of ['brew', ...DRINK.map((d) => d.id)]) this.free(a, spot);
@@ -762,7 +670,7 @@ export class World {
   // ----------------------------------------------------------------- scenes
 
   private *coffee(a: Actor): Script {
-    if (!this.claim(a, 'brew')) return;
+    if (!this.book(a, 'brew')) return;
     a.away = true;
     // the drink is decided now, so the seat or spot is ours before we set off
     const seats = SEATS.filter((s) => !this.reserved.has(s.id));
@@ -770,13 +678,11 @@ export class World {
     const lounge = a.role !== 'pm' && seats.length > 0 && (stands.length === 0 || this.rnd() < 0.5);
     const seat = lounge ? pick(this.rnd, seats) : null;
     const stand = !lounge && stands.length ? pick(this.rnd, stands) : null;
-    if (seat) this.claim(a, seat.id);
-    if (stand) this.claim(a, stand.id);
+    if (seat) this.book(a, seat.id);
+    if (stand) this.book(a, stand.id);
     yield* this.takeMug(a, 'desk');
-    if (!this.interrupted(a)) yield* this.getUp(a);
-    if (!this.interrupted(a)) yield* this.walk(a, BREW.at, true);
-    if (!this.interrupted(a)) {
-      yield* this.turn(a, BREW.yaw);
+    const there = !this.interrupted(a) && (yield* this.stepTo(a, BREW));
+    if (there && !this.interrupted(a)) {
       yield* this.putMug(a, 'spout');
       this.pouring = true;
       this.pose(a, 'rest');
@@ -786,15 +692,11 @@ export class World {
     }
     this.pouring = false;
     this.free(a, 'brew');
-    if (seat && !this.interrupted(a)) {
+    if (there && seat && !this.interrupted(a)) {
       yield* this.sitOn(a, seat);
-      if (!this.interrupted(a)) yield* this.sips(a, between(this.rnd, 10, 18), 'hold');
-    } else if (stand && !this.interrupted(a)) {
-      yield* this.walk(a, stand.at, true);
-      if (!this.interrupted(a)) {
-        yield* this.turn(a, stand.yaw);
-        yield* this.sips(a, between(this.rnd, 7, 13), 'hold');
-      }
+      if (a.where === 'seat' && !this.interrupted(a)) yield* this.sips(a, between(this.rnd, 10, 18), 'hold');
+    } else if (there && stand && !this.interrupted(a)) {
+      if (yield* this.stepTo(a, stand)) yield* this.sips(a, between(this.rnd, 7, 13), 'hold');
     }
     if (!this.interrupted(a)) yield* this.goHome(a);
   }
@@ -803,11 +705,10 @@ export class World {
     const seats = SEATS.filter((s) => !this.reserved.has(s.id));
     if (!seats.length) return;
     const seat = pick(this.rnd, seats);
-    this.claim(a, seat.id);
+    this.book(a, seat.id);
     a.away = true;
     const withMug = this.rnd() < 0.4;
     if (withMug) yield* this.takeMug(a, 'desk');
-    if (!this.interrupted(a)) yield* this.getUp(a);
     if (!this.interrupted(a)) yield* this.sitOn(a, seat);
     if (a.where === 'seat' && !this.interrupted(a)) {
       if (withMug) yield* this.sips(a, between(this.rnd, 10, 18), 'hold');
@@ -835,18 +736,28 @@ export class World {
   }
 
   private *spin(a: Actor): Script {
-    yield* this.chairTo(a, 1, 0, 0.4, true);
+    // a little nearer to the desk than for getting up: there every chair has room all round
+    const out = 0.9;
+    const claim = hold(deskFloor(a.desk), this.time + 4.6, this.time, this.others(a));
+    if (!claim) return;
+    a.claim = claim;
+    const { chair } = this.desks.get(a.desk.id)!;
+    const roll = (from: number, to: number) => this.tween(0.6, (p) => {
+      chair.back = from + (to - from) * p;
+      this.placeInChair(a);
+    });
+    this.pose(a, 'spin');
+    yield* roll(0, out);
     if (!this.interrupted(a)) {
-      this.pose(a, 'spin');
-      const chair = this.desks.get(a.desk.id)!.chair;
-      yield* this.tween(2.2, (p) => {
+      yield* this.tween(2.4, (p) => {
         chair.turn = p * Math.PI * 2;
         this.placeInChair(a);
       });
       chair.turn = 0;
-      this.placeInChair(a);
     }
-    yield* this.chairTo(a, 0, 0, 0.4, true);
+    yield* roll(out, 0);
+    this.placeInChair(a);
+    a.claim = resting([]);
     this.pose(a, 'rest');
   }
 
@@ -863,21 +774,20 @@ export class World {
     const left = SEATS[0]!;
     const right = SEATS[1]!;
     if (!b || this.reserved.has(left.id) || this.reserved.has(right.id)) return;
-    this.claim(a, left.id);
-    this.claim(b, right.id);
+    this.book(a, left.id);
+    this.book(b, right.id);
     b.invite = { seat: right, host: a.id };
     b.away = true;
     a.away = true;
     a.chat = b.id;
-    yield* this.getUp(a);
-    if (!this.interrupted(a)) yield* this.sitOn(a, left);
+    yield* this.sitOn(a, left);
     // wait for the friend
-    for (let t = 0; t < 20 && !this.interrupted(a) && b.where !== 'seat' && b.chat === null && !this.interrupted(b); ) {
+    for (let t = 0; t < 25 && a.where === 'seat' && !this.interrupted(a) && b.where !== 'seat' && b.chat === null && !this.interrupted(b); ) {
       this.pose(a, 'look');
       t += yield;
     }
     for (let t = 0; t < 2 && b.where !== 'seat' && !this.interrupted(a) && !this.interrupted(b); ) t += yield;
-    if (!this.interrupted(a) && this.actors.has(b.id) && b.where === 'seat') {
+    if (a.where === 'seat' && !this.interrupted(a) && this.actors.has(b.id) && b.where === 'seat') {
       yield* this.talk(a, b, between(this.rnd, 10, 15), 0);
     }
     a.chat = null;
@@ -894,8 +804,7 @@ export class World {
       a.away = false;
       return;
     }
-    yield* this.getUp(a);
-    if (!this.interrupted(a)) yield* this.sitOn(a, invite.seat);
+    yield* this.sitOn(a, invite.seat);
     const friend = host();
     if (friend && friend.chat === a.id && a.where === 'seat') yield* this.talk(a, friend, 30, 1);
     if (!this.interrupted(a)) yield* this.goHome(a);
@@ -926,29 +835,28 @@ export class World {
       yield* this.tween(1.2, (p) => (a.fade = p));
     } else {
       // one at a time through the door
-      while (this.reserved.has('door') || this.reserved.has('wave')) {
+      while (this.reserved.has('door')) {
         if (a.leaving) {
           a.where = 'gone';
           return;
         }
         yield;
       }
-      this.claim(a, 'door');
-      this.claim(a, 'wave');
+      this.book(a, 'door');
       a.where = 'floor';
-      yield* this.glide(a, ENTRANCE.inside);
-      this.free(a, 'door');
-      if (!a.leaving) yield* this.walk(a, WAVE.at);
-      if (!a.leaving) {
-        yield* this.turn(a, WAVE.yaw);
+      a.claim = resting(standing(ENTRANCE.outside));
+      while (this.doors.entrance < 0.99) yield;
+      if (yield* this.go(a, this.toStand(WAVE), true)) {
         yield* this.play(a, 'look', 1.4);
         this.pose(a, 'wave');
         yield* this.wait(a, 2);
         this.pose(a, 'rest');
       }
-      this.free(a, 'wave');
+      this.free(a, 'door');
       if (a.leaving) return;
-      yield* this.sitDown(a);
+      yield* this.pullOut(a);
+      if (a.leaving && a.where === 'floor') return;
+      yield* this.goHome(a);
     }
     a.arriving = false;
     a.scene = 'desk';
@@ -976,21 +884,17 @@ export class World {
       desk.screen = false;
       this.pose(a, 'carry');
       yield* this.wait(a, 0.3);
-      yield* this.getUp(a);
-      while (!this.claim(a, 'wave')) yield;
-      yield* this.walk(a, WAVE.at);
-      yield* this.turn(a, WAVE.yaw);
+      while (!this.book(a, 'door')) yield;
+      yield* this.leaveSeat(a, this.toStand(WAVE));
       this.pose(a, 'wave');
       yield* this.wait(a, 2);
       this.pose(a, 'carry');
-      this.free(a, 'wave');
     }
-    while (!this.claim(a, 'door')) {
-      this.pose(a, a.holding === 'box' ? 'carry' : 'rest');
+    while (!this.book(a, 'door')) {
       yield;
+      this.place(a);
     }
-    yield* this.walk(a, ENTRANCE.inside);
-    yield* this.glide(a, ENTRANCE.outside);
+    yield* this.go(a, { at: ENTRANCE.outside, face: Math.PI / 2, rest: standing(ENTRANCE.outside) });
     this.free(a, 'door');
     a.where = 'gone';
   }
@@ -998,8 +902,15 @@ export class World {
   // ------------------------------------------------------------------ doors
 
   private moveDoors(dt: number): void {
-    const near = (p: Point, reach: number) =>
-      [...this.actors.values()].some((a) => a.where === 'floor' && distance([a.x, a.z], p) < reach);
+    // a door is open before anyone gets to it
+    const near = (p: Point, reach: number) => [...this.actors.values()].some((a) => {
+      if (a.where !== 'floor') return false;
+      if (distance([a.x, a.z], p) < reach) return true;
+      const { walk } = a.claim;
+      if (!walk) return false;
+      const soon = momentAt(walk, this.time + 0.7);
+      return distance([soon.x, soon.z], p) < 1.2;
+    });
     const swing = (value: number, open: boolean) => Math.max(0, Math.min(1, value + (open ? 2.6 : -1.8) * dt));
     this.doors.entrance = swing(this.doors.entrance, near(ENTRANCE.centre, 1.35));
     this.doors.pm = swing(this.doors.pm, near(PM_DOOR, 1.35));

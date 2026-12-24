@@ -1,6 +1,7 @@
 // What a robot's upper body and face do for each thing it can be doing. Targets only:
 // the rig damps its way toward them, so every change of gesture is a smooth one.
 import type { Actor } from '../../../shared/office/world';
+import { downOf, forwardOf, leanOf, RISE } from '../../../shared/office/sitting';
 import type { Expression } from '../textures';
 
 export type Vec = [number, number, number];
@@ -23,6 +24,8 @@ export interface Pose {
   face: Expression;
   /** What is in the hands besides what the world says is held. */
   prop: 'folder' | 'pad' | null;
+  /** Side of the arm that reaches for something: 1 left, -1 right, 0 neither. */
+  reaching: number;
 }
 
 export interface Around {
@@ -59,12 +62,18 @@ const keys = (side: number, lift = 0): Hand => hand(side * 0.135, 0.766 + lift, 
 /** Hands resting on the thighs. */
 const lap = (side: number): Hand => hand(side * 0.125, 0.67, 0.17, 0.25, -side * 0.15);
 /** Arms hanging beside a standing body. */
-const hang = (side: number, swing = 0): Hand => hand(side * 0.225, 0.45, 0.03 + swing, DOWN - 0.15);
+/** They come up a little when it runs. */
+const hang = (side: number, speed = 0): Hand => {
+  const run = clamp((speed - 1.5) / 1.2, 0, 1);
+  return hand(side * 0.25, 0.45 + 0.13 * run, 0.03 + 0.09 * run, DOWN - 0.15 - run);
+};
 
 function rest(a: Actor, side: number): Hand {
+  // between sitting and standing the hands stay clear of the seat
+  if (a.sit > 0 && a.sit < 1) return hand(side * (a.seat ? 0.21 : 0.25), 0.45 + 0.25 * Math.min(1, a.sit * 2), 0.03 + 0.14 * a.sit, DOWN - 0.15 - 1.15 * a.sit);
   if (a.where === 'desk') return keys(side);
   if (a.where === 'seat') return lap(side);
-  return hang(side);
+  return hang(side, a.speed);
 }
 
 function typing(side: number, clock: number, speed = 1): Hand {
@@ -119,7 +128,7 @@ function work(a: Actor, base: Pose, around: Around): void {
       return;
     }
     case 'researching': {
-      base.torso = [0.17, 0, 0];
+      base.torso = [0.1, 0, 0];
       base.head = [0.08, viewer * 0.2 + sin(clock * 1.7) * 0.07, 0];
       base.face = { eyes: 'open', mouth: 'flat', x: ((clock * 0.9) % 1) * 1.4 - 0.7, y: 0.1 };
       if (chance(beat) > 0.74) {
@@ -217,14 +226,27 @@ export function pose(a: Actor, around: Around): Pose {
     right: rest(a, -1),
     face: FACE,
     prop: null,
+    reaching: 0,
   };
 
   switch (a.gesture) {
+    case 'push': {
+      // hands on the armrests until the weight is over the feet, then at the sides
+      const forward = RISE * forwardOf(a.sit);
+      const up = (0.75 - a.hips) * (1 - downOf(a.sit));
+      const rail = (side: number) => hand(side * 0.287, 0.702 - up - (a.hips - 0.56), 0.005 - forward, 0.05);
+      const knee = (side: number) => hand(side * 0.2, 0.7, 0.2, 0.3);
+      if (a.sit > 0.5) [p.left, p.right] = a.seat ? [knee(1), knee(-1)] : [rail(1), rail(-1)];
+      else [p.left, p.right] = [hang(1), hang(-1)];
+      p.head = [-0.12 * leanOf(a.sit), 0, 0];
+      break;
+    }
     case 'work':
       work(a, p, around);
       break;
     case 'reach': {
       const right = around.reach[0] < 0;
+      p.reaching = right ? -1 : 1;
       const value = hand(around.reach[0], around.reach[1], around.reach[2], 0.1, clamp(around.reach[0], -0.6, 0.6));
       if (right) p.right = value;
       else p.left = value;
@@ -261,8 +283,8 @@ export function pose(a: Actor, around: Around): Pose {
       const up = clamp(Math.min(t / 0.9, (3.8 - t) / 0.8), 0, 1);
       p.left = hand(0.135 + 0.2 * up, 0.766 + 0.42 * up, 0.335 - 0.3 * up, -1.5 * up);
       p.right = hand(-0.135 - 0.2 * up, 0.766 + 0.42 * up, 0.335 - 0.3 * up, -1.5 * up);
-      p.torso = [-0.17 * up, 0, sin(t * 2.2) * 0.06 * up];
-      p.head = [-0.25 * up, p.head[1], 0];
+      p.torso = [-0.05 * up, 0, sin(t * 2.2) * 0.08 * up];
+      p.head = [-0.14 * up, p.head[1], 0];
       p.face = up > 0.6 ? { eyes: 'closed', mouth: 'o', x: 0, y: 0 } : FACE;
       break;
     }
@@ -287,9 +309,9 @@ export function pose(a: Actor, around: Around): Pose {
       p.face = { eyes: 'arc', mouth: 'laugh', x: 0, y: 0 };
       break;
     case 'lean':
-      p.torso = [-0.2, 0, 0];
-      p.left = hand(0.24, 0.68, 0.1, 0.35, 0.2);
-      p.right = hand(-0.24, 0.68, 0.1, 0.35, -0.2);
+      p.torso = [-0.17, 0, 0];
+      p.left = hand(0.21, 0.68, 0.1, 0.35, 0.2);
+      p.right = hand(-0.21, 0.68, 0.1, 0.35, -0.2);
       p.head = [-0.1, sin(clock * 0.5) * 0.25, sin(clock * 0.33) * 0.08];
       p.face = { eyes: 'arc', mouth: 'smile', x: 0, y: 0 };
       break;
@@ -325,16 +347,17 @@ export function pose(a: Actor, around: Around): Pose {
     }
     case 'pack': {
       const reach = sin(t * 5.2);
-      p.left = hand(0.14 + Math.max(0, reach) * 0.2, 0.86, 0.3, 0.2);
-      p.right = hand(-0.14 - Math.max(0, -reach) * 0.2, 0.86, 0.3, 0.2);
+      p.left = hand(0.17 + Math.max(0, reach) * 0.17, 0.86, 0.22, 0.2);
+      p.right = hand(-0.17 - Math.max(0, -reach) * 0.17, 0.86, 0.22, 0.2);
       p.head = [0.3, reach * 0.3, 0];
       p.torso = [0.08, reach * 0.1, 0];
       p.face = { eyes: 'open', mouth: 'smile', x: reach * 0.4, y: 0.5 };
       break;
     }
     case 'carry':
-      p.left = hand(0.17, 0.72, 0.25, 0, -0.35);
-      p.right = hand(-0.17, 0.72, 0.25, 0, 0.35);
+      // close to the chest while the desk is in front
+      p.left = a.sit > 0.3 ? hand(0.17, 0.805, 0.15, 0, -0.35) : hand(0.17, 0.72, 0.25, 0, -0.35);
+      p.right = a.sit > 0.3 ? hand(-0.17, 0.805, 0.15, 0, 0.35) : hand(-0.17, 0.72, 0.25, 0, 0.35);
       p.head = [0, 0, 0];
       p.face = { eyes: 'style', mouth: 'smile', x: 0, y: 0 };
       break;

@@ -2,7 +2,7 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { useRef } from 'react';
 import { Color, MeshBasicMaterial, Vector3, type PerspectiveCamera } from 'three';
-import { DESKS } from '../../../shared/office/spots';
+import { axisOf, DESKS } from '../../../shared/office/spots';
 import { runtime, world } from '../office';
 import { LiveScreen } from './screens';
 import { stage } from './stage';
@@ -29,11 +29,8 @@ export function Life() {
 
       const chair = set.chairs.get(desk.id);
       if (chair) {
-        chair.node.position.set(
-          chair.home.x + (desk.rolled[0] - desk.home[0]) * state.chair.back,
-          chair.home.y,
-          chair.home.z + (desk.rolled[1] - desk.home[1]) * state.chair.back,
-        );
+        const [x, z] = axisOf(desk, state.chair);
+        chair.node.position.set(x, chair.home.y, z);
         chair.node.rotation.y = state.chair.turn;
       }
 

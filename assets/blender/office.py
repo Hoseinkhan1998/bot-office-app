@@ -608,9 +608,9 @@ def sofa(b):
                        yaw=yaw, pitch=TILT(-13), roll=roll)
 
     cushion("mustard", 712, 432, 9.4, 0.5, 0.43, TILT(-7), TILT(18))
-    cushion("creamFabric", 782, 434, 9.44, 0.5, 0.41, TILT(4), 0)
-    cushion("leafFabric", 890, 441, 9.32, 0.52, 0.44, TILT(-14), TILT(-16))
-    centre = px(890, 441, 9.17)
+    cushion("creamFabric", 782, 434, 9.5, 0.5, 0.41, TILT(4), 0)
+    cushion("leafFabric", 890, 441, 9.47, 0.52, 0.44, TILT(-14), TILT(-16))
+    centre = px(890, 441, 9.32)
     for k, (ox, oy, lean) in enumerate(((-0.13, -0.14, 0.5), (0.02, -0.17, -0.1), (0.14, -0.1, -0.6))):
         for i in range(4):
             p = add3(centre, (ox + math.sin(lean) * i * 0.068, oy + math.cos(lean) * i * 0.072, 0.004 * k))

@@ -4,7 +4,7 @@
 import { Vector3, type Group, type Object3D } from 'three';
 import rig from '../../assets/rig.json';
 import { bare, boxAt, reachFor, Skeleton, toOther } from '../../src/renderer/src/scene/skeleton';
-import { DESKS, SPOUT, type Desk } from '../../src/shared/office/spots';
+import { axisOf, DESKS, SPOUT, type Desk } from '../../src/shared/office/spots';
 import type { Actor, World } from '../../src/shared/office/world';
 import { room, Solid, type P3 } from './solid';
 
@@ -112,15 +112,10 @@ const setup = (() => {
 })();
 
 /** How the app places a desk's chair. */
-export function chairAt(world: World, desk: Desk): { x: number; z: number; turn: number } {
-  const { chairs } = setup();
+function chairAt(world: World, desk: Desk): { x: number; z: number; turn: number } {
   const state = world.desks.get(desk.id)!.chair;
-  const home = chairs.get(desk.id)!.origin;
-  return {
-    x: home[0] + (desk.rolled[0] - desk.home[0]) * state.back,
-    z: home[2] + (desk.rolled[1] - desk.home[1]) * state.back,
-    turn: state.turn,
-  };
+  const [x, z] = axisOf(desk, state);
+  return { x, z, turn: state.turn };
 }
 
 const SOFT = /sofaTeal|mustard|Fabric/;
@@ -147,7 +142,8 @@ export class Bodies {
   private tick = 0;
   private chairKeys = new Map<string, string>();
 
-  constructor(private world: World) {}
+  /** `margin` asks for that much room more than touching, used to choose ways and places. */
+  constructor(private world: World, private margin = 0) {}
 
   /** The posed skeleton of one robot, for tests that look at it. */
   body(id: string): Body | undefined {
@@ -232,10 +228,11 @@ export class Bodies {
           const x = balls[i]!, y = balls[i + 1]!, z = balls[i + 2]!, r = balls[i + 3]!;
           if (y - r < -SLACK) this.found(a.id, part, 'floor', r - y, [x, y, z], scene);
           const depth = r - still.distance(x, y, z);
-          if (depth > SLACK) {
+          if (depth > SLACK - this.margin) {
             const label = still.nearest(x, y, z);
             const kind = label.startsWith(`desk_${a.desk.id}`) || label.startsWith(`item_${a.desk.id}`) ? 'desk' : a.seat && SOFT.test(label) ? 'seat' : 'other';
-            if (depth > SLACK + wanted(part, kind)) this.found(a.id, part, label, depth, [x, y, z], scene);
+            const may = wanted(part, kind);
+            if (depth > SLACK + may - (may ? 0 : this.margin)) this.found(a.id, part, label, depth, [x, y, z], scene);
           }
           for (const d of DESKS) {
             if (Math.abs(d.home[0] - x) > 1.7 || Math.abs(d.home[1] - z) > 1.7) continue;
@@ -284,13 +281,13 @@ export class Bodies {
       for (const [px, y, pz] of chairs.get(d.id)!.points) {
         const x = at.x + px * c + pz * s, z = at.z - px * s + pz * c;
         const deep = 0.01 - still.distance(x, y, z);
-        if (deep > SLACK) this.found(`chair ${d.id}`, 'chair', still.nearest(x, y, z), deep, [x, y, z], scene);
+        if (deep > SLACK - this.margin) this.found(`chair ${d.id}`, 'chair', still.nearest(x, y, z), deep, [x, y, z], scene);
         for (const { o, at: b } of others) {
           const dx = x - b.x, dz = z - b.z;
           if (Math.hypot(dx, dz) > 0.6) continue;
           const c2 = Math.cos(b.turn), s2 = Math.sin(b.turn);
           const hit = 0.01 - chairs.get(o.id)!.solid.distance(dx * c2 - dz * s2, y, dx * s2 + dz * c2);
-          if (hit > SLACK) this.found(`chair ${d.id}`, 'chair', `chair ${o.id}`, hit, [x, y, z], scene);
+          if (hit > SLACK - this.margin) this.found(`chair ${d.id}`, 'chair', `chair ${o.id}`, hit, [x, y, z], scene);
         }
       }
     }
