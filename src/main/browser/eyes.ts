@@ -249,7 +249,13 @@ class Window implements Eye {
       clip = { ...clip, width: Math.min(1600, Math.max(width, Math.ceil(size.width))), height: Math.min(LONGEST, Math.max(height, Math.ceil(size.height))) };
       clip.scale = Math.min(1, Math.sqrt(DOTS / (clip.width * clip.height)));
     }
-    const { data } = (await this.order('Page.captureScreenshot', { format: 'jpeg', quality: 75, ...(whole && { captureBeyondViewport: true, clip }) })) as { data?: string };
+    // A hidden window draws a new picture only while somebody watches it; without this the order below waits for ever.
+    // Playwright starts Electron with switches that hide this, so it is checked in the app as users have it.
+    await this.order('Page.startScreencast', { format: 'jpeg', quality: 1, maxWidth: 16, maxHeight: 16 });
+    let data: string | undefined;
+    try {
+      ({ data } = (await this.order('Page.captureScreenshot', { format: 'jpeg', quality: 75, ...(whole && { captureBeyondViewport: true, clip }) })) as { data?: string });
+    } finally { if (!this.fault) await this.order('Page.stopScreencast', {}).catch(() => {}); }
     if (!data) throw new Error('No picture could be taken.');
     return data;
   }
