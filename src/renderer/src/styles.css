@@ -22,7 +22,8 @@ canvas.dragging {
   cursor: grabbing;
 }
 
-.badge {
+/* named with .app button: the general style of buttons would win otherwise */
+.app button.badge {
   position: fixed;
   left: 16px;
   top: 14px;
@@ -35,7 +36,11 @@ canvas.dragging {
   cursor: pointer;
 }
 
-.badge[data-on='false'] {
+.app button.badge:hover {
+  background: rgba(20, 45, 46, 0.92);
+}
+
+.app button.badge[data-on='false'] {
   color: #fff7ea;
   border-color: rgba(255, 247, 234, 0.25);
 }
