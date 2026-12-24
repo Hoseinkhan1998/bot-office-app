@@ -3,13 +3,13 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach } from 'vitest';
 import { FakeAdapter, type FakeAgent } from '../src/engine/adapters/fake';
-import { Engine } from '../src/engine/engine';
+import { Engine, type EngineOptions } from '../src/engine/engine';
 import type { EmployeeInput, EngineEvent, Level, Task, TaskKind } from '../src/shared/engine-types';
 
 export type Role = (agent: FakeAgent) => Promise<void> | void;
 export interface Office {
   engine: Engine; adapter: FakeAdapter; folder: string; file: string; chat: string; log: EngineEvent[]; clock: { now: number };
-  roles: Record<string, Role>; ids: Record<string, string>;
+  roles: Record<string, Role>; ids: Record<string, string>; extra: Partial<EngineOptions>;
 }
 
 export let root = '';
@@ -27,15 +27,15 @@ afterEach(async () => {
 export const person = (name: string, level: Level = 'ask', extra: Partial<EmployeeInput> = {}): EmployeeInput =>
   ({ name, title: name, job: '', provider: 'fake', model: name === 'PM' ? 'pm' : 'fake', effort: null, level, approver: 'ceo', extra: name, ...extra });
 
-export async function office(roles: Record<string, Role>, levels: Record<string, Level> = {}, old?: Office): Promise<Office> {
+export async function office(roles: Record<string, Role>, levels: Record<string, Level> = {}, old?: Office, extra: Partial<EngineOptions> = old?.extra ?? {}): Promise<Office> {
   const adapter = old?.adapter ?? new FakeAdapter(async (agent) => {
     const name = /You are (\w+),/.exec(agent.instructions)?.[1] ?? 'Approver';
     await current.roles[name]?.(agent);
   });
   const clock = old?.clock ?? { now: 1_000_000 };
   const file = join(root, 'office.sqlite');
-  const engine = await Engine.start({ file, adapters: { fake: adapter }, now: () => clock.now, tick: 20 });
-  const current: Office = { engine, adapter, folder: join(root, 'project'), file, chat: old?.chat ?? '', log: [], clock, roles, ids: old?.ids ?? {} };
+  const engine = await Engine.start({ file, adapters: { fake: adapter }, now: () => clock.now, tick: 20, ...extra });
+  const current: Office = { engine, adapter, folder: join(root, 'project'), file, chat: old?.chat ?? '', log: [], clock, roles, ids: old?.ids ?? {}, extra };
   engine.subscribe((event) => current.log.push(event));
   if (!old) {
     engine.saveEmployee({ ...person('PM', 'read'), id: 'pm' });

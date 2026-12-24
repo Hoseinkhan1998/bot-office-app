@@ -147,7 +147,7 @@ export class TaskPages {
     return this.queue(async () => {
       this.count();
       if (command !== null) await this.run(script ?? this.server!.script!, command);
-      else if (!this.server || (!script && this.server.over)) await this.plain(path);
+      else if (!this.server?.script || (!script && this.server.over)) await this.plain(path);
       if (width) this.width = width;
       const url = await this.address(path);
       this.eye ??= await this.eyes.open((target, main) => this.route(target, main));
@@ -208,10 +208,11 @@ export class TaskPages {
   // ------------------------------------------------------------- the server
 
   private async plain(path: string): Promise<void> {
-    if (!/^https?:/i.test(path) && !fileFor(this.folder, path.startsWith('/') ? path : `/${path}`)) {
+    if (!/^https?:/i.test(path) && !fileFor(this.folder, `/${path.replace(/^\/+/, '')}`)) {
       const { scripts, page } = runnable(this.folder);
       throw new Error(`Your folder has no page at "${seen(path, 200)}".${page ? ' It has /index.html.' : ''}${scripts.length ? ` If the pages need their own server, give "script", one of: ${scripts.map((one) => one.name).join(', ')}.` : ''}`);
     }
+    if (this.server && !this.server.over) return;
     await this.stop();
     const served = await serveFolder(this.folder);
     // by number: the name localhost could also lead to another program at the same port
