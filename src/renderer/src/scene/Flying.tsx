@@ -199,7 +199,7 @@ const GLOW = {
       float begins = still > 0.5 ? 0.0 : landing > 0.5 ? ${(LANDS - 0.06).toFixed(2)} : 0.0;
       float lasts = still > 0.5 ? 1.3 : landing > 0.5 ? ${(LASTS - LANDS + 0.06).toFixed(2)} : 0.5;
       when = clamp((age - begins) / lasts, 0.0, 1.0);
-      strong = still > 0.5 ? 0.85 : landing > 0.5 ? 1.0 : 0.6;
+      strong = still > 0.5 ? 1.0 : landing > 0.5 ? 1.0 : 0.6;
       // in front of the screen it belongs to
       at.xyz *= 1.0 - 0.3 / -at.z;
       at.xy += position.xy * (landing > 0.5 ? 0.42 : 0.3);

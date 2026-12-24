@@ -45,12 +45,15 @@ export function passedBy(event: EngineEvent): Passed | null {
   return from === 'ceo' ? { kind: 'message', from, to: 'pm' } : from === 'pm' ? { kind: 'answer', from, to: 'ceo' } : null;
 }
 
-/** The upper part of a desk's screen, or the laptop of the two bosses. */
-export function endOf(desk: Desk): Spot {
-  const boss = desk.id === 'pm' || desk.id === 'ceo';
+/**
+ * The upper part of a desk's screen. The two bosses face the camera over a laptop, so for them it is the side of the
+ * desk that the other one sits on; anything else would cross their face.
+ */
+export function endOf(desk: Desk, other: Desk): Spot {
   const [x, z] = forward(desk.yaw);
-  const far = boss ? 0.7 : 0.62;
-  return [desk.home[0] + x * far, boss ? 1.08 : 1.27, desk.home[1] + z * far];
+  if (desk.id !== 'pm' && desk.id !== 'ceo') return [desk.home[0] + x * 0.62, 1.27, desk.home[1] + z * 0.62];
+  const side = other.home[0] < desk.home[0] ? -0.6 : 0.6;
+  return [desk.home[0] + x * 0.75 + side, 0.98, desk.home[1] + z * 0.75];
 }
 
 export function along([a, b, c, d]: Arc, t: number): Spot {
@@ -85,22 +88,25 @@ export function flaws(arc: Arc): { wall: number; face: number; outside: number }
   return found;
 }
 
+const RISES = [0.5, 1, 1.5, 2, 2.6];
 const arcs = new Map<string, Arc>();
 /** A calm arc between two desks: over the heads, through glass but round walls, and clear of faces where it can. */
 export function arcBetween(from: Desk, to: Desk): Arc {
   const key = `${from.id}>${to.id}`;
   let best = arcs.get(key);
   if (best) return best;
-  const [a, d] = [endOf(from), endOf(to)];
+  const [a, d] = [endOf(from, to), endOf(to, from)];
   let least = Infinity;
-  for (const rise of [0.8, 1.1, 1.4, 1.7, 2, 2.4]) {
-    for (const bow of [0, -1.2, 1.2, -2.4, 2.4, 3.4, -3.6]) {
-      for (const lean of [0.12, 0.28, 0.42]) {
-        const point = (t: number): Spot => [a[0] + (d[0] - a[0]) * t, a[1] + (d[1] - a[1]) * t + rise, a[2] + (d[2] - a[2]) * t + bow];
-        const arc: Arc = [a, point(lean), point(1 - lean), d];
-        const { wall, face, outside } = flaws(arc);
-        const cost = wall * 100 + outside * 4 + face * 5 + Math.abs(bow) * 0.25 + Math.abs(rise - 1.4) * 0.4 + Math.abs(lean - 0.28) * 0.8;
-        if (cost < least) [least, best] = [cost, arc];
+  for (const up of RISES) {
+    for (const down of RISES) {
+      for (const bow of [0, -1.6, 1.6, 3.2]) {
+        for (const lean of [0.12, 0.34]) {
+          const point = (t: number, rise: number): Spot => [a[0] + (d[0] - a[0]) * t, a[1] + (d[1] - a[1]) * t + rise, a[2] + (d[2] - a[2]) * t + bow];
+          const arc: Arc = [a, point(lean, up), point(1 - lean, down), d];
+          const { wall, face, outside } = flaws(arc);
+          const cost = wall * 100 + outside * 4 + face * 5 + Math.abs(bow) * 0.25 + (Math.abs(up - 1.3) + Math.abs(down - 1.3)) * 0.3;
+          if (cost < least) [least, best] = [cost, arc];
+        }
       }
     }
   }
@@ -122,7 +128,9 @@ export class Flights {
 
   watch(seen: boolean): void {
     this.seen = seen;
-    if (!seen) this.active.length = this.waiting.length = 0;
+    if (seen) return;
+    this.active.length = this.waiting.length = 0;
+    this.since = Infinity;
   }
 
   send(passed: Passed): void {
@@ -134,6 +142,7 @@ export class Flights {
     if (this.last !== null && now - this.last > AWAY) {
       // the window was hidden: only what passed a moment ago is still news
       this.active.length = 0;
+      this.since = Infinity;
       while (this.waiting.length && now - this.waiting[0]!.at > AWAY) this.waiting.shift();
     }
     this.last = now;
