@@ -145,18 +145,18 @@ const armchair = (id: string, x: number, z: number, degrees: number): Seat => {
 
 export const SEATS: Seat[] = [
   sofa('sofa-left', -0.7),
-  sofa('sofa-right', 0.02),
+  sofa('sofa-right', 0),
   armchair('armchair-left', -1.34, -8.35, 48),
   armchair('armchair-right', 1.47, -6.55, -58),
 ];
 
 /** At the espresso machine, the free spout a little to the right. */
-export const BREW: Stand = { id: 'brew', at: [-2.27, -13.2], yaw: Math.PI };
+export const BREW: Stand = { id: 'brew', at: [-2.06, -13.2], yaw: Math.PI };
 /** Where the mug stands under the spout. */
 export const SPOUT: [number, number, number] = [-2.11, 1.196, -13.66];
 export const DRINK: Stand[] = [
   { id: 'drink-near', at: [-1.35, -13.0], yaw: 0.2 },
-  { id: 'drink-far', at: [-0.75, -12.55], yaw: -0.5 },
+  { id: 'drink-far', at: [-0.55, -12.35], yaw: -0.5 },
 ];
 /** A few steps inside the door, in plain view. */
 export const WAVE: Stand = { id: 'wave', at: [3.5, -11.5], yaw: -0.3 };

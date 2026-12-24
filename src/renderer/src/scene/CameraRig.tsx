@@ -151,6 +151,13 @@ export function CameraRig() {
 
   useFrame(({ camera, size: viewport }, delta) => {
     const lens = camera as PerspectiveCamera;
+    if (live.eye) {
+      lens.position.set(...live.eye.from);
+      lens.lookAt(...live.eye.to);
+      lens.fov = live.eye.degrees;
+      lens.updateProjectionMatrix();
+      return;
+    }
     const { goal, follow } = useView.getState();
     // Frame-rate independent; a resized window can tighten the limits.
     const amount = live.snap ? 1 : 1 - Math.exp(-Math.min(delta, 0.05) / follow);

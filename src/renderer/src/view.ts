@@ -23,7 +23,12 @@ export const useView = create<ViewState>()((set) => ({
 export const onPress: { current: (x: number, y: number) => void } = { current: () => {} };
 
 /** The view being drawn this frame. Written by the camera rig only. */
-export const live: { view: View; snap: boolean } = { view: { ...DEFAULT_VIEW }, snap: false };
+export const live: {
+  view: View;
+  snap: boolean;
+  /** A place to look from instead, for close pictures by the scripts. */
+  eye: { from: [number, number, number]; to: [number, number, number]; degrees: number } | null;
+} = { view: { ...DEFAULT_VIEW }, snap: false, eye: null };
 
 export const isDefaultView = (view: View) =>
   (Object.keys(DEFAULT_VIEW) as (keyof View)[]).every((key) => Math.abs(view[key] - DEFAULT_VIEW[key]) < 1e-3);

@@ -65,7 +65,7 @@ const lap = (side: number): Hand => hand(side * 0.125, 0.67, 0.17, 0.25, -side *
 /** They come up a little when it runs. */
 const hang = (side: number, speed = 0): Hand => {
   const run = clamp((speed - 1.5) / 1.2, 0, 1);
-  return hand(side * 0.25, 0.45 + 0.13 * run, 0.03 + 0.09 * run, DOWN - 0.15 - run);
+  return hand(side * 0.235, 0.45 + 0.13 * run, 0.03 + 0.09 * run, DOWN - 0.15 - run);
 };
 
 function rest(a: Actor, side: number): Hand {
@@ -171,8 +171,8 @@ function work(a: Actor, base: Pose, around: Around): void {
     case 'reviewing': {
       // a folder held up, pages turning, a nod or a shake of the head
       const page = clock % 4.2;
-      base.left = hand(0.14, 0.84, 0.31, -0.55, -0.3, -0.5);
-      base.right = page > 3.5 ? hand(-0.14 + sin((page - 3.5) * 4.5) * 0.19, 0.9, 0.33, -0.7, 0.3, 0.5) : hand(-0.14, 0.84, 0.31, -0.55, 0.3, 0.5);
+      base.left = hand(0.14, 0.84, 0.25, -0.55, -0.3, -0.5);
+      base.right = page > 3.5 ? hand(-0.14 + sin((page - 3.5) * 4.5) * 0.19, 0.9, 0.26, -0.7, 0.3, 0.5) : hand(-0.14, 0.84, 0.25, -0.55, 0.3, 0.5);
       base.head = [0.26, viewer * 0.3, 0];
       const verdict = Math.floor(clock / 4.2);
       if (page < 1) {
@@ -310,8 +310,8 @@ export function pose(a: Actor, around: Around): Pose {
       break;
     case 'lean':
       p.torso = [-0.17, 0, 0];
-      p.left = hand(0.21, 0.68, 0.1, 0.35, 0.2);
-      p.right = hand(-0.21, 0.68, 0.1, 0.35, -0.2);
+      p.left = hand(0.18, 0.68, 0.13, 0.35, 0.1);
+      p.right = hand(-0.18, 0.68, 0.13, 0.35, -0.1);
       p.head = [-0.1, sin(clock * 0.5) * 0.25, sin(clock * 0.33) * 0.08];
       p.face = { eyes: 'arc', mouth: 'smile', x: 0, y: 0 };
       break;
@@ -347,8 +347,8 @@ export function pose(a: Actor, around: Around): Pose {
     }
     case 'pack': {
       const reach = sin(t * 5.2);
-      p.left = hand(0.17 + Math.max(0, reach) * 0.17, 0.86, 0.22, 0.2);
-      p.right = hand(-0.17 - Math.max(0, -reach) * 0.17, 0.86, 0.22, 0.2);
+      p.left = hand(0.17 + Math.max(0, reach) * 0.17, 0.86, 0.19, 0.2);
+      p.right = hand(-0.17 - Math.max(0, -reach) * 0.17, 0.86, 0.19, 0.2);
       p.head = [0.3, reach * 0.3, 0];
       p.torso = [0.08, reach * 0.1, 0];
       p.face = { eyes: 'open', mouth: 'smile', x: reach * 0.4, y: 0.5 };
@@ -356,8 +356,8 @@ export function pose(a: Actor, around: Around): Pose {
     }
     case 'carry':
       // close to the chest while the desk is in front
-      p.left = a.sit > 0.3 ? hand(0.17, 0.805, 0.15, 0, -0.35) : hand(0.17, 0.72, 0.25, 0, -0.35);
-      p.right = a.sit > 0.3 ? hand(-0.17, 0.805, 0.15, 0, 0.35) : hand(-0.17, 0.72, 0.25, 0, 0.35);
+      p.left = a.sit > 0.3 ? hand(0.17, 0.805, 0.145, 0, -0.35) : hand(0.17, 0.72, 0.25, 0, -0.35);
+      p.right = a.sit > 0.3 ? hand(-0.17, 0.805, 0.145, 0, 0.35) : hand(-0.17, 0.72, 0.25, 0, 0.35);
       p.head = [0, 0, 0];
       p.face = { eyes: 'style', mouth: 'smile', x: 0, y: 0 };
       break;

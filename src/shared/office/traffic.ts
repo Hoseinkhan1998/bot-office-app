@@ -1,13 +1,15 @@
 // Who has which piece of floor, and when. A robot asks before it moves: the whole way,
 // with its times, is compared with what the others already have. What it gets is its own,
 // so nobody ever has to pass through anybody; what does not fit waits or goes round.
-import { findPath, ground, type Circle, type Ground, type Point, type Taken } from './floor';
+import { BODY, findPath, ground, type Circle, type Ground, type Point, type Taken } from './floor';
 import { braking, endOfWalk, momentAt, TICK, walkAlong, type Moment, type Route, type Walk } from './walks';
 
 /** Half the room of someone standing or walking: shoulders, a stride and a little air. */
 export const ROOM = 0.33;
 
 export interface Claim {
+  /** Half the room its body takes on the way. */
+  room: number;
   /** Floor held until `until`, for getting up, sitting down, or just standing there. */
   hold: Circle[];
   until: number;
@@ -43,7 +45,7 @@ export interface Start {
 }
 
 export const standing = (p: Point): Circle[] => [{ x: p[0], z: p[1], r: 0.29 }];
-export const resting = (rest: Circle[]): Claim => ({ hold: rest, until: Infinity, walk: null, rest, leaves: [] });
+export const resting = (rest: Circle[]): Claim => ({ room: ROOM, hold: rest, until: Infinity, walk: null, rest, leaves: [] });
 
 const endOf = (c: Claim) => Math.max(c.until === Infinity ? 0 : c.until, c.walk ? endOfWalk(c.walk) : 0);
 
@@ -52,7 +54,7 @@ function held(c: Claim, time: number, into: Circle[]): void {
   if (time < c.until) into.push(...c.hold);
   if (c.walk && time >= c.walk.start && time <= endOfWalk(c.walk)) {
     const m = momentAt(c.walk, time);
-    into.push({ x: m.x, z: m.z, r: ROOM });
+    into.push({ x: m.x, z: m.z, r: c.room });
   } else if (time >= c.until || (c.walk && time > endOfWalk(c.walk))) into.push(...c.rest);
   into.push(...c.leaves);
 }
@@ -117,7 +119,7 @@ export function plan(start: Start, goal: Goal, pace: number, now: number, others
 
   const attempt = (moments: Moment[], delay: number): Claim | Circle => {
     const begin = start.time + delay;
-    const claim: Claim = { hold: start.hold, until: begin + (start.leaves.length ? 0.3 : 0), walk: { start: begin, moments }, rest: goal.rest, leaves: start.leaves };
+    const claim: Claim = { room: ROOM + start.body - BODY, hold: start.hold, until: begin + (start.leaves.length ? 0.3 : 0), walk: { start: begin, moments }, rest: goal.rest, leaves: start.leaves };
     for (const o of others) {
       const hit = clash(claim, o, now);
       if (hit) return hit;
@@ -150,6 +152,6 @@ export function plan(start: Start, goal: Goal, pace: number, now: number, others
 
 /** The same place held only for a while, when nobody is on the way there. */
 export function hold(circles: Circle[], until: number, now: number, others: readonly Claim[]): Claim | null {
-  const claim: Claim = { hold: circles, until, walk: null, rest: [], leaves: [] };
+  const claim: Claim = { room: ROOM, hold: circles, until, walk: null, rest: [], leaves: [] };
   return others.some((o) => clash(claim, o, now)) ? null : claim;
 }

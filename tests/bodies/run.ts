@@ -9,6 +9,7 @@ export interface Outcome {
   stuck: string[];
   /** Longest way back to the desk after a call to work, in seconds. */
   slowest: number;
+  slowestAt: string;
   scenes: Record<string, number>;
 }
 
@@ -24,6 +25,8 @@ export function halfHour(seed: number, seconds = 1800, dt = 1 / 30): Outcome {
   const scenes: Record<string, number> = {};
   const stuck: string[] = [];
   let slowest = 0;
+  let slowestAt = '';
+  const where = new Map<string, string>();
   let n = 0;
   let next = 20;
   while (world.time < seconds) {
@@ -40,18 +43,22 @@ export function halfHour(seed: number, seconds = 1800, dt = 1 / 30): Outcome {
       if (before.get(a.id) !== a.scene) scenes[a.scene] = (scenes[a.scene] ?? 0) + 1;
       before.set(a.id, a.scene);
       if (a.where !== 'floor') since.delete(a.id);
-      else if (!since.has(a.id)) since.set(a.id, world.time);
-      else if (world.time - since.get(a.id)! > 60) {
+      else if (!since.has(a.id) || where.get(a.id) !== `${a.x},${a.z}`) since.set(a.id, world.time);
+      else if (world.time - since.get(a.id)! > 40) {
         stuck.push(`${a.id} (${a.scene}) at ${a.x.toFixed(2)},${a.z.toFixed(2)} t=${world.time.toFixed(1)} seed ${seed}`);
         since.set(a.id, world.time);
       }
+      where.set(a.id, `${a.x},${a.z}`);
       const away = a.activity !== 'idle' && !a.arriving && !a.leaving && a.where !== 'queued' && !(a.where === 'desk' && a.gesture === 'work');
       if (!away) called.delete(a.id);
       else if (!called.has(a.id)) called.set(a.id, world.time);
-      else slowest = Math.max(slowest, world.time - called.get(a.id)!);
+      else if (world.time - called.get(a.id)! > slowest) {
+        slowest = world.time - called.get(a.id)!;
+        slowestAt = `${a.id} ${a.scene}/${a.where}/${a.gesture} t=${called.get(a.id)!.toFixed(1)} seed ${seed}`;
+      }
     }
   }
-  return { seed, faults: bodies.faults, stuck, slowest, scenes };
+  return { seed, faults: bodies.faults, stuck, slowest, slowestAt, scenes };
 }
 
 if (process.argv[2] === 'seeds') {

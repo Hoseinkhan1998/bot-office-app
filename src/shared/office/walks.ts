@@ -126,7 +126,7 @@ function leg(from: Moment, route: Route): Moment[] {
     // slower in bends, and never faster than it can speed up or brake
     const limit = dots.map((_, i) => {
       const bend = Math.abs(wrap(heading(Math.min(count - 1, i + 3)) - heading(Math.max(0, i - 3)))) / (6 * STEP);
-      return Math.min(pace, Math.max(brisk ? 0.4 : 0.2, (brisk ? 3.6 : 2.6) / Math.max(bend, 0.01)));
+      return Math.min(pace, Math.max(brisk ? 0.4 : 0.2, (brisk ? 2.8 : 2.2) / Math.max(bend, 0.01)));
     });
     const gain = brisk ? 6 : 2.4;
     const brake = brisk ? 5 : 2;

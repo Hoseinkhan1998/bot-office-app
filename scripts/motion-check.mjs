@@ -41,9 +41,10 @@ const lines = [...kinds].sort((a, b) => b[1].n - a[1].n).map(([key, { n, worst: 
 const between = faults.filter((f) => f.other.includes("'s ")).length;
 const stuck = results.flatMap((r) => r.stuck);
 const scenes = {};
+const worst = results.reduce((a, b) => (b.slowest > a.slowest ? b : a));
 for (const r of results) for (const [k, n] of Object.entries(r.scenes)) scenes[k] = (scenes[k] ?? 0) + n;
 const text = [
-  `${results.length} half hours: ${faults.length} faults (${between} between two robots), ${stuck.length} stuck, longest way back to work ${Math.max(...results.map((r) => r.slowest)).toFixed(1)} s`,
+  `${results.length} half hours: ${faults.length} faults (${between} between two robots), ${stuck.length} stuck, longest way back to work ${worst.slowest.toFixed(1)} s (${worst.slowestAt})`,
   `scenes: ${Object.entries(scenes).map(([k, n]) => `${k} ${n}`).join(', ')}`,
   ...lines,
   ...stuck,

@@ -9,7 +9,7 @@ export const CELL = plan.cell;
 /** Half the room a walking robot needs. */
 export const BODY = 0.3;
 /** The PM is bigger. */
-export const BIG = 0.35;
+export const BIG = 0.37;
 
 const NX = plan.rows[0]!.length;
 const NZ = plan.rows.length;
@@ -134,6 +134,15 @@ export function clear(a: Point, b: Point, on: Ground = blocked): boolean {
   return true;
 }
 
+/** Metres of the straight line from a to b that run right beside furniture. */
+function tight(a: Point, b: Point): number {
+  const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const n = Math.max(1, Math.ceil(length / (CELL * 0.5)));
+  let count = 0;
+  for (let i = 1; i <= n; i++) count += blockedBig[index(a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n)] ?? 1;
+  return (count * length) / n;
+}
+
 const cost = new Float64Array(NX * NZ);
 const from = new Int32Array(NX * NZ);
 const stamp = new Int32Array(NX * NZ);
@@ -210,12 +219,14 @@ export function findPath(start: Point, goal: Point, on: Ground = blocked): Point
       cells.reverse();
       cells[cells.length - 1] = last;
       const points: Point[] = [first, ...cells];
+      const close = [0];
+      for (let n = 1; n < points.length; n++) close.push(close[n - 1]! + tight(points[n - 1]!, points[n]!));
       // keep only the corners that cannot be seen past
       const path: Point[] = [first];
       let i = 0;
       while (i < points.length - 1) {
         let j = points.length - 1;
-        while (j > i + 1 && !clear(points[i]!, points[j]!, on)) j--;
+        while (j > i + 1 && !(clear(points[i]!, points[j]!, on) && tight(points[i]!, points[j]!) <= close[j]! - close[i]! + 0.05)) j--;
         path.push(points[j]!);
         i = j;
       }
@@ -228,7 +239,8 @@ export function findPath(start: Point, goal: Point, on: Ground = blocked): Point
         if ((!di && !dj) || i + di < 0 || i + di >= NX || j + dj < 0 || j + dj >= NZ) continue;
         const q = (j + dj) * NX + i + di;
         if (on[q] || (di && dj && (on[j * NX + i + di] || on[(j + dj) * NX + i]))) continue;
-        const next = cost[k]! + (di && dj ? 1.4142 : 1);
+        // right beside furniture only where there is no other way
+        const next = cost[k]! + (di && dj ? 1.4142 : 1) * (blockedBig[q] ? 2.5 : 1);
         if (stamp[q] === search && cost[q]! <= next) continue;
         stamp[q] = search;
         cost[q] = next;

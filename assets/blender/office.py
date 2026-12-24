@@ -746,7 +746,8 @@ def armchair(b, center, yaw, cushion_side, size=1.0):
 
 
 def coffee_table(b):
-    c = (-0.03, 0.0, -7.05)
+    # far enough from the armchair's sitter for somebody to walk between
+    c = (0.04, 0.0, -6.95)
     n = 48
     outline = [(c[0] + 0.7 * math.cos(math.tau * i / n), c[2] + 0.42 * math.sin(math.tau * i / n)) for i in range(n)]
     prism(b, "oakDark", outline, 0.37, 0.435, 0.02)
@@ -756,7 +757,7 @@ def coffee_table(b):
                  [0.022, 0.042], 10)
     top = 0.438
     # daisies
-    v = (0.05, top, -7.08)
+    v = (0.12, top, -6.98)
     lathe(b, "white", v, [(0.001, 0), (0.07, 0), (0.115, 0.07), (0.11, 0.15), (0.065, 0.22), (0.075, 0.25)], 28)
     torus(b, "white", (v[0] + 0.12, top + 0.13, v[2]), 0.05, 0.012)
     rnd = random.Random(4)
@@ -771,11 +772,11 @@ def coffee_table(b):
     for i in range(10):
         a = rnd.uniform(0, math.tau)
         leaf(b, "leafDark", (v[0], top + 0.24, v[2]), (math.cos(a), 0.5, math.sin(a)), 0.18, 0.07, 0.4)
-    mug(b, "mugBlue", (-0.27, top, -7.22), 0.062, 0.13)
-    mug(b, "mugYellow", (0.44, top, -6.98), 0.062, 0.13)
+    mug(b, "mugBlue", (-0.2, top, -7.12), 0.062, 0.13)
+    mug(b, "mugYellow", (0.51, top, -6.88), 0.062, 0.13)
     for i, material in enumerate(("bookBlue", "paper", "bookGold")):
-        rbox(b, material, (-0.38, top + 0.012 + i * 0.022, -6.93), (0.36 - i * 0.02, 0.022, 0.25), 0.004, yaw=TILT(12 - i * 8), seg=1)
-    rbox(b, "noteBlue", (-0.38, top + 0.072, -6.93), (0.3, 0.008, 0.2), 0.003, yaw=TILT(-4), seg=1)
+        rbox(b, material, (-0.31, top + 0.012 + i * 0.022, -6.83), (0.36 - i * 0.02, 0.022, 0.25), 0.004, yaw=TILT(12 - i * 8), seg=1)
+    rbox(b, "noteBlue", (-0.31, top + 0.072, -6.83), (0.3, 0.008, 0.2), 0.003, yaw=TILT(-4), seg=1)
 
 
 def mug(b, material, base, r=0.045, h=0.1, scale=1.0, logo=None):

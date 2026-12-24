@@ -129,11 +129,11 @@ export class Skeleton {
             const later = (1 - foot.t) * lasts + lead;
             foot.to.copy(place(side, later));
             foot.yawTo = then(later).yaw;
-            this.round(foot.to, other.world, foot.yawTo, side * s);
+            this.round(foot.to, other.world, foot.yawTo, side * s, foot.yawTo - other.yaw);
           }
           foot.yaw = foot.yawFrom + wrap(foot.yawTo - foot.yawFrom) * ease(foot.t);
           foot.world.lerpVectors(foot.from, foot.to, ease(foot.t));
-          if (foot.t < 0.8) this.round(foot.world, other.world, actor.yaw, side * s);
+          if (foot.t < 0.8) this.round(foot.world, other.world, actor.yaw, side * s, foot.yaw - other.yaw);
           foot.height = Math.sin(Math.PI * foot.t) * (going ? 0.05 + Math.min(0.04, speed * 0.02) : 0.035);
           if (foot.t >= 1) this.planted = 0;
           return;
@@ -160,10 +160,10 @@ export class Skeleton {
   }
 
   /** Keeps a foot beside the standing one: it goes round that foot, never through it. */
-  private round(foot: Vector3, other: Vector3, yaw: number, side: number): void {
+  private round(foot: Vector3, other: Vector3, yaw: number, side: number, askew: number): void {
     const c = Math.cos(yaw), n = Math.sin(yaw);
     const wide = ((foot.x - other.x) * c - (foot.z - other.z) * n) / side;
-    const more = Math.max(0, 0.155 - wide) * side;
+    const more = Math.max(0, 0.155 + 0.08 * Math.min(0.6, Math.abs(wrap(askew))) - wide) * side;
     foot.x += more * c;
     foot.z -= more * n;
   }
@@ -220,6 +220,8 @@ export class Skeleton {
       if (moving && actor.gesture !== 'carry' && !(i === 1 && actor.mug === 'hand') && actor.gesture !== 'hold') {
         at.z += Math.max(-0.12, Math.min(0.12, side * -this.stride * 0.35));
       }
+      // a leg that swings wide in a bend pushes the hand out
+      if (moving) at.x += side * Math.max(0, side * this.local(feet[i]!, actor).x - 0.13) * (Math.abs(at.x) > 0.2 ? 1 : 0);
       if (!held) held = this.hands[i] = { at: at.clone(), turn: turn.clone() };
       const fast = damp(dt, actor.gesture === 'work' || actor.gesture === 'wave' ? 0.055 : 0.11);
       const before = held.at.y;
@@ -231,6 +233,8 @@ export class Skeleton {
       }
       held.turn.slerp(turn, fast);
 
+      // down past the head, not through it
+      if (held.at.y > 0.93 && held.at.y < 1.35 && at.y < 0.93 && held.at.z < 0.2) held.at.x = side * Math.max(0.31, Math.abs(held.at.x));
       // over the armrests of its chair, not through them
       if (sit > 0.02 && sit < 1 && !actor.seat && Math.abs(held.at.x) > 0.18 && held.at.z + RISE * forwardOf(sit) < 0.17) held.at.y = Math.max(held.at.y, 0.705 - (hips - SIT_HIPS));
       // and over the edge of the desk
@@ -243,7 +247,8 @@ export class Skeleton {
         : actor.gesture === 'reach' && target.reaching === side && sit > 0.5 ? new Vector3(side, 0.35, -0.2)
         // on a desk chair the elbows stay above the armrests
         : actor.where === 'desk' ? new Vector3(side, -0.12, -0.15)
-        : new Vector3(side * 0.63, -0.77, -0.1);
+        : sit > 0 ? new Vector3(side * 0.4, -0.85, -0.15)
+        : new Vector3(side * 0.35, -0.9, -0.2);
       const shoulder = new Vector3(side * rig.shoulder[0]!, rig.shoulder[1]! - HIPS.y, rig.shoulder[2]!);
       const { mid, end } = bend(shoulder, inTorso, UPPER, FORE, elbow);
       const upper = new Quaternion().setFromUnitVectors(DOWN, mid.clone().sub(shoulder).normalize());
@@ -310,7 +315,9 @@ export function reachFor(actor: Actor, mug: Vector3 | undefined): Vec {
   local.x -= actor.x;
   local.z -= actor.z;
   local.applyAxisAngle(UP, -actor.yaw).divideScalar(actor.desk.scale);
-  const side = local.x < 0 ? -1 : 1;
+  // the coffee machine is straight ahead: its mug is taken from the right
+  const side = actor.reach === 'spout' || local.x < 0 ? -1 : 1;
+  if (actor.reach === 'spout') local.x -= 0.09;
   const hips = actor.sit > 0.5 ? actor.hips : 0.75;
   return [local.x + (local.x < -0.1 || side > 0 ? -side * 0.03 : 0), local.y + 0.07 - (hips - SIT_HIPS), local.z - 0.09];
 }
@@ -321,7 +328,7 @@ export const toOther = (actor: Actor): number | null =>
 
 /** Where the box with someone's things is, from the palms, all in the robot's own units. */
 export function boxAt(actor: Actor, left: Vector3, right: Vector3): Vector3 {
-  if (actor.gesture === 'pack') return new Vector3(0, 0.85, 0.27);
+  if (actor.gesture === 'pack') return new Vector3(0, 0.85, 0.25);
   const between = actor.gesture === 'wave' ? left.clone() : left.clone().add(right).multiplyScalar(0.5);
   return between.add(new Vector3(0, 0.04, 0.05));
 }

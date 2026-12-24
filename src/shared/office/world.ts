@@ -460,7 +460,7 @@ export class World {
       const dt: number = yield;
       next -= dt;
       waited += dt;
-      this.place(a);
+      if (a.claim.walk && this.place(a)) a.claim = resting(standing([a.x, a.z]));
       if (breakable && waited > PATIENCE) return false;
     }
     return yield* this.follow(a, goal, breakable);
@@ -497,7 +497,7 @@ export class World {
    * out and turns to the free side, the feet go down, the weight comes over them, and only
    * then does the robot stand, in front of its seat.
    */
-  private *leaveSeat(a: Actor, goal: Goal, breakable = false): Script<boolean> {
+  private *leaveSeat(a: Actor, goal: Goal, breakable = false, already = 0): Script<boolean> {
     const state = this.desks.get(a.desk.id)!;
     const place = a.seat ?? a.desk;
     const brisk = this.pace(a) > 2;
@@ -539,7 +539,7 @@ export class World {
     if (!a.seat) {
       state.out = true;
       yield* this.tween(roll, (p) => {
-        Object.assign(state.chair, comingOut(a.desk, p));
+        Object.assign(state.chair, comingOut(a.desk, already + (1 - already) * p));
         this.placeInChair(a);
       }, true);
     }
@@ -876,6 +876,14 @@ export class World {
     }
     if (!a.arriving) {
       yield* this.goHome(a);
+      // a little back from the desk: the box needs room on its lap
+      const room = 0.3;
+      while (!hold(deskFloor(a.desk), Infinity, this.time, this.others(a))) yield;
+      a.claim = resting(deskFloor(a.desk));
+      yield* this.tween(0.5, (p) => {
+        Object.assign(desk.chair, comingOut(a.desk, room * p));
+        this.placeInChair(a);
+      }, true);
       this.pose(a, 'pack');
       a.holding = 'box';
       yield* this.wait(a, 1);
@@ -885,7 +893,7 @@ export class World {
       this.pose(a, 'carry');
       yield* this.wait(a, 0.3);
       while (!this.book(a, 'door')) yield;
-      yield* this.leaveSeat(a, this.toStand(WAVE));
+      yield* this.leaveSeat(a, this.toStand(WAVE), false, room);
       this.pose(a, 'wave');
       yield* this.wait(a, 2);
       this.pose(a, 'carry');

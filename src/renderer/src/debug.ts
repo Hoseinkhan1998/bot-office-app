@@ -11,6 +11,8 @@ type Point = [number, number, number];
 export interface OfficeDebug {
   setView: (view: Partial<View>) => View;
   view: () => View;
+  /** Looks from anywhere, for close pictures; null goes back to the user's camera. */
+  lookFrom: (from: Point | null, to?: Point, degrees?: number) => void;
   /** The world point drawn at a client position. */
   pick: (x: number, y: number) => Point | null;
   /** The client position at which the live camera draws a world point. */
@@ -46,6 +48,7 @@ export function installDebug(get: () => RootState): void {
       return useView.getState().goal;
     },
     view: () => live.view,
+    lookFrom: (from, to = [0, 0, 0], degrees = 30) => { live.eye = from && { from, to, degrees }; },
     pick: (x, y) => {
       const { gl, scene, camera } = get();
       const box = gl.domElement.getBoundingClientRect();
