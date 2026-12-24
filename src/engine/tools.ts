@@ -1,8 +1,8 @@
-import { TASK_KINDS } from '../shared/engine-types';
+import { NOTE_LENGTH, TASK_KINDS } from '../shared/engine-types';
 import type { Schema } from './check';
 
 export interface Tool { name: string; description: string; inputSchema: Schema }
-export type ToolName = 'team_list' | 'assign_task' | 'submit_report' | 'review_result' | 'read_report' | 'ask_ceo' | 'answer_approval';
+export type ToolName = 'team_list' | 'assign_task' | 'submit_report' | 'review_result' | 'read_report' | 'ask_ceo' | 'save_note' | 'remove_note' | 'answer_approval';
 
 const line: Schema = { type: 'string', minLength: 1, maxLength: 2000 };
 const lines: Schema = { type: 'array', items: { type: 'string', maxLength: 2000 }, maxItems: 100 };
@@ -49,6 +49,7 @@ export const TOOLS: Record<ToolName, Tool> = {
         },
         problems: { ...lines, description: 'Faults found, refusals, and anything still open.' },
         next: { type: 'string', maxLength: 4000, description: 'What should happen next, if anything.' },
+        learned: { type: 'array', items: { type: 'string', maxLength: 500 }, maxItems: 5, description: 'Only what cost you effort to find out about this project and the next person will need again, such as how the checks run. One short sentence each, in your own words. Usually empty.' },
       },
     },
   },
@@ -70,6 +71,24 @@ export const TOOLS: Record<ToolName, Tool> = {
     name: 'read_report',
     description: 'Any earlier task of this project with its full report and what the office saw.',
     inputSchema: { type: 'object', required: ['task_id'], properties: { task_id: line } },
+  },
+  save_note: {
+    name: 'save_note',
+    description: 'Write down one lasting fact, so that later conversations know it. The CEO sees it at once.',
+    inputSchema: {
+      type: 'object', required: ['about', 'text'],
+      properties: {
+        about: { type: 'string', enum: ['project', 'ceo'], description: 'project: how this project works, for everyone who works in it. ceo: how the CEO likes things in every project, only for you.' },
+        text: { type: 'string', minLength: 1, maxLength: 1000, description: `One or two plain sentences in your own words, at most ${NOTE_LENGTH} characters.` },
+        replaces: { ...line, description: 'The id of the note this one takes the place of.' },
+        from_task: { ...line, description: 'The id of the task whose report showed it.' },
+      },
+    },
+  },
+  remove_note: {
+    name: 'remove_note',
+    description: 'Remove a note that is no longer true.',
+    inputSchema: { type: 'object', required: ['note_id'], properties: { note_id: line } },
   },
   ask_ceo: {
     name: 'ask_ceo',

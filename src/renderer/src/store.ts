@@ -6,7 +6,9 @@ import type { Conversation, EngineEvent, EngineState, ModelInfo, Probe, Provider
 export type Window =
   | { kind: 'person'; id?: string; desk?: string }
   | { kind: 'reports'; task?: string; person?: string }
-  | { kind: 'accounts' } | { kind: 'settings' } | { kind: 'welcome' };
+  | { kind: 'accounts' } | { kind: 'settings' } | { kind: 'welcome' }
+  /** What the team knows about this project. */
+  | { kind: 'notes'; project: string };
 
 /** A task or report on its way from one person to another, as the engine told it. */
 export interface Passing { key: number; from: string; to: string }
@@ -40,7 +42,7 @@ export interface Office {
 }
 
 const EMPTY: EngineState = {
-  employees: [], routes: [], projects: [], conversations: [], tasks: [], approvals: [], questions: [], former: [], providers: [],
+  employees: [], routes: [], projects: [], conversations: [], tasks: [], approvals: [], questions: [], former: [], providers: [], notes: [], undoable: [],
   settings: { retryLimit: 3, maxAgents: 3, silenceMinutes: 10, approvalMinutes: 30, tokenLimit: 0, language: 'fa', notifyDone: true, notifyNeeds: true, welcomed: true, places: [] },
 };
 
@@ -56,7 +58,7 @@ const PASSING = 2400;
 const JOINED = 9000;
 
 /** What the chat shows; everything else belongs to the reports. */
-const SHOWN = ['message', 'task', 'question', 'problem', 'needs-ceo', 'slept', 'turn-ended'];
+const SHOWN = ['message', 'task', 'question', 'problem', 'needs-ceo', 'slept', 'turn-ended', 'note'];
 const inChat = (event: EngineEvent): boolean =>
   SHOWN.includes(event.type)
   && (event.type !== 'task' || event.data['title'] !== undefined)

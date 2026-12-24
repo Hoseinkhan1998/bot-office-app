@@ -121,6 +121,16 @@ html, body, #root { font: 400 14px/1.75 'Vazirmatn Variable', 'Segoe UI', sans-s
 .step .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .why, .note { color: var(--soft); font-size: 13px; }
 .note { text-align: center; }
+.noted { display: flex; align-items: baseline; gap: 8px; color: var(--soft); font-size: 13px; }
+.noted > span { min-width: 0; overflow-wrap: anywhere; }
+.noted bdi { color: var(--ink); }
+.notes { display: grid; gap: 10px; }
+.notes ul { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.notes li { display: flex; align-items: center; gap: 4px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.notes li p { margin: 0; overflow-wrap: anywhere; }
+.notes small { color: var(--soft); }
+.notefield { display: flex; flex: 1; align-items: center; gap: 8px; }
+.notefield textarea { flex: 1; min-width: 0; resize: none; }
 .lives { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; justify-items: start; margin-top: auto; padding-top: 6px; }
 .live { display: flex; align-items: center; width: 100%; min-width: 0; }
 .app .live > button:first-child { display: flex; flex: 1; min-width: 0; min-height: 32px; justify-content: flex-start; padding: 2px 8px; border: 0; background: none; font-size: 13px; }

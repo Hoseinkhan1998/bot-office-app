@@ -7,7 +7,7 @@ import { CodexAdapter } from '../engine/adapters/codex';
 import { problemWith, type Schema } from '../engine/check';
 import { Engine } from '../engine/engine';
 import { FACES, ROLES } from '../shared/office/types';
-import { LEVELS, MOST_ATTACHED, type ApprovalAnswer, type Attachment, type EngineEvent, type EmployeeInput, type Provider, type Settings } from '../shared/engine-types';
+import { LEVELS, MOST_ATTACHED, type ApprovalAnswer, type Attachment, type EngineEvent, type EmployeeInput, type NoteInput, type Provider, type Settings } from '../shared/engine-types';
 import type { RouteInput } from '../shared/flow';
 import { pack } from '../shared/problem';
 import { simulatedTeam } from './simulated';
@@ -65,6 +65,9 @@ export const INPUTS: Record<Method, Schema[]> = {
   connect: [provider],
   attachment: [id],
   search: [short],
+  saveNote: [{ type: 'object', required: ['text'], properties: { id, projectId: id, text: { type: 'string', maxLength: 2000 } } }],
+  removeNote: [id],
+  undoNote: [id],
   diff: [id],
   tryEmployee: [employee],
   openLink: [{ type: 'string', maxLength: 2000 }],
@@ -141,6 +144,9 @@ export function startEngine(trusted: (url: string) => boolean): Promise<Engine> 
     connect: (name: Provider) => engine.connect(name),
     attachment: (file: string) => engine.attachment(file),
     search: (text: string) => engine.search(text),
+    saveNote: (note: NoteInput) => engine.saveNote(note),
+    removeNote: (note: string) => engine.removeNote(note),
+    undoNote: (undo: string) => engine.undoNote(undo),
     diff: (task: string) => engine.diff(task),
     tryEmployee: (input: EmployeeInput) => {
       const folder = join(data, 'try');

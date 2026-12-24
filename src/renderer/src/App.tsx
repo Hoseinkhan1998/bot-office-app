@@ -13,6 +13,7 @@ import { Labels } from './ui/Labels';
 import { Icon, IconButton, Trouble } from './ui/parts';
 import { PersonCard, PersonForm } from './ui/People';
 import { Reports } from './ui/Reports';
+import { NotesWindow } from './ui/Notes';
 import { Accounts, SettingsWindow, Welcome } from './ui/Windows';
 import { isDefaultView, useView } from './view';
 
@@ -41,6 +42,7 @@ function Windows() {
     case 'person': return <PersonForm key={open.id ?? 'new'} id={open.id} desk={open.desk} onClose={close} />;
     case 'reports': return <Reports task={open.task} person={open.person} onClose={close} />;
     case 'accounts': return <Accounts onClose={close} />;
+    case 'notes': return <NotesWindow project={open.project} onClose={close} />;
     case 'settings': return <SettingsWindow onClose={close} />;
     case 'welcome': return <Welcome onClose={close} />;
     default: return null;

@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import type { Approval, Attachment, Conversation, Employee, EngineEvent, FileDiff, Project, Question, Route, Settings, Task } from '../shared/engine-types';
+import type { Approval, Attachment, Conversation, Employee, EngineEvent, FileDiff, Note, Project, Question, Route, Settings, Task } from '../shared/engine-types';
 import type { FileStep } from './places';
 import { lineOf } from '../shared/flow';
 
@@ -31,6 +31,7 @@ const MIGRATIONS = [
    CREATE TABLE walled (project TEXT NOT NULL, command TEXT NOT NULL, PRIMARY KEY (project, command));`,
   `ALTER TABLE routes ADD COLUMN data TEXT NOT NULL DEFAULT '{}';`,
   `CREATE TABLE places (id TEXT PRIMARY KEY, data TEXT NOT NULL);`,
+  `CREATE TABLE memory (id TEXT PRIMARY KEY, data TEXT NOT NULL);`,
 ];
 
 /** What the engine also remembers about a task and does not show. */
@@ -86,14 +87,18 @@ export interface Place {
   tries: number;
 }
 
+/** `known`: a mark of the notes the PM of this conversation has read. */
+export interface StoredConversation extends Conversation { known?: string }
+
 interface Kinds {
   employees: Employee;
   projects: Project;
-  conversations: Conversation;
+  conversations: StoredConversation;
   tasks: StoredTask;
   approvals: Approval;
   questions: Question;
   places: Place;
+  memory: Note;
 }
 
 export class Store {
@@ -101,7 +106,7 @@ export class Store {
 
   constructor(file: string) {
     this.db = new DatabaseSync(file);
-    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 2000;');
+    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 2000; PRAGMA secure_delete = ON;');
     const { user_version: version } = this.db.prepare('PRAGMA user_version').get() as { user_version: number };
     if (version > MIGRATIONS.length) throw new Error('This data was made by a newer version of Bot Office.');
     for (let i = version; i < MIGRATIONS.length; i++) {
@@ -124,6 +129,17 @@ export class Store {
 
   remove(kind: 'projects' | 'places', id: string): void {
     this.db.prepare(`DELETE FROM ${kind} WHERE id = ?`).run(id);
+  }
+
+  /** Removes a note so that its text is in no file of ours any more. */
+  forget(id: string): void {
+    this.db.prepare('DELETE FROM memory WHERE id = ?').run(id);
+    this.scrub();
+  }
+
+  /** Old pages are overwritten by `secure_delete`; the write-ahead log still has them until it is emptied. */
+  scrub(): void {
+    this.db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
   }
 
   routes(): Route[] {

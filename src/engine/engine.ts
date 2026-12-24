@@ -1,14 +1,15 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import {
-  CEO, LEVELS, MOST_EMPLOYEES, PM, type Activity, type Apart, type Approval, type Clash, type NoPlaces, type ApprovalAnswer, type Attachment, type Cause, type CauseCode, type Conversation, type Employee, type EmployeeInput, type EngineEvent,
+  CEO, LEVELS, MOST_EMPLOYEES, MOST_NOTES, PM, type Activity, type Apart, type Approval, type Clash, type NoPlaces, type Note, type NoteInput, type ApprovalAnswer, type Attachment, type Cause, type CauseCode, type Conversation, type Employee, type EmployeeInput, type EngineEvent,
   type EngineState, type Evidence, type FileDiff, type ModelInfo, type Probe, type Project, type Provider, type Report, type Route, type SeenCommand, type Tried,
   type Settings, type Task, type TaskKind,
 } from '../shared/engine-types';
 import { AgentError, type Adapter, type AgentEvent, type EndReason, type Session } from './adapters/types';
 import { OfficeServer } from './mcp';
 import { isInside, projectProblem, realPath } from './paths';
+import { checked, clean, full, looksSecret, notesText } from './memory';
 import { Places } from './places';
 import { ACCESS, employeeInstructions } from './prompts/employee';
 import { pmInstructions } from './prompts/pm';
@@ -139,6 +140,8 @@ export class Engine {
   private readonly chores = new Set<Promise<unknown>>();
   /** Chains whose join was still open at the start: the PM hears of them with its next message, because nothing starts by itself. */
   private readonly silent = new Set<string>();
+  /** How notes were before the PM changed them. Only here and never on disk, so that a deleted text is really gone. */
+  private readonly undos = new Map<string, { before: Note | null; after: Note | null; conversationId: string }>();
   private readonly now: () => number;
   private readonly timer: NodeJS.Timeout;
   /** Last known text of the files of each folder. */
@@ -204,11 +207,13 @@ export class Engine {
       })),
       routes: this.store.routes(),
       projects: this.store.all('projects'),
-      conversations: this.store.all('conversations'),
+      conversations: this.store.all('conversations').map(({ known: _k, ...conversation }) => conversation),
       tasks: this.shownTasks(),
       approvals: this.store.all('approvals').map((approval) => this.asProject(approval.taskId, approval)),
       questions: this.store.all('questions'),
       settings: this.settings(),
+      notes: this.store.all('memory'),
+      undoable: [...this.undos.keys()],
       former: this.store.all('employees').filter((employee) => employee.removed),
       providers: Object.keys(this.adapters) as Provider[],
     };
@@ -259,6 +264,8 @@ export class Engine {
     if ([...this.runs.values()].some((run) => run.project.id === id && (run.turn || run.inbox.length))) throw new Problem('project-busy', 'People are still working in this project.');
     if (this.store.all('places').some((place) => place.projectId === id)) throw new Problem('project-unjoined', 'Work in this project is not joined yet. Join it or throw it away first.');
     this.store.remove('projects', id);
+    // nobody could see or change them any more
+    for (const note of this.notesOf(id)) this.forget(note);
   }
 
   saveEmployee(input: EmployeeInput): Employee {
@@ -448,6 +455,115 @@ export class Engine {
     return text.trim() ? this.store.search(text.trim()) : [];
   }
 
+  // ---------------------------------------------------------------- what the team remembers
+
+  private notesOf(projectId: string | null): Note[] {
+    return this.store.all('memory').filter((note) => note.projectId === projectId);
+  }
+
+  /** The one way a text gets into a list, whoever writes it. */
+  private putNote(note: Note, old: Note | undefined): Note {
+    const kept = { ...note, text: checked(note.text) };
+    const others = this.notesOf(note.projectId).filter((one) => one.id !== note.id);
+    if (others.some((one) => one.text.toLowerCase() === kept.text.toLowerCase())) throw new Problem('note-same', 'This is already in the list.');
+    if (!old && others.length >= MOST_NOTES) throw full();
+    this.store.put('memory', kept);
+    if (old) this.store.scrub();
+    return kept;
+  }
+
+  private forget(note: Note): void {
+    this.store.forget(note.id);
+    for (const [undo, { before, after }] of this.undos) if ((before ?? after)!.id === note.id) this.undos.delete(undo);
+  }
+
+  saveNote({ id, projectId, text }: NoteInput): Note {
+    const old = id ? this.store.get('memory', id) : undefined;
+    if (id && !old) throw new Problem('note-gone', 'This note is not there any more.');
+    const list = old ? old.projectId : projectId ?? null;
+    if (list && !this.store.get('projects', list)) throw new Problem('no-project', 'This project does not exist.');
+    if (old && old.text === checked(text)) return old;
+    const note = this.putNote({ id: old?.id ?? newId('N'), projectId: list, text, at: this.now(), by: CEO, taskId: null }, old);
+    if (old) this.noteMark(null, 'changed', note); else this.noteMark(null, 'added', note);
+    return note;
+  }
+
+  removeNote(id: string): void {
+    const note = this.store.get('memory', id);
+    if (!note) return;
+    this.forget(note);
+    this.noteMark(null, 'removed', note);
+  }
+
+  undoNote(undo: string): void {
+    const change = this.undos.get(undo);
+    const now = change && this.store.get('memory', (change.before ?? change.after)!.id);
+    if (!change || (now?.text ?? null) !== (change.after?.text ?? null)) throw new Problem('note-gone', 'This can not be taken back any more.');
+    const { before, after } = change;
+    if (before) {
+      if (before.projectId && !this.store.get('projects', before.projectId)) throw new Problem('no-project', 'This project does not exist.');
+      this.putNote(before, now);
+      this.undos.delete(undo);
+    } else this.forget(after!);
+    this.noteMark(null, 'undone', (before ?? after)!, null, change.conversationId);
+  }
+
+  /** The log says that something happened to a note and never what it says. */
+  private noteMark(run: Run | null, action: 'added' | 'changed' | 'removed' | 'undone', note: Note, before: Note | null = null, conversationId: string | null = null): void {
+    let undo: string | null = null;
+    if (run) {
+      undo = newId('U');
+      this.undos.set(undo, { before, after: action === 'removed' ? null : note, conversationId: run.conversationId });
+      if (this.undos.size > 100) this.undos.delete(this.undos.keys().next().value!);
+    }
+    this.log('note', run ?? { conversationId, employeeId: null, taskId: null }, { action, note: note.id, projectId: note.projectId, written: note.at, ...(undo && { undo }) });
+  }
+
+  /** The PM writes one down, for everyone in the project or only for itself. */
+  private writeNote(run: Run, args: Record<string, unknown>): unknown {
+    const list = args['about'] === 'ceo' ? null : run.project.id;
+    const old = args['replaces'] === undefined ? undefined : this.noteFrom(run, String(args['replaces']));
+    if (old && old.projectId !== list) throw new Error(`${old.id} is in the other list. A note can only be replaced by one about the same.`);
+    const from = args['from_task'] === undefined ? undefined : this.store.get('tasks', String(args['from_task']));
+    if (args['from_task'] !== undefined && from?.projectId !== run.project.id) throw new Error('"from_task" names no task of this project.');
+    if (!old && this.notesOf(list).length >= MOST_NOTES) throw new Error(`This list is full with ${MOST_NOTES} notes. Say in "replaces" which one is worth least now.`);
+    const known = this.known(run);
+    const note = this.putNote({ id: old?.id ?? newId('N'), projectId: list, text: String(args['text']), at: this.now(), by: from?.to ?? run.employee.id, taskId: from?.id ?? null }, old);
+    this.noteMark(run, old ? 'changed' : 'added', note, old ?? null);
+    if (known) this.markKnown(run);
+    return { note_id: note.id, note: 'Written down. The CEO sees it.' };
+  }
+
+  private noteFrom(run: Run, id: string): Note {
+    const note = this.store.get('memory', id);
+    if (!note || (note.projectId && note.projectId !== run.project.id)) throw new Error(`There is no note "${id}". The ids stand before the notes you were given.`);
+    return note;
+  }
+
+  private dropNote(run: Run, id: string): unknown {
+    const note = this.noteFrom(run, id);
+    const known = this.known(run);
+    this.forget(note);
+    this.noteMark(run, 'removed', note, note);
+    if (known) this.markKnown(run);
+    return { ok: true };
+  }
+
+  /** Both lists as the PM reads them. */
+  private pmNotes(projectId: string): string {
+    return [notesText('About this project:', this.notesOf(projectId), true), notesText('How the CEO likes things:', this.notesOf(null), true)].filter(Boolean).join('\n');
+  }
+  private mark(run: Run): string { return createHash('sha1').update(this.pmNotes(run.project.id)).digest('hex'); }
+  private known(run: Run): boolean { return this.store.get('conversations', run.conversationId)!.known === this.mark(run); }
+  private markKnown(run: Run): void { this.store.put('conversations', { ...this.store.get('conversations', run.conversationId)!, known: this.mark(run) }); }
+
+  /** What this project already has behind it, for a PM who starts a new conversation. */
+  private earlier(run: Run): string[] {
+    return this.store.all('tasks').filter((task) => task.projectId === run.project.id && task.status === 'accepted' && task.conversationId !== run.conversationId)
+      .sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 10)
+      .map((task) => `${task.id} "${clean(task.title).slice(0, 120)}", ${this.nameOf(task.to)}, ${new Date(task.updatedAt).toISOString().slice(0, 10)}`);
+  }
+
   diff(taskId: string): FileDiff[] {
     return this.store.files(taskId);
   }
@@ -503,7 +619,7 @@ export class Engine {
 
   private toolsOf(run: Run): ToolName[] {
     if (run.role === 'approver') return ['answer_approval'];
-    if (run.role === 'pm') return ['team_list', 'assign_task', 'review_result', 'read_report', 'ask_ceo'];
+    if (run.role === 'pm') return ['team_list', 'assign_task', 'review_result', 'read_report', 'ask_ceo', 'save_note', 'remove_note'];
     return ['submit_report', ...(this.canAssign(run) ? (['team_list', 'assign_task', 'review_result'] as const) : [])];
   }
 
@@ -528,6 +644,8 @@ export class Engine {
         if (!task || task.projectId !== run.project.id) throw new Error('There is no such task in this project.');
         return this.shownTasks([task])[0];
       }
+      case 'save_note': return this.writeNote(run, args);
+      case 'remove_note': return this.dropNote(run, String(args['note_id']));
       case 'ask_ceo': {
         const question = { id: newId('Q'), conversationId: run.conversationId, text: String(args['question']), options: (args['options'] ?? []) as string[], answer: null };
         this.store.put('questions', question);
@@ -662,6 +780,7 @@ export class Engine {
     run.report = this.asProject(run.taskId, {
       status: args['status'] as Report['status'], ...(verdict && { verdict }), summary: String(args['summary']), changes: (args['changes'] ?? []) as string[],
       checks: (args['checks'] ?? []) as Report['checks'], problems: (args['problems'] ?? []) as string[], next: String(args['next'] ?? ''),
+      ...((args['learned'] as string[] | undefined)?.some((one) => one.trim()) && { learned: (args['learned'] as string[]).map(clean).filter((one) => one && !looksSecret(one)) }),
     });
     if (again) this.log('report-replaced', run, {});
     return { ok: true, note: again ? 'This replaces your earlier report. End your turn now.' : 'Recorded. End your turn now.' };
@@ -1049,7 +1168,10 @@ export class Engine {
 
   private begin(run: Run): void {
     const notes = run.role === 'pm' ? this.store.takeNotes(run.conversationId) : [];
-    const text = [...(notes.length ? [`From the office, only for you to know:\n${notes.map((note) => `- ${note}`).join('\n')}\nA stopped task goes on when the CEO says so. Do not return it, replace it or hand it out again unless the CEO asks you to.`] : []), ...run.inbox].join('\n\n');
+    // the CEO may have changed the notes since this conversation last heard them; a new one gets them with its instructions
+    const stale = run.role === 'pm' && this.store.session(run.key) !== undefined && !this.known(run) && (this.store.get('conversations', run.conversationId)!.known !== undefined || this.pmNotes(run.project.id) !== '');
+    if (run.role === 'pm') this.markKnown(run);
+    const text = [...(stale ? [`From the office: the notes were changed. They are now:\n${this.pmNotes(run.project.id) || 'none'}`] : []), ...(notes.length ? [`From the office, only for you to know:\n${notes.map((note) => `- ${note}`).join('\n')}\nA stopped task goes on when the CEO says so. Do not return it, replace it or hand it out again unless the CEO asks you to.`] : []), ...run.inbox].join('\n\n');
     run.inbox = [];
     const turn: Turn = { notes, startedAt: this.now(), lastSign: this.now(), asking: 0, cut: null, offline: null, endAs: 'stopped', text: '', tokens: 0 };
     run.turn = turn;
@@ -1106,9 +1228,9 @@ export class Engine {
     }
     const task = run.taskId ? this.store.get('tasks', run.taskId) : undefined;
     const reading = run.role !== 'task' || !task || isReading(task.kind, employee.level);
-    const instructions = run.role === 'pm' ? pmInstructions(employee, project)
+    const instructions = run.role === 'pm' ? pmInstructions(employee, project, this.pmNotes(project.id), this.store.session(run.key) ? [] : this.earlier(run))
       : run.role === 'approver' ? APPROVER
-      : employeeInstructions(employee, project, { kind: task!.kind, reading, from: this.nameOf(task!.from), walled: this.store.walled(project.id), next: this.nextOf(employee.id, this.linesOf(run)), apart: run.folder === run.project.folder ? null : { missing: await this.places.missing(run.project.id, run.project.folder).catch(() => []) } }, this.canAssign(run));
+      : employeeInstructions(employee, project, { kind: task!.kind, reading, from: this.nameOf(task!.from), notes: notesText('What the team knows about this project:', this.notesOf(project.id)), walled: this.store.walled(project.id), next: this.nextOf(employee.id, this.linesOf(run)), apart: run.folder === run.project.folder ? null : { missing: await this.places.missing(run.project.id, run.project.folder).catch(() => []) } }, this.canAssign(run));
     run.token = this.server.admit({ tools: this.toolsOf(run), call: (name, args) => this.callTool(run, name, args), refused: (tool, why) => this.log('call-refused', run, { tool, why }) });
     const old = run.role === 'approver' ? undefined : this.store.session(run.key);
     const options = {
@@ -1256,7 +1378,11 @@ export class Engine {
     this.show(run.employee.id, reason === 'completed' || reason === 'stopped' ? 'idle' : 'error', run);
     if (run.role === 'task') this.settleTask(run, reason, why, turn.endAs, resetsAt);
     else if (run.role === 'pm') {
-      if (reason !== 'completed') for (const note of turn.notes) this.store.addNote(run.conversationId, note);
+      if (reason !== 'completed') {
+        for (const note of turn.notes) this.store.addNote(run.conversationId, note);
+        // it may not have read them, so it hears them again
+        this.store.put('conversations', { ...this.store.get('conversations', run.conversationId)!, known: '' });
+      }
       this.settlePm(run, reason, why, resetsAt);
     }
     else {
@@ -1932,6 +2058,7 @@ function reportText(task: Task, name: string): string {
     for (const check of report.checks) lines.push(`Check: ${check.command} -> ${check.result}`);
     if (report.problems.length) lines.push(`Problems: ${report.problems.join('; ')}`);
     if (report.next) lines.push(`Next: ${report.next}`);
+    if (report.learned?.length) lines.push(`Learned, a proposal for a note and not checked by the office: ${report.learned.join('; ')}`);
   } else if (task.status !== 'accepted') lines.push('There is no report.');
   if (evidence) {
     lines.push(`Seen by the office: files ${evidence.files.slice(0, 40).map((file) => `${file.path} (${file.change})`).join(', ') || 'unchanged'}${evidence.shared ? ', while others also worked' : ''}`);

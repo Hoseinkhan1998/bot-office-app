@@ -2,7 +2,8 @@
 export type ProblemCode =
   | 'setting-range' | 'folder-remote' | 'folder-missing' | 'folder-drive' | 'folder-home' | 'folder-temp' | 'folder-system' | 'folder-tool' | 'project-busy'
   | 'no-employee' | 'needs-name' | 'no-tool' | 'desks-full' | 'approver-self' | 'approver-level' | 'pm-stays' | 'route-self' | 'route-pm'
-  | 'no-project' | 'empty-message' | 'question-closed' | 'request-closed' | 'too-wide' | 'not-stopped' | 'do-first' | 'still-working' | 'project-unjoined' | 'no-conversation';
+  | 'no-project' | 'empty-message' | 'question-closed' | 'request-closed' | 'too-wide' | 'not-stopped' | 'do-first' | 'still-working' | 'project-unjoined'
+  | 'note-empty' | 'note-long' | 'note-secret' | 'note-same' | 'notes-full' | 'note-gone' | 'no-conversation';
 export type Values = Record<string, string | number>;
 
 export class Problem extends Error {

@@ -7,6 +7,7 @@ const wait = (agent: FakeAgent, ms: number): Promise<void> => Promise.race([new 
 /**
  * A scripted team for tests of the screens. Only a developer switch starts it, and everything it does is labelled as simulated.
  * Words in the message choose what happens: "table", "ask", "fail", "offline", "limit", "slow", "three", "flow" (no commands), "loop" (the reviewer finds a fault the first time),
+ * "always" (the PM writes down a wish of the CEO), "learn" (a fact about the project), "outdated" (removes its newest note about the project),
  * "beside" (everyone who writes works at once), "clash" (the same, and all change the same line).
  */
 const BESIDE = /beside|clash|کنار|تداخل/;
@@ -23,6 +24,19 @@ export const simulatedTeam = (): FakeAdapter => new FakeAdapter(async (agent, { 
       return agent.say(good ? (fa || /فارسی/.test(agent.history[0] ?? '') ? 'کار تمام شد و بررسی شد.' : 'The work is done and checked.') : 'The work was not finished. The report says why.');
     }
     if (/^The CEO answers/.test(agent.text)) return agent.say('Thank you, that is clear now.');
+    if (/always|همیشه/.test(agent.text)) {
+      await agent.tool('save_note', { about: 'ceo', text: fa ? 'گزارش آخر کار را کوتاه و در چند خط می‌خواهد.' : 'Wants the final report short, in a few lines.' });
+      return agent.say(fa ? 'باشد، از این به بعد همین‌طور.' : 'All right, from now on.');
+    }
+    if (/learn|یاد بگیر/.test(agent.text)) {
+      await agent.tool('save_note', { about: 'project', text: fa ? 'تست‌ها با `node tests/run.js` اجرا می‌شوند، نه با npm test.' : 'The checks run with `node tests/run.js`, not with npm test.' });
+      return agent.say(fa ? 'این را برای تیم نوشتم.' : 'I wrote that down for the team.');
+    }
+    if (/outdated|قدیمی/.test(agent.text)) {
+      const id = [...agent.instructions.split('How the CEO likes things:')[0]!.matchAll(/^- \[(N\w+)\]/gm)].at(-1)?.[1] ?? '';
+      await agent.tool('remove_note', { note_id: id });
+      return agent.say(fa ? 'آن یادداشت را برداشتم.' : 'I removed that note.');
+    }
     if (/offline/.test(agent.text)) return agent.end('network', 'connect ECONNREFUSED');
     if (/limit/.test(agent.text)) return agent.end('limit', '', Date.now() + 3_600_000);
     if (/table/.test(agent.text)) {

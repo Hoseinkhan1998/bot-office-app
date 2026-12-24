@@ -3,6 +3,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent
 import { MOST_ATTACHED, type Approval, type ApprovalAnswer, type Attachment, type CauseCode, type EngineEvent, type Question } from '../../../shared/engine-types';
 import { Problem } from '../../../shared/problem';
 import { unwrapShell } from '../../../shared/shell';
+import { NoteLine } from './Notes';
 import { act, addProject, conversationFor, engine, openConversation, openProject, useOffice } from '../store';
 import { clock, duration, number, useText } from '../text';
 import { flyTo } from './Labels';
@@ -173,6 +174,7 @@ const Entry = memo(({ event, last }: { event: EngineEvent; last: boolean }) => {
   if (event.type === 'task') return <TaskLine id={event.taskId!} />;
   if (event.type === 'question') return question?.answer ? <div className="step"><p><bdi>{question.text}</bdi></p><p className="why">{text.answered}: <bdi>{question.answer}</bdi></p></div> : null;
   if (event.type === 'needs-ceo') return <p className="note">{text.needsCeo}</p>;
+  if (event.type === 'note') return <NoteLine event={event} />;
   if (event.type === 'slept') return <p className="note">{text.slept}</p>;
   if (event.type === 'turn-ended') return <div className="note">{text.stoppedHere} {last && <button type="button" className="text" onClick={() => goOn(text.goOnText)}>{text.goOn}</button>}</div>;
   if (event.type === 'problem') {
@@ -366,12 +368,14 @@ export function ProjectPicker() {
 export function Chat() {
   const text = useText();
   const chat = useOffice((office) => office.chat);
+  const projectId = useOffice((office) => office.projectId);
   const [list, setList] = useState(false);
   return (
     <aside className="chat" aria-label={text.chatWithPm} onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); if (list) setList(false); else useOffice.setState({ chat: 'closed' }); } }}>
       <header>
         <h2>{text.pm}</h2>
         <ProjectPicker />
+        {projectId && <IconButton icon="note" label={text.notes} onClick={() => useOffice.setState({ window: { kind: 'notes', project: projectId } })} />}
         <span className="grow" />
         <IconButton icon="plus" label={text.newChat} onClick={() => { setList(false); void openConversation(null); }} />
         <IconButton icon="list" label={text.chats} aria-expanded={list} onClick={() => setList(!list)} />

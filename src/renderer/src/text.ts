@@ -77,7 +77,12 @@ const en = {
     'approver-self': () => 'Nobody can approve their own requests.', 'approver-level': () => 'Only you or someone with a higher permission can approve.', 'pm-stays': () => 'The PM always stays.', 'route-self': () => 'A line must join two different people.', 'route-pm': () => 'Nobody gives work to the PM. Reports return to the PM by themselves.',
     'no-project': () => 'This project is not on the list any more. Add its folder again.', 'empty-message': () => 'The message is empty.', 'question-closed': () => 'This question is already answered.', 'request-closed': () => 'This request is over. It was answered, or its work has ended.', 'too-wide': () => 'Only a command that stays inside the project and its protected area can be allowed for a whole task.',
     'not-stopped': () => 'Only a task that stopped can be continued.', 'do-first': (v) => `“${v['task']}” must be done first. Continue that one.`, 'no-conversation': () => 'This conversation does not exist.', 'still-working': () => 'Someone still works on this. Stop it first.', 'project-unjoined': () => 'Some work is not in this project yet. Continue it or throw it away first.',
+    'note-empty': () => 'The note is empty.', 'note-long': (v) => `A note can have ${v['most']} characters. Say it shorter.`, 'note-secret': () => 'This looks like a password, key or token. Those are never kept in notes. If it is none, say it in other words.', 'note-same': () => 'This is already in the list.', 'notes-full': (v) => `This list is full with ${v['most']} notes. Delete or change one first.`, 'note-gone': () => 'This note was changed or removed in the meantime.',
   } as Record<ProblemCode, (values: Values) => string>,
+  notes: 'Notes about this project', notesNote: 'Everyone who works in this project reads these lines before a task. They are information and give no permission. They stay in Bot Office; nothing is written into your project.',
+  wishes: 'How you like things', wishesNote: 'Only the PM reads this, in every project.', noNotes: 'Nothing yet.', addNote: 'Add', newNote: 'New note', removeNote: 'Delete note', noteSure: 'Delete for good', noteCount: (now: string, most: string) => `${now} of ${most}`,
+  noteBy: { ceo: 'You' } as Record<string, string>, noteFrom: (who: string, task: string) => `${who}, ${task}`,
+  noted: { project: 'Noted for the team', ceo: 'Noted how you like it' }, renoted: { project: 'Note for the team changed', ceo: 'Note about how you like it changed' }, unnoted: 'The PM removed a note.', noteOld: 'Changed or removed since.', noteUndone: 'You took back a change of a note.', learned: 'Learned',
 };
 
 const fa: typeof en = {
@@ -160,7 +165,12 @@ const fa: typeof en = {
     'approver-self': () => 'هیچ‌کس نمی‌تواند درخواست خودش را تأیید کند.', 'approver-level': () => 'فقط شما یا کسی با سطح دسترسی بالاتر می‌تواند اجازه بدهد.', 'pm-stays': () => 'مدیر پروژه همیشه می‌ماند.', 'route-self': () => 'خط باید دو نفر مختلف را به هم وصل کند.', 'route-pm': () => 'کسی به مدیر پروژه کار نمی‌دهد. گزارش‌ها خودشان به او برمی‌گردند.',
     'no-project': () => 'این پروژه دیگر در فهرست نیست. پوشه‌اش را دوباره اضافه کنید.', 'empty-message': () => 'پیام خالی است.', 'question-closed': () => 'به این سؤال قبلاً جواب داده شده است.', 'request-closed': () => 'این درخواست تمام شده است؛ یا جواب گرفته یا کارش پایان یافته.', 'too-wide': () => 'فقط فرمانی که داخل پروژه و محیط محافظت‌شده می‌ماند برای کل کار قابل اجازه است.',
     'not-stopped': () => 'فقط کاری که متوقف شده ادامه پیدا می‌کند.', 'do-first': (v) => `اول باید «${v['task']}» تمام شود. همان را ادامه بدهید.`, 'no-conversation': () => 'این گفت‌وگو وجود ندارد.', 'still-working': () => 'هنوز کسی روی این کار می‌کند. اول متوقفش کنید.', 'project-unjoined': () => 'بخشی از کارها هنوز به این پروژه اضافه نشده است. اول ادامه‌شان بدهید یا دورشان بیندازید.',
+    'note-empty': () => 'یادداشت خالی است.', 'note-long': (v) => `یادداشت حداکثر ${number(Number(v['most']))} نویسه جا دارد. کوتاه‌ترش کنید.`, 'note-secret': () => 'این شبیه رمز، کلید یا توکن است. چنین چیزی در یادداشت‌ها نگه داشته نمی‌شود. اگر نیست، با کلمات دیگری بنویسید.', 'note-same': () => 'این از قبل در فهرست هست.', 'notes-full': (v) => `این فهرست با ${number(Number(v['most']))} یادداشت پر است. اول یکی را حذف یا عوض کنید.`, 'note-gone': () => 'این یادداشت در این فاصله عوض یا حذف شده است.',
   },
+  notes: 'یادداشت‌های این پروژه', notesNote: 'هر کس در این پروژه کار می‌کند، قبل از کار این خط‌ها را می‌خواند. فقط اطلاعات‌اند و هیچ اجازه‌ای نمی‌دهند. در خود Bot Office می‌مانند و چیزی در پروژهٔ شما نوشته نمی‌شود.',
+  wishes: 'سلیقهٔ شما', wishesNote: 'فقط مدیر پروژه این‌ها را می‌خواند، در همهٔ پروژه‌ها.', noNotes: 'هنوز چیزی نیست.', addNote: 'افزودن', newNote: 'یادداشت تازه', removeNote: 'حذف یادداشت', noteSure: 'حذف برای همیشه', noteCount: (now, most) => `${now} از ${most}`,
+  noteBy: { ceo: 'شما' }, noteFrom: (who, task) => `${who}، ${task}`,
+  noted: { project: 'برای تیم یادداشت شد', ceo: 'سلیقهٔ شما یادداشت شد' }, renoted: { project: 'یادداشت تیم عوض شد', ceo: 'یادداشت سلیقهٔ شما عوض شد' }, unnoted: 'مدیر پروژه یک یادداشت را حذف کرد.', noteOld: 'بعداً عوض یا حذف شده است.', noteUndone: 'تغییر یک یادداشت را برگرداندید.', learned: 'آموخته‌ها',
 };
 
 export const TEXT = { en, fa };
@@ -182,3 +192,5 @@ export function duration(ms: number): string {
   return `${hours ? `${plain(hours)}:${two(minutes)}` : plain(minutes)}:${two(all % 60)}`;
 }
 export const clock = (at: number): string => new Date(at).toLocaleString(locale(), Date.now() - at < 72_000_000 && at < Date.now() + 72_000_000 ? { hour: '2-digit', minute: '2-digit' } : { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+/** The date alone. */
+export const day = (at: number): string => new Date(at).toLocaleDateString(locale(), { year: 'numeric', month: 'short', day: 'numeric' });

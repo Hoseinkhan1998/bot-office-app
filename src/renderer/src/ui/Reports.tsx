@@ -15,7 +15,7 @@ function asMarkdown(task: Task, state: EngineState, diffs: FileDiff[], text: Wor
   const fence = (body: string, kind = ''): string => { const marks = '`'.repeat(Math.max(3, ...(body.match(/`+/g) ?? []).map((run) => run.length + 1))); return `${marks}${kind}\n${body}\n${marks}`; };
   const parts: [string, string][] = [
     [text.brief, `${task.brief}\n\n${list(task.criteria)}`],
-    [text.theReport, report ? [report.summary, list(report.changes), list(report.checks.map((check) => `\`${check.command}\`: ${check.result}`)), list(report.problems), report.next].filter(Boolean).join('\n\n') : text.noReport],
+    [text.theReport, report ? [report.summary, list(report.changes), list(report.checks.map((check) => `\`${check.command}\`: ${check.result}`)), list(report.problems), report.learned?.length ? `${text.learned}:\n${list(report.learned)}` : '', report.next].filter(Boolean).join('\n\n') : text.noReport],
     ...(evidence ? [
       [text.unproven, list(evidence.unproven)], [text.attention, list(evidence.warnings ?? [])],
       [text.files, list(evidence.files.map((file) => `${file.path} (${file.change})`))],
@@ -126,6 +126,7 @@ function Detail({ task }: { task: Task }) {
         {list(text.changes, report.changes)}
         {report.checks.length > 0 && <><h4>{text.checks}</h4><ul>{report.checks.map((check, i) => <li key={i}><code dir="ltr">{check.command}</code> <bdi>{check.result}</bdi></li>)}</ul></>}
         {list(text.problems, report.problems)}
+        {list(text.learned, report.learned)}
         {report.next && <><h4>{text.nextStep}</h4><Rich text={report.next} /></>}
       </> : <p className="soft">{text.noReport}</p>}
       <details><summary>{text.brief}</summary><Rich text={task.brief} />{list(text.criteria, task.criteria)}</details>

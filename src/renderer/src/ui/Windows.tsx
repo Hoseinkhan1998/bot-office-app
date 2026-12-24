@@ -4,6 +4,7 @@ import { MOST_EMPLOYEES, type EmployeeInput, type Provider, type Settings } from
 import { act, addProject, checkAccounts, engine, fail, forgetModels, refresh, useOffice } from '../store';
 import { clock, number, percent, TOOLS, useText, type Template } from '../text';
 import { draftOf, hire, ModelFields, usableTools } from './People';
+import { NoteList } from './Notes';
 import { Dialog, Face, Icon, IconButton, Trouble, usePerson } from './parts';
 
 const connecting = new Set<Provider>();
@@ -79,8 +80,9 @@ export function SettingsWindow({ onClose }: { onClose: () => void }) {
           <label className="tick"><input type="checkbox" checked={settings.notifyNeeds} onChange={(event) => change({ notifyNeeds: event.target.checked })} />{text.notifyNeeds}</label>
           <label className="tick"><input type="checkbox" checked={settings.notifyDone} onChange={(event) => change({ notifyDone: event.target.checked })} />{text.notifyDone}</label>
         </fieldset>
+        <fieldset><legend>{text.wishes}</legend><p className="soft">{text.wishesNote}</p><NoteList project={null} /></fieldset>
         <fieldset><legend>{text.projects}</legend>
-          {projects.map((one) => <div key={one.id} className="row"><b><bdi>{one.name}</bdi></b><code className="grow" dir="ltr">{one.folder}</code><IconButton icon="close" label={`${text.forgetProject}: ${one.name}`} onClick={() => void act(async () => { await engine.removeProject(one.id); if (useOffice.getState().projectId === one.id) useOffice.setState({ projectId: null, conversationId: null, timeline: [] }); })} /></div>)}
+          {projects.map((one) => <div key={one.id} className="row"><b><bdi>{one.name}</bdi></b><code className="grow" dir="ltr">{one.folder}</code><IconButton icon="note" label={`${text.notes}: ${one.name}`} onClick={() => { saveLimit(); useOffice.setState({ window: { kind: 'notes', project: one.id } }); }} /><IconButton icon="close" label={`${text.forgetProject}: ${one.name}`} onClick={() => void act(async () => { await engine.removeProject(one.id); if (useOffice.getState().projectId === one.id) useOffice.setState({ projectId: null, conversationId: null, timeline: [] }); })} /></div>)}
           <button type="button" onClick={() => void addProject()}>{text.addProject}</button>
         </fieldset>
       </div>

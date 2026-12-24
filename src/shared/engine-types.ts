@@ -55,6 +55,22 @@ export interface Route {
   together: boolean;
 }
 export interface Project { id: string; name: string; folder: string }
+/** Something the team remembers. Without a project it is about the CEO, counts everywhere and only the PM reads it. */
+export interface Note {
+  id: string;
+  projectId: string | null;
+  text: string;
+  at: number;
+  /** Who it came from: `ceo`, or a person's id. */
+  by: string;
+  /** The task it came out of. */
+  taskId: string | null;
+}
+/** What a list and a note can hold. */
+export const MOST_NOTES = 40;
+export const NOTE_LENGTH = 300;
+export interface NoteInput { id?: string; projectId?: string; text: string }
+
 export interface Conversation { id: string; projectId: string; title: string; createdAt: number }
 
 export interface Check { command: string; result: string }
@@ -67,6 +83,8 @@ export interface Report {
   checks: Check[];
   problems: string[];
   next: string;
+  /** What the next person should not have to find out again: a proposal for a note. */
+  learned?: string[];
 }
 
 export interface SeenCommand { command: string; exitCode: number | null; approved: 'sandbox' | 'allowed' | 'refused'; unsandboxed?: boolean; /** Who did not allow it: a person's id, `level` for the rules of their level, or `nobody` when no answer came. */ by?: string }
@@ -236,6 +254,9 @@ export interface EngineState {
   approvals: Approval[];
   questions: Question[];
   settings: Settings;
+  notes: Note[];
+  /** Changes of notes that can still be taken back. */
+  undoable: string[];
   /** People who left; their reports stay. */
   former: Employee[];
   /** Tools this office can use. */
@@ -256,6 +277,12 @@ export interface EngineApi {
   attachment(id: string): Promise<Attachment | null>;
   /** Conversations with a message that contains this text. */
   search(text: string): Promise<string[]>;
+  /** Writes a note of the CEO, new or in place of an old one. */
+  saveNote(note: NoteInput): Promise<Note>;
+  /** Deletes the text for good. */
+  removeNote(id: string): Promise<void>;
+  /** Takes back what the PM did to a note. */
+  undoNote(undo: string): Promise<void>;
   /** What a task changed in the text files of the project. */
   diff(taskId: string): Promise<FileDiff[]>;
   /** Asks one tiny question with these settings, without saving anything. */
