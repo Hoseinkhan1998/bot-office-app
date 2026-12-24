@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import type { Approval, Attachment, Conversation, Employee, EngineEvent, FileDiff, Project, Question, Route, Settings, Task } from '../shared/engine-types';
+import type { FileStep } from './places';
 import { lineOf } from '../shared/flow';
 
 /** Each entry runs once, in order. Never edit a released one; add another. */
@@ -29,6 +30,7 @@ const MIGRATIONS = [
   `CREATE TABLE notes (id INTEGER PRIMARY KEY, conversation TEXT NOT NULL, text TEXT NOT NULL);
    CREATE TABLE walled (project TEXT NOT NULL, command TEXT NOT NULL, PRIMARY KEY (project, command));`,
   `ALTER TABLE routes ADD COLUMN data TEXT NOT NULL DEFAULT '{}';`,
+  `CREATE TABLE places (id TEXT PRIMARY KEY, data TEXT NOT NULL);`,
 ];
 
 /** What the engine also remembers about a task and does not show. */
@@ -59,6 +61,25 @@ export interface StoredTask extends Task {
   gate?: string | null;
   /** What the assigner wants from those who come after in the drawing. */
   forNext?: string;
+  /** On the first task: the user wants it done beside others, so it gets a copy of the project. */
+  separate?: boolean;
+}
+
+/** A copy of a project that belongs to one task and everything that grows out of it. Gone from here once the work is joined. */
+export interface Place {
+  /** The first task. */
+  id: string;
+  projectId: string;
+  folder: string;
+  /** The snapshot it started from. */
+  base: string;
+  since: number;
+  /** `making` and `leaving` are only seen after a crash. */
+  state: 'making' | 'open' | 'joining' | 'leaving';
+  /** Files being written now, to finish or take back after a crash: into the project, or into the copy after a clash. */
+  writing: { into: 'project' | 'copy'; steps: FileStep[]; base: string } | null;
+  /** How often somebody else changed a file in the middle of the join. */
+  tries: number;
 }
 
 interface Kinds {
@@ -68,6 +89,7 @@ interface Kinds {
   tasks: StoredTask;
   approvals: Approval;
   questions: Question;
+  places: Place;
 }
 
 export class Store {
@@ -96,7 +118,7 @@ export class Store {
     this.db.prepare(`INSERT INTO ${kind} (id, data) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET data = excluded.data`).run(value.id, JSON.stringify(value));
   }
 
-  remove(kind: 'projects', id: string): void {
+  remove(kind: 'projects' | 'places', id: string): void {
     this.db.prepare(`DELETE FROM ${kind} WHERE id = ?`).run(id);
   }
 

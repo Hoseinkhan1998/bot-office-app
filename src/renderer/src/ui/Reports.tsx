@@ -1,12 +1,12 @@
 // Every task with its brief, its report and what the office itself saw.
 import { structuredPatch } from 'diff';
 import { useEffect, useMemo, useState } from 'react';
-import type { EngineEvent, EngineState, FileDiff, SeenCommand, Task, TaskStatus } from '../../../shared/engine-types';
+import type { Apart, EngineEvent, EngineState, FileDiff, SeenCommand, Task, TaskStatus } from '../../../shared/engine-types';
 import { unwrapShell } from '../../../shared/shell';
 import { act, engine, useOffice } from '../store';
 import { clock, duration, number, useText, type Words } from '../text';
 import { canContinue } from './Chat';
-import { causeText, Chip, Dialog, dirOf, Finding, Icon, nameOf, Rich } from './parts';
+import { ApartLine, apartWords, causeText, Chip, Dialog, dirOf, Finding, Icon, nameOf, Rich } from './parts';
 
 /** A report as one Markdown file. */
 function asMarkdown(task: Task, state: EngineState, diffs: FileDiff[], text: Words): string {
@@ -24,7 +24,7 @@ function asMarkdown(task: Task, state: EngineState, diffs: FileDiff[], text: Wor
     [text.changes, diffs.filter((file) => !file.hidden).map((file) => fence(hunksOf(file).flatMap((hunk) => [hunk.head, ...hunk.lines]).join('\n'), 'diff')).join('\n\n')],
   ];
   const facts = [`${nameOf(state, task.to, text)}`, text.states[task.status], new Date(task.createdAt).toISOString(), ...(evidence ? [`${text.took} ${duration(evidence.ms)}`, `${number(evidence.tokens)} ${text.tokens}`] : [])];
-  return `# ${task.title}\n\n${facts.join(' · ')}\n\n${task.cause ? `${causeText(text, task.cause)}\n\n` : ''}${parts.filter(([, body]) => body.trim()).map(([head, body]) => `## ${head}\n\n${body}`).join('\n\n')}\n`;
+  return `# ${task.title}\n\n${facts.join(' · ')}\n\n${task.cause ? `${causeText(text, task.cause)}\n\n` : ''}${task.apart ? `${apartWords(task.apart, state, text)}\n\n` : ''}${parts.filter(([, body]) => body.trim()).map(([head, body]) => `## ${head}\n\n${body}`).join('\n\n')}\n`;
 }
 
 const hunksOf = (file: FileDiff): { head: string; lines: string[] }[] =>
@@ -49,7 +49,7 @@ const refusal = (one: SeenCommand, name: (id: string) => string, text: Words): s
 const MARKS = { added: '+', changed: '±', deleted: '−' } as const;
 
 /** What happened, one line each. */
-function lineOf(event: EngineEvent, text: Words, name: (id: string) => string): { what: string; code?: string; why?: string; tone?: string } | null {
+function lineOf(event: EngineEvent, state: EngineState, text: Words, name: (id: string) => string): { what: string; code?: string; why?: string; tone?: string } | null {
   const data = event.data;
   const read = (key: string): string => (typeof data[key] === 'string' ? data[key] : '');
   switch (event.type) {
@@ -60,6 +60,7 @@ function lineOf(event: EngineEvent, text: Words, name: (id: string) => string): 
     case 'approval': return { what: read('approver') === 'ceo' ? text.activities.waiting : text.asksColleague(name(read('approver'))), code: unwrapShell(read('what')), tone: 'returned' };
     case 'approval-answered': return { what: read('status') === 'allowed' ? text.allowed : text.refused, code: unwrapShell(read('what')), why: read('by') === 'ceo' || read('by') === 'office' ? '' : `${name(read('by'))}: ${read('reason')}` };
     case 'outside-change': return { what: text.causes.outside, code: read('path'), tone: 'failed' };
+    case 'apart': return { what: apartWords(data as unknown as Apart, state, text), tone: read('state') === 'clash' ? 'returned' : undefined };
     case 'slept': return { what: text.slept };
     default: return null;
   }
@@ -83,7 +84,7 @@ function History({ task }: { task: Task }) {
     <details open={live} key={`${task.id}${live}`}>
       <summary>{live ? <><i className="pulse" /> {text.liveLog}</> : text.history}</summary>
       <ol className="history">{events.map((event) => {
-        const line = lineOf(event, text, name);
+        const line = lineOf(event, state, text, name);
         return line && <li key={event.seq} data-tone={line.tone}><time>{clock(event.at)}</time><div>{line.what} {line.code && <code dir="ltr">{line.code.slice(0, 400)}</code>} {line.why && <span dir={dirOf(line.why)}>{line.why}</span>}</div></li>;
       })}</ol>
     </details>
@@ -116,6 +117,7 @@ function Detail({ task }: { task: Task }) {
       <p className="facts"><Chip status={task.status} /> <b>{nameOf(state, task.to, text)}</b> · {text.handedOut} {nameOf(state, task.from, text)} · {clock(task.createdAt)}{evidence && <> · {text.took} {duration(evidence.ms)} · {number(evidence.tokens)} {text.tokens}</>}{task.returns > 0 && <> · {text.returnedTimes(number(task.returns))}</>}</p>
       {task.cause && canContinue(task.status) && <p className="warn">{causeText(text, task.cause)}</p>}
       {!task.cause && canContinue(task.status) && task.reason && <p className="warn" dir={dirOf(task.reason)}>{task.reason}</p>}
+      <ApartLine task={task} />
       {evidence && evidence.unproven.length > 0 && <div className="card trouble"><b>{text.unproven}</b><ul>{evidence.unproven.map((claim, i) => <li key={i}><Finding text={claim} /></li>)}</ul></div>}
       {evidence?.warnings && evidence.warnings.length > 0 && <div className="card trouble"><b>{text.attention}</b><ul>{evidence.warnings.map((one, i) => <li key={i}><Finding text={one} /></li>)}</ul></div>}
       <h4>{text.theReport}</h4>

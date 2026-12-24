@@ -3,7 +3,7 @@ import { memo, useEffect, useRef, useState, type ComponentProps, type ReactNode 
 import Markdown, { type Components } from 'react-markdown';
 import rehypeHighlight from 'rehype-highlight';
 import remarkGfm from 'remark-gfm';
-import type { Cause, EngineState, ModelInfo, Provider, Task } from '../../../shared/engine-types';
+import type { Apart, Cause, Clash, EngineState, ModelInfo, Provider, Task } from '../../../shared/engine-types';
 import type { Look } from '../../../shared/office/types';
 import { unpack, type ProblemCode, type Told } from '../../../shared/problem';
 import { act, engine, modelsOf, useOffice } from '../store';
@@ -139,6 +139,36 @@ export const Chip = ({ status }: { status: Task['status'] }) => <span className=
 
 export function causeText(text: Words, cause: Cause): string {
   return `${text.causes[cause.code]}${cause.resetsAt ? ` ${text.reopens} ${clock(cause.resetsAt)}` : ''}${cause.tasks?.length ? ` (${cause.tasks.join(', ')})` : ''}`;
+}
+
+/** Where the work of a task is, in few words; null when it was done in the project like any other. */
+export function apartWords(apart: Apart, state: EngineState, text: Words): string {
+  const say = text.apart;
+  if (apart.state === 'joined') return apart.files ? say.joined(say.files(apart.files)) : say.nothing;
+  if (apart.state === 'alone') return `${say.alone}: ${text.noPlaces[apart.why ?? 'failed']}`;
+  return apart.state === 'clash' ? clashWords(apart.clashes ?? [], state, text) : say[apart.state];
+}
+
+/** One phrase for everybody the work clashed with. */
+export function clashWords(clashes: Clash[], state: EngineState, text: Words): string {
+  const whose = [...new Set(clashes.map((one) => one.with))];
+  return whose.map((id) => text.apart.clash([...new Set(clashes.filter((one) => one.with === id).map((one) => `\u2068${one.path}\u2069`))].join(text.comma), id ? text.apart.work(nameOf(state, id, text)) : text.apart.outside)).join(text.comma);
+}
+
+/** The same with the clashes so far, and the way to throw away what nobody works on any more. */
+export function ApartLine({ task }: { task: Task }) {
+  const text = useText();
+  const state = useOffice((office) => office.state);
+  const [sure, setSure] = useState(false);
+  const { apart } = task;
+  if (!apart) return null;
+  const past = apart.state !== 'clash' && apart.clashes?.length ? clashWords(apart.clashes, state, text) : '';
+  return (
+    <div className="apart" data-state={apart.state}>
+      <p className="why">{past && <>{past}. </>}{apartWords(apart, state, text)} {apart.state === 'kept' && !sure && <button type="button" className="text" onClick={() => setSure(true)}>{text.drop}</button>}</p>
+      {sure && apart.state === 'kept' && <div className="card trouble"><p>{text.dropSure}</p><div className="buttons"><button type="button" className="danger" onClick={() => { setSure(false); void act(() => engine.dropWork(task.id)); }}>{text.drop}</button><button type="button" autoFocus onClick={() => setSure(false)}>{text.cancel}</button></div></div>}
+    </div>
+  );
 }
 
 /** The models of an account: null while they are being read. */

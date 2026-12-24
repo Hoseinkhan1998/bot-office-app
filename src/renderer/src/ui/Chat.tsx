@@ -6,7 +6,7 @@ import { unwrapShell } from '../../../shared/shell';
 import { act, addProject, conversationFor, engine, openConversation, openProject, useOffice } from '../store';
 import { clock, duration, number, useText } from '../text';
 import { flyTo } from './Labels';
-import { causeText, Chip, dirOf, Face, Icon, IconButton, nameOf, Rich, useModels, usePerson, type Person } from './parts';
+import { ApartLine, causeText, Chip, dirOf, Face, Icon, IconButton, nameOf, Rich, useModels, usePerson, type Person } from './parts';
 
 const HALTED = ['stopped', 'interrupted', 'failed', 'blocked'];
 export const canContinue = (status: string): boolean => HALTED.includes(status);
@@ -149,6 +149,7 @@ function TaskLine({ id }: { id: string }) {
       </div>
       {task.why && <p className="why" dir={dirOf(task.why)}>{task.why}</p>}
       {canContinue(task.status) && (task.cause ? <p className="why">{causeText(text, task.cause)}</p> : task.reason && <p className="why" dir={dirOf(task.reason)}>{task.reason}</p>)}
+      {!task.via && <ApartLine task={task} />}
     </div>
   );
 }

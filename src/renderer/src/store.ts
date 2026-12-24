@@ -30,6 +30,8 @@ export interface Office {
   /** The drawing of how work moves is open. */
   flow: boolean;
   passing: Passing[];
+  /** Tasks whose work reached the project a moment ago. */
+  joined: string[];
   /** The employee whose card is open. */
   card: string | null;
   draft: string;
@@ -43,13 +45,15 @@ const EMPTY: EngineState = {
 };
 
 export const useOffice = create<Office>()(() => ({
-  state: EMPTY, projectId: null, conversationId: null, timeline: [], stream: '', doing: {}, since: {}, accounts: {}, chat: 'closed', window: null, flow: false, passing: [], card: null, draft: '', failure: null,
+  state: EMPTY, projectId: null, conversationId: null, timeline: [], stream: '', doing: {}, since: {}, accounts: {}, chat: 'closed', window: null, flow: false, passing: [], joined: [], card: null, draft: '', failure: null,
 }));
 const { setState: set, getState: get } = useOffice;
 export const engine = window.engine;
 
 /** How long a hand-over stays on its line. */
 const PASSING = 2400;
+/** How long a line says that work was joined. */
+const JOINED = 9000;
 
 /** What the chat shows; everything else belongs to the reports. */
 const SHOWN = ['message', 'task', 'question', 'problem', 'needs-ceo', 'slept', 'turn-ended'];
@@ -121,6 +125,11 @@ function hear(event: EngineEvent): void {
     const move: Passing = { key: event.seq, from: String(event.data['from']), to: String(event.data['to']) };
     set((old) => ({ passing: [...old.passing, move] }));
     setTimeout(() => set((old) => ({ passing: old.passing.filter((one) => one !== move) })), PASSING);
+  }
+  if (event.type === 'apart' && event.data['state'] === 'joined') {
+    const id = event.taskId!;
+    set((old) => ({ joined: [...old.joined, id] }));
+    setTimeout(() => set((old) => ({ joined: old.joined.filter((one) => one !== id) })), JOINED);
   }
   if (event.employeeId && event.type === 'turn-started') set((old) => { const { [event.employeeId!]: _gone, ...doing } = old.doing; return { doing, since: { ...old.since, [event.employeeId!]: event.at } }; });
   if (here && pmSpeaks && (event.type === 'message' || event.type === 'turn-ended')) { waiting = ''; set({ stream: '' }); }

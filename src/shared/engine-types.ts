@@ -84,6 +84,20 @@ export interface Evidence {
   warnings?: string[];
 }
 
+/**
+ * Work in a copy of the project. `separate`: it is there and nowhere else yet; `kept`: the same, and nobody works on it now;
+ * `clash`: it could not be joined and goes back; `lost`: the user threw it away; `alone`: a copy was not possible, so it is done in the project itself.
+ */
+export interface Apart {
+  state: 'separate' | 'joining' | 'joined' | 'clash' | 'kept' | 'lost' | 'alone';
+  /** Files the join changed in the project. */
+  files?: number;
+  /** Every clash so far, and with whose work; null when nobody of the office made the other change. */
+  clashes?: Clash[];
+  why?: NoPlaces | 'failed';
+}
+export interface Clash { path: string; with: string | null }
+
 export interface Task {
   id: string;
   conversationId: string;
@@ -107,6 +121,8 @@ export interface Task {
   cause?: Cause | null;
   report: Report | null;
   evidence: Evidence | null;
+  /** The same for every task of one chain. */
+  apart?: Apart;
   createdAt: number;
   updatedAt: number;
 }
@@ -114,11 +130,14 @@ export interface Task {
 /** Why the office ended a turn or a task. */
 export type CauseCode =
   | 'stopped' | 'failed' | 'crashed' | 'limit' | 'signed-out' | 'network' | 'sandbox' | 'silent' | 'outside' | 'budget'
-  | 'interrupted' | 'no-report' | 'waited-for' | 'retry-limit' | 'removed' | 'no-project' | 'not-allowed';
+  | 'interrupted' | 'no-report' | 'waited-for' | 'retry-limit' | 'removed' | 'no-project' | 'not-allowed' | 'clash' | 'join';
 export interface Cause { code: CauseCode; resetsAt?: number | null; tasks?: string[] }
 
 /** A file as it was before a task and after it. Null means it did not exist. */
 export interface FileDiff { path: string; before: string | null; after: string | null; /** Too large or not text. */ hidden: boolean }
+
+/** Why a project cannot have several writers at once. */
+export type NoPlaces = 'no-git' | 'old-git' | 'no-repo' | 'submodules' | 'lfs';
 
 /** What the user adds to a message: an image as base64, or the text of a file. */
 export interface Attachment { name: string; mime: string; data: string }
@@ -248,6 +267,10 @@ export interface EngineApi {
   stopEmployee(employeeId: string): Promise<void>;
   stopAll(): Promise<void>;
   continueTask(taskId: string): Promise<void>;
+  /** Throws away the separate copy of a task that nobody works on. What it changed there is gone. */
+  dropWork(taskId: string): Promise<void>;
+  /** Why people cannot work in separate copies of this project; null when they can. */
+  apart(projectId: string): Promise<NoPlaces | null>;
   saveEmployee(employee: EmployeeInput): Promise<Employee>;
   removeEmployee(employeeId: string): Promise<void>;
   setRoutes(routes: RouteInput[]): Promise<void>;

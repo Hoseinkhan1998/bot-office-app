@@ -1,7 +1,7 @@
 import type { Attachment, CauseCode, ModelInfo, Probe, Provider, Quota } from '../../shared/engine-types';
 import type { Ask } from '../rules';
 
-export type EndReason = 'completed' | Exclude<CauseCode, 'interrupted' | 'no-report' | 'waited-for' | 'retry-limit' | 'removed' | 'no-project' | 'not-allowed'>;
+export type EndReason = 'completed' | Exclude<CauseCode, 'interrupted' | 'no-report' | 'waited-for' | 'retry-limit' | 'removed' | 'no-project' | 'not-allowed' | 'clash' | 'join'>;
 
 /** The one stream every tool is translated into. Nothing above an adapter knows a tool's own names. */
 export type AgentEvent =

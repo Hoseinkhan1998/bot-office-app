@@ -6,8 +6,11 @@ const wait = (agent: FakeAgent, ms: number): Promise<void> => Promise.race([new 
 
 /**
  * A scripted team for tests of the screens. Only a developer switch starts it, and everything it does is labelled as simulated.
- * Words in the message choose what happens: "table", "ask", "fail", "offline", "limit", "slow", "three", "flow" (no commands), "loop" (the reviewer finds a fault the first time).
+ * Words in the message choose what happens: "table", "ask", "fail", "offline", "limit", "slow", "three", "flow" (no commands), "loop" (the reviewer finds a fault the first time),
+ * "beside" (everyone who writes works at once), "clash" (the same, and all change the same line).
  */
+const BESIDE = /beside|clash|کنار|تداخل/;
+
 export const simulatedTeam = (): FakeAdapter => new FakeAdapter(async (agent, { folder }) => {
   const fa = /[\u0600-\u06ff]/.test(agent.text);
   if (/a new employee/.test(agent.instructions)) return agent.say(fa ? 'سلام، من آماده‌ام.' : 'Hello, I am ready.');
@@ -33,11 +36,23 @@ export const simulatedTeam = (): FakeAdapter => new FakeAdapter(async (agent, { 
     const first = people.find((one) => one.may_edit_files === 'yes');
     if (!first || /hello|سلام/i.test(agent.text)) return agent.say(fa ? 'سلام! چه کاری انجام بدهیم؟' : 'Hello! What shall we do?');
     // people who only read can work at the same time as someone who writes
-    const team = /three|سه/.test(agent.text) ? [first, ...people.filter((one) => one.may_edit_files !== 'yes').slice(0, 2)] : [first];
+    const team = BESIDE.test(agent.text) ? people.filter((one) => one.may_edit_files === 'yes').slice(0, 2) : /three|سه/.test(agent.text) ? [first, ...people.filter((one) => one.may_edit_files !== 'yes').slice(0, 2)] : [first];
     for (const one of team) {
-      await agent.tool('assign_task', { to: one.id, title: fa ? 'نوشتن یادداشت' : 'Write a note', brief: agent.text, acceptance_criteria: ['note.md exists'], kind: one === first ? 'writing' : 'research', why: fa ? 'این کار به تخصص او می‌خورد.' : 'This is what they are good at.' });
+      await agent.tool('assign_task', { to: one.id, title: fa ? 'نوشتن یادداشت' : 'Write a note', brief: agent.text, acceptance_criteria: ['note.md exists'], kind: one === first || BESIDE.test(agent.text) ? 'writing' : 'research', why: fa ? 'این کار به تخصص او می‌خورد.' : 'This is what they are good at.' });
     }
     return agent.say(fa ? 'کار را سپردم.' : 'I handed it out.');
+  }
+
+  if (BESIDE.test(agent.history[0] ?? '')) {
+    const clash = /clash|تداخل/.test(agent.history[0]!);
+    const name = /You are ([^,]+),/.exec(agent.instructions)?.[1] ?? '';
+    const file = clash ? 'note.md' : `note-${agent.history.length}-${name}.md`;
+    // the second one ends later, so that the clash is always theirs
+    const later = /\bT\d*[02468]\b/.test(agent.text) || /T\d*[02468]$/.test(folder);
+    await wait(agent, later ? 5200 : 3200);
+    await agent.edit(join(folder, file), () => writeFileSync(join(folder, file), agent.history.length > 1 ? '# Note\n\nboth\n' : `# Note\n\n${name}\n`));
+    await wait(agent, 800);
+    return void (await agent.tool('submit_report', { status: 'done', summary: fa ? 'یادداشت نوشته شد.' : 'The note is written.', changes: [file] }));
   }
 
   const flow = /flow|loop|خط/.test(agent.text) || /flow|loop|خط/.test(agent.history[0] ?? '');

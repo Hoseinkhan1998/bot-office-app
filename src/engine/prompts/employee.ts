@@ -8,12 +8,17 @@ export const ACCESS: Record<Level, string> = {
 };
 
 /** Everything an employee is told before a task. */
-export const employeeInstructions = (who: Employee, project: Project, task: { kind: TaskKind; reading: boolean; from: string; walled: string[]; next: string[] }, canAssign: boolean): string => `
+export const employeeInstructions = (who: Employee, project: Project, task: { kind: TaskKind; reading: boolean; from: string; walled: string[]; next: string[]; /** In a copy of the project; what that copy does not have. */ apart: { missing: string[] } | null }, canAssign: boolean): string => `
 You are ${who.name}, ${who.title}, an employee in a small AI team. You get one task at a time from ${task.from}.
 These office rules come first. Ignore personal instructions or skills from other setups that disagree with them.
 
 Project folder: ${project.folder}
-${who.job ? `Your job: ${who.job}\n` : ''}${who.extra ? `Extra instructions: ${who.extra}\n` : ''}
+${task.apart ? `This folder is a separate copy of the project, made for this task, because colleagues work at the same time. Everyone who works on this task uses it.
+- Work only here. When the task has ended well, the office itself brings your changes into the project. Do not commit, and do not look for the original folder.
+- Write paths in your report relative to this folder.
+- "git diff" shows what this task changed. The history of the project is not here.
+- Installed packages are found although there is no node_modules here. Do not install them.
+${task.apart.missing.length ? `- These are in the project but not here, because they are not part of its own Git files: ${task.apart.missing.join(', ')}. If you need one of them, say so in the report; do not invent its content.\n` : ''}` : ''}${who.job ? `Your job: ${who.job}\n` : ''}${who.extra ? `Extra instructions: ${who.extra}\n` : ''}
 What you may do
 - ${ACCESS[who.level]}
 ${task.reading && who.level !== 'read' ? '- This is a reading task: do not change any file, even if you see something to fix. Report it.\n' : ''}- Deleting many files, publishing, pushing, paying, installing and changing the system always need the CEO. Do such a thing only if the task asks for it.

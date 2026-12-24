@@ -52,6 +52,8 @@ export const INPUTS: Record<Method, Schema[]> = {
   stopEmployee: [id],
   stopAll: [],
   continueTask: [id],
+  dropWork: [id],
+  apart: [id],
   saveEmployee: [employee],
   removeEmployee: [id],
   setRoutes: [{ type: 'array', maxItems: 1000, items: { type: 'object', required: ['from', 'to'], properties: { from: id, to: id, kind: { type: 'string', enum: ['assign', 'pass'] }, when: { type: 'string', enum: ['always', 'success', 'failure'] }, approval: flag, retry: number, together: flag } } }],
@@ -108,6 +110,7 @@ export function startEngine(trusted: (url: string) => boolean): Promise<Engine> 
   const data = app.getPath('userData');
   const starting = Engine.start({
     file: join(data, SIMULATED ? 'simulated.sqlite' : 'office.sqlite'),
+    places: join(data, SIMULATED ? 'simulated-places' : 'places'),
     adapters: SIMULATED ? { fake: simulatedTeam() } : { codex: new CodexAdapter(), antigravity: new AntigravityAdapter(join(data, 'antigravity')), claude: new ClaudeAdapter() },
   });
   const answersOf = (engine: Engine): Record<Method, (...args: never[]) => unknown> => ({
@@ -120,6 +123,8 @@ export function startEngine(trusted: (url: string) => boolean): Promise<Engine> 
     stopEmployee: (employee: string) => engine.stopEmployee(employee),
     stopAll: () => engine.stopAll(),
     continueTask: (task: string) => engine.continueTask(task),
+    dropWork: (task: string) => engine.dropWork(task),
+    apart: (project: string) => engine.apart(project),
     saveEmployee: (employee: EmployeeInput) => engine.saveEmployee(employee),
     removeEmployee: (employee: string) => engine.removeEmployee(employee),
     setRoutes: (routes: RouteInput[]) => engine.setRoutes(routes),

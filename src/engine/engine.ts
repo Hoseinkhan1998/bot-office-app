@@ -1,13 +1,15 @@
 import { randomBytes } from 'node:crypto';
-import { basename, isAbsolute, join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import {
-  CEO, LEVELS, MOST_EMPLOYEES, PM, type Activity, type Approval, type ApprovalAnswer, type Attachment, type Cause, type CauseCode, type Conversation, type Employee, type EmployeeInput, type EngineEvent,
+  CEO, LEVELS, MOST_EMPLOYEES, PM, type Activity, type Apart, type Approval, type Clash, type NoPlaces, type ApprovalAnswer, type Attachment, type Cause, type CauseCode, type Conversation, type Employee, type EmployeeInput, type EngineEvent,
   type EngineState, type Evidence, type FileDiff, type ModelInfo, type Probe, type Project, type Provider, type Report, type Route, type SeenCommand, type Tried,
   type Settings, type Task, type TaskKind,
 } from '../shared/engine-types';
 import { AgentError, type Adapter, type AgentEvent, type EndReason, type Session } from './adapters/types';
 import { OfficeServer } from './mcp';
 import { isInside, projectProblem, realPath } from './paths';
+import { Places } from './places';
 import { ACCESS, employeeInstructions } from './prompts/employee';
 import { pmInstructions } from './prompts/pm';
 import { Problem } from '../shared/problem';
@@ -16,7 +18,7 @@ import { lineId, lineOf, limitOf, workOf, type RouteInput } from '../shared/flow
 import type { Look } from '../shared/office/types';
 import { humanOnly } from './human';
 import { decide, isReading, leavesProject, unwrapShell, type Ask } from './rules';
-import { Store, type StoredTask } from './store';
+import { Store, type Place, type StoredTask } from './store';
 import type { ToolName } from './tools';
 import { difference, diffOf, joinRounds, readTexts, snapshot, unproven, type Snapshot, type Texts } from './watch';
 
@@ -30,6 +32,8 @@ const TICK = 5000;
 /** How long a colleague may take over an approval before the CEO is asked. */
 const COLLEAGUE_MINUTES = 5;
 const MOST_OPEN_TASKS = 20;
+/** How often a join waits for files that somebody holds or keeps changing. The clock comes every few seconds. */
+const MOST_JOINS = 24;
 
 const REASONS: Record<Exclude<EndReason, 'completed'>, string> = {
   stopped: 'Stopped by the CEO.',
@@ -67,6 +71,8 @@ interface Run {
   employee: Employee;
   conversationId: string;
   project: Project;
+  /** Where it works: the project's folder, or a copy of it. */
+  folder: string;
   taskId: string | null;
   inbox: string[];
   images: Attachment[];
@@ -98,6 +104,8 @@ interface Run {
 export interface EngineOptions {
   file: string;
   adapters: Partial<Record<Provider, Adapter>>;
+  /** Where copies of projects are kept: never under Temp and never inside a project. Beside the file when missing. */
+  places?: string;
   /** For tests. */
   now?: () => number;
   tick?: number;
@@ -113,9 +121,17 @@ export class Engine {
   private readonly activities = new Map<string, Activity>();
   /** Accounts whose limit is reached, and until when. */
   private readonly paused = new Map<Provider, number>();
+  private readonly places: Places;
+  /** Projects in which a copy is being made, or work is being joined. */
+  private readonly making = new Set<string>();
+  private readonly joining = new Set<string>();
+  /** Work of our own that must end before the app closes. */
+  private readonly chores = new Set<Promise<unknown>>();
+  /** Chains whose join was still open at the start: the PM hears of them with its next message, because nothing starts by itself. */
+  private readonly silent = new Set<string>();
   private readonly now: () => number;
   private readonly timer: NodeJS.Timeout;
-  /** Last known text of the files of each project. */
+  /** Last known text of the files of each folder. */
   private readonly texts = new Map<string, Texts>();
   private lastTick: number;
   private pumping = false;
@@ -124,6 +140,7 @@ export class Engine {
   private constructor(options: EngineOptions) {
     this.store = new Store(options.file);
     this.adapters = options.adapters;
+    this.places = new Places(options.places ?? join(dirname(options.file), 'places'));
     this.now = options.now ?? Date.now;
     this.lastTick = this.now();
     this.timer = setInterval(() => this.tick(), options.tick ?? TICK);
@@ -148,11 +165,12 @@ export class Engine {
     const open = this.store.all('tasks').filter((task) => ['waiting', 'running', 'returned'].includes(task.status) && !this.held(task));
     for (const task of open) this.change(task, 'interrupted', 'The app was closed while this was open.', { code: 'interrupted' });
     this.noteFor(open, 'The app was closed in the middle of');
+    this.chore(this.recoverPlaces());
   }
 
   /** It could not start now anyway, because an earlier task is not done. It needs no stop of its own. */
   private held(task: StoredTask): boolean {
-    return task.status !== 'running' && !this.runs.get(`task:${task.id}`)?.turn && (Boolean(task.gate) || !task.after.every((id) => this.ready(id)));
+    return task.status !== 'running' && !this.runs.get(`task:${task.id}`)?.turn && (Boolean(task.gate) || !task.after.every((id) => this.ready(id, task)));
   }
 
   /** The PM hears what the CEO did to its tasks with the next message it gets anyway. That costs no model step of its own. */
@@ -177,8 +195,8 @@ export class Engine {
       routes: this.store.routes(),
       projects: this.store.all('projects'),
       conversations: this.store.all('conversations'),
-      tasks: this.store.all('tasks').map(shown),
-      approvals: this.store.all('approvals'),
+      tasks: this.shownTasks(),
+      approvals: this.store.all('approvals').map((approval) => this.asProject(approval.taskId, approval)),
       questions: this.store.all('questions'),
       settings: this.settings(),
       former: this.store.all('employees').filter((employee) => employee.removed),
@@ -229,6 +247,7 @@ export class Engine {
   /** Only forgets the folder; nothing on disk is touched. */
   removeProject(id: string): void {
     if ([...this.runs.values()].some((run) => run.project.id === id && (run.turn || run.inbox.length))) throw new Problem('project-busy', 'People are still working in this project.');
+    if (this.store.all('places').some((place) => place.projectId === id)) throw new Problem('project-unjoined', 'Work in this project is not joined yet. Join it or throw it away first.');
     this.store.remove('projects', id);
   }
 
@@ -459,6 +478,8 @@ export class Engine {
   async close(): Promise<void> {
     if (this.closed) return;
     await this.stopAll('The app was closed while this was open.', 'interrupted');
+    // a copy or a join that has begun is finished; it takes moments
+    while (this.chores.size) await Promise.all(this.chores);
     this.closed = true;
     clearInterval(this.timer);
     await Promise.all([...this.runs.values()].map((run) => this.closeSession(run)));
@@ -493,7 +514,7 @@ export class Engine {
       case 'read_report': {
         const task = this.store.get('tasks', String(args['task_id']));
         if (!task || task.projectId !== run.project.id) throw new Error('There is no such task in this project.');
-        return shown(task);
+        return this.shownTasks([task])[0];
       }
       case 'ask_ceo': {
         const question = { id: newId('Q'), conversationId: run.conversationId, text: String(args['question']), options: (args['options'] ?? []) as string[], answer: null };
@@ -576,7 +597,7 @@ export class Engine {
     if (to.level === 'read' && !isReading(kind, 'full')) throw new Error(`${to.name} may only read, so give them "research" or "review" work.`);
     const id = `T${this.store.all('tasks').length + 1}`;
     const task: StoredTask = {
-      id, chain: id, sender: run.employee.id, forNext: String(args['for_next'] ?? '').trim(), ...(why && { why }), ...(run.taskId && { rules: lines }), conversationId: run.conversationId, projectId: run.project.id, from: run.employee.id, to: to.id,
+      id, chain: id, sender: run.employee.id, forNext: String(args['for_next'] ?? '').trim(), ...(why && { why }), ...(run.taskId ? { rules: lines } : line.together && { separate: true }), conversationId: run.conversationId, projectId: run.project.id, from: run.employee.id, to: to.id,
       title: String(args['title']), brief: String(args['brief']), criteria: args['acceptance_criteria'] as string[], after, kind,
       status: 'waiting', returns: 0, reason: null, cause: null, report: null, evidence: null, createdAt: this.now(), updatedAt: this.now(), delivered: false, parent: run.taskId,
     };
@@ -623,11 +644,13 @@ export class Engine {
     if (kind === 'review' && args['status'] === 'done' && !verdict) throw new Error('Not accepted: a finished review needs "verdict": pass when the work meets every criterion, otherwise fail. Report again with it.');
     this.giveUp(this.stuckIn(children));
     // some models send the same report twice in one turn; the last valid one counts
+    const marks = args['status'] === 'done' ? this.marksIn(run) : [];
+    if (marks.length) throw new Error(`Not accepted yet: ${marks.join(', ')} still has the marks of the clash (<<<<<<<, =======, >>>>>>>). Bring both sides together, take the marks out, check it, then report again.`);
     const again = run.report !== null;
-    run.report = {
+    run.report = this.asProject(run.taskId, {
       status: args['status'] as Report['status'], ...(verdict && { verdict }), summary: String(args['summary']), changes: (args['changes'] ?? []) as string[],
       checks: (args['checks'] ?? []) as Report['checks'], problems: (args['problems'] ?? []) as string[], next: String(args['next'] ?? ''),
-    };
+    });
     if (again) this.log('report-replaced', run, {});
     return { ok: true, note: again ? 'This replaces your earlier report. End your turn now.' : 'Recorded. End your turn now.' };
   }
@@ -640,6 +663,8 @@ export class Engine {
       if (task.status !== 'reported') throw new Error(`This task is ${task.status}; only a finished report can be accepted. Give what is missing to the right person as a new task, or explain it to the CEO.`);
       const together = this.membersOf(task).filter((one) => one.status === 'reported');
       for (const one of together) this.change(one, 'accepted', null);
+      // work its reviewer found faults in stayed separate until now
+      queueMicrotask(() => { if (!this.closed) { this.tellAssigners(); this.pump(); } });
       return { ok: true, status: 'accepted', ...(together.length > 1 && { also_accepted: together.filter((one) => one.id !== task.id).map((one) => one.id) }) };
     }
     if (paused(task)) throw new Error('This task was stopped. Only the CEO can let it go on, and it then goes on by itself. Do not hand it out again.');
@@ -680,7 +705,10 @@ export class Engine {
   }
 
   /** The result is there for whoever waits for it, after everything the drawing does with it. */
-  private ready(id: string): boolean {
+  private ready(id: string, of: StoredTask): boolean {
+    const root = this.rootOf(this.store.get('tasks', id)!);
+    // work in a copy counts once it is in the project, except for those who work in the same copy
+    if (root.id !== this.rootOf(of).id && this.store.get('places', root.id)) return false;
     return this.tails(id).every((task) => isDone(task) && task.passed !== false);
   }
 
@@ -805,7 +833,7 @@ export class Engine {
     if (!employee || employee.removed) throw new Problem('no-employee', 'This employee no longer works here.');
     if (!project) throw new Problem('no-project', 'This project was removed.');
     const run: Run = {
-      key, role, employee, conversationId, project, taskId, inbox: [], images: [], session: null, token: null, turn: null, closing: null, reminded: false,
+      key, role, employee, conversationId, project, folder: project.folder, taskId, inbox: [], images: [], session: null, token: null, turn: null, closing: null, reminded: false,
       idleSince: this.now(), before: null, texts: new Map(), commands: [], edits: [], allowedEdits: new Set(), unsandboxed: new Set(), denied: new Map(), walled: null, shared: false, ms: 0, tokens: 0, report: null,
     };
     this.runs.set(key, run);
@@ -831,13 +859,14 @@ export class Engine {
       this.prepareTasks();
       const { maxAgents } = this.settings();
       const runs = [...this.runs.values()];
+      this.startJoins();
       const order = { pm: 0, approver: 1, task: 2 };
       const ready = runs.filter((run) => run.inbox.length > 0 && !run.turn && !run.closing).sort((a, b) => order[a.role] - order[b.role]);
       for (const run of ready) {
         const working = runs.filter((other) => other.turn);
         if (working.filter((other) => !other.turn!.asking).length >= maxAgents) break;
         if (working.some((other) => other.employee.id === run.employee.id)) continue;
-        if (this.writes(run) && working.some((other) => other.project.id === run.project.id && this.writes(other))) continue;
+        if (!this.mayWrite(run, working)) continue;
         this.begin(run);
       }
     } finally {
@@ -864,7 +893,7 @@ export class Engine {
         continue;
       }
       const old = this.runs.get(`task:${task.id}`);
-      const ready = !task.gate && task.after.every((id) => this.ready(id));
+      const ready = !task.gate && task.after.every((id) => this.ready(id, task));
       if (!ready) { if (old && !old.turn) old.inbox = []; continue; }
       if (old && (old.inbox.length || old.turn || old.closing)) continue;
       if (old) this.runs.delete(old.key);
@@ -920,7 +949,7 @@ export class Engine {
    */
   private moving(group: StoredTask[]): boolean {
     const stuck = new Set(this.stuckIn(group).map((task) => task.id));
-    return group.some((task) => (this.resting(task) ? task.parent !== null : ['waiting', 'running', 'returned'].includes(task.status) && !stuck.has(task.id)));
+    return group.some((task) => this.underWay(task) || (this.resting(task) ? task.parent !== null : ['waiting', 'running', 'returned'].includes(task.status) && !stuck.has(task.id)));
   }
 
   private stuckText(stuck: StoredTask[]): string {
@@ -944,6 +973,7 @@ export class Engine {
    */
   private tellAssigners(): void {
     this.passOn();
+    this.queueJoins();
     const tasks = this.store.all('tasks');
     const groups = new Map<string, StoredTask[]>();
     for (const task of tasks) {
@@ -951,7 +981,7 @@ export class Engine {
       groups.set(key, [...(groups.get(key) ?? []), task]);
     }
     for (const group of groups.values()) {
-      const news = group.filter((task) => !task.delivered && this.settled(task) && (['reported', 'failed', 'blocked'].includes(task.status) || (task.status === 'stopped' && !paused(task))));
+      const news = group.filter((task) => !task.delivered && this.settled(task) && !this.underWay(task) && (['reported', 'failed', 'blocked'].includes(task.status) || (task.status === 'stopped' && !paused(task))));
       const open = this.moving(group);
       if (!news.length || (open && news.every((task) => task.status === 'reported'))) continue;
       const { parent, conversationId } = news[0]!;
@@ -975,7 +1005,7 @@ export class Engine {
     const chains = [...new Set(news.map((task) => task.chain ?? task.id))].map((chain) => news.filter((task) => (task.chain ?? task.id) === chain)).filter((chain) => chain.length > 1);
     const ids = new Set(news.map((task) => task.id));
     const waiting = this.stuckIn(this.store.all('tasks').filter((task) => task.conversationId === news[0]!.conversationId && task.parent === news[0]!.parent)).filter((task) => task.after.some((id) => ids.has(id)));
-    return `${news.map((task) => reportText(task, this.nameOf(task.to))).join('\n\n')}\n\n${chains.map((chain) => `${chain.map((task) => task.id).join(', ')} belong together: the result moved along the lines the CEO drew. One review_result for the last one decides on all of them.\n`).join('')}Call review_result for ${chains.length ? 'the others' : 'each task'} that ${chains.length ? 'were' : 'was'} reported.${waiting.length ? ` ${this.stuckText(waiting)}` : ''}`;
+    return `${news.map((task) => [reportText(task, this.nameOf(task.to)), this.apartText(task)].filter(Boolean).join('\n')).join('\n\n')}\n\n${chains.map((chain) => `${chain.map((task) => task.id).join(', ')} belong together: the result moved along the lines the CEO drew. One review_result for the last one decides on all of them.\n`).join('')}Call review_result for ${chains.length ? 'the others' : 'each task'} that ${chains.length ? 'were' : 'was'} reported.${waiting.length ? ` ${this.stuckText(waiting)}` : ''}`;
   }
 
   private nameOf(id: string): string {
@@ -992,6 +1022,7 @@ export class Engine {
     run.turn = turn;
     if (run.role === 'task') {
       const task = this.store.get('tasks', run.taskId!)!;
+      run.folder = this.store.get('places', this.rootOf(task).id)?.folder ?? run.project.folder;
       task.rules ??= this.store.routes();
       if (!task.handed) {
         // only now the work really passes from one person to the next
@@ -1001,13 +1032,13 @@ export class Engine {
       if (task.status === 'waiting' || task.status === 'returned') this.change(task, 'running', null);
       else this.store.put('tasks', task);
       if (!run.before) {
-        run.before = snapshot(run.project.folder);
-        run.texts = readTexts(run.project.folder, run.before, this.texts.get(run.project.id));
-        this.texts.set(run.project.id, run.texts);
+        run.before = snapshot(run.folder);
+        run.texts = readTexts(run.folder, run.before, this.texts.get(run.folder));
+        this.texts.set(run.folder, run.texts);
       }
     }
     for (const other of this.runs.values()) {
-      if (other !== run && other.turn && other.role === 'task' && run.role === 'task' && other.project.id === run.project.id) other.shared = run.shared = true;
+      if (other !== run && other.turn && other.role === 'task' && run.role === 'task' && other.folder === run.folder) other.shared = run.shared = true;
     }
     this.show(run.employee.id, 'thinking', run);
     this.log('turn-started', run, {});
@@ -1032,7 +1063,8 @@ export class Engine {
 
   /** Opens the tool, continuing the old conversation when there is one. Returns the first message to send. */
   private async open(run: Run, text: string): Promise<string> {
-    const { employee, project } = run;
+    const { employee } = run;
+    const project = { ...run.project, folder: run.folder };
     const adapter = this.adapter(employee.provider);
     if (employee.model) {
       const model = (await adapter.models()).find((item) => item.id === employee.model);
@@ -1043,7 +1075,7 @@ export class Engine {
     const reading = run.role !== 'task' || !task || isReading(task.kind, employee.level);
     const instructions = run.role === 'pm' ? pmInstructions(employee, project)
       : run.role === 'approver' ? APPROVER
-      : employeeInstructions(employee, project, { kind: task!.kind, reading, from: this.nameOf(task!.from), walled: this.store.walled(project.id), next: this.nextOf(employee.id, this.linesOf(run)) }, this.canAssign(run));
+      : employeeInstructions(employee, project, { kind: task!.kind, reading, from: this.nameOf(task!.from), walled: this.store.walled(project.id), next: this.nextOf(employee.id, this.linesOf(run)), apart: run.folder === run.project.folder ? null : { missing: await this.places.missing(run.project.id, run.project.folder).catch(() => []) } }, this.canAssign(run));
     run.token = this.server.admit({ tools: this.toolsOf(run), call: (name, args) => this.callTool(run, name, args), refused: (tool, why) => this.log('call-refused', run, { tool, why }) });
     const old = run.role === 'approver' ? undefined : this.store.session(run.key);
     const options = {
@@ -1132,16 +1164,16 @@ export class Engine {
     this.log('tool', run, data);
     if (tool.sandboxed && !run.unsandboxed.has(tool.title)) {
       run.walled = tool.title;
-      this.store.addWalled(run.project.id, unwrapShell(tool.title));
+      this.store.addWalled(run.project.id, unwrapShell(this.asProject(run.taskId, tool.title)));
     }
     if (tool.kind === 'command' || (tool.kind === 'read' && tool.exitCode !== null)) {
-      run.commands.push({ command: tool.title, exitCode: tool.ran ? tool.exitCode : null, approved: tool.ran ? 'allowed' : 'refused', ...(!tool.ran && run.denied.has(tool.title) && { by: run.denied.get(tool.title)! }), ...(run.unsandboxed.has(tool.title) && { unsandboxed: true }) });
+      run.commands.push({ command: this.asProject(run.taskId, tool.title), exitCode: tool.ran ? tool.exitCode : null, approved: tool.ran ? 'allowed' : 'refused', ...(!tool.ran && run.denied.has(tool.title) && { by: run.denied.get(tool.title)! }), ...(run.unsandboxed.has(tool.title) && { unsandboxed: true }) });
     }
     if (tool.kind !== 'edit' || !tool.ran) return;
     for (const path of tool.paths) {
-      const full = isAbsolute(path) ? path : join(run.project.folder, path);
-      if (isInside(run.project.folder, full)) {
-        const name = realPath(full).slice(realPath(run.project.folder).length + 1).replaceAll('\\', '/');
+      const full = isAbsolute(path) ? path : join(run.folder, path);
+      if (isInside(run.folder, full)) {
+        const name = realPath(full).slice(realPath(run.folder).length + 1).replaceAll('\\', '/');
         if (!run.edits.some((edit) => edit.path === name)) run.edits.push({ path: name, change: 'changed' });
       } else if (run.employee.level !== 'full' && !run.allowedEdits.has(full.toLowerCase())) {
         this.log('outside-change', run, { path: full });
@@ -1243,17 +1275,20 @@ export class Engine {
     }
     const reading = !this.writes(run);
     // beside a colleague a reader is only blamed for what it edited, unless it ran something without a sandbox
-    const now = snapshot(run.project.folder);
+    const now = snapshot(run.folder);
     const round = run.shared && reading && !run.unsandboxed.size ? run.edits : difference(run.before ?? new Map(), now);
     if (round.length) {
-      const texts = readTexts(run.project.folder, now, run.texts);
-      this.texts.set(run.project.id, texts);
+      const texts = readTexts(run.folder, now, run.texts);
+      this.texts.set(run.folder, texts);
       for (const file of round.slice(0, 200)) this.store.putFile(task.id, diffOf(file, run.texts, texts));
     }
     // a returned task keeps what its earlier rounds did
     const files = joinRounds(task.evidence?.files ?? [], round);
     // not every tool mentions a refused command again
-    for (const [command, by] of run.denied) if (!run.commands.some((seen) => seen.command === command)) run.commands.push({ command, exitCode: null, approved: 'refused', by });
+    for (const [raw, by] of run.denied) {
+      const command = this.asProject(run.taskId, raw);
+      if (!run.commands.some((seen) => seen.command === command)) run.commands.push({ command, exitCode: null, approved: 'refused', by });
+    }
     const warnings = [...new Set([
       ...(task.evidence?.warnings ?? []),
       ...(reading && round.length ? [`Files changed during a task that may only read${run.shared ? ' (someone else also worked in the project)' : ''}: ${round.slice(0, 10).map((file) => file.path).join(', ')}${round.length > 10 ? ` and ${round.length - 10} more` : ''}`] : []),
@@ -1299,12 +1334,12 @@ export class Engine {
     turn.lastSign = this.now();
     const note = (decision: string, extra: object = {}): void => void this.log('permission', run, { decision, kind: ask.kind, what: ask.what, folder: ask.folder, ...extra });
     if (run.role !== 'task') {
-      const fine = ask.kind === 'web' || (run.role === 'pm' && ask.kind === 'read' && !leavesProject(ask, run.project.folder));
+      const fine = ask.kind === 'web' || (run.role === 'pm' && ask.kind === 'read' && !leavesProject(ask, run.folder));
       note(fine ? 'allowed' : 'refused', { by: 'role' });
       return fine;
     }
     const task = this.store.get('tasks', run.taskId!)!;
-    const judged = decide(run.employee.level, isReading(task.kind, run.employee.level), ask, run.project.folder);
+    const judged = decide(run.employee.level, isReading(task.kind, run.employee.level), ask, run.folder);
     const { outside, unsandboxed, looking } = judged;
     const human = ask.kind === 'command' && !looking && judged.decision !== 'refuse' ? humanOnly(ask.what) : null;
     const decision = human ? 'ask' : judged.decision;
@@ -1350,6 +1385,7 @@ export class Engine {
 
   private askColleague(approval: Approval, asker: Run, task: Task): void {
     const run = this.run(`approver:${approval.id}`, 'approver', approval.approver, asker.conversationId, asker.project.id, null);
+    run.folder = asker.folder;
     run.inbox.push(`${asker.employee.name} (${asker.employee.title}) asks for permission.\nApproval id: ${approval.id}\nKind: ${approval.kind}\nExact request:\n${approval.what}\nReason given: ${approval.why || 'none'}\nFolder: ${approval.folder}\nLeaves the project: ${approval.outside ? 'yes' : 'no'}\nTheir level is "${asker.employee.level}": ${ACCESS[asker.employee.level]}\nTheir task: ${task.title}\n${task.brief.slice(0, 3000)}\n\nCall answer_approval once.`);
   }
 
@@ -1410,6 +1446,365 @@ export class Engine {
     this.pump();
   }
 
+  // ---------------------------------------------------------------- separate copies of a project
+
+  private chore(work: Promise<unknown>): void {
+    const mine = work.catch((error: Error) => { if (!this.closed) this.live('chore-failed', { conversationId: null, taskId: null }, { message: error.message }); }).finally(() => this.chores.delete(mine));
+    this.chores.add(mine);
+  }
+
+  /** The task everything here grew out of, along lines or because someone handed a part on. All of it happens in one place. */
+  private rootOf(task: StoredTask): StoredTask {
+    let head = this.store.get('tasks', task.chain ?? task.id)!;
+    while (head.parent) {
+      const above = this.store.get('tasks', head.parent)!;
+      head = this.store.get('tasks', above.chain ?? above.id)!;
+    }
+    return head;
+  }
+
+  private familyOf(root: StoredTask): StoredTask[] {
+    return this.store.all('tasks').filter((task) => task.projectId === root.projectId && this.rootOf(task).id === root.id);
+  }
+
+  /** Its work is being joined, so its end is not news yet. */
+  private underWay(task: StoredTask): boolean {
+    return this.store.get('places', this.rootOf(task).id)?.state === 'joining';
+  }
+
+  async apart(projectId: string): Promise<NoPlaces | null> {
+    const project = this.store.get('projects', projectId);
+    if (!project) throw new Problem('no-project', 'This project does not exist.');
+    return this.places.problem(project.folder);
+  }
+
+  private shownTasks(tasks = this.store.all('tasks')): Task[] {
+    const places = new Map(this.store.all('places').map((place) => [place.id, place]));
+    return tasks.map((task) => {
+      const root = this.rootOf(task);
+      if (!root.apart) return shown(task);
+      const place = places.get(root.id);
+      const kept = place?.state === 'open' && this.familyOf(root).every((one) => !['waiting', 'running', 'returned'].includes(one.status));
+      return { ...shown(task), apart: kept ? { ...root.apart, state: 'kept' } : root.apart };
+    });
+  }
+
+  private setApart(id: string, change: Partial<Apart> & Pick<Apart, 'state'>, data: Record<string, unknown> = {}): void {
+    const root = this.store.get('tasks', id)!;
+    const { why: _w, files: _f, ...old } = root.apart ?? {};
+    root.apart = { ...old, ...change };
+    this.store.put('tasks', root);
+    this.log('apart', { conversationId: root.conversationId, employeeId: root.to, taskId: id }, { ...root.apart, ...data });
+  }
+
+  /** What the giver of the work must know about where it is. */
+  private apartText(task: StoredTask): string {
+    const root = this.rootOf(task);
+    const { apart } = root;
+    if (!apart) return '';
+    const clash = apart.clashes?.length ? ` On the way it clashed in ${apart.clashes.map((one) => `${one.path} with ${this.otherOf(one)}`).join(', ')}.` : '';
+    if (apart.state === 'joined') return `Seen by the office: done in a separate copy and now joined into the project folder (${apart.files ?? 0} files).${clash}`;
+    if (apart.state === 'lost') return `Seen by the office: the CEO threw the separate work away. The project folder has nothing of it.${clash}`;
+    if (!this.store.get('places', root.id)) return '';
+    return `Seen by the office: this work is still in a separate copy. The project folder has nothing of it.${task.status === 'reported' ? ' It is joined when you accept it.' : ''}${clash}`;
+  }
+
+  private otherOf(clash: Clash): string {
+    return clash.with ? `${this.nameOf(clash.with)}'s work` : 'a change that nobody of the office made';
+  }
+
+  /** The user and the colleagues read paths as in the project, wherever the work really happens. */
+  private asProject<T>(taskId: string | null, value: T): T {
+    if (!taskId) return value;
+    const task = this.store.get('tasks', taskId);
+    const root = task && this.rootOf(task);
+    if (!root?.apart) return value;
+    const project = this.store.get('projects', root.projectId);
+    if (!project) return value;
+    const parts = this.places.folderOf(root.projectId, root.id).split(/[\\/]+/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const drive = /^([a-z]):$/i.exec(parts[0]!)?.[1];
+    const way = new RegExp(`(?:${parts[0]}${drive ? `|/${drive}` : ''})[\\\\/]+${parts.slice(1).join('[\\\\/]+')}(?![\\w-])([\\\\/]+(?=[^\\s"'\`\\\\/]))?`, 'gi');
+    const read = (one: unknown): unknown => {
+      if (typeof one === 'string') return one.replace(way, (_all, more?: string) => (more ? '' : project.folder));
+      if (Array.isArray(one)) return one.map(read);
+      if (one && typeof one === 'object') return Object.fromEntries(Object.entries(one).map(([key, inner]) => [key, read(inner)]));
+      return one;
+    };
+    return read(value) as T;
+  }
+
+  /** One writer at a time in every folder. The project's own folder must also be still while a copy of it is made or joined. */
+  private mayWrite(run: Run, working: Run[]): boolean {
+    if (!this.writes(run)) return true;
+    const root = this.rootOf(this.store.get('tasks', run.taskId!)!);
+    const others = working.filter((other) => other.project.id === run.project.id && this.writes(other));
+    const place = this.store.get('places', root.id);
+    if (!place && !root.separate) return !others.length && !this.making.has(run.project.id) && !this.joining.has(run.project.id) && !this.store.all('places').some((one) => one.projectId === run.project.id && one.state === 'joining');
+    if (others.some((other) => other.folder === run.project.folder || other.folder === place?.folder)) return false;
+    if (place) return place.state === 'open' && !place.writing;
+    // work that has begun in the folder and comes back to somebody is half finished
+    const half = this.store.all('tasks').some((task) => task.projectId === run.project.id && !task.gate && (task.status === 'running' || (task.handed && ['returned', 'waiting'].includes(task.status)))
+      && !isReading(task.kind, this.store.get('employees', task.to)?.level ?? 'read') && ((one) => !one.separate && !this.store.get('places', one.id))(this.rootOf(task)));
+    if (!half && !this.making.has(run.project.id) && !this.joining.has(run.project.id)) this.chore(this.makePlace(root, run.project));
+    return false;
+  }
+
+  private async makePlace(root: StoredTask, project: Project): Promise<void> {
+    this.making.add(project.id);
+    let why: Apart['why'];
+    try {
+      why = (await this.places.problem(project.folder)) ?? undefined;
+      if (!why) {
+        const base = await this.places.snapshot(project.id, project.folder);
+        const place: Place = { id: root.id, projectId: project.id, folder: this.places.folderOf(project.id, root.id), base, since: this.now(), state: 'making', writing: null, tries: 0 };
+        this.store.put('places', place);
+        await this.places.create(project.id, root.id, project.folder, base);
+        this.store.put('places', { ...place, state: 'open' });
+        this.setApart(root.id, { state: 'separate' });
+      }
+    } catch (error) {
+      why = 'failed';
+      this.log('problem-apart', { conversationId: root.conversationId, employeeId: root.to, taskId: root.id }, { message: (error as Error).message });
+      await this.places.remove(project.id, root.id).then(() => this.store.remove('places', root.id), () => {});
+    } finally {
+      this.making.delete(project.id);
+    }
+    if (why) {
+      // one after the other in the project's folder, as without copies
+      this.store.put('tasks', { ...this.store.get('tasks', root.id)!, separate: false });
+      this.setApart(root.id, { state: 'alone', why });
+    }
+    this.pump();
+  }
+
+  /** Chains in a copy that came to a good end. What failed or was stopped stays where it is. */
+  private queueJoins(): void {
+    for (const place of this.store.all('places')) {
+      const root = this.store.get('tasks', place.id);
+      if (place.state !== 'open' || !root || !this.settled(root)) continue;
+      if (!this.tails(root.id).every((task) => task.status === 'accepted' || succeeded(task))) continue;
+      this.store.put('places', { ...place, state: 'joining', tries: 0 });
+      this.setApart(root.id, { state: 'joining' });
+    }
+  }
+
+  private startJoins(): void {
+    for (const projectId of new Set(this.store.all('places').filter((place) => place.state === 'joining').map((place) => place.projectId))) {
+      const project = this.store.get('projects', projectId);
+      if (!project || this.joining.has(projectId) || this.making.has(projectId)) continue;
+      const here = [...this.runs.values()].filter((run) => run.turn && run.role === 'task' && run.folder === project.folder);
+      if (here.some((run) => this.writes(run))) continue;
+      // files that change now are not theirs
+      for (const run of here) run.shared = true;
+      this.joining.add(projectId);
+      this.chore(this.joinAll(project));
+    }
+  }
+
+  private async joinAll(project: Project): Promise<void> {
+    const done: string[] = [];
+    try {
+      const waiting = this.store.all('places').filter((place) => place.projectId === project.id && place.state === 'joining');
+      for (const { id } of waiting) {
+        try {
+          if (await this.join(this.store.get('places', id)!, project)) done.push(id);
+        } catch (error) {
+          this.cannotJoin(id, (error as Error).message);
+          done.push(id);
+        }
+      }
+    } finally {
+      this.joining.delete(project.id);
+    }
+    for (const id of done) if (this.silent.delete(id)) this.tellLater(this.store.get('tasks', id)!);
+    // somebody holds a file: the next look comes with the clock
+    if (!done.length) return;
+    this.tellAssigners();
+    this.pump();
+  }
+
+  /** False when it must be tried again later. */
+  private async join(place: Place, project: Project): Promise<boolean> {
+    const { id } = place;
+    const save = (change: Partial<Place>): void => { Object.assign(place, change); this.store.put('places', place); };
+    if (place.writing?.into === 'project') {
+      // a crash cut this off
+      const result = await this.places.write(project.id, project.folder, place.writing.steps, true);
+      if (result === 'half') return this.tryLater(place);
+      const { steps } = place.writing;
+      save({ writing: null });
+      if (result === 'done') return this.joined(place, project, steps.map((one) => one.path));
+    }
+    for (let tries = 0; tries < 5; tries++) {
+      const now = await this.places.snapshot(project.id, project.folder);
+      const work = await this.places.snapshotOf(project.id, id, project.folder);
+      const { tree, clashes } = await this.places.merge(project.id, id, place.base, now, work);
+      if (clashes.length) { await this.clash(place, project, { now, work, tree, clashes }); return true; }
+      const steps = await this.places.steps(project.id, now, tree);
+      if (!steps.length) return this.joined(place, project, []);
+      // whatever this join replaces can be found again for 14 days
+      await this.places.keep(project.id, `before/${Math.floor(Date.now() / 1000)}/${id}`, now);
+      save({ writing: { into: 'project', steps, base: now } });
+      const result = await this.places.write(project.id, project.folder, steps);
+      if (result === 'half') return this.tryLater(place);
+      save({ writing: null });
+      if (result === 'done') return this.joined(place, project, steps.map((one) => one.path));
+      await new Promise((next) => setTimeout(next, 100 * (tries + 1)));
+    }
+    return this.tryLater(place);
+  }
+
+  private tryLater(place: Place): false {
+    place.tries++;
+    this.store.put('places', place);
+    if (place.tries >= MOST_JOINS && !place.writing) throw new Error('Files it must change are held open or keep changing.');
+    return false;
+  }
+
+  private async joined(place: Place, project: Project, files: string[]): Promise<true> {
+    this.store.put('places', { ...place, state: 'leaving', writing: null });
+    this.setApart(place.id, { state: 'joined', files: files.length }, { paths: files.slice(0, 200) });
+    await this.leave(place, project.id);
+    return true;
+  }
+
+  /** The copy is not needed any more. When it cannot go now, the next start takes care of it. */
+  private async leave(place: Place, projectId: string): Promise<void> {
+    this.texts.delete(place.folder);
+    // whoever worked there last may still be closing
+    await Promise.all([...this.runs.values()].filter((run) => run.folder === place.folder).map((run) => run.closing));
+    try {
+      await this.places.remove(projectId, place.id);
+      this.store.remove('places', place.id);
+    } catch (error) {
+      this.live('chore-failed', { conversationId: null, taskId: null }, { message: (error as Error).message });
+    }
+  }
+
+  /** The last one of a chain who changed files. */
+  private writerOf(root: StoredTask): StoredTask {
+    const writers = this.membersOf(root).filter((task) => task.evidence && !isReading(task.kind, this.store.get('employees', task.to)?.level ?? 'read'));
+    return writers.sort((a, b) => a.updatedAt - b.updatedAt).at(-1) ?? root;
+  }
+
+  private cannotJoin(id: string, why: string): void {
+    const place = this.store.get('places', id);
+    if (place) this.store.put('places', { ...place, state: 'open' });
+    const task = this.writerOf(this.store.get('tasks', id)!);
+    task.delivered = false;
+    task.passed = true;
+    this.change(task, 'failed', `The work is finished in its separate copy but could not be joined into the project: ${why}`, { code: 'join' });
+    this.setApart(id, { state: 'separate' });
+    this.log('needs-ceo', { conversationId: task.conversationId, employeeId: task.to, taskId: task.id }, { why: 'join', reason: why });
+  }
+
+  /** Two sides changed the same place. The project stays as it is; the last writer gets both sides in the copy. */
+  private async clash(place: Place, project: Project, { now, work, tree, clashes }: { now: string; work: string; tree: string; clashes: string[] }): Promise<void> {
+    const root = this.store.get('tasks', place.id)!;
+    const others = this.store.all('tasks').filter((task) => task.projectId === project.id && this.rootOf(task).id !== root.id && task.updatedAt >= place.since && ((one) => !one.apart || ['joined', 'alone'].includes(one.apart.state))(this.rootOf(task)));
+    const found = clashes.map((path): Clash => ({ path, with: others.filter((task) => task.evidence?.files.some((file) => file.path === path)).sort((a, b) => a.updatedAt - b.updatedAt).at(-1)?.to ?? null }));
+    const sides = [];
+    for (const one of found.slice(0, 5)) {
+      const [theirs, own] = [await this.places.patch(project.id, place.base, now, one.path), await this.places.patch(project.id, place.base, work, one.path)];
+      sides.push(`${one.path}, changed by ${this.otherOf(one)}:\n${theirs.slice(0, 4000) || '(not text, or gone)'}\n\n${one.path}, changed in this task:\n${own.slice(0, 4000) || '(not text, or gone)'}`);
+    }
+    const steps = await this.places.steps(project.id, work, tree);
+    this.store.put('places', { ...place, writing: { into: 'copy', steps, base: now } });
+    await this.mend(this.store.get('places', place.id)!);
+
+    const what = found.map((one) => `${one.path} with ${this.otherOf(one)}`).join(', ');
+    const word = `Your work was done in a separate copy. When the office wanted to join it into the project, it clashed: ${what}.
+Your copy now has the project as it is now together with your work. Where both changed the same lines, the file has both sides: between <<<<<<< and ======= is what is in the project now, between ======= and >>>>>>> is what this task made. A file that one side deleted, or that is not text, has no marks; decide which is right.
+Bring the two together so that both changes keep their purpose, take out the marks, run the checks again, and call submit_report with a new full report.
+
+${sides.join('\n\n')}`;
+    const count = root.fired?.['join'] ?? 0;
+    const limit = this.limitFor(root);
+    this.store.put('tasks', { ...root, fired: { ...root.fired, join: count + 1 } });
+    this.setApart(root.id, { state: 'clash', clashes: [...(root.apart?.clashes ?? []), ...found] }, { now: found });
+    const writer = this.writerOf(this.store.get('tasks', root.id)!);
+    const members = this.membersOf(writer);
+    for (const one of this.below(writer, members)) this.store.put('tasks', { ...this.store.get('tasks', one.id)!, passed: true, onward: [] });
+    if (count >= limit) {
+      Object.assign(writer, { word, delivered: false, passed: true, onward: [] });
+      this.change(writer, 'failed', `It clashed ${count + 1} times: ${what}. The CEO must decide.`, { code: 'clash' });
+      this.log('needs-ceo', { conversationId: writer.conversationId, employeeId: writer.to, taskId: writer.id }, { why: 'clash', reason: what });
+    } else this.sendBack(writer, root.from, `Clash in ${what}.`, word);
+  }
+
+  /** Puts both sides of a clash into the copy. Can be repeated after a crash. */
+  private async mend(place: Place): Promise<void> {
+    const { steps, base } = place.writing!;
+    for (let tries = 0; (await this.places.write(place.projectId, place.folder, steps, true)) !== 'done'; tries++) {
+      if (tries > 20) throw new Error('Files in the separate copy are held open.');
+      await new Promise((next) => setTimeout(next, 250));
+    }
+    await this.places.rebase(place.projectId, place.id, base);
+    this.texts.delete(place.folder);
+    this.store.put('places', { ...place, state: 'open', writing: null, base, since: this.now() });
+  }
+
+  /** Files of a clash that still have both sides in them. */
+  private marksIn(run: Run): string[] {
+    if (run.folder === run.project.folder) return [];
+    const paths = new Set(this.rootOf(this.store.get('tasks', run.taskId!)!).apart?.clashes?.map((one) => one.path));
+    return paths.size ? [...readTexts(run.folder, snapshot(run.folder), new Map())].filter(([path, { text }]) => paths.has(path) && /^(<{7}|>{7}) office\//m.test(text ?? '')).map(([path]) => path) : [];
+  }
+
+  /** The user no longer wants what is in a copy. */
+  async dropWork(taskId: string): Promise<void> {
+    const task = this.store.get('tasks', taskId);
+    const root = task && this.rootOf(task);
+    const place = root && this.store.get('places', root.id);
+    if (!root || !place) return;
+    if (place.state !== 'open' || this.familyOf(root).some((one) => ['waiting', 'running', 'returned'].includes(one.status))) throw new Problem('still-working', 'Someone still works on this. Stop it first.');
+    this.store.put('places', { ...place, state: 'leaving' });
+    this.setApart(root.id, { state: 'lost' });
+    this.noteFor([root], 'The CEO threw away the separate work of');
+    const work = this.leave(place, place.projectId);
+    this.chore(work);
+    await work;
+  }
+
+  private tellLater(root: StoredTask): void {
+    const news = this.membersOf(root).filter((task) => !task.delivered && !task.parent && ['reported', 'failed'].includes(task.status));
+    if (news.length && this.settled(root)) this.store.addNote(root.conversationId, `Since the app was opened again this came to its end:\n${this.newsText(news)}`);
+  }
+
+  /** After a crash: ends what was cut off and removes what nobody owns. */
+  private async recoverPlaces(): Promise<void> {
+    const projects = new Set<string>();
+    // no copy starts or ends while this runs
+    const all = this.store.all('places');
+    for (const place of all) { projects.add(place.projectId); this.joining.add(place.projectId); }
+    try {
+      for (const { id } of all) {
+        const place = this.store.get('places', id)!;
+        try {
+          if (place.state === 'making' || place.state === 'leaving') await this.leave(place, place.projectId);
+          else if (!existsSync(place.folder)) {
+            // someone took the folder away; there is nothing left to join
+            this.store.remove('places', id);
+            this.setApart(id, { state: 'lost' });
+          } else if (place.writing?.into === 'copy') await this.mend(place);
+        } catch (error) {
+          this.live('chore-failed', { conversationId: null, taskId: null }, { message: (error as Error).message });
+        }
+      }
+      for (const { project, name } of this.places.copies()) {
+        projects.add(project);
+        if (!this.store.get('places', name) && !this.making.has(project)) await this.places.remove(project, name).catch(() => {});
+      }
+      for (const project of projects) await this.places.tidy(project).catch(() => {});
+    } finally {
+      for (const { projectId } of all) this.joining.delete(projectId);
+    }
+    this.passOn();
+    this.queueJoins();
+    for (const place of this.store.all('places')) if (place.state === 'joining') this.silent.add(place.id);
+    this.pump();
+  }
+
   // ---------------------------------------------------------------- the log
 
   private adapter(provider: Provider): Adapter {
@@ -1442,13 +1837,13 @@ export class Engine {
   }
 
   private log(type: string, where: Parameters<Engine['about']>[0], data: Record<string, unknown>): void {
-    const event: EngineEvent = { seq: null, at: this.now(), type, ...this.about(where), data };
+    const event: EngineEvent = { seq: null, at: this.now(), type, ...this.about(where), data: this.asProject(where.taskId, data) };
     event.seq = this.store.log(event);
     this.tell(event);
   }
 
   private live(type: string, where: Parameters<Engine['about']>[0], data: Record<string, unknown>): void {
-    this.tell({ seq: null, at: this.now(), type, ...this.about(where), data });
+    this.tell({ seq: null, at: this.now(), type, ...this.about(where), data: type === 'tool-started' ? this.asProject(where.taskId, data) : data });
   }
 
   private tell(event: EngineEvent): void {
@@ -1475,7 +1870,7 @@ const succeeded = (task: Task): boolean => isDone(task) && task.report?.verdict 
 /** Someone looked at the work and says it is not good enough, as against a tool that broke down. */
 const judged = (task: Task): boolean => task.report?.verdict === 'fail' || (task.kind !== 'review' && task.report !== null && task.report.status !== 'done');
 /** Without what only the engine needs to know. */
-const shown = ({ delivered: _d, parent: _p, abandoned: _a, rules: _r, chain: _c, sender: _s, handed: _h, word: _w, passed: _l, onward: _o, fired: _f, gate: _g, forNext: _n, ...task }: StoredTask): Task => task;
+const shown = ({ delivered: _d, parent: _p, abandoned: _a, rules: _r, chain: _c, sender: _s, handed: _h, word: _w, passed: _l, onward: _o, fired: _f, gate: _g, forNext: _n, separate: _x, ...task }: StoredTask): Task => task;
 /** Halted in the middle; the CEO can let it go on. */
 const paused = (task: Task): boolean => ['stopped', 'interrupted'].includes(task.status) && task.cause?.code !== 'removed' && task.cause?.code !== 'no-project';
 

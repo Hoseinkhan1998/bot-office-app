@@ -3,14 +3,14 @@ import '@xyflow/react/dist/base.css';
 import { BaseEdge, ConnectionMode, EdgeLabelRenderer, Handle, Position, ReactFlow, ReactFlowProvider, useConnection, useInternalNode, useReactFlow, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { create } from 'zustand';
-import type { Route } from '../../../shared/engine-types';
+import type { NoPlaces, Route } from '../../../shared/engine-types';
 import { draw, DRAWINGS, lineId, lineOf, odditiesOf, type Drawing, type Oddity } from '../../../shared/flow';
 import { LIMITS } from '../../../shared/camera';
 import { act, engine, useOffice, type Passing } from '../store';
 import { number, useText, type Words } from '../text';
 import { FOLLOW, useView } from '../view';
 import { atWork } from './Chat';
-import { Face, Icon, IconButton, nameOf, usePerson, type Person } from './parts';
+import { apartWords, Face, Icon, IconButton, nameOf, usePerson, type Person } from './parts';
 
 type Place = { id: string; x: number; y: number };
 interface Drawn { routes: Route[]; places: Place[] }
@@ -88,7 +88,7 @@ function layout(people: Person[], routes: Route[]): Map<string, { x: number; y: 
 // ------------------------------------------------------------- cards and lines
 
 type PersonNode = Node<{ person: Person; lost: boolean }, 'person'>;
-type LineEdge = Edge<{ line: Route | null; both: boolean; passing: Passing[]; odd: boolean }, 'line'>;
+type LineEdge = Edge<{ line: Route | null; both: boolean; passing: Passing[]; odd: boolean; apart?: string }, 'line'>;
 
 function Card({ id, data, selected }: NodeProps<PersonNode>) {
   const text = useText();
@@ -140,7 +140,7 @@ function Line({ id, source, target, data, selected }: EdgeProps<LineEdge>) {
   const past = Math.abs(a.x - b.x) < CARD.width / 2 && Math.abs(a.y - b.y) > GAP.y * 1.5;
   const { path, middle } = bend(a, b, past ? 300 : both ? 78 : line ? 0 : -60);
   const tone = !line ? 'back' : line.kind === 'assign' ? 'assign' : line.when;
-  const words = line ? shortOf(line, text) : [];
+  const words = line ? [...(data.apart ? [data.apart] : []), ...shortOf(line, text)] : [];
   return (
     <g className="wire" data-tone={tone} data-selected={selected} data-odd={odd} data-busy={passing.length > 0}>
       <BaseEdge id={id} path={path} interactionWidth={line ? 26 : 0} markerEnd={`url(#tip-${tone})`} />
@@ -226,11 +226,26 @@ function LinePanel({ line }: { line: Route }) {
         {line.kind === 'pass' && <label>{text.whenLabel}<select value={line.when} onChange={(event) => set({ when: event.target.value as Route['when'] })}>{(['always', 'success', 'failure'] as const).map((one) => <option key={one} value={one}>{text.whenLong[one]}</option>)}</select></label>}
         <label className="tick"><input type="checkbox" checked={line.approval} onChange={(event) => set({ approval: event.target.checked })} />{text.needsYes}</label>
         {pm && <label className="tick"><input type="checkbox" checked={line.together} onChange={(event) => set({ together: event.target.checked })} />{text.togetherLabel}</label>}
+        {pm && line.together && <Turns />}
         <label>{text.retryLabel}<select value={line.retry ?? ''} onChange={(event) => set({ retry: event.target.value ? Number(event.target.value) : null })}><option value="">{text.retryGeneral(number(state.settings.retryLimit))}</option>{[1, 2, 3, 4, 5, 6, 8, 10].map((one) => <option key={one} value={one}>{text.times(number(one))}</option>)}</select></label>
       </details>
       <button type="button" className="remove" onClick={remove}><Icon name="bin" />{text.removeLine}</button>
     </>
   );
+}
+
+/** Says so when people cannot change files at the same time in the open project. */
+function Turns() {
+  const text = useText();
+  const project = useOffice((office) => office.projectId);
+  const [why, setWhy] = useState<NoPlaces | null>(null);
+  useEffect(() => {
+    let here = true;
+    setWhy(null);
+    if (project) void engine.apart(project).then((found) => { if (here) setWhy(found); }, () => {});
+    return () => { here = false; };
+  }, [project]);
+  return why && <p className="soft">{text.oneByOne} {text.noPlaces[why]}</p>;
 }
 
 function PersonPanel({ person }: { person: Person }) {
@@ -272,7 +287,7 @@ function Side({ odd }: { odd: Oddity[] }) {
     <aside className="meansbox" aria-label={text.flow}>
       {chosen ? <LinePanel line={chosen} /> : who ? <PersonPanel person={who} /> : <>
         {odd.length > 0 && <section className="odd"><h3>{text.oddTitle}</h3><ul>{odd.map((one) => <Warning key={`${one.kind}${one.who}`} odd={one} name={name} />)}</ul></section>}
-        <section><h3>{text.meansTitle}</h3>{state.routes.length ? <ul className="meaning">{meaningOf(state.routes, name, text).map((one) => <li key={one}>{one}</li>)}</ul> : <p className="soft">{text.meansNothing}</p>}</section>
+        <section><h3>{text.meansTitle}</h3>{state.routes.length ? <ul className="meaning">{meaningOf(state.routes, name, text).map((one) => <li key={one}>{one}</li>)}</ul> : <p className="soft">{text.meansNothing}</p>}{state.routes.some((one) => one.together) && <Turns />}</section>
         <section><h3>{text.ready}</h3><div className="drawings">{DRAWINGS.map((which) => {
           const can = draw(which, team) !== null;
           return <button key={which} type="button" disabled={!can} onClick={() => (state.routes.some((one) => one.kind === 'pass' || one.from !== 'pm' || one.approval || one.retry !== null) ? setAsking(which) : use(which))}><Sketch which={which} /><span><b>{text.drawings[which]}</b>{!can && <small>{missing[which] || text.needAnyone}</small>}</span></button>;
@@ -308,15 +323,21 @@ function Board() {
     });
   }, [employees, routes, places, moving, person, odd, side]);
 
+  const joined = useOffice((office) => office.joined);
   const edges = useMemo((): LineEdge[] => {
+    /** Where the work is that went out along this line. */
+    const apartOn = (one: Route): string | undefined => {
+      const task = state.tasks.findLast((task) => !task.via && task.from === one.from && task.to === one.to && task.apart && (['separate', 'joining', 'clash'].includes(task.apart.state) || joined.includes(task.id)));
+      return task && apartWords(task.apart!, state, text);
+    };
     const drawn = routes.map((one): LineEdge => {
       const id = lineId(one);
-      return { id, type: 'line', source: one.from, target: one.to, selected: line === id, ariaLabel: meaningOf([one], (who) => nameOf(state, who, text), text)[0]!, data: { line: one, both: routes.some((other) => other.from === one.to && other.to === one.from), passing: passing.filter((move) => lineId(move) === id), odd: odd.some((found) => found.kind === 'circle' && found.lines.includes(id)) } };
+      return { id, type: 'line', source: one.from, target: one.to, selected: line === id, ariaLabel: meaningOf([one], (who) => nameOf(state, who, text), text)[0]!, data: { line: one, both: routes.some((other) => other.from === one.to && other.to === one.from), passing: passing.filter((move) => lineId(move) === id), odd: odd.some((found) => found.kind === 'circle' && found.lines.includes(id)), apart: apartOn(one) } };
     });
     // a report on its way back to whoever gave the work, where no line of its own is drawn
     const back = [...new Map(passing.filter((move) => !routes.some((one) => lineId(one) === lineId(move)) && employees.some((one) => one.id === move.from) && employees.some((one) => one.id === move.to)).map((move) => [lineId(move), move])).values()];
     return [...drawn, ...back.map((move): LineEdge => ({ id: `back>${lineId(move)}`, type: 'line', source: move.from, target: move.to, selectable: false, focusable: false, data: { line: null, both: false, passing: passing.filter((one) => lineId(one) === lineId(move)), odd: false } }))];
-  }, [routes, line, passing, odd, employees, text]);
+  }, [routes, line, passing, odd, employees, text, joined, state.tasks]);
 
   // everything stays in sight when people come, go or are drawn anew, and when the window changes
   const shape = `${employees.map((one) => one.id).join()}|${places.length ? 'own' : routes.map(lineId).join()}|${side}`;
