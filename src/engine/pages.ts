@@ -116,7 +116,8 @@ export class TaskPages {
 
   constructor(private readonly eyes: Eyes, private readonly folder: string, /** The files as they were when this round began. */ private readonly start: Snapshot, private readonly now: () => number) {}
 
-  get used(): boolean { return this.acts > 0; }
+  /** The tools that were really used in this round. */
+  readonly used = new Set<string>();
 
   /** The command that must be allowed first; null when nothing has to start. */
   needs(script: string | undefined, restart: boolean): string | null {
@@ -138,14 +139,15 @@ export class TaskPages {
     return next;
   }
 
-  private count(): void {
+  private count(tool: string): void {
     if (this.acts >= MOST_ACTS) throw new Error(`You used the page ${MOST_ACTS} times, which is the limit. Report what you know.`);
     this.acts++;
+    this.used.add(tool);
   }
 
   open({ path, script, command, width }: { path: string; script?: string; command: string | null; width?: number }): Promise<Shown> {
     return this.queue(async () => {
-      this.count();
+      this.count('page_open');
       if (command !== null) await this.run(script ?? this.server!.script!, command);
       else if (!this.server?.script || (!script && this.server.over)) await this.plain(path);
       if (width) this.width = width;
@@ -160,6 +162,7 @@ export class TaskPages {
   look({ whole, width }: { whole: boolean; width?: number }): Promise<Shown> {
     return this.queue(async () => {
       this.opened();
+      this.count('page_look');
       if (width && width !== this.width) { this.width = width; await this.size(); }
       return this.answer(true, whole);
     });
@@ -168,7 +171,7 @@ export class TaskPages {
   act({ action, selector, text, enter }: { action: 'click' | 'type'; selector: string; text: string; enter: boolean }): Promise<Shown> {
     return this.queue(async () => {
       const eye = this.opened();
-      this.count();
+      this.count('page_act');
       if (action === 'click') await eye.click(selector); else await eye.type(selector, text, enter);
       return this.answer(false, false);
     });

@@ -102,6 +102,13 @@ check('other addresses are not opened', said.slice(4).every((one) => one.startsW
 check('an endless loop does not hold the employee', said[1].startsWith('no') || /endless/.test(said[1]), said[1]);
 check('and the next page opens again', said[2].includes('Buy now') && said.at(-1).includes('Buy now'), [said[2], said.at(-1)]);
 
+// ------------------------------------------------------------- the user put the office away
+await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((one) => one.isVisible()).minimize());
+await page.waitForTimeout(1000);
+({ task, said } = await run([['page_open', { path: 'index.html' }], ['page_act', { action: 'type', selector: '#name', text: 'away' }], ['page_look', {}]]));
+check('it works while the office is minimised', said.every((one) => one.startsWith('ok')) && said[2].startsWith('ok picture') && (await save(task.evidence.pages[0].picture, 'minimised')) > 10_000, said);
+await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].restore());
+
 // ------------------------------------------------------------- scripts
 ({ task, said } = await run([['page_open', { path: '/', script: 'dev' }], ['page_act', { action: 'click', selector: '#away' }], ['page_open', { path: '/file' }], ['page_open', { path: '/', script: 'stubborn' }], ['page_open', { path: '/', script: 'none' }]]));
 check('a script serves its page', said[0].startsWith('ok picture') && said[0].includes('From the server of shop'), said[0]);

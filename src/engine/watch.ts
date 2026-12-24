@@ -108,12 +108,13 @@ function missing(claim: string, commands: SeenCommand[], nameOf: (id: string) =>
 }
 
 /** Claims in a report that nothing the engine saw supports. */
-export function unproven(report: Report, evidence: Pick<Evidence, 'files' | 'commands'>, writes: boolean, nameOf: (id: string) => string = (id) => id, looked = false): string[] {
+export function unproven(report: Report, evidence: Pick<Evidence, 'files' | 'commands'>, writes: boolean, nameOf: (id: string) => string = (id) => id, looked: ReadonlySet<string> = new Set()): string[] {
   const found: string[] = [];
   const served = evidence.commands.flatMap((one) => (one.serves ? [one.serves] : []));
   for (const check of report.checks) {
-    // looking at a page is no command, but the office did it
-    if (looked && /^\W*(?:office\W+)?page_(?:open|look|act)\b/i.test(check.command)) continue;
+    // looking at a page is no command, but the office did it; people write the call in many ways
+    const tool = /^\W*(?:const \w+ = )?(?:await )?(?:tools\.)?(?:mcp__)?(?:office\W*?_*)?(page_(?:open|look|act))\b/i.exec(check.command)?.[1];
+    if (tool && looked.has(tool.toLowerCase())) continue;
     const started = /^(?:npm|pnpm|yarn|bun)(?: run)? (\S+)$/.exec(bare(check.command))?.[1];
     if (started && served.some((one) => one.toLowerCase() === started)) continue;
     const proof = proofOf(check.command, evidence.commands);

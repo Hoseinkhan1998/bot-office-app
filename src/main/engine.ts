@@ -113,7 +113,8 @@ function notify(engine: Engine, event: EngineEvent, office: () => BrowserWindow 
 export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, office: () => BrowserWindow | null): Promise<Engine> {
   const data = app.getPath('userData');
   const starting = Engine.start({
-    eyes,
+    // only for measuring what the eyes are worth
+    ...(!(!app.isPackaged && process.env['BOT_OFFICE_DEBUG'] === '1' && process.env['BOT_OFFICE_BLIND'] === '1') && { eyes }),
     file: join(data, SIMULATED ? 'simulated.sqlite' : 'office.sqlite'),
     places: join(data, SIMULATED ? 'simulated-places' : 'places'),
     adapters: SIMULATED ? { fake: simulatedTeam() } : { codex: new CodexAdapter(), antigravity: new AntigravityAdapter(join(data, 'antigravity')), claude: new ClaudeAdapter() },
