@@ -26,7 +26,7 @@ function tidy(address: string): string | null {
 
 /** The first address on this computer that a starting server names in its output. */
 export function serverAddress(output: string): string | null {
-  const named = /\bhttps?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\])(?::\d{2,5})?(?:\/[\w./-]*)?/i.exec(output);
+  const named = /\bhttps?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\])(?::\d{2,5})?(?![\w:-]|\.\w)(?:\/[\w./-]*)?/i.exec(output);
   if (named) return addressOf(named[0].replace(/0\.0\.0\.0|\[::\]/, 'localhost'));
   const port = /\b(?:port|listening|running|started|serving|on)\b[^\d\n]{0,20}\b(\d{4,5})\b(?![.\d])/i.exec(output);
   return port ? addressOf(port[1]!) : null;

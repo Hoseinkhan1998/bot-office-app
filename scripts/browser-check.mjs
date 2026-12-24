@@ -219,6 +219,15 @@ await page.click('.screen .buttons .main');
 await loaded('/hostile');
 await go(`${site.at}/second`);
 await loaded('/second');
+const open = (await state()).tabs.length;
+await page.locator('.tabs > .quiet').click();
+await page.waitForFunction(() => document.querySelector('.address').value === '');
+await go(`${site.at}/second`);
+await loaded('/second');
+await inside('setTimeout(() => window.close(), 50);0');
+await page.waitForTimeout(700);
+check('a page that closes itself takes only its tab', (await state()).tabs.length <= open + 1 && (await views()).length === 1, await state());
+if ((await state()).tabs.length > open) await page.locator('.tab .quiet').last().click();
 
 // ------------------------------------------------------------- downloads
 await go(`${site.at}/file`);

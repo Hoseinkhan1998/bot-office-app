@@ -149,6 +149,8 @@ export class Browser {
       event.preventDefault();
       this.notice('protocol', event.url.split(':')[0]!, host(contents.getURL()));
     });
+    // a page may close itself; its tab goes with it
+    contents.once('destroyed', () => { if (page.view && !this.window.isDestroyed() && this.pages.includes(page) && (page.view.webContents === undefined || mine())) { const { view } = page; page.view = null; if (this.shown === view) this.shown = null; this.window.contentView.removeChildView(view); this.closeTab(page.id); } });
     contents.on('will-attach-webview', (event) => event.preventDefault());
     // a page may not keep the user from leaving
     contents.on('will-prevent-unload', (event) => event.preventDefault());

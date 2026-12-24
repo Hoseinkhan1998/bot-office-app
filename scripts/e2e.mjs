@@ -183,7 +183,7 @@ async function run(language) {
     await page.locator('.person .danger').click();
     now = await until('removed', (s) => s.employees.length === 1 && s.former.length === 1);
     await soon('the robot packs and leaves', (id) => window.officeDebug.office.world.actors.get(id)?.leaving === true, ada.id);
-    await menu(2);
+    await menu(3);
     check('old reports keep the name', (await page.locator('.side .line').first().innerText()).includes('Ada'));
     await page.keyboard.press('Escape');
 
