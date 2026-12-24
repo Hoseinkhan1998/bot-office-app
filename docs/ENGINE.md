@@ -59,6 +59,11 @@ Found while preparing several writers (prompt 08), in a throwaway project with G
 27. **A snapshot does not need the user's index.** `git add -A`, `write-tree` and `commit-tree` with an own `GIT_INDEX_FILE` give a commit of the folder as it is now, also in a project without any commit. Status, staged parts, HEAD, branches and stash stayed the same. A worktree from that commit has the uncommitted work too, but nothing that Git ignores (`node_modules`, `.env`).
 28. **Joining without a merge in the user's folder.** `git merge-tree --write-tree --merge-base=<snapshot> <folder now> <work>` joins outside the folder and ends with 1 on a clash, leaving every file alone. Writing only the changed files with `checkout-index` from an own index kept CRLF, the user's staged part and a line the user typed in the meantime.
 
+Found while building several writers (prompt 08):
+
+29. **A folder with two names.** When Bot Office is started from inside a packaged app, such as the Claude desktop app, Windows redirects `%APPDATA%`, and the Codex sandbox refuses to start in the redirected folder. The data folder is resolved to its real path first.
+30. **The launched process is not the app.** Under Playwright, `app.process().pid` is only a starter. Killing it leaves the app running, so a crash test proves nothing, and the next start ends at once because one copy is still open. Ask the app itself: `app.evaluate(() => process.pid)`.
+
 Claude is driven through its protocol directly, not through the Agent SDK: the engine needs the same control over process tree and environment for all three tools, it runs the user's own unmodified executable, and it saves several dependencies.
 
 ## 2. Design
@@ -107,7 +112,18 @@ The drawing is a list of lines between people (`src/shared/flow.ts`). The engine
 - Work under way keeps the lines it started with. The PM always sees the drawing of now.
 - The event `handover` is written when work really passes from one person to the next. The walk with the folder is drawn from it and never delays work.
 
-One task that may write runs at a time per project; reading tasks may run beside each other. At most 3 agents run at once by default. Separate Git worktrees come later.
+One task that may write runs at a time per project; reading tasks may run beside each other. At most 3 agents run at once by default. People on lines marked "at the same time" work in separate copies, see below.
+
+### Separate copies
+
+A chain that starts along a line marked `together` gets its own copy of the project (`src/engine/places.ts`), and everyone in the chain works there, one writer at a time. Everything else works in the project folder. A writer in the folder and a chain in a copy that has not begun yet do not run beside each other.
+
+- Not a worktree of the user's repository. Each project has a bare store of ours in `<data>/places/<project>/store`; each copy is a small repository that reads from it. The user's `.git` is only read, never written.
+- A copy starts from the folder as it is now, with uncommitted work. Ignored files, links and nested repositories are not in it, and the agent is told which. Installed packages are found through one `node_modules` link one level above the copies, never inside one; with workspaces they are not shared.
+- When the chain has ended well, its work is joined outside the folder and then written: all files or none, each checked right before writing. A crash in the middle is finished or taken back at the next start. The state before each join is kept for 14 days in the store.
+- A clash changes nothing in the folder. The last writer gets both sides in the copy, must take out the marks, and the chain is checked again. After the retry limit the CEO decides.
+- Stopped or failed work stays in its copy until it goes on or the CEO throws it away.
+- Needs Git 2.40. Without a repository, with submodules, LFS or an older Git, people take turns and the workflow view says why.
 
 ### Checked by us, not claimed by the agent
 
