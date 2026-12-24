@@ -26,7 +26,7 @@ export async function start({ data = 'out/e2e', fresh = true, simulated = true, 
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [picked] });
     BrowserWindow.getAllWindows()[0].setContentSize(w, h);
   }, { folder: work, size });
-  await page.waitForFunction(() => window.officeDebug, null, { timeout: 30000 });
+  await page.waitForFunction(() => window.officeDebug || document.querySelector('.status button'), null, { timeout: 30000 });
   return { app, page, problems, work, folder };
 }
 

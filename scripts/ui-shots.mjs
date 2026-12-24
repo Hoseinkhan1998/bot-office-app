@@ -120,3 +120,18 @@ async function visit(language, { app, page }) {
 }
 
 await Promise.all(['fa', 'en'].map((language) => run(language).catch((error) => { console.error(language, error.message.slice(0, 900)); process.exitCode = 1; })));
+
+/** What is left when the graphics card gives nothing: the chat and the windows, and a clear word about the office. */
+async function dark(language) {
+  for (const [w, h] of SIZES) {
+    const { app, page } = await start({ data: `out/dark-${language}-${w}`, size: [w, h], args: ['--disable-gpu', '--disable-software-rasterizer'] });
+    await page.evaluate((chosen) => window.engine.setSettings({ language: chosen, welcomed: true }), language);
+    await page.reload();
+    await page.waitForSelector('.status button');
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: join(out, `21-no-graphics-${language}-${w}.jpg`), type: 'jpeg', quality: 82 });
+    await app.close();
+  }
+}
+await dark('fa');
+await dark('en');
