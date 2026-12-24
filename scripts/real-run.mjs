@@ -92,7 +92,7 @@ try {
       note('hand-over:', from, '>', to, what);
       await page.waitForTimeout(150);
       await shot(`5-hand-over-${seen}`);
-      // after the second one the office is watched, where a robot brings the folder
+      // after the second one the office is watched, where the work flies
       if (seen === 2 || seen === 3) { await page.locator('.menu button').nth(1).click(); await page.waitForTimeout(6500); await shot(`5-office-${seen}`); await page.locator('.menu button').nth(1).click(); }
     }
     quiet = now.tasks.length && now.employees.every((one) => ['idle', 'done', 'error'].includes(one.activity)) && !now.tasks.some((one) => ['waiting', 'running', 'reported', 'returned'].includes(one.status)) ? quiet + 1 : 0;

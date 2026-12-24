@@ -15,7 +15,7 @@ const page = await app.firstWindow();
 const errors = [];
 page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 page.on('pageerror', (e) => errors.push(e.message));
-await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1536, 1024));
+await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), process.env.SIZE?.split('x').map(Number) ?? [1536, 1024]);
 
 const step = (seconds) => page.evaluate((s) => { const n = Math.max(1, Math.round(s * 30)); for (let i = 0; i < n; i++) window.officeDebug.office.runtime.advance(s / n); }, seconds);
 const send = (...list) => page.evaluate((all) => { for (const [kind, from, to] of all) window.officeDebug.office.flights.send({ kind, from, to }); }, list);
@@ -35,7 +35,7 @@ async function clip(name, seconds, between) {
     await page.screenshot({ path: join(frames, `${String(i).padStart(4, '0')}.jpg`), quality: 90 });
   }
   const ffmpeg = (...args) => execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-framerate', String(FPS), '-i', join(frames, '%04d.jpg'), ...args]);
-  ffmpeg('-vf', 'scale=960:640', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '24', join(out, `${name}.mp4`));
+  ffmpeg('-vf', process.env.SIZE ? 'crop=trunc(iw/2)*2:trunc(ih/2)*2' : 'scale=960:640', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '24', join(out, `${name}.mp4`));
   if (process.env.SHEET) ffmpeg('-vf', "select='not(mod(n,3))',scale=640:-1,tile=4x5", '-frames:v', '1', resolve('out/flight-frames', `${name}.png`));
   console.log(name);
 }

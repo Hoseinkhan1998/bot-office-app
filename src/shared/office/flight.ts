@@ -76,13 +76,15 @@ const faces = DESKS.map((desk) => {
 const STEPS = 28;
 
 /** How badly an arc covers faces or leaves the picture, seen from where the office is usually looked at. */
-export function flaws(arc: Arc): { wall: number; face: number; outside: number } {
-  const found = { wall: 0, face: 0, outside: 0 };
+export function flaws(arc: Arc): { wall: number; face: number; outside: number; aside: number } {
+  const found = { wall: 0, face: 0, outside: 0, aside: 0 };
   for (let i = 0; i <= STEPS; i++) {
     const at = along(arc, i / STEPS);
     if (hitsWall(at)) found.wall++;
     const { u, v } = project(DEFAULT_VIEW, at);
     if (v < -400 || Math.abs(u) > 740) found.outside++;
+    // beside the open chat the office is narrower
+    if (Math.abs(u) > 610) found.aside++;
     for (const face of faces) found.face += Math.max(0, 1 - Math.hypot(u - face.u, v - face.v) / (face.r + 22));
   }
   return found;
@@ -103,8 +105,8 @@ export function arcBetween(from: Desk, to: Desk): Arc {
         for (const lean of [0.12, 0.34]) {
           const point = (t: number, rise: number): Spot => [a[0] + (d[0] - a[0]) * t, a[1] + (d[1] - a[1]) * t + rise, a[2] + (d[2] - a[2]) * t + bow];
           const arc: Arc = [a, point(lean, up), point(1 - lean, down), d];
-          const { wall, face, outside } = flaws(arc);
-          const cost = wall * 100 + outside * 4 + face * 5 + Math.abs(bow) * 0.25 + (Math.abs(up - 1.3) + Math.abs(down - 1.3)) * 0.3;
+          const { wall, face, outside, aside } = flaws(arc);
+          const cost = wall * 100 + outside * 4 + aside * 0.35 + face * 5 + Math.abs(bow) * 0.25 + (Math.abs(up - 1.3) + Math.abs(down - 1.3)) * 0.3;
           if (cost < least) [least, best] = [cost, arc];
         }
       }
