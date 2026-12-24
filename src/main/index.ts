@@ -5,6 +5,7 @@ import type { Engine } from '../engine/engine';
 import { startBrowser } from './browser';
 import type { Browser } from './browser/browser';
 import { PageEyes } from './browser/eyes';
+import { APP_ID } from '../shared/app-id';
 import { startEngine } from './engine';
 
 // Laptops with two GPUs: ask for the fast one.
@@ -21,6 +22,9 @@ const DEMO = !app.isPackaged && process.env['BOT_OFFICE_DEMO'] === '1';
 const CSP =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
   "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'";
+
+// the same name as on the shortcut, so that notifications show ours
+if (app.isPackaged) app.setAppUserModelId(APP_ID);
 
 // Check scripts never touch the real office.
 if (DEBUG) {

@@ -63,6 +63,18 @@ function Languages() {
   return <div className="choices" role="group" aria-label={useText().language}><button type="button" lang="fa" aria-pressed={language === 'fa'} onClick={() => change({ language: 'fa' })}>فارسی</button><button type="button" lang="en" aria-pressed={language === 'en'} onClick={() => change({ language: 'en' })}>English</button></div>;
 }
 
+function About() {
+  const text = useText();
+  const [app, setApp] = useState<{ version: string; notices: boolean } | null>(null);
+  useEffect(() => { void act(async () => setApp(await engine.about())); }, []);
+  return (
+    <fieldset className="about"><legend>{text.about}</legend>
+      <div className="row"><span className="grow"><b>Bot Office</b> {app && <bdi dir="ltr">{app.version}</bdi>}</span>{app?.notices && <button type="button" onClick={() => void act(() => engine.openNotices())}>{text.notices}</button>}</div>
+      <p className="soft">{text.independent}</p>
+    </fieldset>
+  );
+}
+
 export function SettingsWindow({ onClose }: { onClose: () => void }) {
   const text = useText();
   const { settings, projects } = useOffice((office) => office.state);
@@ -85,6 +97,7 @@ export function SettingsWindow({ onClose }: { onClose: () => void }) {
           {projects.map((one) => <div key={one.id} className="row"><b><bdi>{one.name}</bdi></b><code className="grow" dir="ltr">{one.folder}</code><IconButton icon="note" label={`${text.notes}: ${one.name}`} onClick={() => { saveLimit(); useOffice.setState({ window: { kind: 'notes', project: one.id } }); }} /><IconButton icon="close" label={`${text.forgetProject}: ${one.name}`} onClick={() => void act(async () => { await engine.removeProject(one.id); if (useOffice.getState().projectId === one.id) useOffice.setState({ projectId: null, conversationId: null, timeline: [] }); })} /></div>)}
           <button type="button" onClick={() => void addProject()}>{text.addProject}</button>
         </fieldset>
+        <About />
       </div>
     </Dialog>
   );

@@ -1,0 +1,104 @@
+// Installs the finished app, looks at what is locked in it, installs again over it while it runs, removes it, and finds nothing left.
+// Usage: npm run dist, then node scripts/installed-check.mjs [new folder in the playground]
+import { getCurrentFuseWire, FuseV1Options } from '@electron/fuses';
+import { spawn } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync, writeFileSync, writeSync } from 'node:fs';
+import { get } from 'node:http';
+import { join } from 'node:path';
+import { EXE, install, links, open, playground, processesOf, registered, uninstall, wait } from './packaged.mjs';
+import { start } from './shell.mjs';
+
+const root = playground(process.argv[2] ?? `D:/Projects/BotOffice-playground/installed-${Date.now()}`);
+if (existsSync(root)) throw new Error('The folder must be new.');
+const home = join(root, 'app'), data = join(root, 'data'), project = join(root, 'shop');
+mkdirSync(project, { recursive: true });
+let failed = 0;
+const check = (name, good, more = '') => { console.log(good ? 'ok  ' : 'BAD ', name, good ? '' : JSON.stringify(more)); if (!good) failed++; };
+const answers = (url) => new Promise((done) => { get(url, (one) => { one.resume(); done(true); }).on('error', () => done(false)); });
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
+writeFileSync(join(project, 'server.mjs'), "import { createServer } from 'node:http'; import { writeFileSync } from 'node:fs';\ncreateServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end('<h1>shop</h1>'); }).listen(0, '127.0.0.1', function () { console.log('http://localhost:' + this.address().port); writeFileSync('pid.txt', String(process.pid)); });\n");
+writeFileSync(join(project, 'package.json'), JSON.stringify({ scripts: { dev: 'node server.mjs' } }));
+// the folder dialog of Windows cannot be answered from here, so the app from the sources puts the project into the office first
+{
+  const { app, page } = await start({ data, fresh: false, simulated: false, project, size: [1100, 700] });
+  await page.evaluate(async () => { const { engine } = window; await engine.setSettings({ welcomed: true, language: 'fa' }); await engine.addProject(); });
+  await app.close();
+}
+
+try {
+  check('it installs without questions', (await install(home)) === 0 && existsSync(join(home, EXE)));
+  const shortcuts = links();
+  check('desktop and start menu', shortcuts.length === 2 && shortcuts.every((one) => one.target === join(home, EXE)), shortcuts);
+  check('Windows knows it', registered()[0]?.DisplayName?.startsWith('Bot Office'), registered());
+  check('it did not start by itself in a silent installation', processesOf(root).length === 0, processesOf(root));
+  for (const file of ['resources/NOTICES.txt', 'LICENSE.electron.txt', 'LICENSES.chromium.html']) check(`there is ${file}`, existsSync(join(home, file)));
+
+  // ---- fuses, as written in the program and as it behaves
+  const wire = await getCurrentFuseWire(join(home, EXE));
+  const on = (fuse) => wire[fuse] === 49;
+  check('fuses', !on(FuseV1Options.RunAsNode) && !on(FuseV1Options.EnableNodeOptionsEnvironmentVariable) && !on(FuseV1Options.EnableNodeCliInspectArguments) && on(FuseV1Options.OnlyLoadAppFromAsar) && on(FuseV1Options.EnableEmbeddedAsarIntegrityValidation) && !on(FuseV1Options.GrantFileProtocolExtraPrivileges), wire);
+  const mark = join(root, 'mark.txt');
+  writeFileSync(join(root, 'spy.cjs'), `require('fs').appendFileSync(${JSON.stringify(mark)}, 'x')`);
+  const other = join(root, 'other');
+  const wrong = { BOT_OFFICE_DEBUG: '1', BOT_OFFICE_DATA: other, BOT_OFFICE_SIMULATED: '1', BOT_OFFICE_DEMO: '1', BOT_OFFICE_BLIND: '1', ELECTRON_RENDERER_URL: 'http://127.0.0.1:9' };
+  mkdirSync(join(home, 'resources/app'));
+  writeFileSync(join(home, 'resources/app/package.json'), '{"main":"spy.cjs"}');
+  cpSync(join(root, 'spy.cjs'), join(home, 'resources/app/spy.cjs'));
+  const node = spawn(join(home, EXE), [join(root, 'spy.cjs'), `--user-data-dir=${join(root, 'as-node')}`], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: 'ignore' });
+  await wait(4000);
+  check('it is no Node for others', !existsSync(mark) && node.exitCode === null, node.exitCode);
+  node.kill();
+  {
+    const { page, close, problems } = await open(home, data, { env: { ...wrong, NODE_OPTIONS: `--require ${join(root, 'spy.cjs')}` }, args: ['--inspect=9377'] });
+    check('NODE_OPTIONS and a loose app folder are ignored', !existsSync(mark));
+    check('--inspect opens nothing', !(await answers('http://127.0.0.1:9377/json')));
+    await wait(1500);
+    const found = await page.evaluate(async () => ({ debug: 'officeDebug' in window, url: location.href, fake: await window.engine.probe('fake').then(() => 'answered', (error) => error.message), projects: (await window.engine.state()).projects.length }));
+    check('no switch for developers works', !existsSync(other) && !found.debug && found.url === 'app://office/index.html' && found.fake !== 'answered' && found.projects === 1, found);
+    const about = await page.evaluate(() => window.engine.about());
+    check('it knows its version and has the licences', about.version === JSON.parse(readFileSync('package.json', 'utf8')).version && about.notices, about);
+    check('the scene is drawn', await page.waitForSelector('canvas', { timeout: 30_000 }).then(() => true));
+    check('no errors in the window', problems.length === 0, problems);
+    await close();
+  }
+  rmSync(join(home, 'resources/app'), { recursive: true });
+  {
+    // one changed letter in the archive
+    const file = join(home, 'resources/app.asar'), whole = readFileSync(file), at = whole.indexOf('requestSingleInstanceLock'), hand = openSync(file, 'r+'), old = Buffer.alloc(1);
+    readSync(hand, old, 0, 1, at);
+    writeSync(hand, Buffer.from('R'), 0, 1, at);
+    const child = spawn(join(home, EXE), [`--user-data-dir=${join(root, 'changed')}`], { stdio: 'ignore' });
+    const ended = await Promise.race([new Promise((done) => child.on('exit', (code) => done(code ?? 'signal'))), wait(8000).then(() => null)]);
+    check('a changed archive does not start', ended !== null && ended !== 0, ended);
+    child.kill();
+    writeSync(hand, old, 0, 1, at);
+  }
+
+  // ---- installing over the running app
+  {
+    const { page, gone } = await open(home, data);
+    await page.evaluate(async () => { const [one] = (await window.engine.state()).projects; await window.engine.saveNote({ projectId: one.id, text: 'این یادداشت می‌ماند.' }); await window.browser.run(one.id, 'dev', 'node server.mjs'); });
+    for (let i = 0; i < 100 && !existsSync(join(project, 'pid.txt')); i++) await wait(200);
+    const pid = Number(readFileSync(join(project, 'pid.txt'), 'utf8'));
+    check('a program of the project runs in the app', alive(pid));
+    const began = Date.now();
+    check('it installs over the running app', (await install(home)) === 0);
+    const code = await Promise.race([gone, wait(1000).then(() => 'still there')]);
+    check(`the old one ended by itself (${((Date.now() - began) / 1000).toFixed(0)} s)`, code === 0, code);
+    check('and what it had started', !alive(pid) && processesOf(root).length === 0, processesOf(root));
+    const again = await open(home, data);
+    const kept = await again.page.evaluate(async () => { const { projects, notes } = await window.engine.state(); return { projects: projects.length, notes: notes.map((one) => one.text) }; });
+    check('the office is still there', kept.projects === 1 && kept.notes.includes('این یادداشت می‌ماند.'), kept);
+    // removing it while it runs
+    await uninstall(home);
+    check('removing ends the app too', (await Promise.race([again.gone, wait(1000).then(() => 'still there')])) === 0);
+  }
+  check('nothing is left of it', !existsSync(home) && links().length === 0 && registered().length === 0, { links: links(), registered: registered() });
+  check('the data stays', existsSync(join(data, 'office.sqlite')));
+  check('no process is left', processesOf(root).length === 0, processesOf(root));
+} finally {
+  await uninstall(home).catch(() => {});
+}
+console.log(failed ? `${failed} faults` : 'the installed app is fine');
+process.exit(failed ? 1 : 0);

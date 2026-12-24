@@ -321,6 +321,10 @@ export interface EngineApi {
   tryEmployee(employee: EmployeeInput): Promise<Tried>;
   /** Opens a web page in the user's own browser. */
   openLink(url: string): Promise<void>;
+  /** The version of the app, and whether the licences of what it contains are there. */
+  about(): Promise<{ version: string; notices: boolean }>;
+  /** Shows them in the user's own program for texts. */
+  openNotices(): Promise<void>;
   answerApproval(approvalId: string, answer: ApprovalAnswer): Promise<void>;
   answerQuestion(questionId: string, answer: string): Promise<void>;
   stopEmployee(employeeId: string): Promise<void>;

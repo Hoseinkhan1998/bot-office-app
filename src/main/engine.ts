@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, Notification, shell } from 'electron';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { AntigravityAdapter } from '../engine/adapters/antigravity';
 import { ClaudeAdapter } from '../engine/adapters/claude';
@@ -13,6 +13,9 @@ import type { RouteInput } from '../shared/flow';
 import { simulatedTeam } from './simulated';
 import { channelOf, EVENTS_CHANNEL, METHODS, type Method } from '../shared/ipc';
 import { answer } from './answers';
+
+/** Written by `npm run dist`; an app that was not built that way has none. */
+const noticesFile = (): string => join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'out'), 'NOTICES.txt');
 
 const id: Schema = { type: 'string', minLength: 1, maxLength: 100 };
 const short: Schema = { type: 'string', maxLength: 200 };
@@ -72,6 +75,8 @@ export const INPUTS: Record<Method, Schema[]> = {
   diff: [id],
   tryEmployee: [employee],
   openLink: [{ type: 'string', maxLength: 2000 }],
+  about: [],
+  openNotices: [],
 };
 
 export function inputProblem(method: Method, args: unknown[]): string | null {
@@ -160,6 +165,8 @@ export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, offic
       if (!/^https?:$/.test(new URL(url).protocol)) throw new Error('Only web pages can be opened.');
       return shell.openExternal(url);
     },
+    about: () => ({ version: app.getVersion(), notices: existsSync(noticesFile()) }),
+    openNotices: async () => { const fault = await shell.openPath(noticesFile()); if (fault) throw new Error(fault); },
   });
   answer(METHODS, channelOf, inputProblem, trusted, starting.then(answersOf));
   return starting.then((engine) => {
