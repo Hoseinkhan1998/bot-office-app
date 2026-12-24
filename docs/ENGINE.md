@@ -51,6 +51,7 @@ Found while building the engine (prompt 05):
 22. **Persian in the Codex console.** PowerShell output came back as `?????` although the file was correct UTF-8. An employee believed the console, reported "blocked" and cost two returns.
 23. **An approver judged by its own limits.** A colleague with full access refused `npm test` because its own approval session is read-only. The approver must be told what the asker may do.
 24. **A blocked task pulled others down.** When T2 was blocked, the review waiting for it was closed as blocked too. The PM returned T2 and had to create the review again, twice.
+25. **No network.** Codex and Claude retry silently for over two minutes, and Antigravity writes its error as a normal answer. The adapters report "offline" and the engine ends the turn after 45 s without a connection (reported by the coding chat: about 67, 52 and 2 s until the message).
 
 Claude is driven through its protocol directly, not through the Agent SDK: the engine needs the same control over process tree and environment for all three tools, it runs the user's own unmodified executable, and it saves several dependencies.
 
