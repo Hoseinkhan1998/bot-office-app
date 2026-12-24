@@ -59,8 +59,8 @@ export async function until(what: () => boolean, ms = 4000): Promise<void> {
 export const quiet = (o: Office) => until(() => o.engine.state().employees.every((employee) => employee.activity !== 'thinking' && !employee.taskId) && o.adapter.live <= 1);
 export const task = (o: Office, id = 'T1'): Task => o.engine.state().tasks.find((item) => item.id === id)!;
 export const give = (agent: FakeAgent, to: string, kind: TaskKind = 'code', extra: object = {}) =>
-  agent.tool('assign_task', { to, title: 'work', brief: 'do it', acceptance_criteria: ['works'], kind, ...extra });
-export const done = (agent: FakeAgent, extra: object = {}) => agent.tool('submit_report', { status: 'done', summary: 'finished', ...extra });
+  agent.tool('assign_task', { to, title: 'work', brief: 'do it', acceptance_criteria: ['works'], why: 'fits', kind, ...extra });
+export const done = (agent: FakeAgent, extra: object = {}) => agent.tool('submit_report', { status: 'done', verdict: 'pass', summary: 'finished', ...extra });
 /** A PM that hands out work on the first message and accepts whatever comes back. */
 export const simplePm = (first: Role): Role => async (agent) => {
   if (agent.history.length === 1) return first(agent);

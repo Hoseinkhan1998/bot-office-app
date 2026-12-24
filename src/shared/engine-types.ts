@@ -1,5 +1,6 @@
 /** Words the engine, the preload API and the screens share. No code that touches the system. */
 
+import type { RouteInput } from './flow';
 import type { Look, Role } from './office/types';
 
 export type Provider = 'codex' | 'antigravity' | 'claude' | 'fake';
@@ -38,13 +39,29 @@ export interface Employee {
   removed: boolean;
 }
 
-export interface Route { from: string; to: string }
+/** One line of the drawing. */
+export interface Route {
+  from: string;
+  to: string;
+  /** `assign`: `from` may give work to `to`, whose result comes back. `pass`: the finished work of `from` goes on to `to` by itself. */
+  kind: 'assign' | 'pass';
+  /** For `pass`: after which end of the work. */
+  when: 'always' | 'success' | 'failure';
+  /** Nothing moves along this line before the CEO says yes. */
+  approval: boolean;
+  /** How often work may come back along this line; null means the general limit. */
+  retry: number | null;
+  /** The PM splits work among the people on such lines and joins their results. */
+  together: boolean;
+}
 export interface Project { id: string; name: string; folder: string }
 export interface Conversation { id: string; projectId: string; title: string; createdAt: number }
 
 export interface Check { command: string; result: string }
 export interface Report {
   status: 'done' | 'failed' | 'blocked';
+  /** What a review found: whether the work meets its criteria. */
+  verdict?: 'pass' | 'fail';
   summary: string;
   changes: string[];
   checks: Check[];
@@ -80,6 +97,10 @@ export interface Task {
   kind: TaskKind;
   status: TaskStatus;
   returns: number;
+  /** Why this person was chosen, in the assigner's words. */
+  why?: string;
+  /** The task whose result came here along a line, by itself. */
+  via?: string | null;
   /** Why it ended, when it did not end with an accepted report. */
   reason: string | null;
   /** The same as a code the screens can translate, when the office and not the employee ended it. */
@@ -93,7 +114,7 @@ export interface Task {
 /** Why the office ended a turn or a task. */
 export type CauseCode =
   | 'stopped' | 'failed' | 'crashed' | 'limit' | 'signed-out' | 'network' | 'sandbox' | 'silent' | 'outside' | 'budget'
-  | 'interrupted' | 'no-report' | 'waited-for' | 'retry-limit' | 'removed' | 'no-project';
+  | 'interrupted' | 'no-report' | 'waited-for' | 'retry-limit' | 'removed' | 'no-project' | 'not-allowed';
 export interface Cause { code: CauseCode; resetsAt?: number | null; tasks?: string[] }
 
 /** A file as it was before a task and after it. Null means it did not exist. */
@@ -108,7 +129,8 @@ export interface Approval {
   employeeId: string;
   taskId: string | null;
   approver: string;
-  kind: 'command' | 'edit' | 'other';
+  /** `handover`: a task is about to move along a line; `what` is its title and `taskId` the task. */
+  kind: 'command' | 'edit' | 'other' | 'handover';
   /** The exact command, or the exact paths. */
   what: string;
   folder: string;
@@ -168,6 +190,8 @@ export interface Settings {
   notifyNeeds: boolean;
   /** The first-start path was finished or skipped. */
   welcomed: boolean;
+  /** Where the user put the cards of the drawing. */
+  places: { id: string; x: number; y: number }[];
 }
 
 /** Desks for employees. */
@@ -217,7 +241,7 @@ export interface EngineApi {
   continueTask(taskId: string): Promise<void>;
   saveEmployee(employee: EmployeeInput): Promise<Employee>;
   removeEmployee(employeeId: string): Promise<void>;
-  setRoutes(routes: Route[]): Promise<void>;
+  setRoutes(routes: RouteInput[]): Promise<void>;
   /** Opens the system folder picker; null when the user cancels. */
   addProject(): Promise<Project | null>;
   removeProject(projectId: string): Promise<void>;

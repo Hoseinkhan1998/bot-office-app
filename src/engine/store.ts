@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import type { Approval, Attachment, Conversation, Employee, EngineEvent, FileDiff, Project, Question, Route, Settings, Task } from '../shared/engine-types';
+import { lineOf } from '../shared/flow';
 
 /** Each entry runs once, in order. Never edit a released one; add another. */
 const MIGRATIONS = [
@@ -27,6 +28,7 @@ const MIGRATIONS = [
    CREATE TABLE files (task TEXT NOT NULL, path TEXT NOT NULL, before TEXT, after TEXT, hidden INTEGER NOT NULL, PRIMARY KEY (task, path));`,
   `CREATE TABLE notes (id INTEGER PRIMARY KEY, conversation TEXT NOT NULL, text TEXT NOT NULL);
    CREATE TABLE walled (project TEXT NOT NULL, command TEXT NOT NULL, PRIMARY KEY (project, command));`,
+  `ALTER TABLE routes ADD COLUMN data TEXT NOT NULL DEFAULT '{}';`,
 ];
 
 /** What the engine also remembers about a task and does not show. */
@@ -37,6 +39,26 @@ export interface StoredTask extends Task {
   parent: string | null;
   /** The assigner gave up on it, so nothing waits for it any more. */
   abandoned?: boolean;
+  /** The lines as they were when it started; work under way keeps them. */
+  rules?: Route[];
+  /** The first task of the chain it belongs to; missing for older tasks. */
+  chain?: string;
+  /** Who hands it over now: the assigner, or whoever finished the step before. */
+  sender?: string;
+  /** That hand-over has happened. */
+  handed?: boolean;
+  /** What to say instead of the brief when it comes again. */
+  word?: string | null;
+  /** False from the end of the work until its lines were looked at. */
+  passed?: boolean;
+  /** Where its result went along lines. */
+  onward?: string[];
+  /** On the first task: how often each line has sent work to someone who already had it. */
+  fired?: Record<string, number>;
+  /** The CEO's yes this hand-over waits for. */
+  gate?: string | null;
+  /** What the assigner wants from those who come after in the drawing. */
+  forNext?: string;
 }
 
 interface Kinds {
@@ -79,13 +101,13 @@ export class Store {
   }
 
   routes(): Route[] {
-    return this.db.prepare('SELECT "from", "to" FROM routes ORDER BY rowid').all() as unknown as Route[];
+    return this.db.prepare('SELECT "from", "to", data FROM routes ORDER BY rowid').all().map((row) => lineOf({ ...(JSON.parse(row['data'] as string) as Partial<Route>), from: row['from'] as string, to: row['to'] as string }));
   }
 
   setRoutes(routes: Route[]): void {
     this.db.exec('BEGIN; DELETE FROM routes;');
-    const insert = this.db.prepare('INSERT OR IGNORE INTO routes ("from", "to") VALUES (?, ?)');
-    for (const route of routes) insert.run(route.from, route.to);
+    const insert = this.db.prepare('INSERT OR IGNORE INTO routes ("from", "to", data) VALUES (?, ?, ?)');
+    for (const { from, to, ...rest } of routes) insert.run(from, to, JSON.stringify(rest));
     this.db.exec('COMMIT');
   }
 

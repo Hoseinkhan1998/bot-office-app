@@ -7,7 +7,8 @@ import { CodexAdapter } from '../engine/adapters/codex';
 import { problemWith, type Schema } from '../engine/check';
 import { Engine } from '../engine/engine';
 import { FACES, ROLES } from '../shared/office/types';
-import { LEVELS, MOST_ATTACHED, type ApprovalAnswer, type Attachment, type EngineEvent, type EmployeeInput, type Provider, type Route, type Settings } from '../shared/engine-types';
+import { LEVELS, MOST_ATTACHED, type ApprovalAnswer, type Attachment, type EngineEvent, type EmployeeInput, type Provider, type Settings } from '../shared/engine-types';
+import type { RouteInput } from '../shared/flow';
 import { pack } from '../shared/problem';
 import { simulatedTeam } from './simulated';
 import { channelOf, EVENTS_CHANNEL, METHODS, type Method } from '../shared/ipc';
@@ -53,10 +54,10 @@ export const INPUTS: Record<Method, Schema[]> = {
   continueTask: [id],
   saveEmployee: [employee],
   removeEmployee: [id],
-  setRoutes: [{ type: 'array', maxItems: 1000, items: { type: 'object', required: ['from', 'to'], properties: { from: id, to: id } } }],
+  setRoutes: [{ type: 'array', maxItems: 1000, items: { type: 'object', required: ['from', 'to'], properties: { from: id, to: id, kind: { type: 'string', enum: ['assign', 'pass'] }, when: { type: 'string', enum: ['always', 'success', 'failure'] }, approval: flag, retry: number, together: flag } } }],
   addProject: [],
   removeProject: [id],
-  setSettings: [{ type: 'object', properties: { retryLimit: number, maxAgents: number, silenceMinutes: number, approvalMinutes: number, tokenLimit: number, language: { type: 'string', enum: ['fa', 'en'] }, notifyDone: flag, notifyNeeds: flag, welcomed: flag } }],
+  setSettings: [{ type: 'object', properties: { retryLimit: number, maxAgents: number, silenceMinutes: number, approvalMinutes: number, tokenLimit: number, language: { type: 'string', enum: ['fa', 'en'] }, notifyDone: flag, notifyNeeds: flag, welcomed: flag, places: { type: 'array', maxItems: 100, items: { type: 'object', required: ['id', 'x', 'y'], properties: { id, x: { type: 'number' }, y: { type: 'number' } } } } } }],
   probe: [provider],
   models: [provider],
   connect: [provider],
@@ -79,6 +80,8 @@ export function inputProblem(method: Method, args: unknown[]): string | null {
       value = Object.fromEntries(Object.entries(value).filter(([key, one]) => !(one === null && ['effort', 'desk', 'projects'].includes(key))));
       if (!('effort' in (value as object))) value = { ...(value as object), effort: '' };
     }
+    // a line without a limit of its own
+    if (method === 'setRoutes' && Array.isArray(value)) value = value.map((line: unknown) => (line && typeof line === 'object' ? Object.fromEntries(Object.entries(line).filter(([key, one]) => !(key === 'retry' && one === null))) : line));
     const problem = problemWith(schema, value, `${method}[${i}]`);
     if (problem) return problem;
   }
@@ -119,7 +122,7 @@ export function startEngine(trusted: (url: string) => boolean): Promise<Engine> 
     continueTask: (task: string) => engine.continueTask(task),
     saveEmployee: (employee: EmployeeInput) => engine.saveEmployee(employee),
     removeEmployee: (employee: string) => engine.removeEmployee(employee),
-    setRoutes: (routes: Route[]) => engine.setRoutes(routes),
+    setRoutes: (routes: RouteInput[]) => engine.setRoutes(routes),
     // the window never names a folder itself; the person picks it in the system dialog
     addProject: async () => {
       const window = BrowserWindow.getAllWindows()[0];

@@ -51,7 +51,7 @@ const en = {
   causes: {
     stopped: 'You stopped this.', failed: 'The tool reported an error.', crashed: 'The tool ended unexpectedly. Your files are as it left them.', limit: 'This account has reached its usage limit.', 'signed-out': 'The tool is not signed in any more. Sign in again, then go on.', network: 'The tool could not reach its service. Check your internet connection, then go on.',
     sandbox: 'The protected area for commands did not start, so nothing was run.', silent: 'There was no sign of life for a long time, so this was ended.', outside: 'A file outside the project was changed without permission, so this was stopped.', budget: 'The token limit for one task is used up. Raise it in settings to go on.',
-    interrupted: 'Bot Office was closed in the middle of this.', 'no-report': 'It ended twice without a report.', 'waited-for': 'It waited for a task that was not finished.', 'retry-limit': 'It was sent back too often. You decide how to go on.', removed: 'This employee was removed.', 'no-project': 'This project was removed from the list.',
+    interrupted: 'Bot Office was closed in the middle of this.', 'no-report': 'It ended twice without a report.', 'waited-for': 'It waited for a task that was not finished.', 'retry-limit': 'It was sent back too often. You decide how to go on.', removed: 'This employee was removed.', 'no-project': 'This project was removed from the list.', 'not-allowed': 'You did not allow this hand-over.',
   } as Record<CauseCode, string>,
   toolProblem: 'This tool reported a problem.', unknownProblem: 'Something went wrong. The full text says more.',
   troubles: {
@@ -114,7 +114,7 @@ const fa: typeof en = {
   causes: {
     stopped: 'شما این را متوقف کردید.', failed: 'ابزار خطا داد.', crashed: 'ابزار ناگهان بسته شد. فایل‌ها همان‌طور که بودند مانده‌اند.', limit: 'سهمیهٔ این حساب تمام شده است.', 'signed-out': 'ابزار دیگر وارد حساب نیست. دوباره وارد شوید و ادامه بدهید.', network: 'ابزار به سرویس خود نرسید. اینترنت را بررسی کنید و ادامه بدهید.',
     sandbox: 'محیط محافظت‌شدهٔ فرمان‌ها بالا نیامد، برای همین چیزی اجرا نشد.', silent: 'مدت زیادی خبری نشد، برای همین پایان داده شد.', outside: 'فایلی بیرون از پروژه بدون اجازه تغییر کرد، برای همین متوقف شد.', budget: 'سقف توکن یک کار پر شد. برای ادامه، سقف را در تنظیمات بالا ببرید.',
-    interrupted: 'وسط این کار Bot Office بسته شد.', 'no-report': 'دو بار بدون گزارش تمام شد.', 'waited-for': 'منتظر کاری بود که تمام نشد.', 'retry-limit': 'بیش از حد برگشت خورد. تصمیم با شماست.', removed: 'این کارمند حذف شد.', 'no-project': 'این پروژه از فهرست برداشته شد.',
+    interrupted: 'وسط این کار Bot Office بسته شد.', 'no-report': 'دو بار بدون گزارش تمام شد.', 'waited-for': 'منتظر کاری بود که تمام نشد.', 'retry-limit': 'بیش از حد برگشت خورد. تصمیم با شماست.', removed: 'این کارمند حذف شد.', 'no-project': 'این پروژه از فهرست برداشته شد.', 'not-allowed': 'شما این تحویل را اجازه ندادید.',
   },
   toolProblem: 'این ابزار مشکلی گزارش کرد.', unknownProblem: 'مشکلی پیش آمد. متن کامل توضیح بیشتری دارد.',
   troubles: {

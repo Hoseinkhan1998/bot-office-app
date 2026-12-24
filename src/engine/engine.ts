@@ -12,13 +12,14 @@ import { ACCESS, employeeInstructions } from './prompts/employee';
 import { pmInstructions } from './prompts/pm';
 import { Problem } from '../shared/problem';
 import { founders } from '../shared/office/demo';
+import { lineId, lineOf, limitOf, workOf, type RouteInput } from '../shared/flow';
 import type { Look } from '../shared/office/types';
 import { decide, isReading, leavesProject, unwrapShell, type Ask } from './rules';
 import { Store, type StoredTask } from './store';
 import type { ToolName } from './tools';
 import { difference, diffOf, joinRounds, readTexts, snapshot, unproven, type Snapshot, type Texts } from './watch';
 
-const DEFAULTS: Settings = { retryLimit: 3, maxAgents: 3, silenceMinutes: 10, approvalMinutes: 30, tokenLimit: 0, language: 'fa', notifyDone: true, notifyNeeds: true, welcomed: false };
+const DEFAULTS: Settings = { retryLimit: 3, maxAgents: 3, silenceMinutes: 10, approvalMinutes: 30, tokenLimit: 0, language: 'fa', notifyDone: true, notifyNeeds: true, welcomed: false, places: [] };
 /** How long a tool may only try to connect before its turn ends. */
 const OFFLINE = 45_000;
 /** Whole numbers with their smallest and largest value; other settings are only checked for their type. */
@@ -138,7 +139,8 @@ export class Engine {
       this.store.put('employees', { id: PM, name: 'PM', title: 'Project manager', job: '', provider: this.adapters.codex ? 'codex' : ((Object.keys(this.adapters)[0] as Provider | undefined) ?? 'codex'), model: '', effort: null, level: 'read', approver: CEO, extra: '', role: 'pm', look: founders().find((one) => one.id === PM)!.look, desk: null, projects: null, removed: false });
     }
     for (const approval of this.store.all('approvals')) {
-      if (approval.status === 'pending') this.store.put('approvals', { ...approval, status: 'expired', reason: 'The app was closed.' });
+      // a hand-over waits for its yes without anyone working, so it can wait through a restart
+      if (approval.status === 'pending' && !(approval.kind === 'handover' && this.store.get('tasks', approval.taskId ?? '')?.gate === approval.id)) this.store.put('approvals', { ...approval, status: 'expired', reason: 'The app was closed.' });
     }
     const open = this.store.all('tasks').filter((task) => ['waiting', 'running', 'returned'].includes(task.status) && !this.held(task));
     for (const task of open) this.change(task, 'interrupted', 'The app was closed while this was open.', { code: 'interrupted' });
@@ -147,7 +149,7 @@ export class Engine {
 
   /** It could not start now anyway, because an earlier task is not done. It needs no stop of its own. */
   private held(task: StoredTask): boolean {
-    return task.status !== 'running' && !this.runs.get(`task:${task.id}`)?.turn && !task.after.every((id) => isDone(this.store.get('tasks', id)));
+    return task.status !== 'running' && !this.runs.get(`task:${task.id}`)?.turn && (Boolean(task.gate) || !task.after.every((id) => this.ready(id)));
   }
 
   /** The PM hears what the CEO did to its tasks with the next message it gets anyway. That costs no model step of its own. */
@@ -172,7 +174,7 @@ export class Engine {
       routes: this.store.routes(),
       projects: this.store.all('projects'),
       conversations: this.store.all('conversations'),
-      tasks: this.store.all('tasks').map(({ delivered: _d, parent: _p, abandoned: _a, ...task }) => task),
+      tasks: this.store.all('tasks').map(shown),
       approvals: this.store.all('approvals'),
       questions: this.store.all('questions'),
       settings: this.settings(),
@@ -264,8 +266,11 @@ export class Engine {
     this.activities.delete(id);
   }
 
-  setRoutes(routes: Route[]): void {
+  setRoutes(input: RouteInput[]): void {
+    const routes = [...new Map(input.map((one) => [lineId(one), lineOf(one)])).values()];
     for (const route of routes) {
+      if (route.from === PM && route.kind === 'pass') throw new Problem('route-pm', 'The PM hands out work; it does not pass on finished work.');
+      if (route.retry !== null && (!Number.isInteger(route.retry) || route.retry < 1 || route.retry > 10)) throw new Problem('setting-range', 'A retry limit must be a whole number from 1 to 10.', { least: 1, most: 10 });
       if (route.from === route.to) throw new Problem('route-self', 'A route must join two different people.');
       if (route.to === PM) throw new Problem('route-pm', 'Reports return to the PM by themselves; work cannot be assigned to the PM.');
       for (const id of [route.from, route.to]) if (this.store.get('employees', id)?.removed !== false) throw new Problem('no-employee', `There is no employee "${id}".`);
@@ -306,12 +311,21 @@ export class Engine {
     const approval = this.store.get('approvals', id);
     if (!approval || approval.status !== 'pending') throw new Problem('request-closed', 'This request is no longer open.');
     if (answer === 'project' && !mayWiden(approval)) throw new Problem('too-wide', 'Only a command inside the project, with the sandbox on, can be allowed for the whole task.');
+    if (approval.kind === 'handover' && answer !== 'refuse') answer = 'once';
     this.settle(approval, answer === 'refuse' ? 'refused' : 'allowed', answer === 'refuse' ? 'once' : answer, CEO, 'Answered by the CEO.');
+    if (approval.kind !== 'handover') return;
+    const task = this.store.get('tasks', approval.taskId!)!;
+    task.gate = null;
+    if (answer === 'refuse') {
+      this.change(task, 'blocked', 'The CEO did not allow this hand-over.', { code: 'not-allowed' });
+      this.tellAssigners();
+    } else this.store.put('tasks', task);
+    this.pump();
   }
 
   async stopEmployee(id: string, why = REASONS.stopped, code: CauseCode = 'stopped'): Promise<void> {
     const stopped: StoredTask[] = [];
-    const stop = (task: StoredTask): void => { this.change(task, 'stopped', why, { code }); stopped.push(task); };
+    const stop = (task: StoredTask): void => { this.closeGate(task); this.change(task, 'stopped', why, { code }); stopped.push(task); };
     const mine = this.store.all('tasks').filter((task) => task.to === id);
     for (const task of mine.filter((one) => ['waiting', 'returned'].includes(one.status))) {
       const run = this.runs.get(`task:${task.id}`);
@@ -356,7 +370,7 @@ export class Engine {
     const employee = this.store.get('employees', task.to);
     if (!employee || employee.removed) throw new Problem('no-employee', 'This employee no longer works here.');
     if (!this.store.get('projects', task.projectId)) throw new Problem('no-project', 'This project was removed.');
-    const earlier = task.after.map((one) => this.store.get('tasks', one)!).find((one) => ['failed', 'blocked'].includes(one.status));
+    const earlier = task.after.flatMap((one) => this.tails(one)).find((one) => ['failed', 'blocked'].includes(one.status));
     if (earlier) throw new Problem('do-first', `${earlier.id} must be done first. Continue that one.`, { task: earlier.title });
     this.revive(task);
     this.noteFor([task], 'The CEO let go on:');
@@ -366,9 +380,14 @@ export class Engine {
   private revive(task: StoredTask): void {
     task.delivered = false;
     task.abandoned = false;
+    task.passed = undefined;
+    task.onward = [];
+    // the CEO's word starts the counting again
+    const head = this.store.get('tasks', task.chain ?? task.id)!;
+    if (head.id === task.id) task.fired = {}; else this.store.put('tasks', { ...head, fired: {} });
     this.change(task, 'waiting', null);
     for (const other of this.store.all('tasks')) {
-      const waited = other.status === 'blocked' && other.cause?.code === 'waited-for' && !other.abandoned && other.after.includes(task.id);
+      const waited = other.status === 'blocked' && other.cause?.code === 'waited-for' && !other.abandoned && other.after.some((id) => (this.store.get('tasks', id)?.chain ?? id) === (task.chain ?? task.id));
       if (waited || (other.parent === task.id && paused(other))) this.revive(other);
     }
   }
@@ -449,11 +468,16 @@ export class Engine {
   private toolsOf(run: Run): ToolName[] {
     if (run.role === 'approver') return ['answer_approval'];
     if (run.role === 'pm') return ['team_list', 'assign_task', 'review_result', 'read_report', 'ask_ceo'];
-    return ['submit_report', ...(this.canAssign(run.employee.id) ? (['team_list', 'assign_task', 'review_result'] as const) : [])];
+    return ['submit_report', ...(this.canAssign(run) ? (['team_list', 'assign_task', 'review_result'] as const) : [])];
   }
 
-  private canAssign(id: string): boolean {
-    return this.store.routes().some((route) => route.from === id);
+  /** The lines that count for this run: the drawing of now for the PM, and for work under way the one it started with. */
+  private linesOf(run: Run): Route[] {
+    return (run.taskId && this.store.get('tasks', run.taskId)?.rules) || this.store.routes();
+  }
+
+  private canAssign(run: Run): boolean {
+    return this.linesOf(run).some((line) => line.from === run.employee.id && line.kind === 'assign');
   }
 
   private callTool(run: Run, name: ToolName, args: Record<string, unknown>): unknown {
@@ -466,8 +490,7 @@ export class Engine {
       case 'read_report': {
         const task = this.store.get('tasks', String(args['task_id']));
         if (!task || task.projectId !== run.project.id) throw new Error('There is no such task in this project.');
-        const { delivered: _d, parent: _p, abandoned: _a, ...shown } = task;
-        return shown;
+        return shown(task);
       }
       case 'ask_ceo': {
         const question = { id: newId('Q'), conversationId: run.conversationId, text: String(args['question']), options: (args['options'] ?? []) as string[], answer: null };
@@ -488,7 +511,10 @@ export class Engine {
   }
 
   private teamList(run: Run): unknown {
-    const reach = new Set(this.store.routes().filter((route) => route.from === run.employee.id).map((route) => route.to));
+    const lines = this.linesOf(run);
+    const mine = new Map(lines.filter((line) => line.from === run.employee.id && line.kind === 'assign').map((line) => [line.to, line]));
+    const reach = new Set(mine.keys());
+    const together = [...mine.values()].filter((line) => line.together).map((line) => line.to);
     const others = this.store.all('employees').filter((employee) => !employee.removed && employee.id !== PM && employee.id !== run.employee.id);
     const tasks = this.store.all('tasks');
     return {
@@ -498,9 +524,18 @@ export class Engine {
         may_run_commands: employee.level === 'read' || employee.level === 'ask' ? 'yes, each one after approval' : 'yes',
         may_work_outside_the_project: { read: 'no', ask: 'no', trusted: 'only after approval', full: 'yes' }[employee.level],
         state: this.stateOf(employee.id, tasks),
+        ...(this.nextOf(employee.id, lines).length && { then_by_itself: this.nextOf(employee.id, lines) }),
+        ...(mine.get(employee.id)!.approval && { needs_approval: 'The CEO is asked before each task to this person starts.' }),
       })),
+      ...(together.length > 1 && { work_beside_each_other: together }),
       ...(run.role === 'pm' && { you_may_not_assign_to: others.filter((employee) => !reach.has(employee.id)).map(({ name, title }) => ({ name, role: title, why: 'The CEO has not drawn a route from you to them.' })) }),
     };
+  }
+
+  /** What happens by itself with the finished work of someone, in words for agents. */
+  private nextOf(id: string, lines: Route[]): string[] {
+    return lines.filter((line) => line.from === id && line.kind === 'pass' && this.store.get('employees', line.to)?.removed === false).map((line) =>
+      `${{ always: 'the result', success: 'a good result', failure: 'a bad result' }[line.when]} goes to ${this.nameOf(line.to)} (${this.store.get('employees', line.to)!.title})`);
   }
 
   private stateOf(id: string, tasks: StoredTask[]): string {
@@ -515,7 +550,9 @@ export class Engine {
     const to = people.find((employee) => employee.id === wanted) ?? people.find((employee) => employee.name.toLowerCase() === wanted.toLowerCase());
     if (!to) throw new Error(`There is no employee "${wanted}". Use an id from team_list.`);
     if (to.projects && !to.projects.includes(run.project.id)) throw new Error(`Refused: ${to.name} may not work in this project.`);
-    if (!this.store.routes().some((route) => route.from === run.employee.id && route.to === to.id)) {
+    const lines = this.linesOf(run);
+    const line = lines.find((one) => one.from === run.employee.id && one.to === to.id && one.kind === 'assign');
+    if (!line) {
       this.log('route-refused', run, { to: to.id, title: args['title'] });
       throw new Error(`Refused: the CEO has not drawn a route from you to ${to.name}. Do not try to reach them another way.`);
     }
@@ -526,18 +563,48 @@ export class Engine {
     if (tasks.filter((task) => ['waiting', 'running', 'returned'].includes(task.status)).length >= MOST_OPEN_TASKS) throw new Error('Too many open tasks. Wait for reports first.');
     const after = [...new Set((args['after'] ?? []) as string[])];
     for (const id of after) if (!tasks.some((task) => task.id === id)) throw new Error(`"after" names an unknown task: ${id}`);
+    const drawn = after.map((id) => this.store.get('tasks', id)!).find((one) => (one.rules ?? lines).some((other) => other.kind === 'pass' && other.from === one.to && other.to === to.id && other.when !== 'failure'));
+    if (drawn) throw new Error(`Not needed: the result of ${drawn.id} goes to ${to.name} by itself, because the CEO drew that line. Do not assign this step. If ${to.name} should know something for it, it is in "for_next" of the first task.`);
+    const why = String(args['why'] ?? '').trim();
+    const choices = people.filter((one) => one.id !== run.employee.id && lines.some((other) => other.from === run.employee.id && other.to === one.id && other.kind === 'assign') && (!one.projects || one.projects.includes(run.project.id)));
+    if (run.role === 'pm' && choices.length > 1 && !why) throw new Error('You could choose between several people. Say in "why" in one sentence why this one fits, and assign again.');
     if (run.taskId && after.includes(run.taskId)) throw new Error('A task cannot wait for the task that hands it out.');
     const kind = args['kind'] as TaskKind;
     if (to.level === 'read' && !isReading(kind, 'full')) throw new Error(`${to.name} may only read, so give them "research" or "review" work.`);
+    const id = `T${this.store.all('tasks').length + 1}`;
     const task: StoredTask = {
-      id: `T${this.store.all('tasks').length + 1}`, conversationId: run.conversationId, projectId: run.project.id, from: run.employee.id, to: to.id,
+      id, chain: id, sender: run.employee.id, forNext: String(args['for_next'] ?? '').trim(), ...(why && { why }), ...(run.taskId && { rules: lines }), conversationId: run.conversationId, projectId: run.project.id, from: run.employee.id, to: to.id,
       title: String(args['title']), brief: String(args['brief']), criteria: args['acceptance_criteria'] as string[], after, kind,
       status: 'waiting', returns: 0, reason: null, cause: null, report: null, evidence: null, createdAt: this.now(), updatedAt: this.now(), delivered: false, parent: run.taskId,
     };
-    this.store.put('tasks', task);
-    this.log('task', { conversationId: task.conversationId, employeeId: to.id, taskId: task.id }, { status: 'waiting', from: task.from, to: to.id, title: task.title, brief: task.brief, criteria: task.criteria, after, kind });
+    this.add(task, line);
     queueMicrotask(() => this.pump());
-    return { task_id: task.id, status: 'waiting', note: `${to.name} has it. End your turn when you have assigned everything; the report arrives as a message.` };
+    return { task_id: task.id, status: 'waiting', note: `${task.gate ? `The CEO is asked first; then ${to.name} gets it by itself.` : `${to.name} has it.`} End your turn when you have assigned everything; the report arrives as a message.` };
+  }
+
+  private add(task: StoredTask, line: Route): void {
+    this.store.put('tasks', task);
+    this.log('task', { conversationId: task.conversationId, employeeId: task.to, taskId: task.id }, {
+      status: 'waiting', from: task.from, to: task.to, title: task.title, brief: task.brief, criteria: task.criteria, after: task.after, kind: task.kind, why: task.why, via: task.via });
+    if (line.approval) this.askGate(task);
+  }
+
+  /** Holds a hand-over until the CEO says yes. No model works meanwhile, so there is no hurry and no time limit. */
+  private askGate(task: StoredTask): void {
+    const approval: Approval = {
+      id: newId('A'), employeeId: task.sender ?? task.from, taskId: task.id, approver: CEO, kind: 'handover', what: task.title,
+      folder: this.store.get('projects', task.projectId)?.folder ?? '', outside: false, status: 'pending', scope: 'once', reason: '', createdAt: this.now(),
+    };
+    task.gate = approval.id;
+    this.store.put('tasks', task);
+    this.store.put('approvals', approval);
+    this.log('approval', { conversationId: task.conversationId, employeeId: approval.employeeId, taskId: task.id }, { ...approval });
+  }
+
+  private closeGate(task: StoredTask): void {
+    const approval = task.gate ? this.store.get('approvals', task.gate) : undefined;
+    task.gate = null;
+    if (approval?.status === 'pending') this.settle(approval, 'expired', 'once', 'office', 'The task was stopped.');
   }
 
   private submit(run: Run, args: Record<string, unknown>): unknown {
@@ -548,11 +615,14 @@ export class Engine {
       run.walled = null;
       throw new Error(`Not accepted yet: "${command}" failed only because of your sandbox (spawn EPERM). Run exactly this command again with sandbox_permissions "require_escalated" and a short justification, wait for the answer, then report. If it is refused, report that.`);
     }
+    const { kind } = this.store.get('tasks', run.taskId!)!;
+    const verdict = args['verdict'] as Report['verdict'];
+    if (kind === 'review' && args['status'] === 'done' && !verdict) throw new Error('Not accepted: a finished review needs "verdict": pass when the work meets every criterion, otherwise fail. Report again with it.');
     this.giveUp(this.stuckIn(children));
     // some models send the same report twice in one turn; the last valid one counts
     const again = run.report !== null;
     run.report = {
-      status: args['status'] as Report['status'], summary: String(args['summary']), changes: (args['changes'] ?? []) as string[],
+      status: args['status'] as Report['status'], ...(verdict && { verdict }), summary: String(args['summary']), changes: (args['changes'] ?? []) as string[],
       checks: (args['checks'] ?? []) as Report['checks'], problems: (args['problems'] ?? []) as string[], next: String(args['next'] ?? ''),
     };
     if (again) this.log('report-replaced', run, {});
@@ -565,26 +635,151 @@ export class Engine {
     if (task.from !== run.employee.id || task.parent !== run.taskId) throw new Error('Only the person who assigned a task may decide on it.');
     if (args['decision'] === 'accept') {
       if (task.status !== 'reported') throw new Error(`This task is ${task.status}; only a finished report can be accepted. Give what is missing to the right person as a new task, or explain it to the CEO.`);
-      this.change(task, 'accepted', null);
-      return { ok: true, status: 'accepted' };
+      const together = this.membersOf(task).filter((one) => one.status === 'reported');
+      for (const one of together) this.change(one, 'accepted', null);
+      return { ok: true, status: 'accepted', ...(together.length > 1 && { also_accepted: together.filter((one) => one.id !== task.id).map((one) => one.id) }) };
     }
     if (paused(task)) throw new Error('This task was stopped. Only the CEO can let it go on, and it then goes on by itself. Do not hand it out again.');
+    if (task.cause?.code === 'not-allowed') throw new Error('The CEO did not allow this hand-over. Do not send it again; ask the CEO how to go on.');
     if (!['reported', 'failed', 'blocked'].includes(task.status)) throw new Error(`This task is ${task.status}; it cannot be returned now.`);
     const reason = String(args['reason'] ?? '').trim();
     if (!reason) throw new Error('Say in "reason" what is wrong and what you expect.');
-    const limit = this.settings().retryLimit;
+    const limit = this.limitFor(task);
     if (task.returns >= limit) {
       task.delivered = true;
       this.change(task, 'failed', `Returned ${limit} times without success. The CEO must decide.`, { code: 'retry-limit' });
       this.log('needs-ceo', { conversationId: task.conversationId, employeeId: task.to, taskId: task.id }, { why: 'retry limit', reason });
       throw new Error(`This task was already returned ${limit} times, which is the limit. It is now with the CEO. Explain what is still wrong and do not assign it again.`);
     }
-    task.returns++;
-    task.delivered = false;
-    task.abandoned = false;
-    this.change(task, 'returned', reason);
+    this.sendBack(task, task.from, reason, `Your task ${task.id} was returned. Reasons:\n${reason}\n\nCorrect it, check it again, and call submit_report with a new full report.`);
     queueMicrotask(() => this.pump());
     return { ok: true, status: 'returned', returns: task.returns, limit };
+  }
+
+  // ---------------------------------------------------------------- work that moves along the drawing
+
+  private limitFor(task: StoredTask): number {
+    return (task.rules ?? this.store.routes()).find((line) => line.from === task.from && line.to === task.to && line.kind === 'assign')?.retry ?? this.settings().retryLimit;
+  }
+
+  /** All tasks that grew out of one: it and whatever its result went on to. */
+  private membersOf(task: StoredTask): StoredTask[] {
+    const chain = task.chain ?? task.id;
+    return this.store.all('tasks').filter((one) => (one.chain ?? one.id) === chain);
+  }
+
+  /** Where the work of a task is now: the task itself, or the last ones its result went on to. */
+  private tails(id: string, seen = new Set<string>()): StoredTask[] {
+    const task = this.store.get('tasks', id)!;
+    seen.add(id);
+    const next = (task.onward ?? []).filter((one) => !seen.has(one));
+    return next.length ? next.flatMap((one) => this.tails(one, seen)) : [task];
+  }
+
+  /** The result is there for whoever waits for it, after everything the drawing does with it. */
+  private ready(id: string): boolean {
+    return this.tails(id).every((task) => isDone(task) && task.passed !== false);
+  }
+
+  /** Nothing in this chain moves or is still to be passed on. */
+  private settled(task: StoredTask): boolean {
+    return this.membersOf(task).every((one) => !['waiting', 'running', 'returned'].includes(one.status) && !paused(one) && one.passed !== false);
+  }
+
+  /** What came out of a task and what came out of that. */
+  private below(task: StoredTask, members: StoredTask[]): StoredTask[] {
+    return members.filter((one) => one.via === task.id).flatMap((one) => [one, ...this.below(one, members)]);
+  }
+
+  /** Looks at the lines of everything that just ended and moves the work on. No model is asked. */
+  private passOn(): void {
+    for (let moved = true; moved;) {
+      const ended = this.store.all('tasks').filter((task) => task.passed === false);
+      // faults first: what comes back for them makes the rest of that round worthless
+      moved = [...ended.filter((task) => !succeeded(task)), ...ended.filter(succeeded)].some((task) => this.pass(task));
+    }
+  }
+
+  /** False when the work must wait, because others still work on what it would go back to. */
+  private pass(task: StoredTask): boolean {
+    const members = this.membersOf(task);
+    const rules = task.rules ?? [];
+    const good = succeeded(task);
+    const known = (line: Route): StoredTask | undefined => members.find((one) => one.to === line.to);
+    const lines = rules.filter((line) => {
+      if (line.kind !== 'pass' || line.from !== task.to || (line.when !== 'always' && (line.when === 'success') !== good)) return false;
+      const to = this.store.get('employees', line.to);
+      if (!to || to.removed || (to.projects && !to.projects.includes(task.projectId))) return false;
+      for (let above = task.parent; above; above = this.store.get('tasks', above)?.parent ?? null) if (this.store.get('tasks', above)?.to === line.to) return false;
+      // a tool that broke down says nothing about the work, so nobody has to do that again
+      return good || !known(line) || judged(task);
+    });
+    const busy = (one: StoredTask): boolean => ['waiting', 'running', 'returned'].includes(one.status) || paused(one);
+    for (const line of lines) {
+      const target = known(line);
+      if (target && [target, ...this.below(target, members)].some((one) => one.id !== task.id && busy(one))) return false;
+    }
+    task.passed = true;
+    task.onward = [];
+    this.store.put('tasks', task);
+    for (const line of lines) {
+      const target = known(line);
+      const next = target ? this.again(task, target, line, rules) : this.first(task, line);
+      if (next) task.onward.push(next);
+    }
+    // read again: a task may have been sent back to itself by way of others
+    this.store.put('tasks', { ...this.store.get('tasks', task.id)!, onward: task.onward });
+    return true;
+  }
+
+  /** The result reaches someone who had no part in it yet. */
+  private first(done: StoredTask, line: Route): string {
+    const head = this.store.get('tasks', done.chain ?? done.id)!;
+    const to = this.store.get('employees', line.to)!;
+    const id = `T${this.store.all('tasks').length + 1}`;
+    this.add({
+      id, conversationId: done.conversationId, projectId: done.projectId, from: head.from, to: to.id, title: head.title, kind: workOf(to), criteria: head.criteria, after: [],
+      brief: `${this.nameOf(done.to)} ${succeeded(done) ? 'has finished' : 'could not finish'} the work below, and the CEO's drawing sends it on to you. Do your part of it as ${to.title}.${head.forNext ? `\n\nWhat is wanted from you and others who come after:\n${head.forNext}` : ''}\n\nThe original task:\n${head.brief}`,
+      status: 'waiting', returns: 0, reason: null, cause: null, report: null, evidence: null, createdAt: this.now(), updatedAt: this.now(), delivered: false, parent: head.parent,
+      chain: head.id, via: done.id, sender: done.to, rules: done.rules, forNext: head.forNext,
+    }, line);
+    return id;
+  }
+
+  /** The result reaches someone who already had the work: to correct it, or to look at it again. */
+  private again(done: StoredTask, target: StoredTask, line: Route, rules: Route[]): string | null {
+    const good = succeeded(done);
+    const members = this.membersOf(done);
+    // others who found faults in the same round are heard together with this one
+    const same = good ? [] : this.below(target, members).filter((one) => one.id !== done.id && one.passed === false && !succeeded(one) && judged(one) && rules.some((other) => other.kind === 'pass' && other.from === one.to && other.to === target.to && other.when !== 'success'));
+    const voices = [done, ...same];
+    const faults = voices.map((one) => [one.report?.summary, ...(one.report?.problems ?? []).map((problem) => `- ${problem}`)].filter(Boolean).join('\n')).join('\n\n');
+    const reports = voices.map((one) => reportText(one, this.nameOf(one.to))).join('\n\n');
+    const head = this.store.get('tasks', done.chain ?? done.id)!;
+    const count = head.fired?.[lineId(line)] ?? 0;
+    const limit = limitOf(line, rules, this.settings().retryLimit);
+    if (count >= limit) {
+      if (good) return null;
+      target.word = `Your task ${target.id} goes on. This is still wrong:\n${reports}\n\nCorrect it, check it again, and call submit_report with a new full report.`;
+      target.delivered = false;
+      this.change(target, 'failed', `Sent back ${limit} times without success. The CEO must decide.`, { code: 'retry-limit', tasks: [done.id] });
+      this.log('needs-ceo', { conversationId: target.conversationId, employeeId: target.to, taskId: target.id }, { why: 'retry limit', reason: faults });
+      return null;
+    }
+    this.store.put('tasks', { ...head, fired: { ...head.fired, [lineId(line)]: count + 1 } });
+    const next = this.store.get('tasks', target.id)!;
+    for (const one of this.below(next, members)) if (one.id !== done.id) this.store.put('tasks', { ...this.store.get('tasks', one.id)!, passed: true, onward: [] });
+    if (good) {
+      Object.assign(next, { sender: done.to, handed: false, delivered: false, abandoned: false, passed: undefined, onward: [], word: `The work of your task ${next.id} was done again. Do your part again on the new state, and call submit_report with a new full report.\n\n${reports}` });
+      this.change(next, 'waiting', null);
+    } else this.sendBack(next, done.to, faults, `Your task ${next.id} was sent back, because faults were found:\n\n${reports}\n\nCorrect them, check your work again, and call submit_report with a new full report.`);
+    if (line.approval) this.askGate(next);
+    return next.id;
+  }
+
+  private sendBack(task: StoredTask, by: string, reason: string, word: string): void {
+    Object.assign(task, { returns: task.returns + 1, sender: by, handed: false, delivered: false, abandoned: false, passed: undefined, onward: [], word });
+    this.change(task, 'returned', reason);
   }
 
   // ---------------------------------------------------------------- who works when
@@ -657,8 +852,8 @@ export class Engine {
     const tasks = this.store.all('tasks');
     for (const task of tasks) {
       if (task.status !== 'waiting' && task.status !== 'returned') continue;
-      const earlier = task.after.map((id) => tasks.find((other) => other.id === id)!);
-      const broken = earlier.find((other) => this.lost(other));
+      const earlier = [...new Map(task.after.flatMap((id) => [tasks.find((other) => other.id === id)!, ...this.tails(id)]).map((other) => [other.id, other])).values()];
+      const broken = task.after.flatMap((id) => this.tails(id)).find((other) => this.lost(other));
       if (broken && task.status === 'waiting') {
         this.drop(this.runs.get(`task:${task.id}`));
         this.change(task, 'blocked', `${broken.id} must be done first, but it is ${broken.status}.`, { code: 'waited-for', tasks: [broken.id] });
@@ -666,7 +861,7 @@ export class Engine {
         continue;
       }
       const old = this.runs.get(`task:${task.id}`);
-      const ready = earlier.every(isDone);
+      const ready = !task.gate && task.after.every((id) => this.ready(id));
       if (!ready) { if (old && !old.turn) old.inbox = []; continue; }
       if (old && (old.inbox.length || old.turn || old.closing)) continue;
       if (old) this.runs.delete(old.key);
@@ -677,22 +872,20 @@ export class Engine {
         this.change(task, 'stopped', (error as Error).message, { code: error instanceof Problem && error.code === 'no-project' ? 'no-project' : 'removed' });
         continue;
       }
-      run.inbox.push(task.status === 'returned' ? `Your task ${task.id} was returned. Reasons:\n${task.reason ?? ''}\n\nCorrect it, check it again, and call submit_report with a new full report.` : this.briefOf(task, earlier));
+      if (task.via) earlier.push(this.store.get('tasks', task.via)!);
+      run.inbox.push(task.word ? `${task.handed ? 'You were interrupted. Look at the current state of the files first, then go on.\n\n' : ''}${task.word}` : this.briefOf(task, earlier));
     }
   }
 
   /** Ended without success, and nobody can bring it back: not its assigner, and not the CEO by letting it go on. */
   private lost(task: StoredTask): boolean {
-    return (['stopped', 'interrupted'].includes(task.status) && !paused(task)) || (['failed', 'blocked'].includes(task.status) && (task.abandoned === true || task.returns >= this.settings().retryLimit));
+    return (['stopped', 'interrupted'].includes(task.status) && !paused(task)) || (['failed', 'blocked'].includes(task.status) && (task.abandoned === true || task.cause?.code === 'not-allowed' || task.returns >= this.limitFor(task)));
   }
 
   /** Waiting tasks of one group that cannot start unless the assigner returns a failed or blocked one. */
   private stuckIn(group: StoredTask[]): StoredTask[] {
     const stuck = new Set<string>();
-    const broken = (id: string): boolean => {
-      const task = this.store.get('tasks', id);
-      return stuck.has(id) || task?.status === 'failed' || task?.status === 'blocked';
-    };
+    const broken = (id: string): boolean => stuck.has(id) || this.tails(id).some((task) => task.status === 'failed' || task.status === 'blocked');
     for (let size = -1; size !== stuck.size;) {
       size = stuck.size;
       for (const task of group) if (['waiting', 'returned'].includes(task.status) && !this.runs.get(`task:${task.id}`)?.turn && task.after.some(broken)) stuck.add(task.id);
@@ -703,8 +896,7 @@ export class Engine {
   /** The assigner decided not to go on: what waited is closed, and the assigner already knows. */
   private giveUp(stuck: StoredTask[]): void {
     for (const task of stuck) {
-      for (const id of task.after) {
-        const earlier = this.store.get('tasks', id)!;
+      for (const earlier of task.after.flatMap((id) => this.tails(id))) {
         if (['failed', 'blocked'].includes(earlier.status) && !earlier.abandoned) this.store.put('tasks', { ...earlier, abandoned: true });
       }
       this.drop(this.runs.get(`task:${task.id}`));
@@ -716,7 +908,7 @@ export class Engine {
 
   /** Stopped, or waiting for something that was stopped: nothing happens here until the CEO lets it go on. */
   private resting(task: StoredTask): boolean {
-    return paused(task) || (['waiting', 'returned'].includes(task.status) && task.after.some((id) => this.resting(this.store.get('tasks', id)!)));
+    return paused(task) || (['waiting', 'returned'].includes(task.status) && task.after.some((id) => this.tails(id).some((one) => this.resting(one))));
   }
 
   /**
@@ -729,7 +921,7 @@ export class Engine {
   }
 
   private stuckText(stuck: StoredTask[]): string {
-    const roots = [...new Set(stuck.flatMap((task) => task.after))].filter((id) => ['failed', 'blocked'].includes(this.store.get('tasks', id)?.status ?? ''));
+    const roots = [...new Set(stuck.flatMap((task) => task.after.flatMap((id) => this.tails(id))).filter((task) => ['failed', 'blocked'].includes(task.status)).map((task) => task.id))];
     return `${stuck.map((task) => task.id).join(', ')} still waits for ${roots.join(', ')}, which did not succeed. Return ${roots.join(' or ')} with review_result and say how to go on, or hand the work out in another way. If you do neither now, the office closes ${stuck.map((task) => task.id).join(', ')}.`;
   }
 
@@ -748,6 +940,7 @@ export class Engine {
    * Every message costs a whole model step, so good news is not sent one by one.
    */
   private tellAssigners(): void {
+    this.passOn();
     const tasks = this.store.all('tasks');
     const groups = new Map<string, StoredTask[]>();
     for (const task of tasks) {
@@ -755,7 +948,7 @@ export class Engine {
       groups.set(key, [...(groups.get(key) ?? []), task]);
     }
     for (const group of groups.values()) {
-      const news = group.filter((task) => !task.delivered && (['reported', 'failed', 'blocked'].includes(task.status) || (task.status === 'stopped' && !paused(task))));
+      const news = group.filter((task) => !task.delivered && this.settled(task) && (['reported', 'failed', 'blocked'].includes(task.status) || (task.status === 'stopped' && !paused(task))));
       const open = this.moving(group);
       if (!news.length || (open && news.every((task) => task.status === 'reported'))) continue;
       const { parent, conversationId } = news[0]!;
@@ -772,10 +965,14 @@ export class Engine {
   }
 
   private newsText(news: StoredTask[]): string {
-    for (const task of news) this.store.put('tasks', { ...this.store.get('tasks', task.id)!, delivered: true });
+    for (const task of news) {
+      this.store.put('tasks', { ...this.store.get('tasks', task.id)!, delivered: true });
+      if (!task.onward?.length) this.log('handover', { conversationId: task.conversationId, employeeId: task.to, taskId: task.id }, { from: task.to, to: task.from, what: 'report', title: task.title });
+    }
+    const chains = [...new Set(news.map((task) => task.chain ?? task.id))].map((chain) => news.filter((task) => (task.chain ?? task.id) === chain)).filter((chain) => chain.length > 1);
     const ids = new Set(news.map((task) => task.id));
     const waiting = this.stuckIn(this.store.all('tasks').filter((task) => task.conversationId === news[0]!.conversationId && task.parent === news[0]!.parent)).filter((task) => task.after.some((id) => ids.has(id)));
-    return `${news.map((task) => reportText(task, this.nameOf(task.to))).join('\n\n')}\n\nCall review_result for each task that was reported.${waiting.length ? ` ${this.stuckText(waiting)}` : ''}`;
+    return `${news.map((task) => reportText(task, this.nameOf(task.to))).join('\n\n')}\n\n${chains.map((chain) => `${chain.map((task) => task.id).join(', ')} belong together: the result moved along the lines the CEO drew. One review_result for the last one decides on all of them.\n`).join('')}Call review_result for ${chains.length ? 'the others' : 'each task'} that ${chains.length ? 'were' : 'was'} reported.${waiting.length ? ` ${this.stuckText(waiting)}` : ''}`;
   }
 
   private nameOf(id: string): string {
@@ -792,7 +989,14 @@ export class Engine {
     run.turn = turn;
     if (run.role === 'task') {
       const task = this.store.get('tasks', run.taskId!)!;
+      task.rules ??= this.store.routes();
+      if (!task.handed) {
+        // only now the work really passes from one person to the next
+        task.handed = true;
+        this.log('handover', { conversationId: task.conversationId, employeeId: task.sender ?? task.from, taskId: task.id }, { from: task.sender ?? task.from, to: task.to, what: task.status === 'returned' ? 'return' : 'task', title: task.title });
+      }
       if (task.status === 'waiting' || task.status === 'returned') this.change(task, 'running', null);
+      else this.store.put('tasks', task);
       if (!run.before) {
         run.before = snapshot(run.project.folder);
         run.texts = readTexts(run.project.folder, run.before, this.texts.get(run.project.id));
@@ -836,7 +1040,7 @@ export class Engine {
     const reading = run.role !== 'task' || !task || isReading(task.kind, employee.level);
     const instructions = run.role === 'pm' ? pmInstructions(employee, project)
       : run.role === 'approver' ? APPROVER
-      : employeeInstructions(employee, project, { kind: task!.kind, reading, from: this.nameOf(task!.from), walled: this.store.walled(project.id) }, this.canAssign(employee.id));
+      : employeeInstructions(employee, project, { kind: task!.kind, reading, from: this.nameOf(task!.from), walled: this.store.walled(project.id), next: this.nextOf(employee.id, this.linesOf(run)) }, this.canAssign(run));
     run.token = this.server.admit({ tools: this.toolsOf(run), call: (name, args) => this.callTool(run, name, args), refused: (tool, why) => this.log('call-refused', run, { tool, why }) });
     const old = run.role === 'approver' ? undefined : this.store.session(run.key);
     const options = {
@@ -1056,6 +1260,9 @@ export class Engine {
       unproven: run.report ? unproven(run.report, { files, commands: run.commands }, this.writes(run)) : [],
     };
     task.report = run.report ?? task.report;
+    if (run.report) task.word = null;
+    // whatever ends here goes on along its lines, except what someone stopped
+    if (reason !== 'stopped') task.passed = false;
     const cut = reason === 'stopped' || reason === 'outside';
     if (run.report && !cut) {
       this.change(task, run.report.status === 'done' ? 'reported' : run.report.status, run.report.status === 'done' ? null : run.report.summary);
@@ -1182,7 +1389,7 @@ export class Engine {
       if (run.role === 'pm' && !run.turn && run.session && now - run.idleSince > 60_000) void this.closeSession(run);
     }
     for (const approval of this.store.all('approvals')) {
-      if (approval.status !== 'pending') continue;
+      if (approval.status !== 'pending' || approval.kind === 'handover') continue;
       const age = (now - approval.createdAt) / 60_000;
       if (age > approvalMinutes) this.settle(approval, 'expired', 'once', 'office', 'Nobody answered in time.');
       else if (approval.approver !== CEO && age > COLLEAGUE_MINUTES) {
@@ -1253,6 +1460,12 @@ export const mayWiden = (approval: Approval): boolean => approval.kind === 'comm
 
 /** Its result is there for whoever waits for it. */
 const isDone = (task: Task | undefined): boolean => task?.status === 'accepted' || (task?.status === 'reported' && task.report?.status === 'done');
+/** The work is as it should be. Whoever finished looking at it and found faults says the opposite. */
+const succeeded = (task: Task): boolean => isDone(task) && task.report?.verdict !== 'fail';
+/** Someone looked at the work and says it is not good enough, as against a tool that broke down. */
+const judged = (task: Task): boolean => task.report?.verdict === 'fail' || (task.kind !== 'review' && task.report !== null && task.report.status !== 'done');
+/** Without what only the engine needs to know. */
+const shown = ({ delivered: _d, parent: _p, abandoned: _a, rules: _r, chain: _c, sender: _s, handed: _h, word: _w, passed: _l, onward: _o, fired: _f, gate: _g, forNext: _n, ...task }: StoredTask): Task => task;
 /** Halted in the middle; the CEO can let it go on. */
 const paused = (task: Task): boolean => ['stopped', 'interrupted'].includes(task.status) && task.cause?.code !== 'removed' && task.cause?.code !== 'no-project';
 
@@ -1263,7 +1476,7 @@ function reportText(task: Task, name: string): string {
   const { report, evidence } = task;
   const lines = [`${task.id} "${task.title}" by ${name}: ${task.status}${task.reason ? ` (${task.reason})` : ''}`];
   if (report) {
-    lines.push(`Report (${report.status}): ${report.summary}`);
+    lines.push(`Report (${report.status}${report.verdict ? `, verdict ${report.verdict}` : ''}): ${report.summary}`);
     if (report.changes.length) lines.push(`Changes: ${report.changes.join('; ')}`);
     for (const check of report.checks) lines.push(`Check: ${check.command} -> ${check.result}`);
     if (report.problems.length) lines.push(`Problems: ${report.problems.join('; ')}`);

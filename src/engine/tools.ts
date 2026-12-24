@@ -26,6 +26,8 @@ export const TOOLS: Record<ToolName, Tool> = {
         brief: { type: 'string', minLength: 1, maxLength: 20_000, description: 'Everything the person needs to know. They cannot see your conversation.' },
         acceptance_criteria: { ...lines, description: 'Facts that can be checked.' },
         after: { ...lines, description: 'Ids of tasks that must be reported as done before this one starts.' },
+        why: { type: 'string', maxLength: 500, description: 'Why this person and not another, in one sentence in the language of the CEO. Needed when you could choose.' },
+        for_next: { type: 'string', maxLength: 10_000, description: 'Only when team_list says that the result goes on to others by itself: what they should do with it.' },
         kind: { type: 'string', enum: TASK_KINDS, description: 'research and review only read; the others may change files.' },
       },
     },
@@ -38,6 +40,7 @@ export const TOOLS: Record<ToolName, Tool> = {
       required: ['status', 'summary'],
       properties: {
         status: { type: 'string', enum: ['done', 'failed', 'blocked'] },
+        verdict: { type: 'string', enum: ['pass', 'fail'], description: 'Needed for a review, and useful whenever you check the work of someone else: pass when it meets every criterion, otherwise fail.' },
         summary: { type: 'string', minLength: 1, maxLength: 10_000 },
         changes: { ...lines, description: 'Files you changed.' },
         checks: {
