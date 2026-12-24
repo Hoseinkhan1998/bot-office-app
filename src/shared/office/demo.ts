@@ -1,6 +1,7 @@
 // The demo that stands in for real agents until they are connected. It is always
 // labelled as simulated on screen.
 import layout from '../../../assets/layout.json';
+import type { Passed } from './flight';
 import { between, pick, random, type Random } from './random';
 import { USUAL, WORK, type Activity, type FaceStyle, type Look, type OfficeSource, type RobotRecord, type Role } from './types';
 
@@ -38,6 +39,8 @@ export function founders(): RobotRecord[] {
 
 export class DemoSource implements OfficeSource {
   enabled = true;
+  /** Told about everything that would pass between two people. */
+  onPassed: (passed: Passed) => void = () => {};
   private records: RobotRecord[] = founders();
   private timers = new Map<string, number>();
   private queued = new Map<string, Activity[]>();
@@ -124,6 +127,16 @@ export class DemoSource implements OfficeSource {
     return { ok: true };
   }
 
+  /** The pretended work of this office goes the same ways as real work: from the CEO to the PM, from the PM to the others. */
+  private pass({ id, activity: before }: RobotRecord, next: Activity): void {
+    const boss = id === 'pm' ? 'ceo' : 'pm';
+    if (before === 'idle') this.onPassed({ kind: id === 'pm' ? 'message' : 'task', from: boss, to: id });
+    else if (next === 'done') this.onPassed({ kind: id === 'pm' ? 'answer' : 'report', from: id, to: boss });
+    else if (id === 'pm') return;
+    else if (next === 'error') this.onPassed({ kind: 'failed', from: id, to: boss });
+    else if (before === 'error') this.onPassed({ kind: 'return', from: boss, to: id });
+  }
+
   /** Moves the demo on: about half the office busy, the mix changing all the time. */
   tick(dt: number): void {
     if (!this.enabled) return;
@@ -159,6 +172,7 @@ export class DemoSource implements OfficeSource {
       }
       this.timers.set(r.id, time);
       if (activity !== r.activity) {
+        this.pass(r, activity);
         this.set(r.id, activity);
         changed = true;
       }

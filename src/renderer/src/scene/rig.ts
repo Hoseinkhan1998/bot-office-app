@@ -353,6 +353,9 @@ export class Rig {
 
     // ---- torso and head, damped
     const k = damp(dt, 0.13);
+    // something landed on the desk: a glance up and a small nod
+    const got = time - actor.got;
+    if (got < 1.2 && actor.where === 'desk' && sit > 0.9) target.head = [target.head[0] + (got < 0.5 ? -0.34 * Math.sin((Math.PI * got) / 0.5) : 0.26 * Math.sin((Math.PI * (got - 0.5)) / 0.7)), target.head[1], target.head[2]];
     const lean = moving ? 0.05 + actor.speed * 0.03 : 0;
     const sway = moving ? Math.sin(this.stride * Math.PI * 2) * 0.09 : 0;
     this.torso.x += (target.torso[0] + lean - this.torso.x) * k;
@@ -437,10 +440,9 @@ export class Rig {
       if (actor.gesture === 'pack') box.position.set(0, 0.86, 0.45);
       else box.position.copy(actor.gesture === 'wave' ? left : between).add(new Vector3(0, 0.04, 0.05));
     }
-    const carried = actor.holding === 'folder';
-    folder.visible = target.prop === 'folder' || carried;
+    folder.visible = target.prop === 'folder';
     folder.position.copy(between).add(new Vector3(0, 0.035, 0.015));
-    folder.rotation.set(carried ? -0.35 : -0.95, 0, 0);
+    folder.rotation.set(-0.95, 0, 0);
     pad.visible = target.prop === 'pad' && actor.where === 'desk';
     const writer = actor.role === 'pm' ? -1 : -actor.desk.mouse;
     pad.position.set(writer * 0.27, (0.7 * s + 0.008) / s, 0.4);

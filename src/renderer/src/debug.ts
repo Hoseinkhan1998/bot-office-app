@@ -2,7 +2,7 @@
 import type { RootState } from '@react-three/fiber';
 import { Box3, Color, Mesh, Raycaster, Triangle, Vector2, Vector3 } from 'three';
 import { DEFAULT_VIEW, type View } from '../../shared/camera';
-import { runtime, source, world } from './office';
+import { flights, runtime, source, world } from './office';
 import { pace } from './scene/Pace';
 import { live, useView } from './view';
 
@@ -27,7 +27,7 @@ export interface OfficeDebug {
   frames: () => number;
   stats: () => { calls: number; triangles: number; geometries: number; textures: number };
   /** The source of the robots and the world, so that scripts can stage a scene. */
-  office: { source: typeof source; world: typeof world; runtime: typeof runtime };
+  office: { source: typeof source; world: typeof world; runtime: typeof runtime; flights: typeof flights };
 }
 
 declare global {
@@ -38,7 +38,7 @@ declare global {
 
 export function installDebug(get: () => RootState): void {
   window.officeDebug = {
-    office: { source, world, runtime },
+    office: { source, world, runtime, flights },
     // Jumps there at once; unspecified values are those of the default view.
     setView: (view) => {
       useView.getState().change(() => ({ ...DEFAULT_VIEW, ...view }), 0.01);

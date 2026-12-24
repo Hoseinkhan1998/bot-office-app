@@ -5,6 +5,7 @@ import { CameraRig } from './CameraRig';
 import { LabelDriver } from '../ui/Labels';
 import { Clock } from './Clock';
 import { Effects } from './Effects';
+import { Flying } from './Flying';
 import { FloorReflection } from './FloorReflection';
 import { Life } from './Life';
 import { Lighting } from './Lighting';
@@ -32,6 +33,7 @@ export function Office() {
       <Life />
       <LabelDriver />
       <Steam />
+      <Flying />
       <group name="robots">
         <Robots />
       </group>

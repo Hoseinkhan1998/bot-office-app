@@ -1267,7 +1267,7 @@ export class Engine {
   private newsText(news: StoredTask[]): string {
     for (const task of news) {
       this.store.put('tasks', { ...this.store.get('tasks', task.id)!, delivered: true });
-      if (!task.onward?.length) this.log('handover', { conversationId: task.conversationId, employeeId: task.to, taskId: task.id }, { from: task.to, to: task.from, what: 'report', title: task.title });
+      if (!task.onward?.length) this.log('handover', { conversationId: task.conversationId, employeeId: task.to, taskId: task.id }, { from: task.to, to: task.from, what: 'report', status: task.status, title: task.title });
     }
     const chains = [...new Set(news.map((task) => task.chain ?? task.id))].map((chain) => news.filter((task) => (task.chain ?? task.id) === chain)).filter((chain) => chain.length > 1);
     const ids = new Set(news.map((task) => task.id));
