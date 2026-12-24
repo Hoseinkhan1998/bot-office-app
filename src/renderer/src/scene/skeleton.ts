@@ -233,6 +233,8 @@ export class Skeleton {
       if (!held) held = this.hands[i] = { at: at.clone(), turn: turn.clone() };
       const fast = damp(dt, actor.gesture === 'work' || actor.gesture === 'wave' ? 0.055 : 0.11);
       const before = held.at.y;
+      // down in front of the chest, not through the screen
+      if (actor.where === 'desk' && sit > 0.9 && actor.gesture !== 'reach' && held.at.y > 0.82 && at.y < held.at.y - 0.03) at.z = Math.min(at.z, 0.2);
       // beside the face on the way up to the coffee machine and back, not in front of it
       if (sit === 0 && actor.gesture !== 'wave' && ((at.y > 1 && held.at.y < at.y - 0.05) || (held.at.y > 1.02 && at.y < held.at.y - 0.04))) at.x = side * Math.max(0.24, Math.abs(at.x));
       held.at.lerp(at, fast);

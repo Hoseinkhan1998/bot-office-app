@@ -155,6 +155,7 @@ export function CameraRig() {
       lens.position.set(...live.eye.from);
       lens.lookAt(...live.eye.to);
       lens.fov = live.eye.degrees;
+      lens.aspect = viewport.width / viewport.height;
       lens.updateProjectionMatrix();
       return;
     }

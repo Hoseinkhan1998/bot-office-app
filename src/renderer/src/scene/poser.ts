@@ -128,7 +128,7 @@ function work(a: Actor, base: Pose, around: Around): void {
       return;
     }
     case 'researching': {
-      base.torso = [0.1, 0, 0];
+      base.torso = [0.07, 0, 0];
       base.head = [0.08, viewer * 0.2 + sin(clock * 1.7) * 0.07, 0];
       base.face = { eyes: 'open', mouth: 'flat', x: ((clock * 0.9) % 1) * 1.4 - 0.7, y: 0.1 };
       if (chance(beat) > 0.74) {

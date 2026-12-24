@@ -41,7 +41,7 @@ async function film(seconds, stop) {
 function end(name) {
   const ffmpeg = (...args) => execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-framerate', String(FPS), '-i', join(frames, '%04d.jpg'), ...args]);
   ffmpeg('-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '24', join(out, `${name}.mp4`));
-  if (process.env.SHEET) ffmpeg('-vf', "select='not(mod(n,2))',crop=640:600,scale=320:-1,tile=6x4", '-fps_mode', 'vfr', resolve('out/motion-frames', `${name}-%d.png`));
+  if (process.env.SHEET) ffmpeg('-vf', "select='not(mod(n,3))',crop=760:640,scale=320:-1,tile=6x4", '-fps_mode', 'vfr', resolve('out/motion-frames', `${name}-%d.png`));
   console.log(name, frame);
 }
 
@@ -86,8 +86,8 @@ const seat = (place, turn, far = 2.4) => async (name) => {
 };
 
 const CLIPS = {
-  ...Object.fromEntries(['green', 'blue', 'pink', 'purple', 'orange', 'red', 'pm'].map((id) => [`desk-${id}`, desk(id, ['purple', 'orange', 'red'].includes(id) ? -0.9 : 0.9)])),
-  ...Object.fromEntries(Object.keys(SIT).flatMap((id) => [[`${id}-front`, seat(id, 0.15)], [`${id}-side`, seat(id, id.startsWith('sofa') ? 1.1 : 1.35, 2)]])),
+  ...Object.fromEntries(['green', 'blue', 'pink', 'purple', 'orange', 'red', 'pm'].map((id) => [`desk-${id}`, desk(id, ['purple', 'orange', 'red'].includes(id) ? 0.9 : -0.9)])),
+  ...Object.fromEntries(Object.keys(SIT).flatMap((id) => [[`${id}-front`, seat(id, 0.15)], [`${id}-side`, seat(id, { 'sofa-left': 0.9, 'sofa-right': -0.9 }[id] ?? 1.35, 2.2)]])),
   narrow: async (name) => {
     await look([-2.2, 3.0, -4.2], [-0.4, 0.5, -7.6], 42);
     await only_('armchair-left', 'sofa-left');
@@ -142,6 +142,8 @@ for (const [name, play] of Object.entries(CLIPS)) {
   await page.reload();
   await page.waitForFunction(() => window.officeDebug, null, { timeout: 30000 });
   await page.waitForTimeout(2500);
+  // the labels keep to the user's camera
+  if (name !== 'six') await page.addStyleTag({ content: 'body * { visibility: hidden !important } canvas { visibility: visible !important }' });
   await page.evaluate(() => { const { source, runtime, world } = window.officeDebug.office; runtime.paused = true; source.setEnabled(false); world.calm = true; });
   await step(1);
   await play(name).catch((e) => console.log(name, 'FAILED', e.message));

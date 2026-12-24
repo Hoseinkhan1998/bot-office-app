@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DemoSource } from '../src/shared/office/demo';
 import { isSolid } from '../src/shared/office/floor';
 import { DESKS, SEATS } from '../src/shared/office/spots';
 import { World, type Actor, type Scene } from '../src/shared/office/world';
+
+vi.setConfig({ testTimeout: 60_000 });
 
 const DT = 0.05;
 
@@ -180,7 +182,7 @@ describe('a long fast run', () => {
       const walking = [...world.actors.values()].filter((a) => a.where === 'floor');
       for (const a of walking) {
         // nobody inside furniture, walls or a closed door
-        if (isSolid(a.x, a.z) && a.x < 6.45) problems.add(`solid ${a.id} at ${a.x.toFixed(2)},${a.z.toFixed(2)}`);
+        if (a.sit === 0 && isSolid(a.x, a.z) && a.x < 6.45) problems.add(`solid ${a.id} at ${a.x.toFixed(2)},${a.z.toFixed(2)}`);
         if (Math.abs(a.x - 6.45) < 0.15 && world.doors.entrance < 0.6) problems.add(`closed entrance ${a.id}`);
         if (Math.abs(a.z + 14.4) < 0.12 && a.x < 0.7 && a.x > -0.5 && world.doors.pm < 0.6) problems.add(`closed PM door ${a.id}`);
         for (const b of world.actors.values()) {

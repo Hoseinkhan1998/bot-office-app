@@ -65,8 +65,7 @@ const DOOR_OUT: Point = [7.3, -12.65];
 /** How far behind the seat's middle a chair's own axis is, in the robot's units. */
 const AXIS = 0.02;
 
-function inFront(at: Point, yaw: number, scale: number): Sittable {
-  let step = CLEAR;
+function inFront(at: Point, yaw: number, scale: number, step = CLEAR): Sittable {
   while (step < 0.6 && !isFree(...offset(at, yaw, (RISE + step) * scale))) step += 0.03;
   return { stand: offset(at, yaw, RISE * scale), approach: offset(at, yaw, (RISE + step) * scale) };
 }
@@ -123,7 +122,7 @@ export const EMPLOYEE_DESKS = DESKS.filter((d) => d.id !== 'pm' && d.id !== 'ceo
 /** Everyone who sits here is an employee. */
 const SCALE = layout.robotScale.employee;
 
-const seat = (id: string, kind: Seat['kind'], at: Point, yaw: number): Seat => ({ id, kind, at, yaw, hips: 0.56, ...inFront(at, yaw, SCALE) });
+const seat = (id: string, kind: Seat['kind'], at: Point, yaw: number): Seat => ({ id, kind, at, yaw, hips: 0.56, ...inFront(at, yaw, SCALE, 0.42) });
 
 /**
  * A point on the sofa's curve. The cushion's front edge is 0.63 m in front of the spine
@@ -145,7 +144,7 @@ const armchair = (id: string, x: number, z: number, degrees: number): Seat => {
 
 export const SEATS: Seat[] = [
   sofa('sofa-left', -0.7),
-  sofa('sofa-right', -0.05),
+  sofa('sofa-right', -0.08),
   armchair('armchair-left', -1.34, -8.35, 48),
   armchair('armchair-right', 1.47, -6.55, -58),
 ];
