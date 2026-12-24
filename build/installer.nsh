@@ -15,7 +15,8 @@
   LangString x64WinRequired 1065 "Bot Office به ویندوز ۶۴ بیتی نیاز دارد."
   LangString x64WinRequired 1033 "Bot Office needs 64-bit Windows."
   LangString installing 1033 "Installing Bot Office, please wait..."
-  LangString installing 1065 "در حال نصب Bot Office، لطفاً صبر کنید..."
+  ; the banner writes from left to right, so this line carries its own direction (U+202B and U+202C)
+  LangString installing 1065 "${U+202B}در حال نصب Bot Office، لطفاً صبر کنید...${U+202C}"
   LangString appClosing 1033 "Closing Bot Office..."
   LangString appClosing 1065 "در حال بستن Bot Office..."
   LangString areYouSureToUninstall 1033 "Remove Bot Office from this computer?$\r$\n$\r$\nYour office stays: chats, employees, notes and reports are kept in$\r$\n$APPDATA\${PRODUCT_NAME}$\r$\nand are there again when you install Bot Office again. Delete that folder yourself if you do not need them any more. Your projects are not touched."
