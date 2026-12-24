@@ -240,6 +240,24 @@ describe('reports', () => {
     expect(evidence?.unproven.join()).toMatch(/code 1.*node test[\s\S]*npm test/);
   });
 
+  it('believes a reading it saw after the last change of the file, and no other', async () => {
+    const o = await office({
+      PM: simplePm(async (agent) => { await give(agent, 'Sara'); }),
+      Sara: async (agent) => {
+        const at = (name: string): string => join(o.folder, name);
+        for (const name of ['a.txt', 'b.txt', 'c.txt']) await agent.edit(at(name), () => writeFileSync(at(name), 'x'));
+        agent.read(at('a.txt'));
+        agent.read(at('b.txt'));
+        await agent.edit(at('b.txt'), () => writeFileSync(at('b.txt'), 'changed later'));
+        agent.read(at('c.txt'), () => writeFileSync(at('c.txt'), 'changed meanwhile'));
+        await done(agent, { changes: ['a.txt'], checks: ['a.txt', 'b.txt', 'c.txt', 'd.txt'].map((name) => ({ command: `Read ${name}`, result: 'fine' })) });
+      },
+    }, { Sara: 'trusted' });
+    o.engine.sendToPm(o.chat, 'go');
+    await until(() => task(o)?.status === 'accepted');
+    expect(task(o).evidence!.unproven).toEqual(['b.txt', 'c.txt', 'd.txt'].map((name) => `Reported check was never seen running: Read ${name}`));
+  });
+
   it('says of a check that was not allowed who did not allow it', async () => {
     const o = await office({
       PM: simplePm(async (agent) => { await give(agent, 'Sara'); }),

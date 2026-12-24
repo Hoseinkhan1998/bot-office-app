@@ -200,7 +200,7 @@ export class ClaudeReader {
           const name = text(block['name']);
           const ask = claudeAsk({ tool_name: name, input: block['input'] }, '');
           const event: Extract<AgentEvent, { type: 'tool' }> = {
-            type: 'tool', phase: 'start', id: text(block['id']), paths: ask.paths, exitCode: null, ran: false,
+            type: 'tool', phase: 'start', id: text(block['id']), paths: ask.paths, exitCode: null, ran: false, ...(['Grep', 'Glob'].includes(name) && { searched: true }),
             kind: name.startsWith('mcp__office__') ? 'office' : ask.kind,
             title: name.startsWith('mcp__office__') ? name.slice('mcp__office__'.length) : ask.what,
           };

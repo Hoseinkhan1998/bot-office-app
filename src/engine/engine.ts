@@ -24,7 +24,7 @@ import { startsPages } from './scripts';
 import { decide, isReading, leavesProject, unwrapShell, type Ask } from './rules';
 import { Store, type Place, type StoredTask } from './store';
 import { PAGE_TOOLS, type ToolName } from './tools';
-import { brokenNow, damageOf, difference, guessed, diffOf, joinRounds, knownBefore, type Looked, readTexts, snapshot, unproven, type Snapshot, type Texts } from './watch';
+import { brokenNow, damageOf, difference, guessed, diffOf, joinRounds, knownBefore, type Looked, markOf, readTexts, snapshot, unproven, type Snapshot, type Texts } from './watch';
 
 const DEFAULTS: Settings = { retryLimit: 3, maxAgents: 3, silenceMinutes: 10, approvalMinutes: 30, tokenLimit: 0, language: 'fa', notifyDone: true, notifyNeeds: true, welcomed: false, places: [] };
 /** How long a tool may only try to connect before its turn ends. */
@@ -119,6 +119,10 @@ interface Run {
   denied: Map<string, string>;
   /** Everything that was refused in this round, also edits. */
   walls: Set<string>;
+  /** Files its own reading tool read, with their mark at that moment. */
+  read: Map<string, string>;
+  /** Marks from the beginning of a reading that is under way. */
+  opening: Map<string, string | null>;
   /** A command the tool's sandbox kept from working, until it is asked for without it. */
   walled: string | null;
   shared: boolean;
@@ -1096,7 +1100,7 @@ export class Engine {
     if (!project) throw new Problem('no-project', 'This project was removed.');
     const run: Run = {
       key, role, employee, conversationId, project, folder: project.folder, taskId, inbox: [], images: [], session: null, token: null, turn: null, closing: null, reminded: false, mended: false, broken: [], looked: new Map(), pointed: new Map(),
-      idleSince: this.now(), before: null, texts: new Map(), commands: [], edits: [], allowedEdits: new Set(), unsandboxed: new Set(), denied: new Map(), walls: new Set(), walled: null, shared: false, ms: 0, tokens: 0, report: null, pages: null, held: null, granted: new Set(),
+      idleSince: this.now(), before: null, texts: new Map(), commands: [], edits: [], allowedEdits: new Set(), unsandboxed: new Set(), denied: new Map(), walls: new Set(), read: new Map(), opening: new Map(), walled: null, shared: false, ms: 0, tokens: 0, report: null, pages: null, held: null, granted: new Set(),
     };
     this.runs.set(key, run);
     return run;
@@ -1429,6 +1433,7 @@ export class Engine {
     else if (tool.kind === 'web' || tool.kind === 'read') this.show(run.employee.id, this.reviewing(run) ? 'reviewing' : 'researching', run);
     else if (tool.kind === 'command') this.show(run.employee.id, this.workOf(run), run);
     const data = { kind: tool.kind, title: tool.title.slice(0, 4000), paths: tool.paths, exitCode: tool.exitCode, ran: tool.ran };
+    this.reads(run, tool);
     if (tool.phase === 'start') return this.live('tool-started', run, data);
     this.log('tool', run, data);
     if (tool.sandboxed && !run.unsandboxed.has(tool.title)) {
@@ -1460,6 +1465,20 @@ export class Engine {
     const named = [...tool.paths.flatMap((path) => { const full = isAbsolute(path) ? path : join(run.folder, path); return isInside(run.folder, full) ? [realPath(full).slice(realPath(run.folder).length + 1).replaceAll('\\', '/')] : []; }), ...run.edits.map((one) => one.path)];
     const paths = tool.kind === 'edit' ? named : new Set([...named, ...run.texts.keys()]);
     for (const one of brokenNow(run.folder, paths, run.texts, run.looked)) if (run.broken.length < 200 && !run.broken.some((old) => old.path === one.path && old.right === one.right)) run.broken.push(one);
+  }
+
+  /** Remembers what was read and how the file stood then, so that a later change makes the reading worthless. */
+  private reads(run: Run, tool: Extract<AgentEvent, { type: 'tool' }>): void {
+    if (tool.kind !== 'read' || tool.searched) return;
+    for (const path of tool.paths) {
+      const full = isAbsolute(path) ? path : join(run.folder, path);
+      if (!isInside(run.folder, full)) continue;
+      const key = `${tool.id} ${path}`, mark = markOf(full);
+      if (tool.phase === 'start') { run.opening.set(key, mark); continue; }
+      // changed while it was being read: nobody knows which of the two was seen
+      if (tool.ran && mark && run.opening.get(key) === mark) run.read.set(realPath(full).slice(realPath(run.folder).length + 1).replaceAll('\\', '/'), mark);
+      run.opening.delete(key);
+    }
   }
 
   private reviewing(run: Run): boolean {
@@ -1617,7 +1636,7 @@ export class Engine {
     task.evidence = {
       ...(pages.length && { pages }), ...(damaged.length && { damaged }), ...(before.length && { before }), files, shared: run.shared || (task.evidence?.shared ?? false), commands: run.commands, warnings,
       ms: (task.evidence?.ms ?? 0) + run.ms, tokens: (task.evidence?.tokens ?? 0) + run.tokens,
-      unproven: run.report ? unproven(run.report, { files, commands: run.commands }, this.writes(run), (id) => this.nameOf(id), this.lookedAt(run, round.length ? [] : known)) : [],
+      unproven: run.report ? unproven(run.report, { files, commands: run.commands }, this.writes(run), (id) => this.nameOf(id), this.lookedAt(run, round.length ? [] : known), { paths: new Set([...run.read].filter(([path, mark]) => now.get(path) === mark).map(([path]) => path)), folders: [run.folder, run.project.folder] }) : [],
     };
     task.report = run.report ?? task.report;
     if (run.report) task.word = null;

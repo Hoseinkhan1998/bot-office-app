@@ -108,6 +108,18 @@ describe('files of a round', () => {
   });
 });
 
+describe('a claimed reading', () => {
+  const told = (command: string, paths = ['menu.js', 'src/a.ts'], files: { path: string; change: 'changed' }[] = []): boolean => unproven({ status: 'done', summary: '', changes: [], problems: [], next: '', checks: [{ command, result: 'fine' }] }, { files, commands: [] }, false, undefined, null, { paths: new Set(paths), folders: ['D:\\shop'] }).length === 0;
+  it('counts when the office saw it, however it is told', () => {
+    for (const one of ['Read menu.js (پس از ویرایش)', 'read `src/a.ts`', 'Re-read menu.js and a.ts after the edit', 'خواندن menu.js', 'Read D:\\shop\\src\\a.ts']) expect([one, told(one)]).toEqual([one, true]);
+  });
+  it('proves nothing else', () => {
+    for (const one of ['Read other.js', 'Read menu.js and other.js', 'Read the code', 'menu.js', 'Read menu.js and ran npm test', 'node menu.js', 'Read C:\\else\\menu.js', 'npm test', 'خواندن menu.js و اجرای تست']) expect([one, told(one)]).toEqual([one, false]);
+    // which of the two is meant?
+    expect(told('Read a.ts', ['src/a.ts'], [{ path: 'lib/a.ts', change: 'changed' }])).toBe(false);
+  });
+});
+
 describe('the office', () => {
   const at = (o: Office): string => o.adapter.opened.findLast((one) => one.instructions.includes('You are Sara,'))!.folder;
   const team = async (sara: (o: Office) => Role, git = false): Promise<{ o: Office; heard: string[] }> => {

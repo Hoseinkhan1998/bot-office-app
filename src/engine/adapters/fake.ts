@@ -17,6 +17,8 @@ export interface FakeAgent {
   /** Asks like a real tool; resolves true when it was allowed and "ran". */
   command(what: string, options?: { exitCode?: number; folder?: string; unsandboxed?: boolean; sandboxed?: boolean; why?: string }): Promise<boolean>;
   edit(path: string, write: () => void): Promise<boolean>;
+  /** Reads a file with the tool's own reading tool, which nobody has to allow. */
+  read(path: string, during?: () => void): void;
   say(text: string): void;
   end(reason: EndReason, message?: string, resetsAt?: number): void;
   /** Resolves when the turn is stopped. */
@@ -101,6 +103,12 @@ export class FakeAdapter implements Adapter {
           },
           command: (what, { exitCode = 0, folder = options.folder, unsandboxed = false, sandboxed = false, why = '' } = {}) => act('command', what, [], exitCode, folder, unsandboxed, () => {}, sandboxed, why),
           edit: (path, write) => act('edit', path, [path], null, options.folder, false, write),
+          read: (path, during) => {
+            const tool = { type: 'tool' as const, id: `${mine}-${++calls}`, kind: 'read' as const, title: path, paths: [path], exitCode: null };
+            emit({ ...tool, phase: 'start', ran: false });
+            during?.();
+            emit({ ...tool, phase: 'end', ran: true });
+          },
           offline: (why) => emit({ type: 'offline', message: why }),
           say: (words) => { emit({ type: 'delta', text: words }); emit({ type: 'message', text: words }); },
           end: (reason, message, resetsAt) => end(mine, reason, message, resetsAt ?? null),

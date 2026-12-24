@@ -22,6 +22,8 @@ export type AgentEvent =
       ran: boolean;
       /** It ran, but the tool's own sandbox kept it from working. */
       sandboxed?: boolean;
+      /** It only searched in the path; that is no reading of the file. */
+      searched?: boolean;
     }
   /** Sent when a tool only says after the first message what the agent can reach. */
   | { type: 'tools'; tools: string[] }

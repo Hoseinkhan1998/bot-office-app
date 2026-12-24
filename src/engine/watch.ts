@@ -29,6 +29,11 @@ export function snapshot(folder: string): Snapshot {
   return files;
 }
 
+/** One file as `snapshot` would mark it, or null when it is not there. */
+export function markOf(path: string): string | null {
+  try { const one = statSync(path); return one.isFile() ? `${one.size}:${one.mtimeMs}` : null; } catch { return null; }
+}
+
 /** Larger files are compared, but their text is not kept with the task. */
 const SHOWN = 256 * 1024;
 const LARGEST = 4 * 1024 * 1024;
@@ -258,13 +263,34 @@ function sawPage(claim: string, { tools, sizes, paths }: Looked): boolean {
   return [...words.matchAll(/[\w./-]+\.html?\b/gi)].every(([path]) => [...paths].some((seen) => { const [bare] = seen.split(/[?#]/); return `/${path.replace(/^.*?:\/\/[^/]+/, '').replace(/^[./]+/, '')}`.endsWith(bare === '/' ? '/index.html' : bare!); }));
 }
 
+/** Files that were read as they are now, by their path in the project, and the folders a claim may name them in. */
+export interface Read { paths: ReadonlySet<string>; folders: string[] }
+const READING = /\b(?:re-?)?(?:read|reading|view(?:ed|ing)?|inspect(?:ed|ing|ion)?|review(?:ed|ing)?)\b|خواند|بازخوانی|خوانش|مرور(?!گر)/i;
+/** Something else than reading is claimed too, and reading does not prove that. */
+const DOING = /\b(?:run|runs|ran|running|tests?|tested|npm|npx|node|builds?|built|lint\w*|compil\w*|execut\w*|open(?:ed)?|page|browser|click\w*|diff|search\w*|grep)\b|اجرا|تست|آزمون|آزمایش|کامپایل|کلیک|مرورگر|صفحه|جستجو|جست‌وجو/i;
+/** Whether a claimed reading is one the office saw. Every file it names must have been read after its last change. */
+function sawRead(claim: string, { paths, folders }: Read, files: Evidence['files']): boolean {
+  if (!paths.size || PROGRAM.test(claim)) return false;
+  const plain = (text: string): string => text.replaceAll('\\', '/').toLowerCase();
+  let words = plain(claim);
+  for (const folder of folders) words = words.replaceAll(`${plain(folder)}/`, '');
+  const named = [...words.matchAll(/[\p{L}\p{N}_@.:/~+-]*[\p{L}\p{N}_-]\.[a-z][a-z0-9]{0,9}(?![\p{L}\p{N}_])/gu)].map(([one]) => one.replace(/^\.\//, ''));
+  const rest = named.reduce((left, one) => left.replace(one, ' '), words);
+  if (!named.length || !READING.test(rest) || DOING.test(rest)) return false;
+  const known = [...new Set([...paths, ...files.filter((one) => one.change !== 'deleted').map((one) => one.path)])];
+  const seen = new Set([...paths].map(plain));
+  // a name that fits several files is only proven when all of them were read
+  return named.every((name) => { const fits = known.map(plain).filter((path) => path === name || path.endsWith(`/${name}`)); return fits.length > 0 && fits.every((path) => seen.has(path)); });
+}
+
 /** Claims in a report that nothing the engine saw supports. */
-export function unproven(report: Report, evidence: Pick<Evidence, 'files' | 'commands'>, writes: boolean, nameOf: (id: string) => string = (id) => id, looked: Looked | null = null): string[] {
+export function unproven(report: Report, evidence: Pick<Evidence, 'files' | 'commands'>, writes: boolean, nameOf: (id: string) => string = (id) => id, looked: Looked | null = null, read: Read | null = null): string[] {
   const found: string[] = [];
   const served = evidence.commands.flatMap((one) => (one.serves ? [one.serves] : []));
   for (const check of report.checks) {
     // looking at a page is no command, but the office did it
     if (looked && sawPage(check.command, looked)) continue;
+    if (read && sawRead(check.command, read, evidence.files)) continue;
     const started = /^(?:npm|pnpm|yarn|bun)(?: run)? (\S+)$/.exec(bare(check.command))?.[1];
     if (started && served.some((one) => one.toLowerCase() === started)) continue;
     const proof = proofOf(check.command, evidence.commands);
