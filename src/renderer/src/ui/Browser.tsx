@@ -32,12 +32,12 @@ function Tabs({ tabs, active }: { tabs: Tab[]; active: string }) {
 function Address({ tab }: { tab: Tab }) {
   const text = useText().web;
   const [typed, setTyped] = useState<string | null>(null);
-  // a page that goes elsewhere meanwhile does not take away what is being typed
+  // a page that goes elsewhere meanwhile takes away neither what is typed nor the marked address that typing replaces
   useEffect(() => setTyped(null), [tab.id]);
   return (
-    <form className="grow" onSubmit={(event) => { event.preventDefault(); if (typed?.trim()) void web(browser.go(typed).then(() => setTyped(null))); else if (tab.url) void web(browser.reload()); }}>
+    <form className="grow" onSubmit={(event) => { event.preventDefault(); if (typed?.trim() && typed !== tab.url) void web(browser.go(typed).then(() => setTyped(null))); else if (tab.url) void web(browser.reload()); }}>
       <input className="address" dir="ltr" spellCheck={false} autoComplete="off" value={typed ?? tab.url} placeholder="localhost:3000" aria-label={text.address}
-        onFocus={(event) => event.target.select()} onBlur={() => setTyped(null)} onChange={(event) => setTyped(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') setTyped(null); }} />
+        onFocus={(event) => { setTyped(tab.url); event.target.select(); }} onBlur={() => setTyped(null)} onChange={(event) => setTyped(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') setTyped(null); }} />
     </form>
   );
 }

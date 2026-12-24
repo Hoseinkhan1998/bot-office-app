@@ -135,7 +135,7 @@ function Detail({ task }: { task: Task }) {
       {task.cause && canContinue(task.status) && <p className="warn">{causeText(text, task.cause)}</p>}
       {!task.cause && canContinue(task.status) && task.reason && <p className="warn" dir={dirOf(task.reason)}>{task.reason}</p>}
       <ApartLine task={task} />
-      {evidence?.damaged && <div className="card trouble"><b>{text.damaged}</b><ul>{evidence.damaged.map((one, i) => <li key={i}><code dir="ltr">{one.path}</code>{one.line ? <> · {text.line(number(one.line))}: <bdi>{one.right}</bdi> {text.became} <bdi dir="ltr">{one.broken}</bdi></> : <> · {text.notUtf8}</>}</li>)}</ul></div>}
+      {evidence?.damaged && <div className="card trouble"><b>{text.damaged}</b><ul>{evidence.damaged.map((one, i) => <li key={i}><code dir="ltr">{one.path}</code>{one.line ? <> · {text.line(number(one.line))}: «<bdi>{one.right}</bdi>» {text.became} <code dir="ltr">{one.broken}</code></> : <> · {text.notUtf8}</>}</li>)}</ul></div>}
       {evidence && evidence.unproven.length > 0 && <div className="card trouble"><b>{text.unproven}</b><ul>{evidence.unproven.map((claim, i) => <li key={i}><Finding text={claim} /></li>)}</ul></div>}
       {evidence?.warnings && evidence.warnings.length > 0 && <div className="card trouble"><b>{text.attention}</b><ul>{evidence.warnings.map((one, i) => <li key={i}><Finding text={one} /></li>)}</ul></div>}
       <h4>{text.theReport}</h4>

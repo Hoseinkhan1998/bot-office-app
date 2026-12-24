@@ -12,7 +12,7 @@ import { TaskPages, type Eyes, type Shown } from './pages';
 import { isInside, projectProblem, realPath } from './paths';
 import { checked, clean, full, looksSecret, notesText } from './memory';
 import { Places } from './places';
-import { ACCESS, employeeInstructions } from './prompts/employee';
+import { ACCESS, employeeInstructions, readingRule } from './prompts/employee';
 import { pmInstructions } from './prompts/pm';
 import { Problem } from '../shared/problem';
 import { founders } from '../shared/office/demo';
@@ -1553,7 +1553,7 @@ export class Engine {
         run.mended = true;
         run.report = null;
         run.reminded = false;
-        run.inbox.push(mendText(damaged));
+        run.inbox.push(mendText(damaged, run.employee.provider));
         // kept, so that nothing is forgotten when the app ends in the middle
         for (const file of round.slice(0, 200)) this.store.putFile(task.id, diffOf(file, run.texts, texts));
         this.store.put('tasks', { ...task, evidence: { shared: run.shared, commands: [], ms: 0, tokens: 0, unproven: [], ...task.evidence, files: joinRounds(task.evidence?.files ?? [], round), damaged } });
@@ -2191,9 +2191,9 @@ const paused = (task: Task): boolean => ['stopped', 'interrupted'].includes(task
 const newId = (letter: string): string => letter + randomBytes(5).toString('hex');
 
 /** Asks for the right letters back. */
-const mendText = (damaged: Damage[]): string => `From the office: your work destroyed letters in files, so your report is not taken yet. The files were right before this task; your way of reading them showed the letters wrong, and that was written back.
+const mendText = (damaged: Damage[], provider: Provider): string => `From the office: your work destroyed letters in files, so your report is not taken yet. The files were right before this task; your way of reading them showed the letters wrong, and that was written back.
 ${damaged.slice(0, 40).map((one) => (one.line ? `- ${one.path}, line ${one.line}: right is «${one.right.slice(0, 300)}», now it says «${one.broken.slice(0, 300)}»` : `- ${one.path}: the file is no longer UTF-8. Save it as UTF-8 again, with all letters it had before.`)).join('\n')}${damaged.length > 40 ? `\n- and ${damaged.length - 40} more places` : ''}
-Put the right text back exactly as it stands here, only with your editing tool, and look for more such places in these files. Keep the rest of your work. Read the files again in the right way, as your instructions say, then call submit_report with a new full report.`;
+Put the right text back exactly as it stands here, only with your editing tool, and look for more such places in these files. Keep the rest of your work. To see the real letters: ${readingRule(provider)} When the right letters appear there, the file is right, whatever other commands show. Then call submit_report with a new full report.`;
 
 /** One task as its assigner reads it: what the person says, then what the office saw. */
 function reportText(task: Task, name: string): string {

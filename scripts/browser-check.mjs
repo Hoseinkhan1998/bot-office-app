@@ -66,7 +66,12 @@ const fits = async (what) => {
   const [now, room] = [await views(), await place()];
   check(`the page fits: ${what}`, now.length === 1 && Object.keys(room).every((key) => Math.abs(room[key] - now[0][key]) <= 1), { now, room });
 };
-const go = async (text) => { await page.fill('.address', text); await page.press('.address', 'Enter'); };
+const go = async (text) => {
+  // the window hears of a chosen tab a moment after the state has it
+  const { url } = tabOf(await state());
+  await page.waitForFunction((now) => document.activeElement?.className === 'address' || document.querySelector('.address').value === now, url);
+  await page.fill('.address', text); await page.press('.address', 'Enter');
+};
 const alive = (id) => { try { process.kill(id, 0); return true; } catch { return false; } };
 
 await page.evaluate(async (project) => { await window.engine.setSettings({ welcomed: true, language: 'fa' }); void project; }, work);
