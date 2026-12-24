@@ -68,7 +68,9 @@ html, body, #root { font: 400 14px/1.75 'Vazirmatn Variable', 'Segoe UI', sans-s
 
 /* ---- over the office */
 .menu { position: absolute; top: 14px; inset-inline-start: 14px; display: flex; gap: 2px; padding: 4px; border-radius: 14px; background: var(--paper); box-shadow: 0 4px 16px rgb(45 28 12 / 18%); }
-.app .menu button { border: 0; background: none; }
+.app .menu button { border: 0; background: none; white-space: nowrap; }
+/* beside the chat in a small window */
+@media (max-width: 1010px) { [data-chat='beside'] .menu { inset-inline: 6px auto; gap: 0; } .app[data-chat='beside'] .menu button { gap: 3px; padding-inline: 4px; font-size: 13px; } }
 .app .menu button:hover { background: rgb(80 55 25 / 9%); }
 .views { position: absolute; bottom: 16px; inset-inline-end: 16px; border-radius: 12px; background: var(--paper); box-shadow: 0 4px 16px rgb(45 28 12 / 18%); }
 .simulated { position: absolute; top: 18px; inset-inline-end: 18px; padding: 3px 14px; border: 1px solid #e9c47c; border-radius: 99px; background: var(--amber-wash); color: var(--amber); font-weight: 600; }

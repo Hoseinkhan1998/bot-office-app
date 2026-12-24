@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, Menu, net, protocol, session } from 'electron';
+import { app, BrowserWindow, dialog, Menu, net, protocol, screen, session } from 'electron';
 import { join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Engine } from '../engine/engine';
@@ -50,9 +50,13 @@ function serveRenderer(): void {
 }
 
 function createWindow(): BrowserWindow {
+  // enlarged by Windows, a small screen has less room than the size we like best; a frame and a title need some of it
+  const { width, height } = screen.getPrimaryDisplay().workAreaSize;
   const window = new BrowserWindow({
-    width: 1536,
-    height: 1024,
+    width: Math.min(1536, width - 16),
+    height: Math.min(1024, height - 48),
+    minWidth: Math.min(880, width),
+    minHeight: Math.min(520, height),
     useContentSize: true,
     title: 'Bot Office',
     backgroundColor: '#1b1410',

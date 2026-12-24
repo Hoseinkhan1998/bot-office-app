@@ -39,11 +39,11 @@ try {
   await wait(5000);
   for (const [button, name] of [['استخدام', 'hire'], ['گردش کار', 'flow'], ['گزارش‌ها', 'reports'], ['حساب‌ها', 'accounts'], ['تنظیمات', 'settings']]) {
     await page.getByRole('button', { name: button, exact: true }).click();
-    const there = await page.waitForSelector('dialog[open]', { timeout: 5000 }).then(() => true, () => false);
+    const there = await page.waitForSelector(name === 'flow' ? '.flowview' : 'dialog[open]', { timeout: 5000 }).then(() => true, () => false);
     check(`the window "${button}" opens`, there);
     if (name === 'settings') { await page.locator('.about').scrollIntoViewIfNeeded(); await wait(400); await shot('about-fa'); await page.getByRole('button', { name: 'English', exact: true }).click(); await page.locator('.about').scrollIntoViewIfNeeded(); await wait(400); await shot('about-en'); await page.getByRole('button', { name: 'فارسی', exact: true }).click(); }
     await page.keyboard.press('Escape');
-    await page.waitForSelector('dialog[open]', { state: 'detached', timeout: 5000 }).catch(async () => { await page.locator('dialog[open] button').first().click(); });
+    await page.waitForSelector(name === 'flow' ? '.flowview' : 'dialog[open]', { state: 'detached', timeout: 5000 }).catch(async () => { await page.locator('dialog[open] button').first().click(); });
   }
   await page.getByRole('button', { name: /پیام به مدیر پروژه/ }).first().click();
   await page.locator('.composer textarea').fill('دو کار جدا و هم‌زمان: سارا در index.html رنگ عنوان را سبز تیره کند و با ابزار صفحه نتیجه را ببیند. امید در price.mjs به هر کالا فیلد unit با مقدار «بسته» اضافه کند.');

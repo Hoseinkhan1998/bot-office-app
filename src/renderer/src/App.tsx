@@ -101,8 +101,8 @@ export function App() {
       <main className="stage" data-flow={flow} data-browser={browser}>
         <SceneBoundary>
           <Canvas
-            // nobody sees the office behind the browser, so it is not drawn
-            frameloop={browser ? 'never' : 'always'}
+            // nobody sees the office behind the browser or the large chat, so it is not drawn
+            frameloop={browser || (!demo && chat === 'full') ? 'never' : 'always'}
             shadows={{ type: PCFShadowMap }}
             dpr={[1, 1.5]}
             camera={{ manual: true, near: 0.3, far: 60 }}
