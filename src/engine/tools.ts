@@ -49,7 +49,7 @@ export const TOOLS: Record<ToolName, Tool> = {
         },
         problems: { ...lines, description: 'Faults found, refusals, and anything still open.' },
         next: { type: 'string', maxLength: 4000, description: 'What should happen next, if anything.' },
-        learned: { type: 'array', items: { type: 'string', maxLength: 500 }, maxItems: 5, description: 'Only what cost you effort to find out about this project and the next person will need again, such as how the checks run. One short sentence each, in your own words. Usually empty.' },
+        learned: { type: 'array', items: { type: 'string', maxLength: 500 }, maxItems: 5, description: 'What you had to find out about this project and the next person will need again, such as the exact command for the checks when no guide names it. One short sentence each, in your own words. Not what you did.' },
       },
     },
   },

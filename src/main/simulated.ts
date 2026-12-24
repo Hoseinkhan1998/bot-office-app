@@ -12,6 +12,9 @@ const wait = (agent: FakeAgent, ms: number): Promise<void> => Promise.race([new 
  */
 const BESIDE = /beside|clash|کنار|تداخل/;
 
+/** The PM's newest note about the project. */
+let noted = '';
+
 export const simulatedTeam = (): FakeAdapter => new FakeAdapter(async (agent, { folder }) => {
   const fa = /[\u0600-\u06ff]/.test(agent.text);
   if (/a new employee/.test(agent.instructions)) return agent.say(fa ? 'سلام، من آماده‌ام.' : 'Hello, I am ready.');
@@ -29,12 +32,12 @@ export const simulatedTeam = (): FakeAdapter => new FakeAdapter(async (agent, { 
       return agent.say(fa ? 'باشد، از این به بعد همین‌طور.' : 'All right, from now on.');
     }
     if (/learn|یاد بگیر/.test(agent.text)) {
-      await agent.tool('save_note', { about: 'project', text: fa ? 'تست‌ها با `node tests/run.js` اجرا می‌شوند، نه با npm test.' : 'The checks run with `node tests/run.js`, not with npm test.' });
+      const { data } = await agent.tool('save_note', { about: 'project', text: fa ? 'تست‌ها با `node tests/run.js` اجرا می‌شوند، نه با npm test.' : 'The checks run with `node tests/run.js`, not with npm test.' });
+      noted = String(data['note_id'] ?? '');
       return agent.say(fa ? 'این را برای تیم نوشتم.' : 'I wrote that down for the team.');
     }
     if (/outdated|قدیمی/.test(agent.text)) {
-      const id = [...agent.instructions.split('How the CEO likes things:')[0]!.matchAll(/^- \[(N\w+)\]/gm)].at(-1)?.[1] ?? '';
-      await agent.tool('remove_note', { note_id: id });
+      await agent.tool('remove_note', { note_id: noted || 'none' });
       return agent.say(fa ? 'آن یادداشت را برداشتم.' : 'I removed that note.');
     }
     if (/offline/.test(agent.text)) return agent.end('network', 'connect ECONNREFUSED');

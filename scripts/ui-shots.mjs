@@ -98,9 +98,9 @@ async function visit(language, { app, page }) {
   await say('limit');
   await page.waitForFunction(() => document.querySelectorAll('.card.trouble').length === 2);
   await shot('14-chat-trouble');
-  await page.locator('.chat > header button').nth(2).click();
+  await page.locator('.chat > header button').nth(3).click();
   await shot('15-chat-full');
-  await page.locator('.chat > header button').nth(1).click();
+  await page.locator('.chat > header button').nth(2).click();
   await shot('16-conversations');
   await page.locator('.chat > header button').last().click();
 

@@ -158,10 +158,10 @@ async function run(language) {
     await page.locator('.composer .file button').click();
 
     // ---- old conversations and search
-    await page.locator('.chat > header button').nth(0).click();
+    await page.locator('.chat > header button').nth(1).click();
     await say(fa ? 'سلام' : 'hello');
     await until('a new conversation', (s) => s.conversations.length === 2 && idle(s));
-    await page.locator('.chat > header button').nth(1).click();
+    await page.locator('.chat > header button').nth(2).click();
     await page.locator('.chats input').fill('offline');
     await page.waitForFunction(() => document.querySelectorAll('.chats li').length === 1);
     check('search finds words inside a conversation', true);

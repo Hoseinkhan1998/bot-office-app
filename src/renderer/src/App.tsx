@@ -62,7 +62,8 @@ function Failure() {
     return () => clearTimeout(timer);
   }, [failure]);
   if (!failure || !host) return null;
-  return createPortal(<div className="toast" role="alert" popover="manual" ref={(node) => { node?.showPopover(); }}><b>{text.failure}</b><div><Trouble told={failure} /></div><IconButton icon="close" label={text.close} onClick={() => useOffice.setState({ failure: null })} /></div>, host);
+  // when the window it was in has just closed, the next drawing puts it where it can be seen
+  return createPortal(<div className="toast" role="alert" popover="manual" ref={(node) => { if (node?.isConnected) node.showPopover(); }}><b>{text.failure}</b><div><Trouble told={failure} /></div><IconButton icon="close" label={text.close} onClick={() => useOffice.setState({ failure: null })} /></div>, host);
 }
 
 export function App() {

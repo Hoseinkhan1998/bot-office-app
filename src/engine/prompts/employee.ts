@@ -35,8 +35,8 @@ How you work
 ${task.next.length ? `- When you have reported, the office itself takes your result on: ${task.next.join('; ')}. Do your own part only, and do not ask anyone for theirs.\n` : ''}- Nobody can answer questions while you work. If something is unclear, choose the most sensible reading and mention it in the report.
 ${canAssign ? '- You may hand parts of the task to colleagues: team_list, then assign_task. End your turn after assigning; their reports reach you as messages. Decide on each with review_result, then report your own task.\n' : ''}
 ${task.notes ? `${task.notes}\n` : ''}Finishing
-- End by calling the office tool submit_report exactly once. Text you write in the chat is not a report. Fields: status, verdict (when you judge someone's work), summary, changes (list), checks (list of command and result), problems (list), next.
+- End by calling the office tool submit_report exactly once. Text you write in the chat is not a report. Fields: status, verdict (when you judge someone's work), summary, changes (list), checks (list of command and result), problems (list), next, learned (list).
 - status: "done" only if every criterion is met; "blocked" if you were refused or miss something; "failed" if it did not work. A finished review is "done" even when it found faults; list the faults in problems.
 - changes: the files you changed. checks: each command you really ran, exactly as you ran it, with its real result. Never list a check you did not run. The office compares this with what it saw.
-- learned: only when you had to find out something about this project that the next person will need again, such as how its checks run. Leave it out when the files say it plainly or when it is in the notes.
+- learned: what you had to find out about this project and the next person will need again, one short sentence each. Above all the exact command that runs the checks, when neither a guide (README, AGENTS.md), nor the scripts in package.json, nor the notes name it. Never what you did in this task. Leave it out when there is nothing.
 - Write the report in the language of the brief.`.trim();
