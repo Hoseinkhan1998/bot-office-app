@@ -67,6 +67,8 @@ Found while building several writers (prompt 08):
 Measured for prompt 11 (`docs/reference/engine-spike/tool-pictures.ts`):
 
 31. **Pictures from our own tools arrive.** An office tool answered after 8 s with a text and an `image` part (JPEG, 900x500). Codex (gpt-6-luna), Antigravity (gemini-4-hydrogen) and Claude (haiku) each read the word, the number, the colours and the shape in it correctly, one run each.
+32. **Codex can print a picture as text.** When its script prints the whole answer of a tool, the picture costs about 20,000 tokens and is not seen. It must be told to use `image(r.content[1])`.
+33. **Codex destroys Persian text in files on Windows.** It reads with `Get-Content` in Windows PowerShell 5.1, which takes UTF-8 for the ANSI code page ("منو" becomes "U.U+U^"); with `-Encoding utf8` the console, code page 437 here, still turns it into "???". When the model then writes the whole file with a script, the broken letters are saved. Measured with gpt-6-luna, effort low, on a file with two Persian words (`docs/reference/engine-spike/persian-text.ts`): with the instruction of prompt 11, 6 of 9 runs damaged the file; with `-Encoding utf8` as the only hint 2 of 3; with "show files with `rg -n "" path`, change them only with apply_patch" 0 of 3; with `[Console]::OutputEncoding` set to UTF-8 as well, `-Encoding utf8` and only apply_patch 0 of 3. A patch that contains broken letters fails by itself, because it does not match the file.
 
 Claude is driven through its protocol directly, not through the Agent SDK: the engine needs the same control over process tree and environment for all three tools, it runs the user's own unmodified executable, and it saves several dependencies.
 
