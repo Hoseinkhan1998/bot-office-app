@@ -9,6 +9,8 @@ import { live, useView } from '../view';
 const DUE = 12.6;
 /** The same while another program has the keyboard: about 30 a second. */
 const DUE_BESIDE = 26;
+/** A picture that takes longer than this comes from a computer without a graphics chip. The chat matters more there. */
+const SLOW = 90;
 export const pace = { everyFrame: false };
 
 const moving = (): boolean => {
@@ -22,9 +24,17 @@ export function Pace({ drawn }: { drawn: boolean }) {
     if (!drawn) return;
     let next = 0;
     let last = -Infinity;
+    // what one picture takes, from the turn that drew it to the next one
+    let took = 0;
+    let drew = false;
     const tick = (now: number): void => {
       next = requestAnimationFrame(tick);
-      if (now - last < (document.hasFocus() ? DUE : DUE_BESIDE) && !pace.everyFrame && !moving()) return;
+      // one slow picture says nothing, and a longer gap means that the window was away
+      if (drew && now - last < 1000) took += (now - last - took) * 0.1;
+      drew = false;
+      const due = took > SLOW ? took * 4 : document.hasFocus() ? DUE : DUE_BESIDE;
+      if (now - last < due && !pace.everyFrame && (took > SLOW || !moving())) return;
+      drew = true;
       // after a pause the clock goes on from where it stood
       const { clock, advance } = get();
       const passed = Number.isFinite(last) ? (now - last) / 1000 : 0;

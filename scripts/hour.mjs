@@ -31,7 +31,7 @@ const sample = async (at) => {
   console.log(`${String(at).padStart(3)} min`, JSON.stringify({ all: all.reduce((sum, one) => sum + one.mb, 0), ...Object.fromEntries(all.map((one) => [one.type || one.name, one.mb])), ...page }));
 };
 await wait(10_000);
-await app.page.evaluate(() => { setInterval(async () => { const { conversations, tasks } = await window.engine.state(); if (!tasks.some((one) => ['waiting', 'running', 'reported'].includes(one.status))) await window.engine.sendToPm(conversations[0].id, 'three notes').catch(() => {}); }, 2000); });
+await app.page.evaluate(() => { setInterval(async () => { const { conversations, tasks, approvals } = await window.engine.state(); for (const one of approvals) if (one.status === 'pending' && one.approver === 'ceo') await window.engine.answerApproval(one.id, 'once').catch(() => {}); if (!tasks.some((one) => ['waiting', 'running', 'reported'].includes(one.status))) await window.engine.sendToPm(conversations[0].id, 'three notes').catch(() => {}); }, 2000); });
 await wait(50_000);
 await sample(1);
 for (let at = 10; at <= minutes; at += 10) { await wait((at === 10 ? 9 : 10) * 60_000); await sample(at); }
