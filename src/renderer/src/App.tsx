@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { PCFShadowMap } from 'three';
 import { Panel } from './Panel';
 import { demo } from './office';
+import { Pace } from './scene/Pace';
 import { Office } from './scene/Office';
 import { useOffice } from './store';
 import { useText } from './text';
@@ -101,13 +102,15 @@ export function App() {
       <main className="stage" data-flow={flow} data-browser={browser}>
         <SceneBoundary>
           <Canvas
-            // nobody sees the office behind the browser or the large chat, so it is not drawn
-            frameloop={browser || (!demo && chat === 'full') ? 'never' : 'always'}
+            // Pace draws it
+            frameloop="never"
             shadows={{ type: PCFShadowMap }}
             dpr={[1, 1.5]}
             camera={{ manual: true, near: 0.3, far: 60 }}
             gl={{ antialias: false, powerPreference: 'high-performance' }}
           >
+            {/* nobody sees the office behind the browser or the large chat */}
+            <Pace drawn={!browser && (demo !== null || chat !== 'full')} />
             <Suspense fallback={null}>
               <Office />
             </Suspense>

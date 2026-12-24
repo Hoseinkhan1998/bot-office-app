@@ -46,7 +46,7 @@ async function measure(label, extra, fullScreen = false, view = {}, seconds = 10
     }, fullScreen);
     await page.waitForFunction(() => window.officeDebug, null, { timeout: 30000 });
     await page.evaluate((v) => window.officeDebug.setView(v), view);
-    await page.evaluate(() => { window.unlimited = true; });
+    await page.evaluate(() => { window.unlimited = true; window.officeDebug.everyFrame(true); });
     // the heaviest the office gets: everyone either working at a live screen or walking about
     await page.waitForTimeout(1000);
     await page.evaluate(() => {

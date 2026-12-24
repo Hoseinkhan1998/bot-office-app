@@ -3,6 +3,7 @@ import type { RootState } from '@react-three/fiber';
 import { Box3, Color, Mesh, Raycaster, Triangle, Vector2, Vector3 } from 'three';
 import { DEFAULT_VIEW, type View } from '../../shared/camera';
 import { runtime, source, world } from './office';
+import { pace } from './scene/Pace';
 import { live, useView } from './view';
 
 type Point = [number, number, number];
@@ -20,6 +21,8 @@ export interface OfficeDebug {
   /** Gives the canvas another size behind the office's back, as the effects can do while they load. */
   misplace: (width: number, height: number) => void;
   renderer: () => string;
+  /** Draws at every turn of the screen, for measuring. */
+  everyFrame: (yes: boolean) => void;
   /** How often the office was drawn. */
   frames: () => number;
   stats: () => { calls: number; triangles: number; geometries: number; textures: number };
@@ -86,6 +89,7 @@ export function installDebug(get: () => RootState): void {
       get().scene.background = new Color(color);
     },
     misplace: (width, height) => get().gl.setSize(width, height),
+    everyFrame: (yes) => { pace.everyFrame = yes; },
     frames: () => get().gl.info.render.frame,
     renderer: () => {
       const context = get().gl.getContext();
