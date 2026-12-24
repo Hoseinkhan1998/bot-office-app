@@ -272,7 +272,8 @@ export class Browser {
       this.window.contentView.addChildView(page.view);
       this.wire(page, page.view.webContents);
     }
-    Object.assign(page, { url: address, title: '', loading: true, fault: null, heading: address });
+    // the same page again keeps its name until it says another, so an app that ends meanwhile does not lose it
+    Object.assign(page, { url: address, title: address === page.url ? page.title : '', loading: true, fault: null, heading: address });
     this.keep();
     // what goes wrong is told by the events
     page.view.webContents.loadURL(address).catch(() => {});

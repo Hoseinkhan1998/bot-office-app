@@ -290,9 +290,12 @@ await page.click('.runner .danger');
 await until('stopped', async () => (await state()).run?.status === 'stopped');
 
 // ------------------------------------------------------------- after a restart
+// what is typed before the window has changed to the tab belongs to the tab before; a busy computer needs a moment
+const [firstTab] = (await state()).tabs;
 await page.locator('.tab button[role=tab]').first().click();
+await until('the window shows the first tab', async () => (await page.inputValue('.address')) === firstTab.url);
 await go(String(site.port));
-await loaded(`:${site.port}/`);
+await until('the shop with its name', async () => { const now = tabOf(await state()); return now.id === firstTab.id && now.url === `http://localhost:${site.port}/` && now.title === 'Small shop' && !now.loading; });
 const last = await runIt();
 const tabs = (await state()).tabs.map((one) => one.url);
 const orphan = Number(/child (\d+)/.exec(last)?.[1]);
