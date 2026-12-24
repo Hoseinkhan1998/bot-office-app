@@ -10,7 +10,7 @@ import { NoteLine } from './Notes';
 import { act, addProject, conversationFor, engine, openConversation, openProject, useOffice } from '../store';
 import { clock, duration, number, useText } from '../text';
 import { flyTo } from './Labels';
-import { ApartLine, causeText, Chip, dirOf, Face, Icon, IconButton, nameOf, Rich, useModels, usePerson, type Person } from './parts';
+import { ApartLine, causeText, Chip, dirOf, Face, Icon, IconButton, nameOf, Rich, useModels, usePerson, type Person, Picture } from './parts';
 
 const HALTED = ['stopped', 'interrupted', 'failed', 'blocked'];
 export const canContinue = (status: string): boolean => HALTED.includes(status);
@@ -45,6 +45,7 @@ export function ApprovalCard({ approval, small = false }: { approval: Approval; 
       <div className="who">{person && <Face look={person.look} size={30} />}<b>{approval.kind === 'command' ? text.asks(name) : approval.kind === 'edit' ? text.asksEdit(name) : text.asksOther(name)}</b></div>
       <pre className="command" dir="ltr" tabIndex={0}>{inner}</pre>
       <p className="where">{text.inFolder} <code dir="ltr">{approval.folder}</code></p>
+      {approval.page && <p className="why">{text.forPage(approval.page, name)}</p>}
       {approval.human && <p className="warn">{text.human[approval.human]}</p>}
       {approval.why && <p className="why">{text.saysWhy(name)} <bdi>{approval.why}</bdi></p>}
       {late && <p className="where">{text.lateColleague(late)}</p>}
@@ -96,12 +97,14 @@ function Elapsed({ since }: { since: number }) {
 
 export const atWork = (person: Person): boolean => !['idle', 'done', 'error'].includes(person.activity);
 
+const isPage = (doing: { kind: string; title: string }): boolean => doing.kind === 'office' && /page_(open|look|act)/.test(doing.title);
+
 function LiveLine({ person }: { person: Person }) {
   const text = useText();
   const task = useOffice((office) => office.state.tasks.find((one) => one.id === person.taskId));
   const doing = useOffice((office) => office.doing[person.id]);
   const since = useOffice((office) => office.since[person.id]);
-  const now = person.activity === 'waiting' || !doing ? text.activities[person.activity] : text.doing[doing.kind] ?? text.doing['other'];
+  const now = person.activity === 'waiting' || !doing ? text.activities[person.activity] : isPage(doing) ? text.looksAtPage : text.doing[doing.kind] ?? text.doing['other'];
   const what = person.activity !== 'waiting' && doing && doing.kind !== 'office' ? unwrapShell(doing.title).split('\n')[0]! : '';
   return (
     <div className="live">
@@ -119,18 +122,6 @@ function LiveLine({ person }: { person: Person }) {
 
 // ------------------------------------------------------------- the timeline
 
-const shown = new Map<string, Promise<Attachment | null>>();
-function Picture({ id, name }: { id: string; name: string }) {
-  const [file, setFile] = useState<Attachment | null>(null);
-  useEffect(() => {
-    let here = true;
-    if (!shown.has(id)) shown.set(id, engine.attachment(id));
-    void shown.get(id)!.then((found) => { if (here) setFile(found); });
-    return () => { here = false; };
-  }, [id]);
-  return file ? <img src={`data:${file.mime};base64,${file.data}`} alt={name} /> : <span className="file">{name}</span>;
-}
-
 const goOn = (text: string): void => {
   const { conversationId } = useOffice.getState();
   if (conversationId) void act(() => engine.sendToPm(conversationId, text));
@@ -142,18 +133,21 @@ function TaskLine({ id }: { id: string }) {
   const task = state.tasks.find((one) => one.id === id);
   if (!task) return null;
   const stays = state.employees.some((one) => one.id === task.to);
+  const page = task.evidence?.pages?.at(-1);
+  const open = (): void => useOffice.setState({ window: { kind: 'reports', task: id } });
   return (
     <div className="step">
       <div className="row">
         <b>{task.via && <span className="soft">{nameOf(state, state.tasks.find((one) => one.id === task.via)?.to ?? '', text)} {text.right ? '←' : '→'} </span>}{nameOf(state, task.to, text)}</b>
         <span className="grow"><bdi>{task.title}</bdi></span>
         <Chip status={task.status} />
-        <button type="button" className="text" onClick={() => useOffice.setState({ window: { kind: 'reports', task: id } })}>{text.showReport}</button>
+        <button type="button" className="text" onClick={open}>{text.showReport}</button>
         {stays && canContinue(task.status) && <button type="button" className="text" onClick={() => void act(() => engine.continueTask(id))}>{text.continueTask}</button>}
       </div>
       {task.why && <p className="why" dir={dirOf(task.why)}>{task.why}</p>}
       {canContinue(task.status) && (task.cause ? <p className="why">{causeText(text, task.cause)}</p> : task.reason && <p className="why" dir={dirOf(task.reason)}>{task.reason}</p>)}
       {!task.via && <ApartLine task={task} />}
+      {page && <button type="button" className="glance" aria-label={text.lookedAt} onClick={open}><Picture id={page.picture} name={page.path} /></button>}
     </div>
   );
 }

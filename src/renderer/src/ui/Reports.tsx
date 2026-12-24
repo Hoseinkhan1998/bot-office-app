@@ -1,12 +1,12 @@
 // Every task with its brief, its report and what the office itself saw.
 import { structuredPatch } from 'diff';
 import { useEffect, useMemo, useState } from 'react';
-import type { Apart, EngineEvent, EngineState, FileDiff, SeenCommand, Task, TaskStatus } from '../../../shared/engine-types';
+import type { Apart, EngineEvent, EngineState, FileDiff, SeenCommand, SeenPage, Task, TaskStatus } from '../../../shared/engine-types';
 import { unwrapShell } from '../../../shared/shell';
 import { act, engine, useOffice } from '../store';
 import { clock, duration, number, useText, type Words } from '../text';
 import { canContinue } from './Chat';
-import { ApartLine, apartWords, causeText, Chip, Dialog, dirOf, Finding, Icon, nameOf, Rich } from './parts';
+import { ApartLine, apartWords, causeText, Chip, Dialog, dirOf, Finding, Icon, nameOf, Picture, Rich } from './parts';
 
 /** A report as one Markdown file. */
 function asMarkdown(task: Task, state: EngineState, diffs: FileDiff[], text: Words): string {
@@ -21,6 +21,7 @@ function asMarkdown(task: Task, state: EngineState, diffs: FileDiff[], text: Wor
       [text.files, list(evidence.files.map((file) => `${file.path} (${file.change})`))],
       [text.commands, evidence.commands.map((one) => fence(`${unwrapShell(one.command)}\n# ${one.approved === 'refused' ? refusal(one, (id) => nameOf(state, id, text), text) : `${text.exit} ${one.exitCode ?? '?'}`}`, 'sh')).join('\n\n')],
     ] as [string, string][] : []),
+    [text.lookedAt, list((evidence?.pages ?? []).map((one) => `${one.path} · ${text.wide(number(one.width))} · ${clock(one.at)}${one.old ? ` · ${text.oldPicture}` : ''}`))],
     [text.changes, diffs.filter((file) => !file.hidden).map((file) => fence(hunksOf(file).flatMap((hunk) => [hunk.head, ...hunk.lines]).join('\n'), 'diff')).join('\n\n')],
   ];
   const facts = [`${nameOf(state, task.to, text)}`, text.states[task.status], new Date(task.createdAt).toISOString(), ...(evidence ? [`${text.took} ${duration(evidence.ms)}`, `${number(evidence.tokens)} ${text.tokens}`] : [])];
@@ -43,6 +44,19 @@ function Diff({ file, mark }: { file: FileDiff | undefined; mark: string }) {
   );
 }
 
+/** The office took these itself. A click shows one in its full size. */
+function Pages({ pages }: { pages: SeenPage[] }) {
+  const text = useText();
+  const [big, setBig] = useState('');
+  const one = (id: string, at: number, page: SeenPage, before: boolean) => (
+    <figure key={id} data-big={big === id}>
+      <button type="button" aria-expanded={big === id} onClick={() => setBig(big === id ? '' : id)}><Picture id={id} name={page.path} /></button>
+      <figcaption><bdi dir="ltr">{page.path}</bdi> · {text.wide(number(page.width))}<br />{before ? `${text.beforeChange} · ` : ''}{clock(at)}{!before && page.old && <b className="old">{text.oldPicture}</b>}</figcaption>
+    </figure>
+  );
+  return <><h4>{text.lookedAt}</h4><div className="pages">{pages.flatMap((page) => [...(page.before ? [one(page.before.picture, page.before.at, page, true)] : []), one(page.picture, page.at, page, false)])}</div></>;
+}
+
 const refusal = (one: SeenCommand, name: (id: string) => string, text: Words): string =>
   !one.by ? text.refused : one.by === 'level' ? text.refusedLevel : one.by === 'nobody' ? text.refusedNobody : text.refusedBy(one.by === 'ceo' ? text.ceo : name(one.by));
 
@@ -54,7 +68,8 @@ function lineOf(event: EngineEvent, state: EngineState, text: Words, name: (id: 
   const read = (key: string): string => (typeof data[key] === 'string' ? data[key] : '');
   switch (event.type) {
     case 'task': return { what: text.states[read('status') as TaskStatus], why: read('status') === 'returned' ? read('reason') : '', tone: read('status') };
-    case 'tool': return { what: text.doing[read('kind')] ?? text.doing['other']!, code: unwrapShell(read('title')), why: typeof data['exitCode'] === 'number' ? `${text.exit} ${number(data['exitCode'])}` : '' };
+    case 'tool': if (/page_(open|look|act)/.test(read('title')) && read('kind') === 'office') return { what: text.looksAtPage };
+      return { what: text.doing[read('kind')] ?? text.doing['other']!, code: unwrapShell(read('title')), why: typeof data['exitCode'] === 'number' ? `${text.exit} ${number(data['exitCode'])}` : '' };
     case 'message': return { what: '', why: read('text') };
     case 'handover': return { what: `${name(read('from'))} ${text.right ? '←' : '→'} ${name(read('to'))}`, why: text.handed[read('what') as 'task'] ?? '' };
     case 'approval': return { what: read('approver') === 'ceo' ? text.activities.waiting : text.asksColleague(name(read('approver'))), code: unwrapShell(read('what')), tone: 'returned' };
@@ -136,9 +151,10 @@ function Detail({ task }: { task: Task }) {
         {evidence.shared && <p className="soft">{text.shared}</p>}
         {!evidence.files.length && <p className="soft">{text.noFiles}</p>}
         {evidence.files.map((file) => <Diff key={file.path} mark={MARKS[file.change]} file={diffs.find((one) => one.path === file.path) ?? { path: file.path, before: null, after: null, hidden: true }} />)}
+        {evidence.pages && <Pages pages={evidence.pages} />}
         <h4>{text.commands}</h4>
         {!evidence.commands.length && <p className="soft">{text.noCommands}</p>}
-        <ul className="commands">{evidence.commands.map((one, i) => <li key={i}><code dir="ltr" title={one.command}>{unwrapShell(one.command)}</code><small data-bad={one.approved === 'refused' || (one.exitCode ?? 0) !== 0}>{one.approved === 'refused' ? refusal(one, (id) => nameOf(state, id, text), text) : one.exitCode === null ? '—' : `${text.exit} ${number(one.exitCode)}`}{one.unsandboxed && ` · ${text.withoutSandbox}`}</small></li>)}</ul>
+        <ul className="commands">{evidence.commands.map((one, i) => <li key={i}><code dir="ltr" title={one.command}>{unwrapShell(one.command)}</code><small data-bad={one.approved === 'refused' || (one.exitCode ?? 0) !== 0}>{one.approved === 'refused' ? refusal(one, (id) => nameOf(state, id, text), text) : one.serves ? text.servedPage : one.exitCode === null ? '—' : `${text.exit} ${number(one.exitCode)}`}{one.unsandboxed && ` · ${text.withoutSandbox}`}</small></li>)}</ul>
       </>}
       <History task={task} />
       {canContinue(task.status) && state.employees.some((one) => one.id === task.to) && <div className="buttons"><button type="button" onClick={() => void act(() => engine.continueTask(task.id))}>{text.continueTask}</button></div>}

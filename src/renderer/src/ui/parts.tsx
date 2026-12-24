@@ -3,7 +3,7 @@ import { memo, useEffect, useRef, useState, type ComponentProps, type ReactNode 
 import Markdown, { type Components } from 'react-markdown';
 import rehypeHighlight from 'rehype-highlight';
 import remarkGfm from 'remark-gfm';
-import type { Apart, Cause, Clash, EngineState, ModelInfo, Provider, Task } from '../../../shared/engine-types';
+import type { Apart, Attachment, Cause, Clash, EngineState, ModelInfo, Provider, Task } from '../../../shared/engine-types';
 import type { Look } from '../../../shared/office/types';
 import { unpack, type ProblemCode, type Told } from '../../../shared/problem';
 import { act, engine, modelsOf, useOffice } from '../store';
@@ -139,6 +139,19 @@ export function Finding({ text: said }: { text: string }) {
   if (!known) return <bdi>{said}</bdi>;
   const rest = said.slice(known[0].length).trim();
   return <>{known[1]} {rest && <code dir="ltr">{rest}</code>}</>;
+}
+
+const shown = new Map<string, Promise<Attachment | null>>();
+/** A picture the office keeps. Pictures are read once. */
+export function Picture({ id, name }: { id: string; name: string }) {
+  const [file, setFile] = useState<Attachment | null>(null);
+  useEffect(() => {
+    let here = true;
+    if (!shown.has(id)) shown.set(id, engine.attachment(id));
+    void shown.get(id)!.then((found) => { if (here) setFile(found); });
+    return () => { here = false; };
+  }, [id]);
+  return file ? <img src={`data:${file.mime};base64,${file.data}`} alt={name} /> : <span className="file">{name}</span>;
 }
 
 export const Chip = ({ status }: { status: Task['status'] }) => <span className="chip" data-status={status}>{useText().states[status]}</span>;
