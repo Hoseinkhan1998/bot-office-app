@@ -1,5 +1,6 @@
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { join } from 'node:path';
+import { Problem } from '../shared/problem';
 
 /** A child must never use another tool's session, so its variables are removed. */
 export function cleanEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
@@ -93,7 +94,8 @@ export interface Listener { address: string; port: number; /** It runs in the jo
 /** A job of its own for one program of the user: everything it starts ends with the cage, and the cage ends with the app. */
 export class Cage {
   private readonly helper = startGuard();
-  private readonly gone = new Promise<void>((done) => { this.helper.on('exit', () => done()); this.helper.on('error', () => done()); });
+  private readonly gone = new Promise<void>((done) => { this.helper.on('exit', () => done()); this.helper.on('error', () => { this.failed = true; done(); }); });
+  private failed = false;
   private heard = '';
   private wake: (() => void) | null = null;
 
@@ -108,7 +110,7 @@ export class Cage {
     for (;;) {
       const at = this.heard.indexOf('\n');
       if (at >= 0) { const line = this.heard.slice(0, at).trim(); this.heard = this.heard.slice(at + 1); return line; }
-      if (this.helper.exitCode !== null || Date.now() > end) throw new Error('Windows gave no job that would end the program with the app.');
+      if (this.failed || this.helper.exitCode !== null || Date.now() > end) throw new Problem('no-powershell', 'Windows did not let the app start its helper (Windows PowerShell), so nothing would end this program together with the app.');
       await Promise.race([this.gone, new Promise<void>((done) => { this.wake = done; setTimeout(done, 500); })]);
     }
   }
@@ -140,16 +142,20 @@ export class Cage {
 }
 
 let guard: ChildProcessWithoutNullStreams | null = null;
+let refused = false;
+/** Windows did not let the helper start, so tools would go on after a crash of the app. A normal end still ends them. */
+export const unguarded = (): boolean => refused;
 
 function guarded(pid: number): void {
   if (!windows) return;
   if (!guard) {
     const helper = startGuard();
     const lost = (): void => { if (guard === helper) guard = null; };
-    helper.on('error', lost);
-    helper.on('exit', lost);
+    let ready = false;
+    helper.stdout.on('data', () => { ready = true; refused = false; });
+    helper.on('error', () => { refused = true; lost(); });
+    helper.on('exit', () => { if (!ready) refused = true; lost(); });
     helper.stdin.on('error', lost);
-    helper.stdout.resume();
     helper.stderr.resume();
     // it must never keep the app open
     helper.unref();

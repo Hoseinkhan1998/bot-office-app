@@ -20,7 +20,7 @@ export class ClaudeAdapter implements Adapter {
   private exe(): string {
     const appData = process.env['APPDATA'];
     const exe = findExe('claude', [appData && `${appData}/${PACKAGE}`, `${homedir()}/.local/bin/claude.exe`]);
-    if (!exe) throw new AgentError('failed', 'Claude Code is not installed.');
+    if (!exe) throw new AgentError('not-installed', 'Claude Code is not installed.');
     return exe;
   }
 

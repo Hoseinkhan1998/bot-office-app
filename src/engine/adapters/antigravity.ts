@@ -25,7 +25,7 @@ export class AntigravityAdapter implements Adapter {
   private exe(): string {
     const local = process.env['LOCALAPPDATA'];
     const exe = findExe('agy', [local && `${local}/${PACKAGE}`.replaceAll('\\', '/')]);
-    if (!exe) throw new AgentError('failed', 'Antigravity is not installed.');
+    if (!exe) throw new AgentError('not-installed', 'Antigravity is not installed.');
     return exe;
   }
 

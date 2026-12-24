@@ -41,7 +41,7 @@ export async function open(folder, data, { env = {}, args = [], size, clean = fa
   mkdirSync(data, { recursive: true });
   const port = await freePort();
   const began = Date.now();
-  const child = spawn(join(folder, EXE), [`--user-data-dir=${data}`, `--remote-debugging-port=${port}`, ...args], { env: clean ? env : { ...process.env, ...env }, stdio: 'ignore' });
+  const child = spawn(join(folder, EXE), [`--user-data-dir=${data}`, `--remote-debugging-port=${port}`, ...args], { env: clean ? env : { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !Object.keys(env).some((one) => one.toLowerCase() === key.toLowerCase()))), ...env }, stdio: 'ignore' });
   const gone = new Promise((done) => child.on('exit', done));
   let browser;
   for (const end = Date.now() + 40_000; ;) {

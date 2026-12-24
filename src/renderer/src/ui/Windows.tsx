@@ -34,7 +34,7 @@ function Account({ provider }: { provider: Provider }) {
         {probe?.installed && !probe.signedIn && <button type="button" className="main" disabled={busy} onClick={() => void connect()}>{text.connect}</button>}
       </div>
       {busy && <p className="soft" role="status"><i className="pulse" /> {text.connecting}</p>}
-      {probe && !probe.installed && <p className="soft">{text.installHelp}</p>}
+      {probe && !probe.installed && <div className="row"><p className="soft grow">{text.installHelp}</p><button type="button" onClick={() => void act(() => engine.openLink(SITES[provider]))}>{text.officialSite}</button></div>}
       {probe?.problem && probe.installed && <div className="warn"><Trouble told={{ code: null, values: {}, text: probe.problem }} say={text.toolProblem} /></div>}
       {probe?.signedIn && probe.quota.map((quota) => (
         <div key={quota.name} className="quota"><span title={quota.name}><bdi>{/week/i.test(quota.name) ? text.weekly : /\b(5|five).?hour/i.test(quota.name) ? text.fiveHours : quota.name}</bdi></span><meter min={0} max={100} high={80} value={quota.usedPercent} aria-label={quota.name} /><small>{percent(quota.usedPercent)} {text.used}{quota.resetsAt && <> · {text.opensAgain} {clock(quota.resetsAt)}</>}</small></div>
@@ -102,6 +102,9 @@ export function SettingsWindow({ onClose }: { onClose: () => void }) {
     </Dialog>
   );
 }
+
+/** Where the makers of the tools say how to install them. */
+const SITES: Record<Provider, string> = { codex: 'https://learn.chatgpt.com/docs/codex/cli', antigravity: 'https://antigravity.google/docs/cli', claude: 'https://code.claude.com/docs/en/setup', fake: 'https://example.com/' };
 
 const TRIO: Template[] = ['developer', 'reviewer', 'researcher'];
 

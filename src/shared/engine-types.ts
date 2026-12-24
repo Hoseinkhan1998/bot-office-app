@@ -171,7 +171,7 @@ export interface Task {
 
 /** Why the office ended a turn or a task. */
 export type CauseCode =
-  | 'stopped' | 'failed' | 'crashed' | 'limit' | 'signed-out' | 'network' | 'sandbox' | 'silent' | 'outside' | 'budget'
+  | 'stopped' | 'failed' | 'crashed' | 'limit' | 'signed-out' | 'not-installed' | 'network' | 'sandbox' | 'silent' | 'outside' | 'budget'
   | 'interrupted' | 'no-report' | 'waited-for' | 'retry-limit' | 'removed' | 'no-project' | 'not-allowed' | 'clash' | 'join' | 'damaged';
 export interface Cause { code: CauseCode; resetsAt?: number | null; tasks?: string[] }
 

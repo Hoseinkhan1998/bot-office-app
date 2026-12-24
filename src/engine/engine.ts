@@ -19,6 +19,7 @@ import { founders } from '../shared/office/demo';
 import { lineId, lineOf, limitOf, workOf, type RouteInput } from '../shared/flow';
 import type { Look } from '../shared/office/types';
 import { humanOnly } from './human';
+import { unguarded } from './process';
 import { startsPages } from './scripts';
 import { decide, isReading, leavesProject, unwrapShell, type Ask } from './rules';
 import { Store, type Place, type StoredTask } from './store';
@@ -46,6 +47,7 @@ const REASONS: Record<Exclude<EndReason, 'completed'>, string> = {
   crashed: 'The tool ended unexpectedly.',
   limit: 'The usage limit of this account is reached.',
   'signed-out': 'The tool is not signed in.',
+  'not-installed': 'The tool is not installed on this computer.',
   network: 'The tool could not reach its service.',
   sandbox: 'The protected area for commands did not start, so nothing was run.',
   silent: 'The tool gave no sign of life for too long.',
@@ -57,6 +59,7 @@ const REASONS: Record<Exclude<EndReason, 'completed'>, string> = {
 const BEYOND = {
   sandbox: 'the protected area for commands does not start for this person.',
   'signed-out': 'the tool of this person is not signed in.',
+  'not-installed': 'the tool of this person is not installed on this computer.',
   limit: 'the usage limit of this account is reached.',
   budget: 'the token limit for one task is used up.',
 } satisfies Partial<Record<CauseCode, string>>;
@@ -1412,6 +1415,9 @@ export class Engine {
     }
   }
 
+  /** The CEO was told once that agents may outlive the app here. */
+  private toldUnguarded = false;
+
   private overBudget(run: Run, now: number): boolean {
     const { tokenLimit } = this.settings();
     if (!tokenLimit || run.role !== 'task') return false;
@@ -1496,6 +1502,7 @@ export class Engine {
     const detail = message || (reason === 'network' ? turn.offline?.why : '');
     const why = reason === 'completed' ? '' : `${REASONS[reason]}${detail ? ` ${detail}` : ''}`;
     this.log('turn-ended', run, { reason, message: why, resetsAt, ms: this.now() - turn.startedAt, tokens: turn.tokens });
+    if (unguarded() && !this.toldUnguarded) { this.toldUnguarded = true; this.log('unguarded', run, {}); }
     this.show(run.employee.id, run.held ? 'waiting' : reason === 'completed' || reason === 'stopped' ? 'idle' : 'error', run);
     if (run.role === 'task') this.settleTask(run, reason, why, turn.endAs, resetsAt);
     else if (run.role === 'pm') {

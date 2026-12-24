@@ -26,7 +26,7 @@ export class CodexAdapter implements Adapter {
   private exe(): string {
     const appData = process.env['APPDATA'];
     const exe = findExe('codex', [appData && `${appData}/${VENDOR}`.replaceAll('\\', '/')]);
-    if (!exe) throw new AgentError('failed', 'Codex is not installed.');
+    if (!exe) throw new AgentError('not-installed', 'Codex is not installed.');
     return exe;
   }
 

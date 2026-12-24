@@ -65,6 +65,7 @@ export class Runner {
       if (run.status !== 'starting') return;
       if (this.going === going) this.going = null;
       this.changed();
+      if (error instanceof Problem) throw error;
       throw new Problem('run-failed', error instanceof Error ? error.message : String(error));
     }
   }

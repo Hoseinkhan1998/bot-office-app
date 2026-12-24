@@ -174,6 +174,7 @@ const Entry = memo(({ event, last }: { event: EngineEvent; last: boolean }) => {
   if (event.type === 'needs-ceo' && event.data['why'] === 'damaged') return null;
   if (event.type === 'needs-ceo') return <p className="note">{text.needsCeo}</p>;
   if (event.type === 'note') return <NoteLine event={event} />;
+  if (event.type === 'unguarded') return <p className="note">{text.unguarded}</p>;
   if (event.type === 'slept') return <p className="note">{text.slept}</p>;
   if (event.type === 'turn-ended') return <div className="note">{text.stoppedHere} {last && <button type="button" className="text" onClick={() => goOn(text.goOnText)}>{text.goOn}</button>}</div>;
   if (event.type === 'problem') {
@@ -183,7 +184,7 @@ const Entry = memo(({ event, last }: { event: EngineEvent; last: boolean }) => {
         <p>{causeText(text, { code, resetsAt: data['resetsAt'] as number | null })}</p>
         {data['message'] ? <details><summary>{text.fullText}</summary><pre className="command" dir="ltr">{String(data['message'])}</pre></details> : null}
         {last && <div className="buttons">
-          {code === 'signed-out' && <button type="button" onClick={() => useOffice.setState({ window: { kind: 'accounts' } })}>{text.openAccounts}</button>}
+          {(code === 'signed-out' || code === 'not-installed') && <button type="button" onClick={() => useOffice.setState({ window: { kind: 'accounts' } })}>{text.openAccounts}</button>}
           {code === 'limit' && <button type="button" onClick={() => useOffice.setState({ window: { kind: 'person', id: 'pm' } })}>{text.changePm}</button>}
           <button type="button" className="main" onClick={() => goOn(text.goOnText)}>{text.goOn}</button>
         </div>}
