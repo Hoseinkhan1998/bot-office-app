@@ -20,3 +20,4 @@ Everything else is our own:
 | Text on signs | Rendered with the system font (Segoe UI), which is not distributed |
 
 Libraries from npm are dependencies, not assets; their licences are checked before release (phase 5).
+React Flow (`@xyflow/react` 13.1.0, the drawing of how work moves) is MIT, checked on 2026-12-24: commercial use is allowed. Its small "React Flow" credit in the corner stays visible.

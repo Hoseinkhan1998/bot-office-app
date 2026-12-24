@@ -8,6 +8,9 @@ export type Window =
   | { kind: 'reports'; task?: string; person?: string }
   | { kind: 'accounts' } | { kind: 'settings' } | { kind: 'welcome' };
 
+/** A task or report on its way from one person to another, as the engine told it. */
+export interface Passing { key: number; from: string; to: string }
+
 /** The last thing a person was seen doing. */
 export interface Doing { kind: string; title: string }
 
@@ -24,6 +27,9 @@ export interface Office {
   accounts: Partial<Record<Provider, Probe>>;
   chat: 'closed' | 'beside' | 'full';
   window: Window | null;
+  /** The drawing of how work moves is open. */
+  flow: boolean;
+  passing: Passing[];
   /** The employee whose card is open. */
   card: string | null;
   draft: string;
@@ -37,10 +43,13 @@ const EMPTY: EngineState = {
 };
 
 export const useOffice = create<Office>()(() => ({
-  state: EMPTY, projectId: null, conversationId: null, timeline: [], stream: '', doing: {}, since: {}, accounts: {}, chat: 'closed', window: null, card: null, draft: '', failure: null,
+  state: EMPTY, projectId: null, conversationId: null, timeline: [], stream: '', doing: {}, since: {}, accounts: {}, chat: 'closed', window: null, flow: false, passing: [], card: null, draft: '', failure: null,
 }));
 const { setState: set, getState: get } = useOffice;
 export const engine = window.engine;
+
+/** How long a hand-over stays on its line. */
+const PASSING = 2400;
 
 /** What the chat shows; everything else belongs to the reports. */
 const SHOWN = ['message', 'task', 'question', 'problem', 'needs-ceo', 'slept', 'turn-ended'];
@@ -108,6 +117,11 @@ function hear(event: EngineEvent): void {
     return;
   }
   if (event.seq === null) return;
+  if (event.type === 'handover') {
+    const move: Passing = { key: event.seq, from: String(event.data['from']), to: String(event.data['to']) };
+    set((old) => ({ passing: [...old.passing, move] }));
+    setTimeout(() => set((old) => ({ passing: old.passing.filter((one) => one !== move) })), PASSING);
+  }
   if (event.employeeId && event.type === 'turn-started') set((old) => { const { [event.employeeId!]: _gone, ...doing } = old.doing; return { doing, since: { ...old.since, [event.employeeId!]: event.at } }; });
   if (here && pmSpeaks && (event.type === 'message' || event.type === 'turn-ended')) { waiting = ''; set({ stream: '' }); }
   if (here && inChat(event)) set((old) => ({ timeline: [...old.timeline, event] }));

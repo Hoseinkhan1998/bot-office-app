@@ -74,6 +74,24 @@ function desk(station: (typeof layout.stations)[number]): Desk {
 }
 
 export const DESKS: Desk[] = layout.stations.map(desk);
+
+/** Where a colleague stands to hand something over: near the chair, but not on the way in or out of it. */
+export const VISIT = new Map<string, Point>(DESKS.map((d) => {
+  let best: Point = d.approach;
+  let near = Infinity;
+  for (let i = 0; i < 24; i++) {
+    for (const distance of [0.75, 0.9, 1.05, 1.25, 1.5]) {
+      const free = nearestFree(...offset(d.rolled, (i / 12) * Math.PI, distance), [], 0.1);
+      // clear of every chair, also one that somebody rolls back, and of where people step out of it
+      if (!free || Math.hypot(free[0] - d.approach[0], free[1] - d.approach[1]) < 0.62) continue;
+      if (DESKS.some(({ home, rolled }) => [home, rolled].some((at) => Math.hypot(free[0] - at[0], free[1] - at[1]) < 0.66))) continue;
+      const far = Math.hypot(free[0] - d.home[0], free[1] - d.home[1]);
+      const way = far < near - 0.01 && open(d.approach, free) ? findPath(free, DOOR_OUT) : null;
+      if (way) { best = free; near = far; }
+    }
+  }
+  return [d.id, best];
+}));
 export const EMPLOYEE_DESKS = DESKS.filter((d) => d.id !== 'pm' && d.id !== 'ceo');
 
 function seat(id: string, kind: Seat['kind'], at: Point, yaw: number, hips: number, front = offset(at, yaw, 0.55)): Seat {

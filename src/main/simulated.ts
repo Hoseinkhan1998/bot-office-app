@@ -6,7 +6,7 @@ const wait = (agent: FakeAgent, ms: number): Promise<void> => Promise.race([new 
 
 /**
  * A scripted team for tests of the screens. Only a developer switch starts it, and everything it does is labelled as simulated.
- * Words in the message choose what happens: "table", "ask", "fail", "offline", "limit", "slow".
+ * Words in the message choose what happens: "table", "ask", "fail", "offline", "limit", "slow", "three", "flow" (no commands), "loop" (the reviewer finds a fault the first time).
  */
 export const simulatedTeam = (): FakeAdapter => new FakeAdapter(async (agent, { folder }) => {
   const fa = /[\u0600-\u06ff]/.test(agent.text);
@@ -35,9 +35,22 @@ export const simulatedTeam = (): FakeAdapter => new FakeAdapter(async (agent, { 
     // people who only read can work at the same time as someone who writes
     const team = /three|سه/.test(agent.text) ? [first, ...people.filter((one) => one.may_edit_files !== 'yes').slice(0, 2)] : [first];
     for (const one of team) {
-      await agent.tool('assign_task', { to: one.id, title: fa ? 'نوشتن یادداشت' : 'Write a note', brief: agent.text, acceptance_criteria: ['note.md exists'], kind: one === first ? 'writing' : 'research' });
+      await agent.tool('assign_task', { to: one.id, title: fa ? 'نوشتن یادداشت' : 'Write a note', brief: agent.text, acceptance_criteria: ['note.md exists'], kind: one === first ? 'writing' : 'research', why: fa ? 'این کار به تخصص او می‌خورد.' : 'This is what they are good at.' });
     }
     return agent.say(fa ? 'کار را سپردم.' : 'I handed it out.');
+  }
+
+  const flow = /flow|loop|خط/.test(agent.text) || /flow|loop|خط/.test(agent.history[0] ?? '');
+  if (flow) {
+    const checks = /, (?:Reviewer|بازبین),/.test(agent.instructions);
+    await wait(agent, /slowflow/.test(agent.history[0] ?? '') ? 14_000 : 1800);
+    if (!checks) {
+      await agent.edit(join(folder, 'note.md'), () => writeFileSync(join(folder, 'note.md'), `# Note\n\nsimulated ${agent.history.length}\n`));
+      await wait(agent, 1200);
+      return void (await agent.tool('submit_report', { status: 'done', summary: fa ? 'یادداشت نوشته شد.' : 'The note is written.', changes: ['note.md'] }));
+    }
+    const bad = /loop/.test(agent.history[0] ?? '') && agent.history.length === 1;
+    return void (await agent.tool('submit_report', { status: 'done', verdict: bad ? 'fail' : 'pass', summary: bad ? (fa ? 'عنوان یادداشت کم است.' : 'The note lacks a date.') : (fa ? 'همه‌چیز درست است.' : 'Everything is right.'), ...(bad && { problems: [fa ? 'تاریخ ندارد.' : 'There is no date.'] }) }));
   }
 
   const ends = /slow/.test(agent.text) ? 60_000 : 400;

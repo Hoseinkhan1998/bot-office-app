@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { DEFAULT_VIEW, type View } from '../../shared/camera';
 
 /** Seconds for the camera to cover most of the way to where it is heading. */
-export const FOLLOW = { drag: 0.035, wheel: 0.07, glide: 0.16 } as const;
+export const FOLLOW = { drag: 0.035, wheel: 0.07, glide: 0.16, rise: 0.32 } as const;
 
 interface ViewState {
   /** Where the camera is heading; the rig eases toward it. */

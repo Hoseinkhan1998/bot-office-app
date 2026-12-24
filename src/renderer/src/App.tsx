@@ -7,6 +7,7 @@ import { demo } from './office';
 import { Office } from './scene/Office';
 import { useOffice } from './store';
 import { useText } from './text';
+import { Flow, openFlow } from './ui/Flow';
 import { Chat, Doorway } from './ui/Chat';
 import { Labels } from './ui/Labels';
 import { Icon, IconButton, Trouble } from './ui/parts';
@@ -69,6 +70,7 @@ export function App() {
   const language = useOffice((office) => office.state.settings.language);
   const chat = useOffice((office) => office.chat);
   const card = useOffice((office) => office.card);
+  const flow = useOffice((office) => office.flow);
   const simulated = useOffice((office) => office.state.providers.includes('fake'));
 
   useEffect(() => {
@@ -79,7 +81,7 @@ export function App() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (typing(event.target)) return;
-      if (event.key === 'Home' || event.key === '0') reset();
+      if ((event.key === 'Home' || event.key === '0') && !useOffice.getState().flow) reset();
       if (event.key === 'Escape') useOffice.setState({ card: null });
     };
     window.addEventListener('keydown', onKey);
@@ -88,7 +90,7 @@ export function App() {
 
   return (
     <div className="app" data-chat={demo ? 'closed' : chat}>
-      <main className="stage">
+      <main className="stage" data-flow={flow}>
         <SceneBoundary>
           <Canvas
             shadows={{ type: PCFShadowMap }}
@@ -102,18 +104,20 @@ export function App() {
           </Canvas>
         </SceneBoundary>
         <Labels />
+        {flow && <Flow />}
         {demo ? <Panel /> : <>
           <nav className="menu" aria-label="Bot Office">
             <button type="button" onClick={() => useOffice.setState({ window: { kind: 'person' } })}><Icon name="hire" />{text.hire}</button>
+            <button type="button" aria-pressed={flow} onClick={() => openFlow(!flow)}><Icon name={flow ? 'home' : 'flow'} />{flow ? text.toOffice : text.flow}</button>
             <button type="button" onClick={() => useOffice.setState({ window: { kind: 'reports' } })}><Icon name="report" />{text.reports}</button>
             <button type="button" onClick={() => useOffice.setState({ window: { kind: 'accounts' } })}><Icon name="plug" />{text.accounts}</button>
             <button type="button" onClick={() => useOffice.setState({ window: { kind: 'settings' } })}><Icon name="gear" />{text.settings}</button>
           </nav>
           {simulated && <div className="simulated" title={text.simulatedNote}>{text.simulated}</div>}
           {card && <PersonCard key={card} id={card} />}
-          {chat === 'closed' && <Doorway />}
+          {chat === 'closed' && !flow && <Doorway />}
         </>}
-        <div className="views"><IconButton icon="home" label={`${text.homeView} (Home)`} aria-pressed={atDefault} onClick={reset} /></div>
+        {!flow && <div className="views"><IconButton icon="home" label={`${text.homeView} (Home)`} aria-pressed={atDefault} onClick={reset} /></div>}
       </main>
       {!demo && chat !== 'closed' && <Chat />}
       {!demo && <Windows />}

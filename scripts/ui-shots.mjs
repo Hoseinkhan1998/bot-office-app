@@ -104,18 +104,18 @@ async function visit(language, { app, page }) {
   await shot('16-conversations');
   await page.locator('.chat > header button').last().click();
 
-  await menu(1);
+  await menu(2);
   await page.waitForSelector('.report');
   await page.locator('.report .diff summary').first().click();
   await shot('17-reports');
   await page.locator('.report').evaluate((box) => { box.querySelectorAll('details').forEach((one) => { one.open = true; }); box.scrollTop = box.scrollHeight; });
   await shot('18-reports-below');
   await close();
-  await menu(2);
+  await menu(3);
   await page.waitForSelector('.account .chip');
   await shot('19-accounts');
   await close();
-  await menu(3);
+  await menu(4);
   await shot('20-settings');
 }
 

@@ -99,6 +99,10 @@ export function PersonForm({ id, desk, onClose }: { id?: string; desk?: string; 
   const full = !old && state.employees.length > MOST_EMPLOYEES;
   const ready = person.name.trim() && person.title.trim() && person.model;
 
+  // only someone with a higher level may answer for another, so there can be no circle
+  const above = state.employees.filter((one) => one.id !== 'pm' && one.id !== id && LEVELS.indexOf(one.level) > LEVELS.indexOf(person.level));
+  const approver = above.some((one) => one.id === person.approver) ? person.approver : 'ceo';
+
   const template = (role: Template): void => {
     const next = draftOf(role, person.provider, [], person.desk ?? undefined);
     change({ title: next.title, job: next.job, role, level: next.level, look: { ...next.look!, color: look.color } });
@@ -107,13 +111,14 @@ export function PersonForm({ id, desk, onClose }: { id?: string; desk?: string; 
     setSaving(true);
     const done = old
       ? await act(async () => {
-        await engine.saveEmployee(person);
+        await engine.saveEmployee({ ...person, approver });
         const { routes } = await engine.state();
-        const others = routes.filter((one) => !(one.from === 'pm' && one.to === old.id));
-        if (!pm) await engine.setRoutes(route ? [...others, { from: 'pm', to: old.id }] : others);
+        const mine = routes.some((one) => one.from === 'pm' && one.to === old.id);
+        // a line that stays keeps its settings
+        if (!pm && mine !== route) await engine.setRoutes(route ? [...routes, { from: 'pm', to: old.id }] : routes.filter((one) => !(one.from === 'pm' && one.to === old.id)));
         return true;
       })
-      : await hire([person]);
+      : await hire([{ ...person, approver }]);
     setSaving(false);
     if (done) onClose();
   };
@@ -162,6 +167,13 @@ export function PersonForm({ id, desk, onClose }: { id?: string; desk?: string; 
           <label>{text.permission}
             <select value={person.level} onChange={(event) => change({ level: event.target.value as Level })}>{LEVELS.map((level) => <option key={level} value={level}>{text.levels[level]}</option>)}</select>
           </label>
+          <label>{text.approver}
+            <select value={approver} onChange={(event) => change({ approver: event.target.value })}>
+              <option value="ceo">{text.approverYou}</option>
+              {above.map((one) => <option key={one.id} value={one.id}>{one.name} · {one.title}</option>)}
+            </select>
+          </label>
+          <p className="soft">{approver === 'ceo' ? (above.length ? '' : text.approverNobody) : text.approverNote} {text.alwaysYou}</p>
           <p className="soft">{text.levelNotes[person.level]} {text.webNote}{person.provider !== 'codex' && person.level !== 'full' && <> {text.noSandboxNote}</>}</p>
         </>}
         <details>
@@ -179,7 +191,6 @@ export function PersonForm({ id, desk, onClose }: { id?: string; desk?: string; 
           <summary>{text.advanced}</summary>
           <div className="fields">
             {!pm && <>
-              <p>{text.approver}: <b>{person.approver === 'ceo' ? text.approverYou : (state.employees.find((one) => one.id === person.approver)?.name ?? text.approverYou)}</b></p>
               <label className="tick"><input type="checkbox" checked={route} onChange={(event) => setRoute(event.target.checked)} />{text.fromPm}</label>
               <fieldset className="choices"><legend>{text.projects}</legend>
                 <label className="tick"><input type="checkbox" checked={person.projects === null} onChange={(event) => change({ projects: event.target.checked ? null : state.projects.map((one) => one.id) })} />{text.allProjects}</label>
@@ -202,6 +213,7 @@ export function PersonCard({ id }: { id: string }) {
   const text = useText();
   const person = usePerson(id);
   const tasks = useOffice((office) => office.state.tasks);
+  const approver = useOffice((office) => (person && person.approver !== 'ceo' ? office.state.employees.find((one) => one.id === person.approver)?.name : undefined));
   const [sure, setSure] = useState(false);
   // opens on the other side of the office, so that it does not cover the person
   const [side] = useState(() => (onLeft(id) ? 'right' : 'left'));
@@ -225,6 +237,7 @@ export function PersonCard({ id }: { id: string }) {
         {person.model && <><dt>{text.model}</dt><dd><bdi>{person.model}</bdi></dd></>}
         {person.effort && <><dt>{text.effort}</dt><dd><bdi>{person.effort}</bdi></dd></>}
         {!pm && <><dt>{text.permission}</dt><dd>{text.levels[person.level]}</dd></>}
+        {approver && <><dt>{text.approver}</dt><dd><bdi>{approver}</bdi></dd></>}
       </dl>
       {mine.slice(0, 3).map((task) => <button key={task.id} type="button" className="line" onClick={() => useOffice.setState({ window: { kind: 'reports', task: task.id } })}><span className="grow"><bdi>{task.title}</bdi></span><Chip status={task.status} /></button>)}
       {sure ? <div className="card trouble"><p>{text.removeSure(name)}</p><div className="buttons"><button type="button" className="danger" onClick={() => { close(); void act(() => engine.removeEmployee(id)); }}>{text.remove}</button><button type="button" autoFocus onClick={() => setSure(false)}>{text.cancel}</button></div></div>

@@ -19,13 +19,31 @@ export function ApprovalCard({ approval, small = false }: { approval: Approval; 
   const [busy, setBusy] = useState(false);
   const answer = (choice: ApprovalAnswer) => (): void => { setBusy(true); void act(() => engine.answerApproval(approval.id, choice)).finally(() => setBusy(false)); };
   const inner = approval.kind === 'command' ? unwrapShell(approval.what) : approval.what;
-  const wide = approval.kind === 'command' && !approval.outside && !approval.unsandboxed;
-  const name = person?.name ?? '';
+  const wide = !approval.human && approval.kind === 'command' && !approval.outside && !approval.unsandboxed;
+  const state = useOffice((office) => office.state);
+  const name = person ? nameOf(state, person.id, text) : '';
+  if (approval.kind === 'handover') {
+    const task = state.tasks.find((one) => one.id === approval.taskId);
+    return (
+      <section className="card ask" aria-label={text.asksHand}>
+        <div className="who">{person && <Face look={person.look} size={30} />}<b>{(task?.returns ? text.asksBack : text.asksPass)(name, nameOf(state, task?.to ?? '', text))}</b></div>
+        <p dir={dirOf(approval.what)}>{approval.what}</p>
+        <div className="buttons">
+          <button type="button" className="main" disabled={busy} onClick={answer('once')}>{text.letGo}</button>
+          <button type="button" disabled={busy} onClick={answer('refuse')}>{text.refuse}</button>
+        </div>
+      </section>
+    );
+  }
+  const late = approval.passedBy ? nameOf(state, approval.passedBy, text) : '';
   return (
     <section className="card ask" aria-label={text.activities.waiting}>
       <div className="who">{person && <Face look={person.look} size={30} />}<b>{approval.kind === 'command' ? text.asks(name) : approval.kind === 'edit' ? text.asksEdit(name) : text.asksOther(name)}</b></div>
       <pre className="command" dir="ltr" tabIndex={0}>{inner}</pre>
       <p className="where">{text.inFolder} <code dir="ltr">{approval.folder}</code></p>
+      {approval.human && <p className="warn">{text.human[approval.human]}</p>}
+      {approval.why && <p className="why">{text.saysWhy(name)} <bdi>{approval.why}</bdi></p>}
+      {late && <p className="where">{text.lateColleague(late)}</p>}
       {approval.unsandboxed && <p className="warn">{text.unsandboxed}</p>}
       {approval.outside && <p className="warn">{text.outside}</p>}
       {approval.kind === 'command' && person && person.provider !== 'codex' && <p className="warn">{text.commandFree}</p>}
@@ -123,12 +141,13 @@ function TaskLine({ id }: { id: string }) {
   return (
     <div className="step">
       <div className="row">
-        <b>{nameOf(state, task.to, text)}</b>
+        <b>{task.via && <span className="soft">{nameOf(state, state.tasks.find((one) => one.id === task.via)?.to ?? '', text)} {text.right ? '←' : '→'} </span>}{nameOf(state, task.to, text)}</b>
         <span className="grow"><bdi>{task.title}</bdi></span>
         <Chip status={task.status} />
         <button type="button" className="text" onClick={() => useOffice.setState({ window: { kind: 'reports', task: id } })}>{text.showReport}</button>
         {stays && canContinue(task.status) && <button type="button" className="text" onClick={() => void act(() => engine.continueTask(id))}>{text.continueTask}</button>}
       </div>
+      {task.why && <p className="why" dir={dirOf(task.why)}>{task.why}</p>}
       {canContinue(task.status) && (task.cause ? <p className="why">{causeText(text, task.cause)}</p> : task.reason && <p className="why" dir={dirOf(task.reason)}>{task.reason}</p>)}
     </div>
   );

@@ -203,3 +203,67 @@ describe('a long fast run', () => {
     expect(n).toBeGreaterThan(20);
   });
 });
+
+describe('hand-overs', () => {
+  it('brings a folder from every desk to every other and goes home again', () => {
+    for (const from of DESKS.filter((d) => d.id !== 'ceo')) {
+      for (const to of DESKS.filter((d) => d.id !== 'ceo' && d.id !== from.id)) {
+        const o = office(4, false);
+        o.world.calm = true;
+        const [a, b] = [from, to].map((desk) => [...o.world.actors.values()].find((one) => one.desk.id === desk.id)!) as [Actor, Actor];
+        o.source.setActivity(a.id, 'idle');
+        run(o, 1);
+        o.source.setActivity(b.id, 'coding');
+        expect(o.world.deliver(a.id, b.id)).toBe(true);
+        until(o, () => a.holding === 'folder', 3);
+        until(o, () => a.holding === null, 20);
+        expect(Math.hypot(a.x - b.desk.home[0], a.z - b.desk.home[1])).toBeLessThan(2.1);
+        expect(isSolid(a.x, a.z)).toBe(false);
+        // the colleague works all the while
+        expect(b.gesture).toBe('work');
+        until(o, () => atDesk(a) && a.scene === 'desk', 20);
+        expect([...o.world.reserved.values()]).toEqual([]);
+      }
+    }
+  });
+
+  it('never holds up work: whoever gets some on the way turns back at once', () => {
+    for (const delay of [0.2, 1, 2, 3, 4.5, 6]) {
+      const o = office(6, false);
+      o.world.calm = true;
+      const [a, b] = [...o.world.actors.values()].filter((one) => one.role !== 'pm' && one.role !== 'ceo') as [Actor, Actor];
+      o.world.deliver(a.id, b.id);
+      run(o, delay);
+      o.source.setActivity(a.id, 'coding');
+      until(o, () => atDesk(a) && a.gesture === 'work', 6.5);
+    }
+  });
+
+  it('waits a little for the one who gave the work, then forgets the walk', () => {
+    const o = office(7, false);
+    o.world.calm = true;
+    o.source.setActivity('pm', 'thinking');
+    const b = [...o.world.actors.values()].find((one) => one.role !== 'pm' && one.role !== 'ceo')!;
+    expect(o.world.deliver('pm', b.id)).toBe(true);
+    run(o, 5);
+    expect(actor(o, 'pm').holding).toBeNull();
+    o.source.setActivity('pm', 'idle');
+    until(o, () => actor(o, 'pm').holding === 'folder', 2);
+    until(o, () => atDesk(actor(o, 'pm')), 60);
+    o.source.setActivity('pm', 'thinking');
+    o.world.deliver('pm', b.id);
+    run(o, 10);
+    o.source.setActivity('pm', 'idle');
+    run(o, 4);
+    expect(actor(o, 'pm').holding).toBeNull();
+  });
+
+  it('skips walks when there are many, or when motion is reduced', () => {
+    const o = office(8, false);
+    const all = [...o.world.actors.values()].filter((one) => one.role !== 'ceo');
+    expect(all.map((one, i) => o.world.deliver(one.id, all[(i + 1) % all.length]!.id)).filter(Boolean)).toHaveLength(2);
+    const still = office(8, false);
+    still.world.reduced = true;
+    expect(still.world.deliver('pm', all[0]!.id)).toBe(false);
+  });
+});

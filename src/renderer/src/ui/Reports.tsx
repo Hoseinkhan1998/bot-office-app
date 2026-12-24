@@ -46,15 +46,16 @@ function Diff({ file, mark }: { file: FileDiff | undefined; mark: string }) {
 const MARKS = { added: '+', changed: '±', deleted: '−' } as const;
 
 /** What happened, one line each. */
-function lineOf(event: EngineEvent, text: Words): { what: string; code?: string; why?: string; tone?: string } | null {
+function lineOf(event: EngineEvent, text: Words, name: (id: string) => string): { what: string; code?: string; why?: string; tone?: string } | null {
   const data = event.data;
   const read = (key: string): string => (typeof data[key] === 'string' ? data[key] : '');
   switch (event.type) {
     case 'task': return { what: text.states[read('status') as TaskStatus], why: read('status') === 'returned' ? read('reason') : '', tone: read('status') };
     case 'tool': return { what: text.doing[read('kind')] ?? text.doing['other']!, code: unwrapShell(read('title')), why: typeof data['exitCode'] === 'number' ? `${text.exit} ${number(data['exitCode'])}` : '' };
     case 'message': return { what: '', why: read('text') };
-    case 'approval': return { what: text.activities.waiting, code: unwrapShell(read('what')), tone: 'returned' };
-    case 'approval-answered': return { what: read('status') === 'allowed' ? text.allowed : text.refused, code: unwrapShell(read('what')) };
+    case 'handover': return { what: `${name(read('from'))} ${text.right ? '←' : '→'} ${name(read('to'))}`, why: text.handed[read('what') as 'task'] ?? '' };
+    case 'approval': return { what: read('approver') === 'ceo' ? text.activities.waiting : text.asksColleague(name(read('approver'))), code: unwrapShell(read('what')), tone: 'returned' };
+    case 'approval-answered': return { what: read('status') === 'allowed' ? text.allowed : text.refused, code: unwrapShell(read('what')), why: read('by') === 'ceo' || read('by') === 'office' ? '' : `${name(read('by'))}: ${read('reason')}` };
     case 'outside-change': return { what: text.causes.outside, code: read('path'), tone: 'failed' };
     case 'slept': return { what: text.slept };
     default: return null;
@@ -64,6 +65,8 @@ function lineOf(event: EngineEvent, text: Words): { what: string; code?: string;
 function History({ task }: { task: Task }) {
   const text = useText();
   const live = task.status === 'running';
+  const state = useOffice((office) => office.state);
+  const name = (id: string): string => nameOf(state, id, text);
   const [events, setEvents] = useState<EngineEvent[]>([]);
   useEffect(() => {
     let here = true;
@@ -77,7 +80,7 @@ function History({ task }: { task: Task }) {
     <details open={live} key={`${task.id}${live}`}>
       <summary>{live ? <><i className="pulse" /> {text.liveLog}</> : text.history}</summary>
       <ol className="history">{events.map((event) => {
-        const line = lineOf(event, text);
+        const line = lineOf(event, text, name);
         return line && <li key={event.seq} data-tone={line.tone}><time>{clock(event.at)}</time><div>{line.what} {line.code && <code dir="ltr">{line.code.slice(0, 400)}</code>} {line.why && <span dir={dirOf(line.why)}>{line.why}</span>}</div></li>;
       })}</ol>
     </details>

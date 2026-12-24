@@ -15,6 +15,11 @@ useOffice.subscribe((now, before) => { if (now.state !== before.state) live.foll
 
 export const source = demo ?? live;
 export const world = new World(source, { seed, reduced: query.matches });
+// a robot brings what really passed from one person to another; the work itself never waits for it
+useOffice.subscribe((now, before) => {
+  world.calm = now.flow;
+  if (!demo && now.passing !== before.passing) for (const move of now.passing) if (!before.passing.includes(move)) world.deliver(move.from, move.to);
+});
 query.addEventListener('change', () => (world.reduced = query.matches));
 
 export const runtime = {

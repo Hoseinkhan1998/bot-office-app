@@ -437,9 +437,10 @@ export class Rig {
       if (actor.gesture === 'pack') box.position.set(0, 0.86, 0.45);
       else box.position.copy(actor.gesture === 'wave' ? left : between).add(new Vector3(0, 0.04, 0.05));
     }
-    folder.visible = target.prop === 'folder';
+    const carried = actor.holding === 'folder';
+    folder.visible = target.prop === 'folder' || carried;
     folder.position.copy(between).add(new Vector3(0, 0.035, 0.015));
-    folder.rotation.set(-0.95, 0, 0);
+    folder.rotation.set(carried ? -0.35 : -0.95, 0, 0);
     pad.visible = target.prop === 'pad' && actor.where === 'desk';
     const writer = actor.role === 'pm' ? -1 : -actor.desk.mouse;
     pad.position.set(writer * 0.27, (0.7 * s + 0.008) / s, 0.4);

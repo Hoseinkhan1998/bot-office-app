@@ -6,14 +6,14 @@
 // and the script only decides how the robot gets back to its desk.
 import { findPath, isFree, nearestFree, type Circle, type Point } from './floor';
 import { between, pick, random, type Random } from './random';
-import { BREW, DESKS, DRINK, EMPLOYEE_DESKS, ENTRANCE, PM_DOOR, SEATS, WAVE, towards, type Desk, type Seat } from './spots';
+import { BREW, DESKS, DRINK, EMPLOYEE_DESKS, ENTRANCE, PM_DOOR, SEATS, VISIT, WAVE, towards, type Desk, type Seat } from './spots';
 import type { Activity, Look, OfficeSource, RobotRecord, Role } from './types';
 
 export type Gesture =
   | 'rest' | 'work' | 'reach' | 'hold' | 'sip' | 'phone' | 'stretch' | 'doze' | 'wave'
   | 'lean' | 'chat' | 'nod' | 'laugh' | 'look' | 'pack' | 'carry' | 'spin';
 
-export type Scene = 'desk' | 'coffee' | 'sofa' | 'phone' | 'together' | 'stretch' | 'spin' | 'doze' | 'arrive' | 'leave';
+export type Scene = 'desk' | 'coffee' | 'sofa' | 'phone' | 'together' | 'stretch' | 'spin' | 'doze' | 'arrive' | 'leave' | 'handover';
 
 /** 'gone' once it has walked out; 'queued' until the door and a desk are free. */
 export type Where = 'queued' | 'desk' | 'seat' | 'floor' | 'gone';
@@ -41,7 +41,7 @@ export interface Actor {
   /** World time at which the gesture began. */
   since: number;
   mug: 'desk' | 'hand' | 'spout';
-  holding: 'phone' | 'box' | null;
+  holding: 'phone' | 'box' | 'folder' | null;
   /** What `reach` reaches for. */
   reach: 'desk' | 'spout';
   lookAt: Point | null;
@@ -70,10 +70,14 @@ export interface DeskState {
 
 type Script = Generator<void, void, number>;
 
-const SPEED = { stroll: 1.05, brisk: 3.2, visit: 1.25 };
+const SPEED = { stroll: 1.05, brisk: 3.2, visit: 1.25, errand: 1.7 };
 /** Closest two robots' centres come when one of them is walking. */
 export const APART = 0.5;
 const MAX_AWAY = 3;
+/** More folders than this at once would be a crowd; the rest pass without a walk. */
+const MAX_CARRIERS = 2;
+/** Seconds after which a hand-over is old news and nobody gets up for it any more. */
+const FRESH = 9;
 
 const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 const ease = (p: number) => p * p * (3 - 2 * p);
@@ -92,6 +96,9 @@ export class World {
   /** Times a robot had to brush past another because no way round was found. */
   squeezes = 0;
   reduced: boolean;
+  /** Nobody starts something new for fun, because the user looks at something else. */
+  calm = false;
+  private readonly errands = new Map<string, { to: string; at: number }>();
   private rnd: Random;
   private scripts = new Map<string, Script>();
   private listeners = new Set<() => void>();
@@ -121,9 +128,23 @@ export class World {
     if (actor) actor.asked = scene;
   }
 
+  /**
+   * Something went from one person to another. Whoever gave it brings a folder, once free to go;
+   * the work it belongs to has long begun. False when the walk is skipped.
+   */
+  deliver(from: string, to: string): boolean {
+    const [a, b] = [this.actors.get(from), this.actors.get(to)];
+    if (this.reduced || !a || !b || a === b || a.role === 'ceo' || [a, b].some((one) => one.arriving || one.leaving)) return false;
+    const walking = [...this.actors.values()].filter((one) => one.holding === 'folder').length;
+    if (this.errands.has(from) || a.scene === 'handover' || walking + this.errands.size >= MAX_CARRIERS) return false;
+    this.errands.set(from, { to, at: this.time });
+    return true;
+  }
+
   step(dt: number): void {
     this.time += dt;
     this.reconcile();
+    for (const [id, { at }] of this.errands) if (this.time - at > FRESH) this.errands.delete(id);
     for (const [id, script] of this.scripts) {
       const actor = this.actors.get(id)!;
       if (script.next(dt).done) {
@@ -223,6 +244,7 @@ export class World {
   }
 
   private remove(actor: Actor): void {
+    this.errands.delete(actor.id);
     this.releaseAll(actor);
     const state = this.desks.get(actor.desk.id)!;
     if (state.owner === actor.id) {
@@ -245,10 +267,14 @@ export class World {
         yield* this.leave(a);
         return;
       }
+      if (this.maySetOff(a)) {
+        yield* this.handOver(a);
+        continue;
+      }
       if (a.activity !== 'idle') {
         yield* this.goHome(a);
         this.pose(a, 'work');
-        while (this.interrupted(a) && !a.leaving) yield;
+        while (this.interrupted(a) && !a.leaving && !this.maySetOff(a)) yield;
         this.pose(a, 'rest');
         rest = between(this.rnd, 6, 18);
         continue;
@@ -263,14 +289,44 @@ export class World {
       this.pose(a, 'rest');
       const dt: number = yield;
       rest -= dt;
-      if ((rest > 0 && !a.asked) || this.reduced) continue;
+      if ((rest > 0 && !a.asked) || this.reduced || (this.calm && !a.asked)) continue;
       yield* this.idleScene(a);
       rest = between(this.rnd, 8, 28);
     }
   }
 
   private interrupted(a: Actor): boolean {
-    return a.leaving || a.activity !== 'idle';
+    // finished work does not call anyone back from bringing it to a colleague
+    return a.leaving || (a.activity !== 'idle' && !(a.scene === 'handover' && a.activity === 'done'));
+  }
+
+  private maySetOff(a: Actor): boolean {
+    const errand = this.errands.get(a.id);
+    return errand !== undefined && a.where === 'desk' && !a.invite && ['idle', 'done'].includes(a.activity);
+  }
+
+  private *handOver(a: Actor): Script {
+    const { to } = this.errands.get(a.id)!;
+    this.errands.delete(a.id);
+    const b = this.actors.get(to);
+    const spot = b && `visit-${b.desk.id}`;
+    if (!b || !spot || !this.claim(a, spot)) return;
+    a.scene = 'handover';
+    a.away = true;
+    a.holding = 'folder';
+    this.pose(a, 'carry');
+    yield* this.getUp(a);
+    if (!this.interrupted(a)) yield* this.walk(a, VISIT.get(b.desk.id)!, true);
+    if (!this.interrupted(a)) {
+      yield* this.turn(a, towards([a.x, a.z], b.desk.home));
+      yield* this.wait(a, 0.5, true);
+      a.holding = null;
+      yield* this.play(a, 'nod', 0.9);
+    }
+    a.holding = null;
+    this.free(a, spot);
+    yield* this.goHome(a);
+    a.scene = 'desk';
   }
 
   private *idleScene(a: Actor): Script {
@@ -392,6 +448,7 @@ export class World {
 
   private pace(a: Actor): number {
     if (a.leaving || a.arriving) return SPEED.visit;
+    if (a.scene === 'handover' && !this.interrupted(a)) return SPEED.errand;
     return a.activity !== 'idle' ? SPEED.brisk : SPEED.stroll;
   }
 
