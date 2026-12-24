@@ -48,7 +48,7 @@ function Line({ note }: { note: Note }) {
   const task = note.taskId && state.tasks.find((one) => one.id === note.taskId)?.title;
   return (
     <li>
-      <div className="grow"><p dir={dirOf(note.text)}>{note.text}</p><small><bdi>{task ? text.noteFrom(who, task) : who}</bdi> · {day(note.at)}</small></div>
+      <div className="grow"><p dir={dirOf(note.text)}>{note.text}</p><small><bdi>{task ? text.noteFrom(who, task) : who}</bdi> · {day(note.at)}</small>{mode === 'sure' && <p className="warn">{text.noteStays}</p>}</div>
       {mode === 'sure'
         ? <><button type="button" className="danger" autoFocus onClick={() => void act(() => engine.removeNote(note.id))}>{text.noteSure}</button><button type="button" className="text" onClick={() => setMode('read')}>{text.cancel}</button></>
         : <><IconButton icon="pencil" label={text.edit} onClick={() => setMode('edit')} /><IconButton icon="bin" label={text.removeNote} onClick={() => setMode('sure')} /></>}

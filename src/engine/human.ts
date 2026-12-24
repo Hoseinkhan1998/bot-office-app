@@ -49,6 +49,57 @@ const LISTS: [HumanReason, RegExp[]][] = [
   ]],
 ];
 
+/** A shell started by its full path with one command, as Codex shows it. `cmd` is left out: it knows no single quotes. */
+const CALL = /^(?:"[a-z]:[\\/][^"|&;<>$`%]*[\\/](?:powershell|pwsh|bash)(?:\.exe)?"|(?:[a-z]:)?[\\/][^\s"'|&;<>$`%]*[\\/](?:powershell|pwsh|bash)(?:\.exe)?)(?: +-(?:nologo|noprofile|noninteractive))* +-(?:command|c|lc) +(["'])(.+)\1$/is;
+/** Outside quotes every shell gives these a meaning of its own. */
+const LOOSE = /[|&;<>$`(){}@^%!#]/;
+/** Options that start another program or write a file. Git also takes the beginning of a long option. */
+const STARTS: Record<string, RegExp> = {
+  rg: /^(?:--(?:pre|hostname-bin|search-zip)|-[a-z]*z)/i,
+  git: /^(?:--(?:ext|text|op|ou)|-[a-z]*O)/,
+};
+
+/**
+ * One single search and nothing else, so the words in its pattern are text and no programs.
+ * Strict: whatever two shells could read in two ways is not taken for a search.
+ */
+function isSearch(command: string): boolean {
+  let line = command.trim();
+  const call = CALL.exec(line);
+  if (call) {
+    line = call[2]!;
+    if (call[1] === '"') {
+      if (/(?:^|[^\\])"/.test(line)) return false;
+      line = line.replaceAll('\\"', '"');
+    } else if (line.includes("'")) return false;
+  }
+  // a backslash before a quote ends the text in one shell and not in the other; PowerShell also takes curly quotes
+  if (/[\u0000-\u001f\u007f\u2018-\u201f]|\\["']/.test(line)) return false;
+  const words: string[] = [];
+  let word: string | null = null;
+  for (let i = 0; i < line.length; i++) {
+    const sign = line[i]!;
+    if (sign === '"' || sign === "'") {
+      const end = line.indexOf(sign, i + 1);
+      if (end < 0) return false;
+      const text = line.slice(i + 1, end);
+      if (sign === '"' && /[$`]/.test(text)) return false;
+      word = (word ?? '') + text;
+      i = end;
+    } else if (sign === ' ') {
+      if (word !== null) words.push(word);
+      word = null;
+    } else if (LOOSE.test(sign)) return false;
+    else word = (word ?? '') + sign;
+  }
+  if (word !== null) words.push(word);
+  const [first = '', ...rest] = words;
+  const program = first.toLowerCase().replace(/\.exe$/, '');
+  if (program === 'git' && !['grep', 'log'].includes(rest.shift() ?? '')) return false;
+  if (!['rg', 'grep', 'egrep', 'fgrep', 'findstr', 'select-string', 'sls', 'git'].includes(program)) return false;
+  return !rest.some((one) => { const plain = one.replaceAll('\\', ''); return plain === '--%' || STARTS[program]?.test(plain); });
+}
+
 /** More files than this in one command count as many. */
 const MANY = 4;
 
@@ -57,6 +108,7 @@ const MANY = 4;
  * any of this itself, and then only the tool's own sandbox and the approval stand in the way.
  */
 export function humanOnly(command: string): HumanReason | null {
+  if (isSearch(command)) return null;
   // a caret or a backtick inside a word, and a line break after one, say the same command in another way
   const plain = (text: string): string => text.replace(/[\^`]\r?\n/g, ' ').replace(/(\w)[\^`](?=\w)/g, '$1').replace(/\\\r?\n/g, ' ');
   for (const text of [plain(command), plain(unwrapShell(command))]) {

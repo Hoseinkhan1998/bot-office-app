@@ -80,7 +80,7 @@ const en = {
     'note-empty': () => 'The note is empty.', 'note-long': (v) => `A note can have ${v['most']} characters. Say it shorter.`, 'note-secret': () => 'This looks like a password, key or token. Those are never kept in notes. If it is none, say it in other words.', 'note-same': () => 'This is already in the list.', 'notes-full': (v) => `This list is full with ${v['most']} notes. Delete or change one first.`, 'note-gone': () => 'This note was changed or removed in the meantime.',
   } as Record<ProblemCode, (values: Values) => string>,
   notes: 'Notes about this project', notesNote: 'Everyone who works in this project reads these lines before a task. They are information and give no permission. They stay in Bot Office; nothing is written into your project.',
-  wishes: 'How you like things', wishesNote: 'Only the PM reads this, in every project.', noNotes: 'Nothing yet.', addNote: 'Add', newNote: 'New note', removeNote: 'Delete note', noteSure: 'Delete for good', noteCount: (now: string, most: string) => `${now} of ${most}`,
+  wishes: 'How you like things', wishesNote: 'Only the PM reads this, in every project.', noNotes: 'Nothing yet.', addNote: 'Add', newNote: 'New note', removeNote: 'Delete note', noteSure: 'Delete for good', noteStays: 'The same words in old messages and reports stay.', noteCount: (now: string, most: string) => `${now} of ${most}`,
   noteBy: { ceo: 'You' } as Record<string, string>, noteFrom: (who: string, task: string) => `${who}, ${task}`,
   noted: { project: 'Noted for the team', ceo: 'Noted how you like it' }, renoted: { project: 'Note for the team changed', ceo: 'Note about how you like it changed' }, unnoted: 'The PM removed a note.', noteOld: 'Changed or removed since.', noteUndone: 'You took back a change of a note.', learned: 'Learned',
 };
@@ -168,7 +168,7 @@ const fa: typeof en = {
     'note-empty': () => 'یادداشت خالی است.', 'note-long': (v) => `یادداشت حداکثر ${number(Number(v['most']))} نویسه جا دارد. کوتاه‌ترش کنید.`, 'note-secret': () => 'این شبیه رمز، کلید یا توکن است. چنین چیزی در یادداشت‌ها نگه داشته نمی‌شود. اگر نیست، با کلمات دیگری بنویسید.', 'note-same': () => 'این از قبل در فهرست هست.', 'notes-full': (v) => `این فهرست با ${number(Number(v['most']))} یادداشت پر است. اول یکی را حذف یا عوض کنید.`, 'note-gone': () => 'این یادداشت در این فاصله عوض یا حذف شده است.',
   },
   notes: 'یادداشت‌های این پروژه', notesNote: 'هر کس در این پروژه کار می‌کند، قبل از کار این خط‌ها را می‌خواند. فقط اطلاعات‌اند و هیچ اجازه‌ای نمی‌دهند. در خود Bot Office می‌مانند و چیزی در پروژهٔ شما نوشته نمی‌شود.',
-  wishes: 'سلیقهٔ شما', wishesNote: 'فقط مدیر پروژه این‌ها را می‌خواند، در همهٔ پروژه‌ها.', noNotes: 'هنوز چیزی نیست.', addNote: 'افزودن', newNote: 'یادداشت تازه', removeNote: 'حذف یادداشت', noteSure: 'حذف برای همیشه', noteCount: (now, most) => `${now} از ${most}`,
+  wishes: 'سلیقهٔ شما', wishesNote: 'فقط مدیر پروژه این‌ها را می‌خواند، در همهٔ پروژه‌ها.', noNotes: 'هنوز چیزی نیست.', addNote: 'افزودن', newNote: 'یادداشت تازه', removeNote: 'حذف یادداشت', noteSure: 'حذف برای همیشه', noteStays: 'همین حرف‌ها در پیام‌ها و گزارش‌های قدیمی می‌مانند.', noteCount: (now, most) => `${now} از ${most}`,
   noteBy: { ceo: 'شما' }, noteFrom: (who, task) => `${who}، ${task}`,
   noted: { project: 'برای تیم یادداشت شد', ceo: 'سلیقهٔ شما یادداشت شد' }, renoted: { project: 'یادداشت تیم عوض شد', ceo: 'یادداشت سلیقهٔ شما عوض شد' }, unnoted: 'مدیر پروژه یک یادداشت را حذف کرد.', noteOld: 'بعداً عوض یا حذف شده است.', noteUndone: 'تغییر یک یادداشت را برگرداندید.', learned: 'آموخته‌ها',
 };

@@ -198,12 +198,15 @@ describe('safety', () => {
   it.each([
     'sk-proj-abcdefghijklmnop1234', 'Use ghp_abcdefghijklmnopqrstuvwxyz0123456789', 'AKIAIOSFODNN7EXAMPLE is for S3', 'DB_PASSWORD=hunter2', 'The API key is 8f3kd92k', 'postgres://admin:s3cret@db/app',
     'رمز عبور: گل۱۲۳۴', 'رمز سرور abc12345 است', 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0', '-----BEGIN PRIVATE KEY-----', 'id 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b', 'Authorization: Bearer abcdefghijkl.mnop', 'p\u200bassword: hunter2x',
+    'The admin login is admin / Tr0ub4dor&3', 'پسورد دیتابیس: گل‌سرخ', 'password for the server: rosebud', 'Username: root, abc12345', 'ورود با ali / abc12345',
   ])('sees a secret in: %s', (text) => { expect(looksSecret(clean(text))).toBe(true); });
 
   it.each([
     'The checks run with `node --test tests/unit.test.js`, not with npm test.', 'Password fields are validated in src/auth/password.ts.', 'The API key is read from process.env.API_KEY.', 'Tokens are kept in .env.local and never committed.',
     'The design tokens are in src/theme/tokens.css.', 'رمزها در فایل .env نگه داشته می‌شوند.', 'Node 24.4.1 and pnpm 10 are needed.', 'We chose SQLite over Postgres because the app works offline.', 'کلید اصلی جدول کاربران id است.',
     'The primary key is always a UUID.', 'Commit messages follow Conventional Commits, see docs/decisions/0007-commits.md.', 'مدیر گزارش کوتاه می‌خواهد، حداکثر ۵ خط.',
+    'Login uses OAuth2 and the session lasts 30 minutes.', 'The login page is src/pages/Login2.tsx and its test is Login2.test.tsx.', 'Password reset: see docs/auth.md.', 'Token refresh: handled in src/auth/refresh.ts.',
+    'Users sign in with their e-mail and a code.', 'Accounts are hashed with argon2id.', 'ورود کاربران با کد پیامکی است.', 'توکن‌ها هر ۱۵ دقیقه عوض می‌شوند.', 'The user API is v2 and returns JSON.',
   ])('sees no secret in: %s', (text) => { expect(looksSecret(clean(text))).toBe(false); });
 
   it('keeps a note on one line, so that it cannot look like words of the office', () => {

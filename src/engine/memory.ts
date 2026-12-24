@@ -13,8 +13,15 @@ const KNOWN = [
   /\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/@]+@/i, /\bBearer\s+[\w.~+/-]{12,}/i,
 ];
 const WORD = String.raw`(?<![a-z])(?:pass(?:word|wd|phrase|code)|pwd|secret|token|api[\s_-]?key|access[\s_-]?key|private[\s_-]?key|credentials?|pin|رمز(?:\s?عبور)?|گذرواژه|پسورد|پسوورد|توکن|کلید(?:\s?(?:api|دسترسی|خصوصی))?)s?(?![a-z])`;
+/** What a password can belong to, between the word and the sign: "پسورد دیتابیس: x", "password for the server = x". */
+const OF = String.raw`(?:\s+(?:for|of|to|the|our|db|database|server|admin|root|user|wi-?fi|e-?mail|test|staging|production|prod|panel|main|دیتابیس|پایگاه|داده|سرور|ادمین|مدیر|کاربر|وای[\s\u200c]?فای|ایمیل|تست|پنل|روت|اصلی|سایت|برنامه)){0,4}`;
+/** A login said together with something: "the login is admin / x". */
+const LOGIN = /(?<![a-z])(?:log-?ins?|sign-?in|user(?:name)?s?|accounts?)(?![a-z])|ورود|کاربری|حساب/iu;
+const PAIR = /(?:\bis\b|\bare\b|[:=]|با)\s*\S+\s*(?:\/|\||:|,|،|\band\b|\sو\s)\s*(\S+)/giu;
+/** Letters, digits and a sign that no name of a file or a version has. */
+const strong = (word: string): boolean => word.length >= 6 && /\d/.test(word) && /\p{L}/u.test(word) && /[!#$%^&*+=?~]/.test(word) && !/^https?:|[\\/]/.test(word);
 /** "password: x", "DB_PASSWORD=x", "the password is x": what follows is taken for the secret itself. */
-const GIVEN = new RegExp(String.raw`${WORD}["'»]?\s*(?:[:=]|\bis\b)\s*["'«\x60]?(\S+)`, 'giu');
+const GIVEN = new RegExp(String.raw`${WORD}${OF}["'»]?\s*(?:[:=]|\bis\b)\s*["'«\x60]?(\S+)`, 'giu');
 const NEAR = new RegExp(WORD, 'iu');
 /** What may follow without being a secret: where it is kept, or that it is needed. */
 const HARMLESS = /^(?:in|not|never|stored|kept|required|needed|read|taken|optional|a|an|the|set|always|only|from|empty|checked|validated|hashed|در|از|لازم|اجباری|نباید|باید|خالی)$/iu;
@@ -31,6 +38,7 @@ export function looksSecret(text: string): boolean {
   }
   const words = plain.split(/[\s"'`«»,;()]+/);
   if (NEAR.test(plain) && words.some(odd)) return true;
+  if (LOGIN.test(plain) && (words.some(strong) || [...plain.matchAll(PAIR)].some(([, given]) => odd(given!.replace(/[.,;!)]+$/, ''))))) return true;
   // a long run of mixed characters is a key, whatever is said about it
   return words.some((one) => /^[0-9a-f]{32,}$/i.test(one) || (/^[A-Za-z0-9+/_=-]{24,}$/.test(one) && /[a-z]/.test(one) && /[A-Z]/.test(one) && (one.match(/\d/g)?.length ?? 0) >= 3));
 }
