@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import {
   CEO, LEVELS, MOST_EMPLOYEES, MOST_NOTES, PM, type Activity, type Apart, type Approval, type Clash, type NoPlaces, type Note, type NoteInput, type ApprovalAnswer, type Attachment, type Cause, type CauseCode, type Conversation, type Employee, type EmployeeInput, type EngineEvent,
-  type EngineState, type Evidence, type FileDiff, type ModelInfo, type Probe, type Project, type Provider, type Report, type Route, type SeenCommand, type Tried,
+  type EngineState, type Damage, Evidence, type FileDiff, type ModelInfo, type Probe, type Project, type Provider, type Report, type Route, type SeenCommand, type SeenPage, type Tried,
   type Settings, type Task, type TaskKind,
 } from '../shared/engine-types';
 import { AgentError, type Adapter, type AgentEvent, type EndReason, type Session } from './adapters/types';
@@ -22,7 +22,7 @@ import { humanOnly } from './human';
 import { decide, isReading, leavesProject, unwrapShell, type Ask } from './rules';
 import { Store, type Place, type StoredTask } from './store';
 import { PAGE_TOOLS, type ToolName } from './tools';
-import { difference, diffOf, joinRounds, readTexts, snapshot, unproven, type Snapshot, type Texts } from './watch';
+import { damageOf, difference, diffOf, joinRounds, knownBefore, type Looked, readTexts, snapshot, unproven, type Snapshot, type Texts } from './watch';
 
 const DEFAULTS: Settings = { retryLimit: 3, maxAgents: 3, silenceMinutes: 10, approvalMinutes: 30, tokenLimit: 0, language: 'fa', notifyDone: true, notifyNeeds: true, welcomed: false, places: [] };
 /** How long a tool may only try to connect before its turn ends. */
@@ -94,6 +94,8 @@ interface Run {
   /** The last turn is over but its tool is still being closed. */
   closing: Promise<void> | null;
   reminded: boolean;
+  /** Destroyed letters were sent back once in this run. */
+  mended: boolean;
   idleSince: number;
   // what was seen in this round of the task
   before: Snapshot | null;
@@ -1083,7 +1085,7 @@ export class Engine {
     if (!employee || employee.removed) throw new Problem('no-employee', 'This employee no longer works here.');
     if (!project) throw new Problem('no-project', 'This project was removed.');
     const run: Run = {
-      key, role, employee, conversationId, project, folder: project.folder, taskId, inbox: [], images: [], session: null, token: null, turn: null, closing: null, reminded: false,
+      key, role, employee, conversationId, project, folder: project.folder, taskId, inbox: [], images: [], session: null, token: null, turn: null, closing: null, reminded: false, mended: false,
       idleSince: this.now(), before: null, texts: new Map(), commands: [], edits: [], allowedEdits: new Set(), unsandboxed: new Set(), denied: new Map(), walls: new Set(), walled: null, shared: false, ms: 0, tokens: 0, report: null, pages: null, held: null, granted: new Set(),
     };
     this.runs.set(key, run);
@@ -1539,9 +1541,26 @@ export class Engine {
     // beside a colleague a reader is only blamed for what it edited, unless it ran something without a sandbox
     const now = snapshot(run.folder);
     const round = run.shared && reading && !run.unsandboxed.size ? run.edits : difference(run.before ?? new Map(), now);
+    const left = task.evidence?.damaged ?? [];
+    const texts = round.length || left.length ? readTexts(run.folder, now, run.texts) : run.texts;
+    this.texts.set(run.folder, texts);
+    const damaged = damageOf(round, run.texts, texts, left, (path) => this.store.files(task.id).find((one) => one.path === path)?.before ?? null);
+    if (damaged.length) {
+      const again = !run.mended && reason === 'completed';
+      this.log('damaged', run, { files: damaged, again });
+      if (again) {
+        // the work goes on nowhere before the text is right again
+        run.mended = true;
+        run.report = null;
+        run.reminded = false;
+        run.inbox.push(mendText(damaged));
+        // kept, so that nothing is forgotten when the app ends in the middle
+        for (const file of round.slice(0, 200)) this.store.putFile(task.id, diffOf(file, run.texts, texts));
+        this.store.put('tasks', { ...task, evidence: { shared: run.shared, commands: [], ms: 0, tokens: 0, unproven: [], ...task.evidence, files: joinRounds(task.evidence?.files ?? [], round), damaged } });
+        return;
+      }
+    }
     if (round.length) {
-      const texts = readTexts(run.folder, now, run.texts);
-      this.texts.set(run.folder, texts);
       for (const file of round.slice(0, 200)) this.store.putFile(task.id, diffOf(file, run.texts, texts));
     }
     // a returned task keeps what its earlier rounds did
@@ -1563,17 +1582,21 @@ export class Engine {
     const pages = run.pages ? run.pages.seen(now, known, (name, data) => { const id = newId('F'); this.store.attach(id, { name, mime: 'image/jpeg', data }); return id; }) : round.length ? known.map((one) => ({ ...one, old: true })) : known;
     const kept = new Set(pages.flatMap((one) => [one.picture, one.before?.picture]));
     for (const id of known.flatMap((one) => [one.picture, ...(one.before ? [one.before.picture] : [])])) if (!kept.has(id)) this.store.detach(id);
+    const before = run.report ? knownBefore(run.report, round, run.texts, texts) : [];
     task.evidence = {
-      ...(pages.length && { pages }), files, shared: run.shared || (task.evidence?.shared ?? false), commands: run.commands, warnings,
+      ...(pages.length && { pages }), ...(damaged.length && { damaged }), ...(before.length && { before }), files, shared: run.shared || (task.evidence?.shared ?? false), commands: run.commands, warnings,
       ms: (task.evidence?.ms ?? 0) + run.ms, tokens: (task.evidence?.tokens ?? 0) + run.tokens,
-      unproven: run.report ? unproven(run.report, { files, commands: run.commands }, this.writes(run), (id) => this.nameOf(id), run.pages?.used) : [],
+      unproven: run.report ? unproven(run.report, { files, commands: run.commands }, this.writes(run), (id) => this.nameOf(id), this.lookedAt(run, round.length ? [] : known)) : [],
     };
     task.report = run.report ?? task.report;
     if (run.report) task.word = null;
     // whatever ends here goes on along its lines, except what someone stopped
     if (reason !== 'stopped') task.passed = false;
     const cut = reason === 'stopped' || reason === 'outside';
-    if (run.report && !cut) {
+    if (damaged.length && !cut) {
+      this.change(task, 'failed', `Letters in ${[...new Set(damaged.map((one) => one.path))].join(', ')} were destroyed and are still wrong after the work was sent back once.`, { code: 'damaged' });
+      this.log('needs-ceo', run, { why: 'damaged', reason: task.reason });
+    } else if (run.report && !cut) {
       this.change(task, run.report.status === 'done' ? 'reported' : run.report.status, run.report.status === 'done' ? null : run.report.summary);
       if (run.report.status === 'done') this.show(run.employee.id, 'done', run);
     } else {
@@ -1581,6 +1604,14 @@ export class Engine {
     }
     this.runs.delete(run.key);
     this.tellAssigners();
+  }
+
+  /** What the office saw of pages in this round; `known` are earlier pictures that still show the files as they are. */
+  private lookedAt(run: Run, known: SeenPage[]): Looked | null {
+    const still = known.filter((one) => !one.old);
+    if (!run.pages && !still.length) return null;
+    const { used = [], sizes = [], paths = [] } = run.pages ?? {};
+    return { tools: new Set([...used, ...(still.length ? ['page_open'] : [])]), sizes: new Set([...sizes, ...still.flatMap((one) => [one.width, one.height])]), paths: new Set([...paths, ...still.map((one) => one.path)]) };
   }
 
   private closeSession(run: Run): Promise<void> {
@@ -2159,6 +2190,11 @@ const paused = (task: Task): boolean => ['stopped', 'interrupted'].includes(task
 
 const newId = (letter: string): string => letter + randomBytes(5).toString('hex');
 
+/** Asks for the right letters back. */
+const mendText = (damaged: Damage[]): string => `From the office: your work destroyed letters in files, so your report is not taken yet. The files were right before this task; your way of reading them showed the letters wrong, and that was written back.
+${damaged.slice(0, 40).map((one) => (one.line ? `- ${one.path}, line ${one.line}: right is «${one.right.slice(0, 300)}», now it says «${one.broken.slice(0, 300)}»` : `- ${one.path}: the file is no longer UTF-8. Save it as UTF-8 again, with all letters it had before.`)).join('\n')}${damaged.length > 40 ? `\n- and ${damaged.length - 40} more places` : ''}
+Put the right text back exactly as it stands here, only with your editing tool, and look for more such places in these files. Keep the rest of your work. Read the files again in the right way, as your instructions say, then call submit_report with a new full report.`;
+
 /** One task as its assigner reads it: what the person says, then what the office saw. */
 function reportText(task: Task, name: string): string {
   const { report, evidence } = task;
@@ -2175,6 +2211,8 @@ function reportText(task: Task, name: string): string {
     lines.push(`Seen by the office: files ${evidence.files.slice(0, 40).map((file) => `${file.path} (${file.change})`).join(', ') || 'unchanged'}${evidence.shared ? ', while others also worked' : ''}`);
     for (const seen of evidence.commands.slice(-15)) lines.push(`Seen by the office: ${seen.approved === 'refused' ? `REFUSED${seen.by ? ` ${{ ceo: 'by the CEO', level: 'by the rules of their level', nobody: 'because nobody answered in time' }[seen.by] ?? 'by a colleague'}` : ' or not run'}` : seen.serves ? 'ran beside the task to show its page' : `exit code ${seen.exitCode ?? 'unknown'}`}: ${seen.command.slice(0, 300)}`);
     if (evidence.pages?.length) lines.push(`Seen by the office: looked at ${evidence.pages.map((one) => `${one.path} at ${one.width} wide${one.old ? ' (before the last change)' : ''}`).join(', ')}. The CEO has the pictures.`);
+    for (const one of evidence.damaged ?? []) lines.push(`DESTROYED TEXT, seen by the office: ${one.path}${one.line ? ` line ${one.line} had "${one.right.slice(0, 200)}" before this task and now has "${one.broken.slice(0, 200)}"` : ' is no longer UTF-8'}. It was right before this work.`);
+    for (const one of evidence.before ?? []) lines.push(`Compared by the office: ${one}.`);
     for (const claim of evidence.unproven) lines.push(`NOT PROVEN: ${claim}`);
     for (const warning of evidence.warnings ?? []) lines.push(`ATTENTION: ${warning}`);
   }

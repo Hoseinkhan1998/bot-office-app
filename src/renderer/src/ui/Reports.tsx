@@ -1,7 +1,7 @@
 // Every task with its brief, its report and what the office itself saw.
 import { structuredPatch } from 'diff';
 import { useEffect, useMemo, useState } from 'react';
-import type { Apart, EngineEvent, EngineState, FileDiff, SeenCommand, SeenPage, Task, TaskStatus } from '../../../shared/engine-types';
+import type { Damage, Apart, EngineEvent, EngineState, FileDiff, SeenCommand, SeenPage, Task, TaskStatus } from '../../../shared/engine-types';
 import { unwrapShell } from '../../../shared/shell';
 import { act, engine, useOffice } from '../store';
 import { clock, duration, number, useText, type Words } from '../text';
@@ -21,6 +21,7 @@ function asMarkdown(task: Task, state: EngineState, diffs: FileDiff[], text: Wor
       [text.files, list(evidence.files.map((file) => `${file.path} (${file.change})`))],
       [text.commands, evidence.commands.map((one) => fence(`${unwrapShell(one.command)}\n# ${one.approved === 'refused' ? refusal(one, (id) => nameOf(state, id, text), text) : `${text.exit} ${one.exitCode ?? '?'}`}`, 'sh')).join('\n\n')],
     ] as [string, string][] : []),
+    [text.damaged, list((evidence?.damaged ?? []).map((one) => (one.line ? `${one.path} · ${text.line(number(one.line))}: ${one.right} ${text.became} ${one.broken}` : `${one.path} · ${text.notUtf8}`)))],
     [text.lookedAt, list((evidence?.pages ?? []).map((one) => `${one.path} · ${text.wide(number(one.width))} · ${clock(one.at)}${one.old ? ` · ${text.oldPicture}` : ''}`))],
     [text.changes, diffs.filter((file) => !file.hidden).map((file) => fence(hunksOf(file).flatMap((hunk) => [hunk.head, ...hunk.lines]).join('\n'), 'diff')).join('\n\n')],
   ];
@@ -76,6 +77,7 @@ function lineOf(event: EngineEvent, state: EngineState, text: Words, name: (id: 
     case 'approval-answered': return { what: read('status') === 'allowed' ? text.allowed : text.refused, code: unwrapShell(read('what')), why: read('by') === 'ceo' || read('by') === 'office' ? '' : `${name(read('by'))}: ${read('reason')}` };
     case 'outside-change': return { what: text.causes.outside, code: read('path'), tone: 'failed' };
     case 'apart': return { what: apartWords(data as unknown as Apart, state, text), tone: read('state') === 'clash' ? 'returned' : undefined };
+    case 'damaged': return { what: data['again'] === true ? text.damagedBack : text.damaged, code: [...new Set((data['files'] as Damage[]).map((one) => one.path))].join(', '), tone: data['again'] === true ? 'returned' : 'failed' };
     case 'slept': return { what: text.slept };
     default: return null;
   }
@@ -133,6 +135,7 @@ function Detail({ task }: { task: Task }) {
       {task.cause && canContinue(task.status) && <p className="warn">{causeText(text, task.cause)}</p>}
       {!task.cause && canContinue(task.status) && task.reason && <p className="warn" dir={dirOf(task.reason)}>{task.reason}</p>}
       <ApartLine task={task} />
+      {evidence?.damaged && <div className="card trouble"><b>{text.damaged}</b><ul>{evidence.damaged.map((one, i) => <li key={i}><code dir="ltr">{one.path}</code>{one.line ? <> · {text.line(number(one.line))}: <bdi>{one.right}</bdi> {text.became} <bdi dir="ltr">{one.broken}</bdi></> : <> · {text.notUtf8}</>}</li>)}</ul></div>}
       {evidence && evidence.unproven.length > 0 && <div className="card trouble"><b>{text.unproven}</b><ul>{evidence.unproven.map((claim, i) => <li key={i}><Finding text={claim} /></li>)}</ul></div>}
       {evidence?.warnings && evidence.warnings.length > 0 && <div className="card trouble"><b>{text.attention}</b><ul>{evidence.warnings.map((one, i) => <li key={i}><Finding text={one} /></li>)}</ul></div>}
       <h4>{text.theReport}</h4>

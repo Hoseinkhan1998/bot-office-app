@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import type { Evidence, FileDiff, Report, SeenCommand } from '../shared/engine-types';
+import type { Damage, Evidence, FileDiff, Report, SeenCommand } from '../shared/engine-types';
+import { damageIn, goneFrom, looksBroken, readLetters } from './letters';
 import { unwrapShell } from './rules';
 
 export type Snapshot = Map<string, string>;
@@ -28,23 +29,25 @@ export function snapshot(folder: string): Snapshot {
   return files;
 }
 
-const LARGEST = 256 * 1024;
+/** Larger files are compared, but their text is not kept with the task. */
+const SHOWN = 256 * 1024;
+const LARGEST = 4 * 1024 * 1024;
 const ALL = 30 * 1024 * 1024;
-export type Texts = Map<string, { mark: string; text: string | null }>;
+export type Texts = Map<string, { mark: string; text: string | null; utf8: boolean }>;
 
-/** The text of every small text file, so that a change can be shown later. Unchanged files come from the last reading. */
+/** The text of the text files, so that a change can be shown and checked later. Unchanged files come from the last reading. */
 export function readTexts(folder: string, files: Snapshot, last: Texts = new Map()): Texts {
   const texts: Texts = new Map();
   let total = 0;
-  for (const [path, mark] of files) {
-    const size = Number(mark.split(':')[0]);
+  const sizes = [...files].map(([path, mark]) => ({ path, mark, size: Number(mark.split(':')[0]) }));
+  // when it is too much, the few large ones are left out first
+  for (const { path, mark, size } of [...sizes.filter((one) => one.size <= SHOWN), ...sizes.filter((one) => one.size > SHOWN)]) {
     if (size > LARGEST || total + size > ALL) continue;
     total += size;
     const old = last.get(path);
     if (old?.mark === mark) { texts.set(path, old); continue; }
     try {
-      const data = readFileSync(join(folder, path));
-      texts.set(path, { mark, text: data.includes(0) ? null : data.toString('utf8') });
+      texts.set(path, { mark, ...readLetters(readFileSync(join(folder, path))) });
     } catch { /* gone in the meantime */ }
   }
   return texts;
@@ -52,8 +55,9 @@ export function readTexts(folder: string, files: Snapshot, last: Texts = new Map
 
 /** One changed file before and after a round. */
 export function diffOf(file: Evidence['files'][number], before: Texts, after: Texts): FileDiff {
-  const was = file.change === 'added' ? null : before.get(file.path)?.text;
-  const is = file.change === 'deleted' ? null : after.get(file.path)?.text;
+  const small = (text: string | null | undefined): string | null | undefined => (text && text.length > SHOWN ? null : text);
+  const was = file.change === 'added' ? null : small(before.get(file.path)?.text);
+  const is = file.change === 'deleted' ? null : small(after.get(file.path)?.text);
   const hidden = (file.change !== 'added' && typeof was !== 'string') || (file.change !== 'deleted' && typeof is !== 'string');
   return { path: file.path, before: was ?? null, after: is ?? null, hidden };
 }
@@ -63,6 +67,65 @@ export function difference(before: Snapshot, after: Snapshot): Evidence['files']
   for (const [path, mark] of after) if (before.get(path) !== mark) files.push({ path, change: before.has(path) ? 'changed' : 'added' });
   for (const path of before.keys()) if (!after.has(path)) files.push({ path, change: 'deleted' });
   return files.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+/** Text that a round destroyed. `earlier` is what an earlier round left broken; `first` gives such a file as it was before the task. */
+export function damageOf(round: Evidence['files'], before: Texts, after: Texts, earlier: Damage[] = [], first: (path: string) => string | null = () => null): Damage[] {
+  const found: Damage[] = [];
+  const known = new Set(earlier.map((one) => one.path));
+  const gone: string[] = [];
+  for (const { path, change } of round) {
+    const was = before.get(path);
+    if (change === 'added' || typeof was?.text !== 'string' || !was.utf8) continue;
+    const is = after.get(path);
+    if (change === 'deleted') { gone.push(...goneFrom(was.text, '')); continue; }
+    if (typeof is?.text === 'string') gone.push(...goneFrom(was.text, is.text));
+    if (known.has(path) || !is) continue;
+    if (!is.utf8) found.push({ path, line: 0, right: '', broken: '' });
+    else if (typeof is.text === 'string') found.push(...damageIn(path, was.text, is.text));
+  }
+  // text that moved into a new file can be broken on the way
+  if (gone.length) for (const { path, change } of round) {
+    const is = after.get(path);
+    if (change === 'added' && !known.has(path) && typeof is?.text === 'string') found.push(...damageIn(path, '', is.text, gone));
+  }
+  for (const path of known) {
+    const is = after.get(path);
+    if (!is) continue;
+    const was = first(path);
+    if (!is.utf8) found.push({ path, line: 0, right: '', broken: '' });
+    if (!is.utf8 || typeof is.text !== 'string') continue;
+    const { text } = is;
+    found.push(...(was !== null ? damageIn(path, was, text) : earlier.filter((one) => one.path === path && one.broken && text.includes(one.broken))));
+  }
+  return found;
+}
+
+/** Says of a report that calls something old whether the office saw it before the round. */
+const OLD = /\balready\b|pre-?existing|\bexisting\b|\bbefore\b|\bprevious|\bearlier\b|\bolder\b|(?:not|isn't) (?:caused|part)|(?:outside|beyond) (?:of )?(?:this|the|my) (?:task|change)|unrelated|از قبل|قبلا|پیش از این|موجود|قدیمی|خارج از|بیرون از/i;
+const LETTERS = /unreadable|garbled|mojibake|encoding|broken (?:letters|text|characters)|corrupt|ناخوانا|خراب|به.?هم.?ریخته|کدگذاری|نویسه|حروف|کاراکتر/i;
+export function knownBefore(report: Report, round: Evidence['files'], before: Texts, after: Texts): string[] {
+  const found = new Set<string>();
+  const said = [report.summary, ...report.problems, report.next].flatMap((one) => one.split(/\n|(?<=[.;؛!؟?])\s/)).filter((one) => OLD.test(one));
+  const changed = new Set(round.filter((one) => one.change === 'changed').map((one) => one.path));
+  const paths = [...changed, ...[...before.keys()].filter((path) => !changed.has(path) && after.has(path) && said.some((one) => one.includes(path)))];
+  for (const one of said) {
+    for (const [, quote] of one.matchAll(/[«"“'`]([^«»"“”'`]{3,80})[»"”'`]/g)) {
+      for (const path of paths) {
+        const was = before.get(path)?.text, is = after.get(path)?.text;
+        if (quote === path || typeof was !== 'string' || typeof is !== 'string') continue;
+        if (was.includes(quote!)) found.add(`"${quote}" was already in ${path} before this round`);
+        else if (is.includes(quote!)) found.add(`"${quote}" was NOT in ${path} before this round, it came with this work`);
+      }
+    }
+    if (LETTERS.test(one)) for (const path of paths) {
+      const was = before.get(path);
+      if (typeof was?.text !== 'string' || (was.utf8 && !/[^\x00-\x7f]/.test(was.text))) continue;
+      const sample = /[^\x00-\x7f]{2,30}/.exec(was.text)?.[0];
+      found.add(!was.utf8 || looksBroken(was.text) ? `the letters in ${path} were already broken before this round` : `the letters in ${path} were readable before this round${sample ? `, for example "${sample}"` : ''}`);
+    }
+  }
+  return [...found].slice(0, 10);
 }
 
 /** What all rounds of one task did together. */
@@ -107,14 +170,29 @@ function missing(claim: string, commands: SeenCommand[], nameOf: (id: string) =>
   return `Reported check did not run, a colleague did not allow it: ${nameOf(refused.by)}: ${claim}`;
 }
 
+/** What the office itself saw of pages: the tools that were used, sizes of windows and pages, and paths. */
+export interface Looked { tools: ReadonlySet<string>; sizes: ReadonlySet<number>; paths: ReadonlySet<string> }
+const PROGRAM = /^[\s"'&]*(?:[\w:./\\-]+\.(?:exe|cmd|ps1|bat|sh)\b|(?:npm|npx|pnpm|yarn|bun|node|deno|python3?|py|git|curl|powershell|pwsh|cmd|rg|grep|findstr|cat|type|tsc|vitest|jest|go|cargo|dotnet|start|get-\w+|select-\w+|invoke-\w+)(?=\s|$))/i;
+/** Whether a check that is told in words, or as a call written in any way, is something the office saw. */
+function sawPage(claim: string, { tools, sizes, paths }: Looked): boolean {
+  if (!tools.size || PROGRAM.test(claim)) return false;
+  const words = claim.replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x6f0));
+  // people write the call in many ways
+  const tool = /^\W*(?:const \w+ = )?(?:await )?(?:tools\.)?(?:mcp__)?(?:office\W*?_*)?(page_(?:open|look|act))\b/i.exec(words)?.[1]?.toLowerCase();
+  if (tool ? !tools.has(tool) : !/\b(?:page|browser|screenshot|picture|viewport|click\w*)\b|صفحه|مرورگر|عکس|تصویر|نمای|کلیک/i.test(words)) return false;
+  if (!tool && /\b(?:click|type[ds]?\b|typing|press)|کلیک|تایپ|فشار|زدن دکمه/i.test(words) && !tools.has('page_act')) return false;
+  const named = [...words.matchAll(/(?:\bwidth|\bwide|عرض|پهنا)\D{0,12}(\d{3,4})(?!\d)|(?<!\d)(\d{3,4})\s*(?:px|pixels?|wide|پیکسل|[x×*]\s*\d)/gi)].map((one) => Number(one[1] ?? one[2]));
+  if (named.some((size) => !sizes.has(size))) return false;
+  return [...words.matchAll(/[\w./-]+\.html?\b/gi)].every(([path]) => [...paths].some((seen) => { const [bare] = seen.split(/[?#]/); return `/${path.replace(/^.*?:\/\/[^/]+/, '').replace(/^[./]+/, '')}`.endsWith(bare === '/' ? '/index.html' : bare!); }));
+}
+
 /** Claims in a report that nothing the engine saw supports. */
-export function unproven(report: Report, evidence: Pick<Evidence, 'files' | 'commands'>, writes: boolean, nameOf: (id: string) => string = (id) => id, looked: ReadonlySet<string> = new Set()): string[] {
+export function unproven(report: Report, evidence: Pick<Evidence, 'files' | 'commands'>, writes: boolean, nameOf: (id: string) => string = (id) => id, looked: Looked | null = null): string[] {
   const found: string[] = [];
   const served = evidence.commands.flatMap((one) => (one.serves ? [one.serves] : []));
   for (const check of report.checks) {
-    // looking at a page is no command, but the office did it; people write the call in many ways
-    const tool = /^\W*(?:const \w+ = )?(?:await )?(?:tools\.)?(?:mcp__)?(?:office\W*?_*)?(page_(?:open|look|act))\b/i.exec(check.command)?.[1];
-    if (tool && looked.has(tool.toLowerCase())) continue;
+    // looking at a page is no command, but the office did it
+    if (looked && sawPage(check.command, looked)) continue;
     const started = /^(?:npm|pnpm|yarn|bun)(?: run)? (\S+)$/.exec(bare(check.command))?.[1];
     if (started && served.some((one) => one.toLowerCase() === started)) continue;
     const proof = proofOf(check.command, evidence.commands);

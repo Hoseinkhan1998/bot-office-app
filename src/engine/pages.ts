@@ -91,6 +91,8 @@ const portOf = (url: URL): number => Number(url.port || (/^(https|wss):$/.test(u
 export const asContent = (text: string): string => text.replace(/<(?=\s*\/?\s*(?:page|file)\b)/gi, '‹');
 const tail = (text: string): string => seen(text.slice(-600), 600);
 
+const pathOf = (view: EyeView): string => { try { const url = new URL(view.url); return seen(decodeURI(url.pathname) + url.search, 200); } catch { return '/'; } };
+
 interface Server {
   script: string | null;
   command: string;
@@ -118,6 +120,9 @@ export class TaskPages {
 
   /** The tools that were really used in this round. */
   readonly used = new Set<string>();
+  /** Sizes of the window and the page, and paths, as they were seen in this round. */
+  readonly sizes = new Set<number>();
+  readonly paths = new Set<string>();
 
   /** The command that must be allowed first; null when nothing has to start. */
   needs(script: string | undefined, restart: boolean): string | null {
@@ -191,6 +196,8 @@ export class TaskPages {
     const taken = picture && left > 0 ? await eye.picture(whole) : null;
     const view = await eye.view();
     const { errors, refused } = eye.news();
+    for (const one of [view.width, view.height, view.pageWidth, view.pageHeight]) this.sizes.add(one);
+    this.paths.add(pathOf(view));
     if (taken) {
       this.pictures++;
       this.keep(view, taken);
@@ -306,8 +313,7 @@ export class TaskPages {
   // ------------------------------------------------------------- what the CEO sees later
 
   private keep(view: EyeView, picture: string): void {
-    let path = '/';
-    try { const url = new URL(view.url); path = seen(decodeURI(url.pathname) + url.search, 200); } catch { /* as it is */ }
+    const path = pathOf(view);
     const key = `${path} ${view.width}`;
     const state = snapshot(this.folder);
     const shot: Shot = { path, width: view.width, height: view.height, at: this.now(), picture, state, fresh: difference(this.start, state).length === 0 };

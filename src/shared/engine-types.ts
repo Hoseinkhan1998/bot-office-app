@@ -102,7 +102,13 @@ export interface Evidence {
   warnings?: string[];
   /** Pages the employee looked at in the office's own window. */
   pages?: SeenPage[];
+  /** Text the work destroyed and did not put right again. */
+  damaged?: Damage[];
+  /** What the office knows about claims that something was there before. */
+  before?: string[];
 }
+/** Letters that came back from a wrong reading. Line 0: the whole file is no longer UTF-8. */
+export interface Damage { path: string; line: number; right: string; broken: string }
 /** The last picture of one page at one width. The pictures are attachments. */
 export interface SeenPage {
   path: string;
@@ -162,7 +168,7 @@ export interface Task {
 /** Why the office ended a turn or a task. */
 export type CauseCode =
   | 'stopped' | 'failed' | 'crashed' | 'limit' | 'signed-out' | 'network' | 'sandbox' | 'silent' | 'outside' | 'budget'
-  | 'interrupted' | 'no-report' | 'waited-for' | 'retry-limit' | 'removed' | 'no-project' | 'not-allowed' | 'clash' | 'join';
+  | 'interrupted' | 'no-report' | 'waited-for' | 'retry-limit' | 'removed' | 'no-project' | 'not-allowed' | 'clash' | 'join' | 'damaged';
 export interface Cause { code: CauseCode; resetsAt?: number | null; tasks?: string[] }
 
 /** A file as it was before a task and after it. Null means it did not exist. */
