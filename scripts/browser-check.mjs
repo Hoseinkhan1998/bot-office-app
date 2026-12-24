@@ -133,7 +133,12 @@ check('exactly the card was sent', sent.some((one) => one.data === card) && sent
 
 // ------------------------------------------------------------- windows of the office
 await page.click('.chat header button:last-of-type');
+await page.waitForSelector('.doorway .card.ask');
 await fits('chat closed again');
+const card2 = await page.locator('.doorway .card.ask').boundingBox();
+const [over] = await views();
+check('a question of the team lies beside the page', card2.y >= over.y + over.height - 1, [card2, over]);
+shot('18-question-fa');
 await page.click('.doorway .enter');
 await page.click('.chat header .quiet >> nth=0');
 await page.waitForSelector('dialog[open]');
