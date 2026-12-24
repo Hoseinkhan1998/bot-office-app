@@ -12,7 +12,7 @@ export interface FakeAgent {
   images: Attachment[];
   /** Messages of this conversation so far, also from before a restart. */
   history: string[];
-  tool(name: string, args?: object): Promise<{ ok: boolean; text: string; data: Record<string, unknown> }>;
+  tool(name: string, args?: object): Promise<{ ok: boolean; text: string; data: Record<string, unknown>; picture: string | null }>;
   tools(): Promise<string[]>;
   /** Asks like a real tool; resolves true when it was allowed and "ran". */
   command(what: string, options?: { exitCode?: number; folder?: string; unsandboxed?: boolean; sandboxed?: boolean; why?: string }): Promise<boolean>;
@@ -93,10 +93,11 @@ export class FakeAdapter implements Adapter {
           tools: async () => ((await rpc('tools/list', {}))['tools'] as { name: string }[]).map((tool) => tool.name),
           tool: async (name, args = {}) => {
             const result = await rpc('tools/call', { name, arguments: args });
-            const answer = (result['content'] as { text: string }[])[0]!.text;
+            const content = result['content'] as { type: string; text: string; data?: string }[];
+            const answer = content[0]!.text;
             let data: Record<string, unknown> = {};
             try { data = JSON.parse(answer) as Record<string, unknown>; } catch { /* plain words */ }
-            return { ok: result['isError'] !== true, text: answer, data };
+            return { ok: result['isError'] !== true, text: answer, data, picture: content.find((part) => part.type === 'image')?.data ?? null };
           },
           command: (what, { exitCode = 0, folder = options.folder, unsandboxed = false, sandboxed = false, why = '' } = {}) => act('command', what, [], exitCode, folder, unsandboxed, () => {}, sandboxed, why),
           edit: (path, write) => act('edit', path, [path], null, options.folder, false, write),

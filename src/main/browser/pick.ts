@@ -4,8 +4,8 @@ import { MOST_TEXT, seen } from '../../shared/page-item';
 
 export interface Found { rect: { x: number; y: number; width: number; height: number }; selector: string; text: string }
 
-/** The body becomes the text of a script, so it may use nothing from outside. */
-function look(x: number, y: number, most: number): unknown {
+/** What every script here needs to know about elements. Like the scripts themselves it may use nothing from outside. */
+function helpers() {
   // a form with a field named "parentElement" would answer with that field, so the real getters are asked
   const get = (type: { prototype: object }, name: string) => { const { get: read } = Object.getOwnPropertyDescriptor(type.prototype, name)!; return (one: unknown) => read!.call(one) as unknown; };
   const parent = get(Node, 'parentElement') as (one: Element) => Element | null;
@@ -14,15 +14,6 @@ function look(x: number, y: number, most: number): unknown {
   const children = get(Element, 'children') as (one: Element) => HTMLCollection;
   const attribute = (one: Element, name: string): string => Element.prototype.getAttribute.call(one, name) ?? '';
   const box = (one: Element): DOMRect => Element.prototype.getBoundingClientRect.call(one);
-
-  let at = document.elementFromPoint(x, y);
-  while (at) {
-    const inside = root(at)?.elementFromPoint(x, y);
-    if (!inside || inside === at) break;
-    at = inside;
-  }
-  if (!at) return null;
-
   const only = (selector: string, one: Element): boolean => { try { const all = document.querySelectorAll(selector); return all.length === 1 && all[0] === one; } catch { return false; } };
   const short = (text: string): boolean => text.length > 0 && text.length <= 60;
   const name = (one: Element): string => {
@@ -33,16 +24,19 @@ function look(x: number, y: number, most: number): unknown {
     const classes = attribute(one, 'class').split(/\s+/).filter((word) => short(word) && !/[:[\]/]/.test(word)).slice(0, 2);
     return tagOf(one) + classes.map((word) => `.${CSS.escape(word)}`).join('');
   };
-  let selector = '';
-  for (let one: Element | null = at, depth = 0; one && depth < 6; one = parent(one), depth++) {
-    const plain = name(one);
-    if (only(selector ? `${plain} > ${selector}` : plain, at)) { selector = selector ? `${plain} > ${selector}` : plain; break; }
-    const above = parent(one);
-    const same = above ? [...children(above)].filter((other) => tagOf(other) === tagOf(one!)) : [];
-    const exact = same.length > 1 ? `${plain}:nth-of-type(${same.indexOf(one) + 1})` : plain;
-    selector = selector ? `${exact} > ${selector}` : exact;
-    if (only(selector, at)) break;
-  }
+  const selectorOf = (wanted: Element): string => {
+    let selector = '';
+    for (let one: Element | null = wanted, depth = 0; one && depth < 6; one = parent(one), depth++) {
+      const plain = name(one);
+      if (only(selector ? `${plain} > ${selector}` : plain, wanted)) { selector = selector ? `${plain} > ${selector}` : plain; break; }
+      const above = parent(one);
+      const same = above ? [...children(above)].filter((other) => tagOf(other) === tagOf(one!)) : [];
+      const exact = same.length > 1 ? `${plain}:nth-of-type(${same.indexOf(one) + 1})` : plain;
+      selector = selector ? `${exact} > ${selector}` : exact;
+      if (only(selector, wanted)) break;
+    }
+    return selector;
+  };
 
   // only what a person can read: no hidden, transparent, tiny, far away or same-coloured words
   const colour = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
@@ -73,6 +67,20 @@ function look(x: number, y: number, most: number): unknown {
     const ground = back ?? [255, 255, 255];
     return ground.length === 0 || Math.abs(ink[0]! - ground[0]!) + Math.abs(ink[1]! - ground[1]!) + Math.abs(ink[2]! - ground[2]!) > 24;
   };
+  return { parent, root, tagOf, attribute, box, selectorOf, readable };
+}
+
+/** The body becomes the text of a script, so it may use nothing from outside. */
+function look({ parent, root, tagOf, box, selectorOf, readable }: ReturnType<typeof helpers>, x: number, y: number, most: number): unknown {
+  let at = document.elementFromPoint(x, y);
+  while (at) {
+    const inside = root(at)?.elementFromPoint(x, y);
+    if (!inside || inside === at) break;
+    at = inside;
+  }
+  if (!at) return null;
+  const selector = selectorOf(at);
+
   const words: string[] = [];
   let length = 0;
   const walker = document.createTreeWalker(at, NodeFilter.SHOW_TEXT);
@@ -90,7 +98,7 @@ function look(x: number, y: number, most: number): unknown {
   return { rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height }, selector, text: words.join('\n').slice(0, most + 50) };
 }
 
-export const lookScript = (x: number, y: number): string => `(${look.toString()})(${Math.round(x)}, ${Math.round(y)}, ${MOST_TEXT})`;
+export const lookScript = (x: number, y: number): string => `(${look.toString()})((${helpers.toString()})(), ${Math.round(x)}, ${Math.round(y)}, ${MOST_TEXT})`;
 
 /** The page's process is not trusted, so its answer is checked like any other input. */
 export function foundOf(value: unknown): Found | null {
@@ -99,4 +107,87 @@ export function foundOf(value: unknown): Found | null {
   const numbers = [rect.x, rect.y, rect.width, rect.height];
   if (!numbers.every((one) => typeof one === 'number' && Number.isFinite(one) && Math.abs(one) < 1e7)) return null;
   return { rect: { x: rect.x, y: rect.y, width: Math.max(0, rect.width), height: Math.max(0, rect.height) }, selector: seen(selector, 300).replaceAll('\n', ' '), text: seen(text, MOST_TEXT) };
+}
+
+/** What can be read and used on the whole page, one entry per element, in the order of the page. */
+function outline({ parent, tagOf, attribute, box, selectorOf, readable }: ReturnType<typeof helpers>, most: number): unknown {
+  const lines: { selector: string; text: string; x: number; y: number; width: number; height: number }[] = [];
+  const done = new Set<Element>();
+  let more = 0;
+  let steps = 0;
+  const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_ELEMENT);
+  for (let node = walker.nextNode() as Element | null; node && steps < 20_000; node = walker.nextNode() as Element | null, steps++) {
+    const tag = tagOf(node);
+    if (/^(head|script|style|noscript|template|title|meta|link|br|option)$/.test(tag)) continue;
+    const field = /^(input|textarea|select)$/.test(tag);
+    const use = field || /^(a|button|summary)$/.test(tag) || attribute(node, 'role') === 'button';
+    let own = '';
+    for (const child of node.childNodes) if (child.nodeType === 3) own += (child as Text).data;
+    // words inside a button or a link belong to it
+    let above = parent(node);
+    while (above && !done.has(above)) above = parent(above);
+    if (above || (!use && !own.trim() && !(tag === 'img' && attribute(node, 'alt')))) continue;
+    const rect = box(node);
+    if (!readable(node, rect) && !(use && rect.width > 2 && rect.height > 2 && Element.prototype.checkVisibility.call(node, { visibilityProperty: true }))) continue;
+    if (use) done.add(node);
+    if (lines.length >= most) { more++; continue; }
+    const input = node as HTMLInputElement;
+    const text = field ? `${tag === 'select' ? (node as HTMLSelectElement).selectedOptions[0]?.text ?? '' : /^(checkbox|radio)$/.test(input.type) ? (input.checked ? 'checked' : 'not checked') : input.type === 'password' ? '•'.repeat(input.value.length) : input.value}${attribute(node, 'placeholder') && !input.value ? ` (empty, says: ${attribute(node, 'placeholder')})` : ''}`
+      : tag === 'img' ? attribute(node, 'alt') : use ? (node as HTMLElement).innerText : own;
+    lines.push({ selector: selectorOf(node), text: String(text).trim().slice(0, 200) + ((input as { disabled?: unknown }).disabled === true ? ' (disabled)' : ''), x: rect.x + scrollX, y: rect.y + scrollY, width: rect.width, height: rect.height });
+  }
+  const page = document.scrollingElement ?? document.documentElement;
+  return { lines, more, width: page.scrollWidth, height: page.scrollHeight };
+}
+
+export const outlineScript = (most: number): string => `(${outline.toString()})((${helpers.toString()})(), ${most})`;
+
+const whole = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? Math.max(-99_999, Math.min(999_999, Math.round(value))) : 0);
+const single = (value: unknown, most: number): string => seen(typeof value === 'string' ? value.slice(0, 4000) : '', most).replaceAll('\n', ' ');
+
+/** At most so many letters of a page in one answer; the rest is only counted. */
+const MOST_LETTERS = 4000;
+export function outlineOf(value: unknown): { lines: string[]; width: number; height: number } {
+  const { lines, more, width, height } = (value ?? {}) as { lines?: unknown; more?: unknown; width?: unknown; height?: unknown };
+  const said: string[] = [];
+  let left = MOST_LETTERS;
+  let dropped = whole(more);
+  for (const one of Array.isArray(lines) ? (lines as Record<string, unknown>[]) : []) {
+    const line = `${single(one?.['selector'], 200)} "${single(one?.['text'], 120)}" ${whole(one?.['x'])},${whole(one?.['y'])} ${whole(one?.['width'])}x${whole(one?.['height'])}`;
+    if ((left -= line.length) < 0) { dropped++; continue; }
+    said.push(line);
+  }
+  if (!said.length) said.push('(nothing)');
+  if (dropped > 0) said.push(`and ${dropped} more`);
+  return { lines: said, width: whole(width), height: whole(height) };
+}
+
+/** Finds the one element a tool means, brings it into view and says where a mouse would hit it. */
+function find({ tagOf, box, selectorOf, root }: ReturnType<typeof helpers>, selector: string): unknown {
+  let all: Element[];
+  try { all = [...document.querySelectorAll(selector)]; } catch { return { fault: 'syntax' }; }
+  if (all.length !== 1) return { fault: all.length ? 'many' : 'none', count: all.length };
+  const one = all[0]!;
+  one.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+  const rect = box(one);
+  if (rect.width < 1 || rect.height < 1 || !Element.prototype.checkVisibility.call(one, { visibilityProperty: true })) return { fault: 'hidden' };
+  const x = Math.min(innerWidth - 1, Math.max(0, rect.x + rect.width / 2)), y = Math.min(innerHeight - 1, Math.max(0, rect.y + rect.height / 2));
+  const hit = document.elementFromPoint(x, y);
+  const label = hit?.closest('label') as HTMLLabelElement | null | undefined;
+  if (!hit || !(one === hit || one.contains(hit) || hit.contains(one) || root(one) || label?.control === one)) return { fault: 'covered', by: hit ? selectorOf(hit) : '' };
+  return { x, y, field: /^(input|textarea|select)$/.test(tagOf(one)) || (one as HTMLElement).isContentEditable };
+}
+export const findScript = (selector: string): string => `(${find.toString()})((${helpers.toString()})(), ${JSON.stringify(selector)})`;
+
+/** Throws what the employee should hear when the element cannot be used. */
+export function spotOf(value: unknown, selector: string): { x: number; y: number; field: boolean } {
+  const { fault, count, by, x, y, field } = (value ?? { fault: 'silent' }) as Record<string, unknown>;
+  const name = `"${single(selector, 200)}"`;
+  if (fault === 'syntax') throw new Error(`${name} is no CSS selector. Take one from the last answer.`);
+  if (fault === 'none') throw new Error(`Nothing on the page fits ${name}. Take a selector from the last answer.`);
+  if (fault === 'many') throw new Error(`${whole(count)} elements fit ${name}. Take a selector that fits only one.`);
+  if (fault === 'hidden') throw new Error(`${name} is on the page but cannot be seen, so a person could not use it either.`);
+  if (fault === 'covered') throw new Error(`${name} is covered by "${single(by, 200) || 'something else'}", so a person could not hit it either.`);
+  if (fault || typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) throw new Error('The page did not answer.');
+  return { x, y, field: field === true };
 }

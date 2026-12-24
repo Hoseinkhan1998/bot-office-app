@@ -17,6 +17,8 @@ export interface Ask {
   unsandboxed: boolean;
   /** What the agent itself gives as its reason, where the tool passes it on. */
   why?: string;
+  /** The office itself would start it, to show a page: the name of the script. */
+  page?: string;
 }
 export type Decision = 'allow' | 'refuse' | 'ask';
 

@@ -8,6 +8,7 @@ import {
 } from '../shared/engine-types';
 import { AgentError, type Adapter, type AgentEvent, type EndReason, type Session } from './adapters/types';
 import { OfficeServer } from './mcp';
+import { TaskPages, type Eyes, type Shown } from './pages';
 import { isInside, projectProblem, realPath } from './paths';
 import { checked, clean, full, looksSecret, notesText } from './memory';
 import { Places } from './places';
@@ -20,7 +21,7 @@ import type { Look } from '../shared/office/types';
 import { humanOnly } from './human';
 import { decide, isReading, leavesProject, unwrapShell, type Ask } from './rules';
 import { Store, type Place, type StoredTask } from './store';
-import type { ToolName } from './tools';
+import { PAGE_TOOLS, type ToolName } from './tools';
 import { difference, diffOf, joinRounds, readTexts, snapshot, unproven, type Snapshot, type Texts } from './watch';
 
 const DEFAULTS: Settings = { retryLimit: 3, maxAgents: 3, silenceMinutes: 10, approvalMinutes: 30, tokenLimit: 0, language: 'fa', notifyDone: true, notifyNeeds: true, welcomed: false, places: [] };
@@ -30,6 +31,8 @@ const OFFLINE = 45_000;
 const RANGES: Partial<Record<keyof Settings, [number, number]>> = { retryLimit: [1, 10], maxAgents: [1, 6], silenceMinutes: [1, 1000], approvalMinutes: [1, 1000], tokenLimit: [0, 100_000_000] };
 const PLAIN: Look = { color: '#19b3a3', antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false };
 const TICK = 5000;
+/** How long a tool that shows a page waits for a yes before the person ends the turn; some tools pay a model step for every half minute of waiting. */
+const PATIENCE = 20_000;
 /** How long a colleague may take over an approval before the CEO is asked. */
 const COLLEAGUE_MINUTES = 5;
 const MOST_OPEN_TASKS = 20;
@@ -110,6 +113,12 @@ interface Run {
   ms: number;
   tokens: number;
   report: Report | null;
+  /** The page of this task and its server. */
+  pages: TaskPages | null;
+  /** Its turn is over, but it goes on when somebody has answered whether a script may start. */
+  held: { id: string; command: string } | null;
+  /** Scripts that were allowed after the turn in which they were asked for. */
+  granted: Set<string>;
 }
 
 export interface EngineOptions {
@@ -117,6 +126,10 @@ export interface EngineOptions {
   adapters: Partial<Record<Provider, Adapter>>;
   /** Where copies of projects are kept: never under Temp and never inside a project. Beside the file when missing. */
   places?: string;
+  /** Windows through which employees look at pages. Without them they do not get the tools. */
+  eyes?: Eyes;
+  /** How long a page waits for an answer. For tests. */
+  patience?: number;
   /** For tests. */
   now?: () => number;
   tick?: number;
@@ -133,6 +146,10 @@ export class Engine {
   /** Accounts whose limit is reached, and until when. */
   private readonly paused = new Map<Provider, number>();
   private readonly places: Places;
+  private readonly eyes: Eyes | null;
+  private readonly patience: number;
+  /** Servers of ended tasks that are still going away. */
+  private readonly ending = new Set<Promise<void>>();
   /** Projects in which a copy is being made, or work is being joined. */
   private readonly making = new Set<string>();
   private readonly joining = new Set<string>();
@@ -154,6 +171,8 @@ export class Engine {
     this.store = new Store(options.file);
     this.adapters = options.adapters;
     this.places = new Places(options.places ?? join(dirname(options.file), 'places'));
+    this.eyes = options.eyes ?? null;
+    this.patience = options.patience ?? PATIENCE;
     this.now = options.now ?? Date.now;
     this.lastTick = this.now();
     this.timer = setInterval(() => this.tick(), options.tick ?? TICK);
@@ -203,7 +222,7 @@ export class Engine {
       employees: employees.map((employee) => ({
         ...employee,
         activity: this.activities.get(employee.id) ?? 'idle',
-        taskId: [...this.runs.values()].find((run) => run.turn && run.employee.id === employee.id)?.taskId ?? null,
+        taskId: [...this.runs.values()].find((run) => (run.turn || run.held) && run.employee.id === employee.id)?.taskId ?? null,
       })),
       routes: this.store.routes(),
       projects: this.store.all('projects'),
@@ -221,7 +240,7 @@ export class Engine {
 
   /** Working now, or about to: something is in line for this person. */
   busy(id: string): boolean {
-    return [...this.runs.values()].some((run) => run.employee.id === id && (run.turn !== null || run.inbox.length > 0));
+    return [...this.runs.values()].some((run) => run.employee.id === id && (run.turn !== null || run.held !== null || run.inbox.length > 0));
   }
 
   events(filter: Parameters<Store['events']>[0]): EngineEvent[] {
@@ -261,7 +280,7 @@ export class Engine {
 
   /** Only forgets the folder; nothing on disk is touched. */
   removeProject(id: string): void {
-    if ([...this.runs.values()].some((run) => run.project.id === id && (run.turn || run.inbox.length))) throw new Problem('project-busy', 'People are still working in this project.');
+    if ([...this.runs.values()].some((run) => run.project.id === id && (run.turn || run.held || run.inbox.length))) throw new Problem('project-busy', 'People are still working in this project.');
     if (this.store.all('places').some((place) => place.projectId === id)) throw new Problem('project-unjoined', 'Work in this project is not joined yet. Join it or throw it away first.');
     this.store.remove('projects', id);
     // nobody could see or change them any more
@@ -618,6 +637,7 @@ export class Engine {
     while (this.chores.size) await Promise.all(this.chores);
     this.closed = true;
     clearInterval(this.timer);
+    await Promise.all(this.ending);
     await Promise.all([...this.runs.values()].map((run) => this.closeSession(run)));
     await this.server.stop();
     this.store.close();
@@ -628,7 +648,7 @@ export class Engine {
   private toolsOf(run: Run): ToolName[] {
     if (run.role === 'approver') return ['answer_approval'];
     if (run.role === 'pm') return ['team_list', 'assign_task', 'review_result', 'read_report', 'ask_ceo', 'save_note', 'remove_note'];
-    return ['submit_report', ...(this.canAssign(run) ? (['team_list', 'assign_task', 'review_result'] as const) : [])];
+    return ['submit_report', ...(this.eyes ? PAGE_TOOLS : []), ...(this.canAssign(run) ? (['team_list', 'assign_task', 'review_result'] as const) : [])];
   }
 
   /** The lines that count for this run: the drawing of now for the PM, and for work under way the one it started with. */
@@ -652,6 +672,7 @@ export class Engine {
         if (!task || task.projectId !== run.project.id) throw new Error('There is no such task in this project.');
         return this.shownTasks([task])[0];
       }
+      case 'page_open': case 'page_look': case 'page_act': return this.usePage(run, name, args);
       case 'save_note': return this.writeNote(run, args);
       case 'remove_note': return this.dropNote(run, String(args['note_id']));
       case 'ask_ceo': {
@@ -670,6 +691,75 @@ export class Engine {
         return { ok: true };
       }
     }
+  }
+
+  // ---------------------------------------------------------------- the page of a task
+
+  private async usePage(run: Run, name: (typeof PAGE_TOOLS)[number], args: Record<string, unknown>): Promise<Shown | string> {
+    const turn = run.turn!;
+    // the folder of the task, so a separate copy shows its own page and never the one of the project
+    const pages = (run.pages ??= new TaskPages(this.eyes!, run.folder, run.before!, this.now));
+    const width = typeof args['width'] === 'number' ? Math.round(args['width']) : undefined;
+    const doing = (): void => this.show(run.employee.id, this.reviewing(run) ? 'reviewing' : 'researching', run);
+    try {
+      if (name === 'page_look') { doing(); return await pages.look({ whole: args['whole'] === true, width }); }
+      if (name === 'page_act') {
+        doing();
+        return await pages.act({ action: args['action'] as 'click' | 'type', selector: String(args['selector']), text: String(args['text'] ?? ''), enter: args['enter'] === true });
+      }
+      const script = String(args['script'] ?? '').trim() || undefined;
+      const command = pages.needs(script, args['restart'] === true);
+      if (command !== null) {
+        const later = await this.mayServe(run, script ?? '', command);
+        if (later) return later;
+        if (run.turn !== turn || turn.cut) throw new Error('Your turn is over.');
+        if (!run.commands.some((one) => one.serves && one.command === command)) run.commands.push({ command: this.asProject(run.taskId, command), exitCode: null, approved: 'allowed', ...(script && { serves: script }), ...(run.employee.provider === 'codex' && { unsandboxed: true }) });
+      }
+      doing();
+      return await pages.open({ path: String(args['path']), script, command, width });
+    } catch (error) {
+      throw new Error(this.asProject(run.taskId, (error as Error).message));
+    } finally {
+      if (run.turn === turn) turn.lastSign = this.now();
+    }
+  }
+
+  /** Starting a script is running a command, by the same rules. Null when it may start now, words when the answer takes longer. */
+  private async mayServe(run: Run, script: string, command: string): Promise<string | null> {
+    const wait = 'Nobody has answered yet whether this script may start. End your turn now, without a report. The answer reaches you as a message, and then you go on.';
+    if (run.granted.delete(command)) return null;
+    if (run.held?.command === command) return wait;
+    if (run.held) throw new Error('Another script still waits for its answer. End your turn now, without a report.');
+    const answer = this.asked(run, { kind: 'command', what: command, paths: [], folder: run.folder, unsandboxed: run.employee.provider === 'codex', page: script || 'start' });
+    const first = await Promise.race([answer, new Promise<null>((done) => setTimeout(done, this.patience, null))]);
+    if (first === true) return null;
+    if (first === false) throw new Error('This script was not allowed, so its page cannot be shown. Do not start it in another way. Plain pages of your folder can still be opened without "script". Name the missing check in your report.');
+    const open = this.store.all('approvals').find((one) => one.status === 'pending' && one.taskId === run.taskId && one.employeeId === run.employee.id && one.what === command);
+    if (!open) return (await answer) ? null : wait;
+    const held = { id: open.id, command };
+    run.held = held;
+    void answer.then((yes) => {
+      if (run.held !== held) return;
+      run.held = null;
+      if (yes) run.granted.add(command);
+      this.post(run, yes ? 'The script for the page may start now. Call page_open again as before and go on with your task.' : 'The script for the page was not allowed. Do not start it in another way. Finish your task without that page and name the missing check in problems.');
+    });
+    return wait;
+  }
+
+  /** The page belongs to the task and goes with it. */
+  private endPages(run: Run): void {
+    if (run.held) {
+      const { id } = run.held;
+      run.held = null;
+      const open = this.store.get('approvals', id);
+      if (open?.status === 'pending') this.settle(open, 'expired', 'once', 'office', 'The task ended.');
+    }
+    const { pages } = run;
+    if (!pages) return;
+    run.pages = null;
+    const end = pages.end().catch(() => {}).finally(() => this.ending.delete(end));
+    this.ending.add(end);
   }
 
   private teamList(run: Run): unknown {
@@ -994,7 +1084,7 @@ export class Engine {
     if (!project) throw new Problem('no-project', 'This project was removed.');
     const run: Run = {
       key, role, employee, conversationId, project, folder: project.folder, taskId, inbox: [], images: [], session: null, token: null, turn: null, closing: null, reminded: false,
-      idleSince: this.now(), before: null, texts: new Map(), commands: [], edits: [], allowedEdits: new Set(), unsandboxed: new Set(), denied: new Map(), walls: new Set(), walled: null, shared: false, ms: 0, tokens: 0, report: null,
+      idleSince: this.now(), before: null, texts: new Map(), commands: [], edits: [], allowedEdits: new Set(), unsandboxed: new Set(), denied: new Map(), walls: new Set(), walled: null, shared: false, ms: 0, tokens: 0, report: null, pages: null, held: null, granted: new Set(),
     };
     this.runs.set(key, run);
     return run;
@@ -1003,6 +1093,7 @@ export class Engine {
   private drop(run: Run | undefined): void {
     if (!run) return;
     this.runs.delete(run.key);
+    this.endPages(run);
     void this.closeSession(run);
   }
 
@@ -1023,8 +1114,8 @@ export class Engine {
       const order = { pm: 0, approver: 1, task: 2 };
       const ready = runs.filter((run) => run.inbox.length > 0 && !run.turn && !run.closing).sort((a, b) => order[a.role] - order[b.role]);
       for (const run of ready) {
-        const working = runs.filter((other) => other.turn);
-        if (working.filter((other) => !other.turn!.asking).length >= maxAgents) break;
+        const working = runs.filter((other) => other.turn || other.held);
+        if (working.filter((other) => other.turn && !other.turn.asking).length >= maxAgents) break;
         if (working.some((other) => other.employee.id === run.employee.id)) continue;
         if (!this.mayWrite(run, working)) continue;
         this.begin(run);
@@ -1056,7 +1147,7 @@ export class Engine {
       const ready = !task.gate && task.after.every((id) => this.ready(id, task));
       if (!ready) { if (old && !old.turn) old.inbox = []; continue; }
       if (old && (old.inbox.length || old.turn || old.closing)) continue;
-      if (old) this.runs.delete(old.key);
+      if (old) { this.runs.delete(old.key); this.endPages(old); }
       let run: Run;
       try {
         run = this.run(`task:${task.id}`, 'task', task.to, task.conversationId, task.projectId, task.id);
@@ -1238,7 +1329,7 @@ export class Engine {
     const reading = run.role !== 'task' || !task || isReading(task.kind, employee.level);
     const instructions = run.role === 'pm' ? pmInstructions(employee, project, this.pmNotes(project.id), this.store.session(run.key) ? [] : this.earlier(run))
       : run.role === 'approver' ? APPROVER
-      : employeeInstructions(employee, project, { kind: task!.kind, reading, from: this.nameOf(task!.from), notes: notesText('What the team knows about this project:', this.notesOf(project.id)), walled: this.store.walled(project.id), next: this.nextOf(employee.id, this.linesOf(run)), apart: run.folder === run.project.folder ? null : { missing: await this.places.missing(run.project.id, run.project.folder).catch(() => []) } }, this.canAssign(run));
+      : employeeInstructions(employee, project, { kind: task!.kind, reading, from: this.nameOf(task!.from), notes: notesText('What the team knows about this project:', this.notesOf(project.id)), walled: this.store.walled(project.id), next: this.nextOf(employee.id, this.linesOf(run)), pages: this.eyes !== null, apart: run.folder === run.project.folder ? null : { missing: await this.places.missing(run.project.id, run.project.folder).catch(() => []) } }, this.canAssign(run));
     run.token = this.server.admit({ tools: this.toolsOf(run), call: (name, args) => this.callTool(run, name, args), refused: (tool, why) => this.log('call-refused', run, { tool, why }) });
     const old = run.role === 'approver' ? undefined : this.store.session(run.key);
     const options = {
@@ -1360,6 +1451,7 @@ export class Engine {
     const turn = run.turn;
     if (!turn) return;
     if (!turn.cut) {
+      run.held = null;
       turn.cut = reason;
       turn.endAs = endAs;
       this.expire(run, REASONS[reason as 'stopped']);
@@ -1378,12 +1470,13 @@ export class Engine {
     run.idleSince = this.now();
     run.ms += this.now() - turn.startedAt;
     run.tokens += turn.tokens;
+    if (reason !== 'completed' || run.report) run.held = null;
     this.expire(run, 'The turn ended.');
     if (reason === 'limit' && resetsAt && resetsAt > this.now()) this.paused.set(run.employee.provider, resetsAt);
     const detail = message || (reason === 'network' ? turn.offline?.why : '');
     const why = reason === 'completed' ? '' : `${REASONS[reason]}${detail ? ` ${detail}` : ''}`;
     this.log('turn-ended', run, { reason, message: why, resetsAt, ms: this.now() - turn.startedAt, tokens: turn.tokens });
-    this.show(run.employee.id, reason === 'completed' || reason === 'stopped' ? 'idle' : 'error', run);
+    this.show(run.employee.id, run.held ? 'waiting' : reason === 'completed' || reason === 'stopped' ? 'idle' : 'error', run);
     if (run.role === 'task') this.settleTask(run, reason, why, turn.endAs, resetsAt);
     else if (run.role === 'pm') {
       if (reason !== 'completed') {
@@ -1424,6 +1517,8 @@ export class Engine {
 
   private settleTask(run: Run, reason: EndReason, why: string, endAs: Turn['endAs'], resetsAt: number | null): void {
     const task = this.store.get('tasks', run.taskId!)!;
+    // it goes on with the answer to its question
+    if (run.held) return;
     if (reason === 'completed' && !run.report) {
       const children = this.childrenOf(run);
       if (this.moving(children) || children.some((child) => !child.delivered && !['waiting', 'returned'].includes(child.status))) return void this.tellAssigners();
@@ -1464,10 +1559,14 @@ export class Engine {
       ...(task.evidence?.warnings ?? []),
       ...(reading && round.length ? [`Files changed during a task that may only read${run.shared ? ' (someone else also worked in the project)' : ''}: ${round.slice(0, 10).map((file) => file.path).join(', ')}${round.length > 10 ? ` and ${round.length - 10} more` : ''}`] : []),
     ])];
+    const known = task.evidence?.pages ?? [];
+    const pages = run.pages ? run.pages.seen(now, known, (name, data) => { const id = newId('F'); this.store.attach(id, { name, mime: 'image/jpeg', data }); return id; }) : round.length ? known.map((one) => ({ ...one, old: true })) : known;
+    const kept = new Set(pages.flatMap((one) => [one.picture, one.before?.picture]));
+    for (const id of known.flatMap((one) => [one.picture, ...(one.before ? [one.before.picture] : [])])) if (!kept.has(id)) this.store.detach(id);
     task.evidence = {
-      files, shared: run.shared || (task.evidence?.shared ?? false), commands: run.commands, warnings,
+      ...(pages.length && { pages }), files, shared: run.shared || (task.evidence?.shared ?? false), commands: run.commands, warnings,
       ms: (task.evidence?.ms ?? 0) + run.ms, tokens: (task.evidence?.tokens ?? 0) + run.tokens,
-      unproven: run.report ? unproven(run.report, { files, commands: run.commands }, this.writes(run), (id) => this.nameOf(id)) : [],
+      unproven: run.report ? unproven(run.report, { files, commands: run.commands }, this.writes(run), (id) => this.nameOf(id), run.pages?.used) : [],
     };
     task.report = run.report ?? task.report;
     if (run.report) task.word = null;
@@ -1513,7 +1612,8 @@ export class Engine {
     const judged = decide(run.employee.level, isReading(task.kind, run.employee.level), ask, run.folder);
     const { outside, unsandboxed, looking } = judged;
     const human = ask.kind === 'command' && !looking && judged.decision !== 'refuse' ? humanOnly(ask.what) : null;
-    const decision = human ? 'ask' : judged.decision;
+    // a click can make the server of a script write, so whoever may only read needs somebody's yes for it
+    const decision = human || (ask.page && judged.decision === 'allow' && run.employee.level !== 'full' && isReading(task.kind, run.employee.level)) ? 'ask' : judged.decision;
     if (decision !== 'ask') {
       note(decision === 'allow' ? 'allowed' : 'refused', { outside, unsandboxed, by: looking ? 'looking' : 'level' });
       if (decision === 'allow') this.remember(run, ask);
@@ -1523,7 +1623,7 @@ export class Engine {
       }
       return decision === 'allow';
     }
-    if (unsandboxed) run.walled = null;
+    if (unsandboxed && !ask.page) run.walled = null;
     const kind = ask.kind === 'command' || ask.kind === 'edit' ? ask.kind : 'other';
     const same = this.store.all('approvals').find((old) => old.status === 'allowed' && old.employeeId === run.employee.id && old.taskId === run.taskId && (
       old.scope === 'project' ? kind === 'command' && !outside && !unsandboxed && !human
@@ -1536,7 +1636,7 @@ export class Engine {
     const colleague = !unsandboxed && !human && run.employee.approver !== CEO && run.employee.approver !== run.employee.id && this.mayApprove(run.employee.approver, run.employee.level);
     const approval: Approval = {
       id: newId('A'), employeeId: run.employee.id, taskId: run.taskId, approver: colleague ? run.employee.approver : CEO,
-      kind, what: ask.what, folder: ask.folder, outside, unsandboxed, ...(human && { human }), ...(ask.why?.trim() && { why: ask.why.trim().slice(0, 1000) }), status: 'pending', scope: 'once', reason: '', createdAt: this.now(),
+      kind, what: ask.what, folder: ask.folder, outside, unsandboxed, ...(human && { human }), ...(ask.page && { page: ask.page }), ...(ask.why?.trim() && { why: ask.why.trim().slice(0, 1000) }), status: 'pending', scope: 'once', reason: '', createdAt: this.now(),
     };
     this.store.put('approvals', approval);
     turn.asking++;
@@ -1549,7 +1649,7 @@ export class Engine {
     turn.asking--;
     turn.lastSign = this.now();
     if (allowed) this.remember(run, ask);
-    return allowed && run.turn === turn && !turn.cut;
+    return allowed && (ask.page !== undefined || (run.turn === turn && !turn.cut));
   }
 
   private remember(run: Run, ask: Ask): void {
@@ -1560,7 +1660,7 @@ export class Engine {
   private askColleague(approval: Approval, asker: Run, task: Task): void {
     const run = this.run(`approver:${approval.id}`, 'approver', approval.approver, asker.conversationId, asker.project.id, null);
     run.folder = asker.folder;
-    run.inbox.push(`${asker.employee.name} (${asker.employee.title}) asks for permission.\nApproval id: ${approval.id}\nKind: ${approval.kind}\nExact request:\n${approval.what}\nReason given: ${approval.why || 'none'}\nFolder: ${approval.folder}\nLeaves the project: ${approval.outside ? 'yes' : 'no'}\nTheir level is "${asker.employee.level}": ${ACCESS[asker.employee.level]}\nTheir task: ${task.title}\n${task.brief.slice(0, 3000)}\n\nCall answer_approval once.`);
+    run.inbox.push(`${asker.employee.name} (${asker.employee.title}) asks for permission.\nApproval id: ${approval.id}\nKind: ${approval.kind}\nExact request:\n${approval.what}${approval.page ? `\nThis is the script "${approval.page}" of the project. The office runs it beside the task to show its page, and ends it with the task.` : ''}\nReason given: ${approval.why || 'none'}\nFolder: ${approval.folder}\nLeaves the project: ${approval.outside ? 'yes' : 'no'}\nTheir level is "${asker.employee.level}": ${ACCESS[asker.employee.level]}\nTheir task: ${task.title}\n${task.brief.slice(0, 3000)}\n\nCall answer_approval once.`);
   }
 
   private settle(approval: Approval, status: 'allowed' | 'refused' | 'expired', scope: Approval['scope'], by: string, reason: string): void {
@@ -1586,7 +1686,7 @@ export class Engine {
   /** An approval never outlives the turn it was asked in; an allowance for a task never outlives the task. */
   private expire(run: Run, why: string): void {
     for (const approval of this.store.all('approvals')) {
-      if (approval.status === 'pending' && approval.employeeId === run.employee.id && approval.taskId === run.taskId) this.settle(approval, 'expired', 'once', 'office', why);
+      if (approval.status === 'pending' && approval.id !== run.held?.id && approval.employeeId === run.employee.id && approval.taskId === run.taskId) this.settle(approval, 'expired', 'once', 'office', why);
     }
   }
 
@@ -1851,6 +1951,7 @@ export class Engine {
     this.texts.delete(place.folder);
     // whoever worked there last may still be closing
     await Promise.all([...this.runs.values()].filter((run) => run.folder === place.folder).map((run) => run.closing));
+    await Promise.all(this.ending);
     try {
       await this.places.remove(projectId, place.id);
       this.store.remove('places', place.id);
@@ -1999,6 +2100,8 @@ ${sides.join('\n\n')}`;
     task.cause = cause;
     task.updatedAt = this.now();
     this.store.put('tasks', task);
+    const run = this.runs.get(`task:${task.id}`);
+    if (run && status !== 'running') this.endPages(run);
     this.log('task', { conversationId: task.conversationId, employeeId: task.to, taskId: task.id }, {
       status, reason, cause, returns: task.returns, ...(['reported', 'failed', 'blocked', 'stopped'].includes(status) && { report: task.report, evidence: task.evidence }),
     });
@@ -2070,7 +2173,8 @@ function reportText(task: Task, name: string): string {
   } else if (task.status !== 'accepted') lines.push('There is no report.');
   if (evidence) {
     lines.push(`Seen by the office: files ${evidence.files.slice(0, 40).map((file) => `${file.path} (${file.change})`).join(', ') || 'unchanged'}${evidence.shared ? ', while others also worked' : ''}`);
-    for (const seen of evidence.commands.slice(-15)) lines.push(`Seen by the office: ${seen.approved === 'refused' ? `REFUSED${seen.by ? ` ${{ ceo: 'by the CEO', level: 'by the rules of their level', nobody: 'because nobody answered in time' }[seen.by] ?? 'by a colleague'}` : ' or not run'}` : `exit code ${seen.exitCode ?? 'unknown'}`}: ${seen.command.slice(0, 300)}`);
+    for (const seen of evidence.commands.slice(-15)) lines.push(`Seen by the office: ${seen.approved === 'refused' ? `REFUSED${seen.by ? ` ${{ ceo: 'by the CEO', level: 'by the rules of their level', nobody: 'because nobody answered in time' }[seen.by] ?? 'by a colleague'}` : ' or not run'}` : seen.serves ? 'ran beside the task to show its page' : `exit code ${seen.exitCode ?? 'unknown'}`}: ${seen.command.slice(0, 300)}`);
+    if (evidence.pages?.length) lines.push(`Seen by the office: looked at ${evidence.pages.map((one) => `${one.path} at ${one.width} wide${one.old ? ' (before the last change)' : ''}`).join(', ')}. The CEO has the pictures.`);
     for (const claim of evidence.unproven) lines.push(`NOT PROVEN: ${claim}`);
     for (const warning of evidence.warnings ?? []) lines.push(`ATTENTION: ${warning}`);
   }

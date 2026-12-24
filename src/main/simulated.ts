@@ -8,7 +8,8 @@ const wait = (agent: FakeAgent, ms: number): Promise<void> => Promise.race([new 
  * A scripted team for tests of the screens. Only a developer switch starts it, and everything it does is labelled as simulated.
  * Words in the message choose what happens: "table", "ask", "fail", "offline", "limit", "slow", "three", "flow" (no commands), "loop" (the reviewer finds a fault the first time),
  * "always" (the PM writes down a wish of the CEO), "learn" (a fact about the project), "outdated" (removes its newest note about the project),
- * "beside" (everyone who writes works at once), "clash" (the same, and all change the same line).
+ * "beside" (everyone who writes works at once), "clash" (the same, and all change the same line),
+ * "eyes [...]" (the employee uses the tools for pages as listed: [tool, input], ["write", file, text] or ["wait", ms], and reports the answers).
  */
 const BESIDE = /beside|clash|کنار|تداخل/;
 
@@ -70,6 +71,17 @@ export const simulatedTeam = (): FakeAdapter => new FakeAdapter(async (agent, { 
     await agent.edit(join(folder, file), () => writeFileSync(join(folder, file), agent.history.length > 1 ? '# Note\n\nboth\n' : `# Note\n\n${name}\n`));
     await wait(agent, 800);
     return void (await agent.tool('submit_report', { status: 'done', summary: fa ? 'یادداشت نوشته شد.' : 'The note is written.', changes: [file] }));
+  }
+
+  const eyes = /eyes (\[[\s\S]*\]) end/.exec(agent.history[0] ?? '')?.[1];
+  if (eyes) {
+    const said: string[] = [];
+    for (const [what, one, two] of JSON.parse(eyes) as [string, never, string][]) {
+      if (what === 'wait') await wait(agent, one);
+      else if (what === 'write') await agent.edit(join(folder, one), () => writeFileSync(join(folder, one), two));
+      else { const { ok, text, picture } = await agent.tool(what, one); said.push(`${ok ? 'ok' : 'no'}${picture ? ' picture' : ''} ${text}`); }
+    }
+    return void (await agent.tool('submit_report', { status: 'done', verdict: 'pass', summary: JSON.stringify(said).slice(0, 10_000) }));
   }
 
   const flow = /flow|loop|خط/.test(agent.text) || /flow|loop|خط/.test(agent.history[0] ?? '');

@@ -186,6 +186,10 @@ export class Store {
     this.db.prepare('INSERT INTO attachments VALUES (?, ?, ?, ?)').run(id, file.name, file.mime, file.data);
   }
 
+  detach(id: string): void {
+    this.db.prepare('DELETE FROM attachments WHERE id = ?').run(id);
+  }
+
   attachment(id: string): Attachment | null {
     return (this.db.prepare('SELECT name, mime, data FROM attachments WHERE id = ?').get(id) as Attachment | undefined) ?? null;
   }

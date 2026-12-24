@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { problemsWith } from './check';
+import { Shown } from './pages';
 import { TOOLS, type ToolName } from './tools';
 
 /** What one running agent may do. Throwing in `call` gives the agent the message as an error. */
@@ -88,7 +89,9 @@ export class OfficeServer {
     const problem = problemsWith(TOOLS[name].inputSchema, args);
     if (problem) return say(`Not accepted: ${problem}. Correct it and call ${name} again.`, true);
     try {
-      return say(JSON.stringify(caller.call(name, args)), false);
+      const answer = await caller.call(name, args);
+      if (!(answer instanceof Shown)) return say(JSON.stringify(answer), false);
+      return { result: { content: [{ type: 'text', text: answer.text }, ...(answer.picture ? [{ type: 'image', data: answer.picture, mimeType: 'image/jpeg' }] : [])], isError: false } };
     } catch (error) {
       return say((error as Error).message, true);
     }

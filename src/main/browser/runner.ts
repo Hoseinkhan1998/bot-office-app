@@ -1,57 +1,9 @@
 // Runs one script of the user's project, or serves its pages. Only the user starts it; it belongs to no task and no agent.
-import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
-import { get as getHttp } from 'node:http';
-import { get as getHttps } from 'node:https';
-import { delimiter, dirname, join } from 'node:path';
-import { Cage, cleanEnv } from '../../engine/process';
+import { answers, Program, runEnv, runnable, scriptsOf } from '../../engine/scripts';
+import { serveFolder } from '../../engine/static';
 import { serverAddress } from '../../shared/address';
-import type { Run, Runnable, Script } from '../../shared/browser-types';
+import type { Run } from '../../shared/browser-types';
 import { Problem } from '../../shared/problem';
-import { fileFor, serveFolder } from './static';
-
-const MOST_OUTPUT = 200_000;
-
-/** Everything that will really run, with the steps npm would add before and after, so that nothing stays unseen. */
-export function scriptsOf(folder: string): Script[] {
-  const file = join(folder, 'package.json');
-  if (!existsSync(file) || statSync(file).size > 1_000_000) return [];
-  let scripts: Record<string, unknown>;
-  try { scripts = Object((JSON.parse(readFileSync(file, 'utf8').replace(/^\ufeff/, '')) as { scripts?: unknown } | null)?.scripts) as Record<string, unknown>; } catch { return []; }
-  const command = (name: string): string => { const value = Object.hasOwn(scripts, name) ? scripts[name] : ''; return typeof value === 'string' ? value.trim() : ''; };
-  const names = Object.keys(scripts).filter((name) => command(name));
-  const added = (name: string): boolean => /^(pre|post)./.test(name) && names.includes(name.replace(/^(pre|post)/, ''));
-  return names.filter((name) => !added(name)).slice(0, 60).map((name) => {
-    const steps = [command(`pre${name}`), command(name), command(`post${name}`)].filter(Boolean);
-    return { name, command: steps.length > 1 ? steps.map((step) => `(${step})`).join(' && ') : steps[0]! };
-  });
-}
-
-export const runnable = (folder: string): Runnable => ({ scripts: scriptsOf(folder), page: fileFor(folder, '/index.html') !== null });
-
-/** The tools a project brings along come first, as with npm. */
-function pathOf(folder: string): string {
-  const own: string[] = [];
-  for (let at = folder; ; at = dirname(at)) {
-    own.push(join(at, 'node_modules', '.bin'));
-    if (dirname(at) === at) break;
-  }
-  return [...own, process.env['PATH'] ?? ''].join(delimiter);
-}
-
-export function runEnv(folder: string, script: string): NodeJS.ProcessEnv {
-  const env = cleanEnv();
-  for (const key of Object.keys(env)) if (/^path$/i.test(key) || /^npm_/i.test(key)) delete env[key];
-  // its page opens here and not in another browser
-  return { ...env, PATH: pathOf(folder), npm_lifecycle_event: script, NO_COLOR: '1', FORCE_COLOR: '0', BROWSER: 'none' };
-}
-
-/** Whether a server answers at all; what it says does not matter. */
-const answers = (address: string): Promise<boolean> => new Promise((done) => {
-  const request = (address.startsWith('https:') ? getHttps : getHttp)(address, { timeout: 1500, rejectUnauthorized: false }, (response) => { response.destroy(); done(true); });
-  request.on('timeout', () => request.destroy());
-  request.on('error', () => done(false));
-});
 
 interface Going { run: Run; end: () => Promise<void> }
 
@@ -68,12 +20,6 @@ export class Runner {
 
   get run(): Run | null { return this.going?.run ?? null; }
   get output(): string { return this.text; }
-
-  private say(text: string): void {
-    const plain = text.replace(/\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007]*\u0007?|.)/g, '').replace(/\r(?!\n)/g, '\n').replace(/\r\n/g, '\n');
-    this.text = (this.text + plain).slice(-MOST_OUTPUT);
-    this.said(plain);
-  }
 
   async start(projectId: string, folder: string, script: string | null, command: string): Promise<void> {
     if (this.going && ['starting', 'running', 'stopping'].includes(this.going.run.status)) throw new Problem('run-busy', 'Something is already running. Stop it first.');
@@ -94,37 +40,27 @@ export class Runner {
     if (!now) throw new Problem('script-gone', 'This script is not in package.json any more.');
     if (now.command !== command) throw new Problem('script-changed', 'The command is not the one you saw any more. Look at it again.');
 
-    const cage = new Cage();
-    const going: Going = { run, end: () => cage.end() };
+    let found = '';
+    const program = new Program((text) => {
+      if (this.going !== going) return;
+      this.text = program.output;
+      this.said(text);
+      if (run.address || found) return;
+      found = serverAddress(this.text) ?? '';
+      if (found) void this.wait(going, found);
+    }, (code) => void this.over(going, code));
+    const going: Going = { run, end: () => program.end() };
     this.going = going;
     this.text = '';
     this.changed();
     try {
-      await cage.ready();
-      if (run.status !== 'starting') return;
-      // it waits for a line before it begins, so that nothing starts outside the cage
-      const child = spawn(process.env['ComSpec'] ?? 'cmd.exe', ['/d', '/s', '/c', `"set /p _=&${command}"`], { cwd: folder, env: runEnv(folder, script), stdio: 'pipe', windowsHide: true, windowsVerbatimArguments: true });
-      child.stdin.on('error', () => {});
-      child.on('error', (error) => { this.say(`${error.message}\n`); void this.over(going, null); });
-      child.on('exit', (code) => void this.over(going, code));
-      let found = '';
-      const hear = (text: string): void => {
-        if (this.going !== going) return;
-        this.say(text);
-        if (run.address || found) return;
-        found = serverAddress(this.text) ?? '';
-        if (found) void this.wait(going, found);
-      };
-      child.stdout.setEncoding('utf8').on('data', hear);
-      child.stderr.setEncoding('utf8').on('data', hear);
-      if (!child.pid) throw new Error('The program could not be started.');
-      await cage.hold(child.pid);
+      const wanted = (): boolean => run.status === 'starting';
+      if (!(await program.start(folder, command, runEnv(folder, script), wanted))) return;
       if (run.status !== 'starting') return;
       run.status = 'running';
       this.changed();
-      child.stdin.write('\r\n');
     } catch (error) {
-      await cage.end();
+      await program.end();
       // stopped by the user in the meantime
       if (run.status !== 'starting') return;
       if (this.going === going) this.going = null;

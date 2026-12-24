@@ -56,17 +56,39 @@ public static class Job {
   [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
   [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+  [DllImport("kernel32.dll")] static extern bool IsProcessInJob(IntPtr process, IntPtr job, out bool inside);
+  [DllImport("iphlpapi.dll")] static extern uint GetExtendedTcpTable(IntPtr table, ref int size, bool sort, int family, int kind, uint zero);
   static IntPtr job = CreateJobObject(IntPtr.Zero, null);
+  static bool Mine(int pid) { var p = OpenProcess(0x1000, false, pid); if (p == IntPtr.Zero) return false; bool inside; var ok = IsProcessInJob(p, job, out inside); CloseHandle(p); return ok && inside; }
+  public static string Ports() {
+    var all = new System.Text.StringBuilder("ports");
+    foreach (var family in new int[] { 2, 23 }) {
+      int size = 0; GetExtendedTcpTable(IntPtr.Zero, ref size, false, family, 3, 0); size += 4096;
+      var table = Marshal.AllocHGlobal(size);
+      try {
+        if (GetExtendedTcpTable(table, ref size, false, family, 3, 0) != 0) return "failed";
+        int count = Marshal.ReadInt32(table), row = family == 2 ? 24 : 56, name = family == 2 ? 4 : 16, start = family == 2 ? 4 : 0, port = family == 2 ? 8 : 20, pid = family == 2 ? 20 : 52;
+        for (int i = 0; i < count; i++) {
+          int at = 4 + i * row; var bytes = new byte[name]; Marshal.Copy(IntPtr.Add(table, at + start), bytes, 0, name);
+          all.Append(" ").Append(new System.Net.IPAddress(bytes)).Append("|").Append(Marshal.ReadByte(table, at + port) * 256 + Marshal.ReadByte(table, at + port + 1)).Append("|").Append(Mine(Marshal.ReadInt32(table, at + pid)) ? 1 : 0);
+        }
+      } finally { Marshal.FreeHGlobal(table); }
+    }
+    return all.ToString();
+  }
   public static bool Start() { var info = new Extended(); info.Basic.Flags = 0x2000; return SetInformationJobObject(job, 9, ref info, (uint)Marshal.SizeOf(info)); }
   public static bool Add(int pid) { var p = OpenProcess(0x0101, false, pid); if (p == IntPtr.Zero) return false; var ok = AssignProcessToJobObject(job, p); CloseHandle(p); return ok; }
 }
 '@
 if (-not [Job]::Start()) { exit 1 }
 [Console]::Out.WriteLine('ready')
-while ($null -ne ($line = [Console]::In.ReadLine())) { [Console]::Out.WriteLine([string][Job]::Add([int]$line)) }
+while ($null -ne ($line = [Console]::In.ReadLine())) { if ($line -eq 'ports') { [Console]::Out.WriteLine([Job]::Ports()) } else { [Console]::Out.WriteLine([string][Job]::Add([int]$line)) } }
 `;
 const startGuard = (): ChildProcessWithoutNullStreams =>
   spawn(system('WindowsPowerShell\\v1.0\\powershell.exe'), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(GUARD, 'utf16le').toString('base64')], { env: cleanEnv(), stdio: 'pipe', windowsHide: true });
+
+/** A program that waits for connections on this computer. */
+export interface Listener { address: string; port: number; /** It runs in the job that was asked. */ mine: boolean }
 
 /** A job of its own for one program of the user: everything it starts ends with the cage, and the cage ends with the app. */
 export class Cage {
@@ -95,6 +117,18 @@ export class Cage {
   async hold(pid: number): Promise<void> {
     this.helper.stdin.write(`${pid}\n`);
     if ((await this.line()) !== 'True') throw new Error('The program could not be put in its job.');
+  }
+  private asking: Promise<unknown> = Promise.resolve();
+  /** Who listens on this computer now, as Windows says it and not as a program prints it. One question at a time. */
+  ports(): Promise<Listener[]> {
+    const next = this.asking.then(async () => {
+      this.helper.stdin.write('ports\n');
+      const [word, ...all] = (await this.line()).split(' ');
+      if (word !== 'ports') throw new Error('Windows did not say who listens on this computer.');
+      return all.map((one) => { const [address, port, mine] = one.split('|'); return { address: address!, port: Number(port), mine: mine === '1' }; });
+    });
+    this.asking = next.catch(() => {});
+    return next;
   }
   /** Ends everything inside. */
   async end(): Promise<void> {

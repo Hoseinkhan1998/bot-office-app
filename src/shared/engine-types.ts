@@ -87,7 +87,7 @@ export interface Report {
   learned?: string[];
 }
 
-export interface SeenCommand { command: string; exitCode: number | null; approved: 'sandbox' | 'allowed' | 'refused'; unsandboxed?: boolean; /** Who did not allow it: a person's id, `level` for the rules of their level, or `nobody` when no answer came. */ by?: string }
+export interface SeenCommand { command: string; exitCode: number | null; approved: 'sandbox' | 'allowed' | 'refused'; unsandboxed?: boolean; /** The office ran this script of package.json to show its page, until the task ended. */ serves?: string; /** Who did not allow it: a person's id, `level` for the rules of their level, or `nobody` when no answer came. */ by?: string }
 /** What the engine itself saw while the task ran. */
 export interface Evidence {
   files: { path: string; change: 'added' | 'changed' | 'deleted' }[];
@@ -100,6 +100,20 @@ export interface Evidence {
   unproven: string[];
   /** Things the engine saw that the reader should know, such as a reading task that changed files. */
   warnings?: string[];
+  /** Pages the employee looked at in the office's own window. */
+  pages?: SeenPage[];
+}
+/** The last picture of one page at one width. The pictures are attachments. */
+export interface SeenPage {
+  path: string;
+  width: number;
+  height: number;
+  at: number;
+  picture: string;
+  /** Files changed after it was taken. */
+  old?: boolean;
+  /** How it looked before the change. */
+  before?: { picture: string; at: number };
 }
 
 /**
@@ -188,6 +202,8 @@ export interface Approval {
   human?: HumanReason;
   /** Why the person needs it, in its own words. Written by an agent, so it proves nothing. */
   why?: string;
+  /** The office itself runs it, to show the page of this script to the person. */
+  page?: string;
   /** The colleague who should have answered first, and did not. */
   passedBy?: string;
   status: ApprovalStatus;

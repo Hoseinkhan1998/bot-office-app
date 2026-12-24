@@ -1,10 +1,13 @@
 import { NOTE_LENGTH, TASK_KINDS } from '../shared/engine-types';
+import { WIDTH } from './pages';
 import type { Schema } from './check';
 
 export interface Tool { name: string; description: string; inputSchema: Schema }
-export type ToolName = 'team_list' | 'assign_task' | 'submit_report' | 'review_result' | 'read_report' | 'ask_ceo' | 'save_note' | 'remove_note' | 'answer_approval';
+export type ToolName = 'team_list' | 'assign_task' | 'submit_report' | 'review_result' | 'read_report' | 'ask_ceo' | 'save_note' | 'remove_note' | 'answer_approval' | 'page_open' | 'page_look' | 'page_act';
+export const PAGE_TOOLS = ['page_open', 'page_look', 'page_act'] as const satisfies ToolName[];
 
 const line: Schema = { type: 'string', minLength: 1, maxLength: 2000 };
+const width: Schema = { type: 'number', minimum: WIDTH.least, maximum: WIDTH.most, description: 'Window width; 375 is a phone. Stays until changed.' };
 const lines: Schema = { type: 'array', items: { type: 'string', maxLength: 2000 }, maxItems: 100 };
 
 /** The only way agents act on the office. The server knows who calls; agents never say who they are. */
@@ -94,6 +97,32 @@ export const TOOLS: Record<ToolName, Tool> = {
     name: 'ask_ceo',
     description: 'Ask the CEO one question. It is shown in the chat and the answer reaches you as a message, so end your turn after asking.',
     inputSchema: { type: 'object', required: ['question'], properties: { question: { ...line, description: 'In the language of the CEO.' }, options: { ...lines, maxItems: 6 } } },
+  },
+  page_open: {
+    name: 'page_open',
+    description: 'Open a web page from your own folder. Answers with a picture, the readable text with selectors, and errors. Call it again after you changed a file.',
+    inputSchema: {
+      type: 'object', required: ['path'],
+      properties: {
+        path: { ...line, description: 'Such as "/index.html".' },
+        script: { type: 'string', maxLength: 200, description: 'Only when the pages need their own server: the script of package.json that starts it. It runs until your task ends.' },
+        restart: { type: 'boolean', description: 'Start the script again, for a change it does not notice.' },
+        width,
+      },
+    },
+  },
+  page_look: {
+    name: 'page_look',
+    description: 'Look at the open page again: picture, text, errors.',
+    inputSchema: { type: 'object', properties: { width, whole: { type: 'boolean', description: 'The whole page, not only the window.' } } },
+  },
+  page_act: {
+    name: 'page_act',
+    description: 'Click or type on the open page as a person would. Answers with the text and errors afterwards, without a picture.',
+    inputSchema: {
+      type: 'object', required: ['action', 'selector'],
+      properties: { action: { type: 'string', enum: ['click', 'type'] }, selector: { ...line, description: 'From the last answer.' }, text: { type: 'string', maxLength: 2000, description: 'Replaces what is in the field.' }, enter: { type: 'boolean', description: 'Press Enter after typing.' } },
+    },
   },
   answer_approval: {
     name: 'answer_approval',

@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import type { Engine } from '../engine/engine';
 import { startBrowser } from './browser';
 import type { Browser } from './browser/browser';
+import { PageEyes } from './browser/eyes';
 import { startEngine } from './engine';
 
 // Laptops with two GPUs: ask for the fast one.
@@ -77,15 +78,16 @@ const trusted = (url: string): boolean => {
   return page.protocol === 'app:' ? page.host === 'office' : DEV_URL !== undefined && page.origin === new URL(DEV_URL).origin;
 };
 
+/** The window of the office. Employees look at pages in windows of their own that nobody sees. */
+let office: BrowserWindow | null = null;
 let engine: Promise<Engine> | undefined;
 let browser: Browser | undefined;
 // Two engines must not share one office. The second copy only brings the first to the front.
 const alone = app.requestSingleInstanceLock();
 if (!alone) app.quit();
 app.on('second-instance', () => {
-  const window = BrowserWindow.getAllWindows()[0];
-  if (window?.isMinimized()) window.restore();
-  window?.focus();
+  if (office?.isMinimized()) office.restore();
+  office?.focus();
 });
 
 if (alone) void app.whenReady().then(() => {
@@ -93,9 +95,13 @@ if (alone) void app.whenReady().then(() => {
   // The office needs no browser permissions at all.
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   serveRenderer();
-  engine = startEngine(trusted);
+  const eyes = new PageEyes();
+  engine = startEngine(trusted, eyes, () => office);
   engine.catch((error: Error) => dialog.showErrorBox('Bot Office', `The office could not start its engine, so no agent can work.\n\n${error.message}`));
-  browser = startBrowser(createWindow(), engine, trusted);
+  office = createWindow();
+  // hidden windows must not keep the app alive
+  office.on('closed', () => { office = null; eyes.close(); });
+  browser = startBrowser(office, engine, trusted);
 });
 
 // The baked light, the reflections and a half loaded office do not come back after a graphics crash, so the page
@@ -106,7 +112,7 @@ app.on('child-process-gone', (_event, { type, reason }) => {
   const now = Date.now();
   crashes.push(now);
   if (crashes.filter((at) => now - at < 5 * 60_000).length > 3) return;
-  setTimeout(() => BrowserWindow.getAllWindows()[0]?.webContents.reload(), 1000);
+  setTimeout(() => office?.webContents.reload(), 1000);
 });
 
 app.on('window-all-closed', () => app.quit());

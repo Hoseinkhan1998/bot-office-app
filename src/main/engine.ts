@@ -6,6 +6,7 @@ import { ClaudeAdapter } from '../engine/adapters/claude';
 import { CodexAdapter } from '../engine/adapters/codex';
 import { problemWith, type Schema } from '../engine/check';
 import { Engine } from '../engine/engine';
+import type { Eyes } from '../engine/pages';
 import { FACES, ROLES } from '../shared/office/types';
 import { LEVELS, MOST_ATTACHED, type ApprovalAnswer, type Attachment, type EngineEvent, type EmployeeInput, type NoteInput, type Provider, type Settings } from '../shared/engine-types';
 import type { RouteInput } from '../shared/flow';
@@ -94,7 +95,7 @@ export function inputProblem(method: Method, args: unknown[]): string | null {
 }
 
 /** A Windows notification when something ends or needs the user, and only while the window is not in front. */
-function notify(engine: Engine, event: EngineEvent): void {
+function notify(engine: Engine, event: EngineEvent, office: () => BrowserWindow | null): void {
   if (BrowserWindow.getFocusedWindow() || !Notification.isSupported()) return;
   const { language, notifyDone, notifyNeeds } = engine.settings();
   const fa = language === 'fa';
@@ -104,14 +105,15 @@ function notify(engine: Engine, event: EngineEvent): void {
   if (!(needs && notifyNeeds) && !(ended && notifyDone)) return;
   const title = needs ? (fa ? `${who} منتظر شماست` : `${who} needs you`) : fa ? 'مدیر پروژه جواب داد' : 'Your PM answered';
   const note = new Notification({ title, body: String(event.data['what'] ?? event.data['text'] ?? event.data['message'] ?? '').slice(0, 140) });
-  note.on('click', () => { const window = BrowserWindow.getAllWindows()[0]; window?.restore(); window?.focus(); });
+  note.on('click', () => { const window = office(); window?.restore(); window?.focus(); });
   note.show();
 }
 
 /** Starts the engine and answers the window. `trusted` says whether a page is really ours. Calls that come early wait for the start. */
-export function startEngine(trusted: (url: string) => boolean): Promise<Engine> {
+export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, office: () => BrowserWindow | null): Promise<Engine> {
   const data = app.getPath('userData');
   const starting = Engine.start({
+    eyes,
     file: join(data, SIMULATED ? 'simulated.sqlite' : 'office.sqlite'),
     places: join(data, SIMULATED ? 'simulated-places' : 'places'),
     adapters: SIMULATED ? { fake: simulatedTeam() } : { codex: new CodexAdapter(), antigravity: new AntigravityAdapter(join(data, 'antigravity')), claude: new ClaudeAdapter() },
@@ -133,7 +135,7 @@ export function startEngine(trusted: (url: string) => boolean): Promise<Engine> 
     setRoutes: (routes: RouteInput[]) => engine.setRoutes(routes),
     // the window never names a folder itself; the person picks it in the system dialog
     addProject: async () => {
-      const window = BrowserWindow.getAllWindows()[0];
+      const window = office();
       const picked = window ? await dialog.showOpenDialog(window, { properties: ['openDirectory', 'createDirectory'] }) : null;
       return picked?.filePaths[0] ? engine.addProject(picked.filePaths[0]) : null;
     },
@@ -161,8 +163,9 @@ export function startEngine(trusted: (url: string) => boolean): Promise<Engine> 
   answer(METHODS, channelOf, inputProblem, trusted, starting.then(answersOf));
   return starting.then((engine) => {
     engine.subscribe((event) => {
-      notify(engine, event);
-      for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send(EVENTS_CHANNEL, event);
+      notify(engine, event, office);
+      // only to the office itself: windows with pages of employees are windows too
+      office()?.webContents.send(EVENTS_CHANNEL, event);
     });
     return engine;
   });

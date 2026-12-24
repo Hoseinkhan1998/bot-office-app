@@ -11,8 +11,9 @@ vi.mock('electron', () => ({ app: {}, dialog: {}, session: {}, shell: {}, ipcMai
 const { BROWSER_INPUTS, browserProblem } = await import('../src/main/browser/index');
 const { fileName } = await import('../src/main/browser/browser');
 const { foundOf } = await import('../src/main/browser/pick');
-const { runEnv, Runner, scriptsOf } = await import('../src/main/browser/runner');
-const { fileFor, serveFolder } = await import('../src/main/browser/static');
+const { Runner } = await import('../src/main/browser/runner');
+const { runEnv, scriptsOf } = await import('../src/engine/scripts');
+const { fileFor, serveFolder } = await import('../src/engine/static');
 
 mkdirSync(resolve('out'), { recursive: true });
 const root = mkdtempSync(resolve('out', 'browser-test-'));

@@ -6,12 +6,14 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { copyFile } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
+import { runnable } from '../../engine/scripts';
 import { addressOf, isLocal } from '../../shared/address';
 import type { Bounds, BrowserEvent, BrowserState, Fault, NoticeKind, PageError, PagePicture, Runnable, Tab } from '../../shared/browser-types';
 import { seen } from '../../shared/page-item';
 import { Problem } from '../../shared/problem';
+import { guard, hostOf as host } from './guard';
 import { foundOf, lookScript, type Found } from './pick';
-import { runnable, Runner } from './runner';
+import { Runner } from './runner';
 
 const MOST_TABS = 20;
 const MOST_ERRORS = 30;
@@ -39,7 +41,6 @@ interface Page {
 
 interface Asked { id: string; item: DownloadItem; file: string; name: string; size: number; place: string; from: string; answered: boolean; ended: string | null }
 
-const host = (url: string): string => { try { return new URL(url).host; } catch { return ''; } };
 const line = (text: string, most: number): string => seen(text, most).replaceAll('\n', ' ');
 const within = <T>(ms: number, work: Promise<T>): Promise<T | null> => Promise.race([work.catch(() => null), new Promise<null>((done) => setTimeout(done, ms, null))]);
 
@@ -96,30 +97,7 @@ export class Browser {
 
   private guard(): void {
     const ses = this.session;
-    // the name of this app is nobody's business
-    ses.setUserAgent(ses.getUserAgent().replace(/ (?!Mozilla|AppleWebKit|Chrome|Safari)[\w-]+\/[\w.-]+(?= |$)/g, ''));
-    // writing to the clipboard after a click is what every "copy" button does; everything else is refused
-    ses.setPermissionRequestHandler((contents, permission, callback) => {
-      const fine = permission === 'clipboard-sanitized-write';
-      if (!fine) this.notice(permission === 'openExternal' ? 'protocol' : 'permission', permission, host(contents.getURL()));
-      callback(fine);
-    });
-    ses.setPermissionCheckHandler((_contents, permission) => permission === 'clipboard-sanitized-write');
-    ses.setDevicePermissionHandler(() => false);
-    ses.setDisplayMediaRequestHandler(null);
-    for (const kind of ['select-hid-device', 'select-serial-port', 'select-usb-device'] as const) {
-      // the three events differ only in their details
-      ses.on(kind as 'select-hid-device', (event: Electron.Event, ...rest: unknown[]) => {
-        event.preventDefault();
-        this.notice('permission', kind, '');
-        (rest.at(-1) as (id: string) => void)('');
-      });
-    }
-    ses.webRequest.onBeforeRequest((details, callback) => {
-      const fine = /^(https?|wss?|data|blob|about):/i.test(details.url);
-      if (!fine) this.notice('protocol', details.url.split(':')[0]!, host(details.referrer));
-      callback({ cancel: !fine });
-    });
+    guard(ses, { permission: (what, from) => this.notice('permission', what, from), protocol: (what, from) => this.notice('protocol', what, from) });
     // Chromium tells the console of the page about these, but not us
     const failed = (id: number | undefined, kind: string, url: string, why: string): void => {
       const page = kind === 'mainFrame' ? undefined : this.pages.find((one) => one.view && !one.view.webContents.isDestroyed() && one.view.webContents.id === id);
