@@ -43,8 +43,8 @@ export interface OpenOptions {
   resume: string | null;
   office: { url: string; token: string };
   onEvent(event: AgentEvent): void;
-  /** Resolves true when the engine allows the action. */
-  onAsk(ask: Ask): Promise<boolean>;
+  /** Resolves true when the engine allows the action. Words mean no, and say what to do instead. */
+  onAsk(ask: Ask): Promise<boolean | string>;
 }
 
 export interface Session {

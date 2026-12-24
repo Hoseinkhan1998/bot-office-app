@@ -33,7 +33,7 @@ export function snapshot(folder: string): Snapshot {
 const SHOWN = 256 * 1024;
 const LARGEST = 4 * 1024 * 1024;
 const ALL = 30 * 1024 * 1024;
-export type Texts = Map<string, { mark: string; text: string | null; utf8: boolean }>;
+export type Texts = Map<string, { mark: string; text: string | null; utf8: boolean; /** Something outside ASCII stands in it. */ letters: boolean }>;
 
 /** The text of the text files, so that a change can be shown and checked later. Unchanged files come from the last reading. */
 export function readTexts(folder: string, files: Snapshot, last: Texts = new Map()): Texts {
@@ -47,7 +47,9 @@ export function readTexts(folder: string, files: Snapshot, last: Texts = new Map
     const old = last.get(path);
     if (old?.mark === mark) { texts.set(path, old); continue; }
     try {
-      texts.set(path, { mark, ...readLetters(readFileSync(join(folder, path))) });
+      const read = readLetters(readFileSync(join(folder, path)));
+      // eslint-disable-next-line no-control-regex
+      texts.set(path, { mark, ...read, letters: read.utf8 && /[^\x00-\x7f]/.test(read.text ?? '') });
     } catch { /* gone in the meantime */ }
   }
   return texts;
@@ -99,6 +101,76 @@ export function damageOf(round: Evidence['files'], before: Texts, after: Texts, 
     found.push(...(was !== null ? damageIn(path, was, text) : earlier.filter((one) => one.path === path && one.broken && text.includes(one.broken))));
   }
   return found;
+}
+
+/** How long one look during the work may take, in ms. It runs beside everything else the app does. */
+const GLANCE = 40;
+/**
+ * Text that stands in a broken form right now, while the work goes on. Only files that had letters outside ASCII are looked at,
+ * the named ones first, and only while there is time. `looked` remembers what was already read.
+ */
+export function brokenNow(folder: string, paths: Iterable<string>, before: Texts, looked: Map<string, string>): Damage[] {
+  const found: Damage[] = [];
+  const end = performance.now() + GLANCE;
+  let n = 0;
+  for (const path of paths) {
+    const was = before.get(path);
+    if (!was?.letters || was.text === null) continue;
+    if (++n % 50 === 0 && performance.now() > end) break;
+    try {
+      const full = `${folder}/${path}`;
+      const { size, mtimeMs } = statSync(full);
+      const mark = `${size}:${mtimeMs}`;
+      if (mark === (looked.get(path) ?? was.mark) || size > SHOWN) continue;
+      looked.set(path, mark);
+      const is = readLetters(readFileSync(full));
+      if (is.utf8 && is.text !== null) found.push(...damageIn(path, was.text, is.text));
+      if (performance.now() > end) break;
+    } catch { /* gone in the meantime */ }
+  }
+  return found;
+}
+
+const times = (text: string, part: string): number => text.split(part).length - 1;
+/** The same letters written as codes are the same text. */
+const decoded = (text: string): string => text.replace(/\\u\{?([0-9a-f]{4,6})\}?|&#x([0-9a-f]{2,6});|&#(\d{2,7});/gi, (all, js?: string, hex?: string, plain?: string) => {
+  const code = plain ? Number(plain) : parseInt((js ?? hex)!, 16);
+  return code <= 0x10ffff ? String.fromCodePoint(code) : all;
+});
+/** What stands where a word of the old text was: the new line that is most like the old one. */
+function instead(before: string, after: string, word: string): { line: number; text: string } {
+  const old = before.split(/\r?\n/), now = after.split(/\r?\n/);
+  const kept = new Set(now);
+  const at = Math.max(0, old.findIndex((line) => line.includes(word) && !kept.has(line)));
+  const from = old[at]!.indexOf(word), left = old[at]!.slice(0, Math.max(0, from)), right = old[at]!.slice(from + word.length);
+  let best = { line: at + 1, text: '' }, most = 0;
+  const known = new Set(old);
+  for (const [i, line] of now.entries()) {
+    if (known.has(line)) continue;
+    let a = 0, b = 0;
+    while (a < left.length && line[a] === left[a]) a++;
+    while (b < right.length && b < line.length - a && line[line.length - 1 - b] === right[right.length - 1 - b]) b++;
+    // the word ends where the text after it begins again
+    const next = right.slice(0, 3), stop = next ? line.indexOf(next, a) : line.length;
+    if (a + b > most && a === left.length && stop >= a) { most = a + b; best = { line: i + 1, text: line.slice(a, stop).slice(0, 100) }; }
+  }
+  return best;
+}
+
+/** Words that were seen broken during the work and did not come back, although nobody named them in the task. */
+export function guessed(seen: Damage[], before: (path: string) => string | null, after: Texts, asked: string): Damage[] {
+  const found = new Map<string, Damage>();
+  for (const { path, right } of seen) {
+    const was = before(path), is = after.get(path);
+    if (was === null || typeof is?.text !== 'string') continue;
+    const now = decoded(is.text), old = decoded(was);
+    for (const word of right.split(' ')) {
+      if (!word || asked.includes(word) || times(now, word) >= times(old, word)) continue;
+      const { line, text } = instead(was, is.text, word);
+      found.set(`${path}|${word}`, { path, line, right: word, broken: text, guess: true });
+    }
+  }
+  return [...found.values()];
 }
 
 /** Says of a report that calls something old whether the office saw it before the round. */

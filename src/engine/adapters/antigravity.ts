@@ -97,7 +97,7 @@ export class AntigravityAdapter implements Adapter {
       const input = record(call['rawInput'] ?? call['args']);
       const ask = askOf(call, options.folder);
       const office = text(call['name']) === 'call_mcp_tool' && text(input['ServerName']) === 'office';
-      const allowed = office || ((options.hands || ask.kind === 'read' || ask.kind === 'web') && (await options.onAsk(ask)));
+      const allowed = office || ((options.hands || ask.kind === 'read' || ask.kind === 'web') && (await options.onAsk(ask)) === true);
       const wanted = allowed ? 'allow_once' : 'reject_once';
       const choice = list(params['options']).find((item) => item['kind'] === wanted);
       return { outcome: choice ? { outcome: 'selected', optionId: choice['optionId'] } : { outcome: 'cancelled' } };

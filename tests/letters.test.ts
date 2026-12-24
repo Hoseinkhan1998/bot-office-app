@@ -114,7 +114,7 @@ describe('the office', () => {
     const heard: string[] = [];
     let o!: Office;
     const pm = simplePm(async (agent) => { await give(agent, 'Sara'); });
-    o = await office({ PM: async (agent) => { heard.push(agent.text); await pm(agent); }, Sara: (agent) => sara(o)(agent) });
+    o = await office({ PM: async (agent) => { heard.push(agent.text); await pm(agent); }, Sara: (agent) => sara(o)(agent) }, { Sara: 'trusted' });
     writeFileSync(join(o.folder, 'menu.js'), FILE);
     if (git) { execFileSync('git', ['init', '-q'], { cwd: o.folder }); o.engine.setRoutes([lineOf({ from: 'pm', to: o.ids['Sara']!, together: true })]); }
     return { o, heard };
@@ -162,6 +162,47 @@ describe('the office', () => {
     await until(() => task(o).status === 'accepted');
     expect(round).toBe(4);
     expect(task(o).evidence!.damaged).toBeUndefined();
+  });
+
+  it('notices a guess in the place of letters that were broken in between, asks once, and lets the PM hear both', async () => {
+    const told: string[] = [];
+    const { o, heard } = await team((o) => async (agent) => {
+      told.push(agent.text);
+      if (told.length === 1) await write(o, agent, FILE.replace('چای', '???').replace('منو', '???'));
+      await write(o, agent, FILE.replace('چای', 'غذا').replace('25000', '30000'));
+      await done(agent, { changes: ['menu.js'] });
+    });
+    o.engine.sendToPm(o.chat, 'go');
+    await until(() => task(o)?.status === 'accepted');
+    expect(told).toHaveLength(2);
+    expect(told[1]).toContain('menu.js, line 1: right is «چای». It stood there broken during your work, and now «غذا» stands there.');
+    // the other word came back by itself
+    expect(told[1]).not.toContain('منو');
+    expect(heard[1]).toContain('"چای" in menu.js was destroyed during this work, and now "غذا" stands there');
+    expect(task(o).evidence!.damaged).toBeUndefined();
+  });
+
+  it.each([
+    ['a right repair', FILE, 'go'], ['a word that was asked for', FILE.replace('چای', 'غذا'), 'چای را به غذا تغییر بده'], ['letters written as codes', FILE.replace('چای', '\\u0686\\u0627\\u06cc'), 'go'],
+  ])('takes %s for no guess', async (_what, last, said) => {
+      let rounds = 0;
+      const { o } = await team((o) => async (agent) => { rounds++; await write(o, agent, FILE.replace('چای', '???')); await write(o, agent, last); await agent.command('node -v'); await done(agent); });
+      o.engine.sendToPm(o.chat, said);
+      await until(() => task(o)?.status === 'accepted');
+      expect(rounds).toBe(1);
+  });
+
+  it('sees letters that a command broke, and looks only for a moment', async () => {
+    let rounds = 0;
+    const { o } = await team((o) => async (agent) => {
+      rounds++;
+      if (rounds === 1) { writeFileSync(join(at(o), 'menu.js'), FILE.replace('چای', '???')); await agent.command('powershell write.ps1'); }
+      await write(o, agent, rounds === 1 ? FILE.replace('چای', 'غذا') : FILE);
+      await done(agent);
+    });
+    o.engine.sendToPm(o.chat, 'go');
+    await until(() => task(o)?.status === 'accepted');
+    expect(rounds).toBe(2);
   });
 
   it('never joins a separate copy with destroyed letters', async () => {

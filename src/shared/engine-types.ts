@@ -108,7 +108,11 @@ export interface Evidence {
   before?: string[];
 }
 /** Letters that came back from a wrong reading. Line 0: the whole file is no longer UTF-8. */
-export interface Damage { path: string; line: number; right: string; broken: string }
+export interface Damage {
+  path: string; line: number; right: string; broken: string;
+  /** It was seen broken during the work, and now another word stands there. Perhaps that is wanted. */
+  guess?: true;
+}
 /** The last picture of one page at one width. The pictures are attachments. */
 export interface SeenPage {
   path: string;

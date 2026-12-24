@@ -5,6 +5,7 @@ import { get as getHttp } from 'node:http';
 import { get as getHttps } from 'node:https';
 import { delimiter, dirname, join } from 'node:path';
 import type { Runnable, Script } from '../shared/browser-types';
+import { unwrapShell } from '../shared/shell';
 import { Cage, cleanEnv, type Listener } from './process';
 import { fileFor } from './static';
 
@@ -23,6 +24,20 @@ export function scriptsOf(folder: string): Script[] {
     const steps = [command(`pre${name}`), command(name), command(`post${name}`)].filter(Boolean);
     return { name, command: steps.length > 1 ? steps.map((step) => `(${step})`).join(' && ') : steps[0]! };
   });
+}
+
+const SERVER = /^(?:npx\s+(?:(?:--yes|-y)\s+)?)?(?:vite(?:\s+(?:dev|serve|preview)\b|\s+-|\s*$)|(?:next|nuxt|astro)\s+(?:dev|start|preview)\b|ng\s+serve\b|webpack\s+serve\b|webpack-dev-server\b|react-scripts\s+start\b|(?:http-server|live-server|serve)(?:\s|$)|parcel(?:\s+serve\b|\s+\S+\.html))|^(?:python3?|py)(?:\.exe)?\s+(?:-\d\S*\s+)?-m\s+http\.server\b|^php\s+-S\b/i;
+/** Whether a command would start the pages of the project by hand. Gives the script that does it, or '' when there is none. */
+export function startsPages(command: string, folder: string): string | null {
+  const scripts = scriptsOf(folder);
+  for (const part of unwrapShell(command).split(/&&|\|\|?|[;&\n]/)) {
+    const line = part.trim().replace(/^(?:start-process|start)\s+(?:-filepath\s+)?/i, '').replace(/\s-argumentlist\b/i, '').replace(/["',]/g, ' ').replace(/^(?:\w+=\S*\s+)+/, '').replace(/\s+/g, ' ').trim();
+    const name = /^(?:npm|pnpm|yarn|bun)(?:\.cmd)?(?: --?\S+)* (?:run(?:-script)? )?([\w:.-]+)/i.exec(line)?.[1];
+    const script = scripts.find((one) => one.name === name);
+    if (script && (/^(?:dev|serve|preview|start)(?:$|[:-])/.test(script.name) || SERVER.test(script.command))) return script.name;
+    if (!name && line && (SERVER.test(line) || scripts.some((one) => /^(?:dev|serve|preview|start)$/.test(one.name) && one.command === line))) return scripts.find((one) => one.command === line || (SERVER.test(line) && SERVER.test(one.command)))?.name ?? '';
+  }
+  return null;
 }
 
 export const runnable = (folder: string): Runnable => ({ scripts: scriptsOf(folder), page: fileFor(folder, '/index.html') !== null });

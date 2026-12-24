@@ -122,11 +122,13 @@ export class CodexAdapter implements Adapter {
         asked.add(item);
         const actions = list(params['commandActions']);
         const looks = !again && actions.length > 0 && actions.every((action) => action['type'] !== 'unknown');
-        const allowed = (options.hands || looks) && (await options.onAsk({
+        const answer = (options.hands || looks) && (await options.onAsk({
           kind: looks ? 'read' : 'command', what: text(params['command']), paths: [], folder: text(params['cwd']) || options.folder,
           unsandboxed: again || Boolean(params['reason']) || Boolean(params['networkApprovalContext']), why: text(params['reason']),
         }));
-        return { decision: allowed ? 'accept' : 'decline' };
+        // a refusal carries no words, so they are said into the running turn
+        if (typeof answer === 'string' && turn && session) rpc.call('turn/steer', { threadId: session.id, expectedTurnId: turn, input: [{ type: 'text', text: answer }] }, 10_000).catch(() => {});
+        return { decision: answer === true ? 'accept' : 'decline' };
       }
       if (method === 'item/fileChange/requestApproval') {
         const paths = changed.get(item) ?? [];
@@ -134,7 +136,7 @@ export class CodexAdapter implements Adapter {
           kind: 'edit', what: paths.join('\n'), folder: options.folder, unsandboxed: false, why: text(params['reason']),
           // a wider root counts as one more path, so it is refused when it leaves the project
           paths: params['grantRoot'] ? [...paths, text(params['grantRoot'])] : paths,
-        }));
+        })) === true;
         return { decision: allowed ? 'accept' : 'decline' };
       }
       if (method === 'mcpServer/elicitation/request') {

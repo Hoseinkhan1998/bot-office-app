@@ -82,7 +82,7 @@ export class FakeAdapter implements Adapter {
         const act = async (kind: 'command' | 'edit', what: string, paths: string[], exitCode: number | null, folder: string, unsandboxed: boolean, run: () => void, sandboxed = false, why = ''): Promise<boolean> => {
           const tool = { type: 'tool', id: `${mine}-${++calls}`, kind, title: what, paths } as const;
           emit({ ...tool, phase: 'start', exitCode: null, ran: false });
-          const allowed = await options.onAsk({ kind, what, paths, folder, unsandboxed, why });
+          const allowed = (await options.onAsk({ kind, what, paths, folder, unsandboxed, why })) === true;
           if (!busy || mine !== turn) return false;
           if (allowed) run();
           emit({ ...tool, phase: 'end', exitCode: allowed ? exitCode : null, ran: allowed, ...(sandboxed && { sandboxed }) });

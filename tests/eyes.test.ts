@@ -6,6 +6,7 @@ import { createServer as createNet, type AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { hostAt, MOST_ACTS, MOST_PICTURES, TaskPages, type Eye, type Eyes, type Route } from '../src/engine/pages';
+import { startsPages } from '../src/engine/scripts';
 import { snapshot } from '../src/engine/watch';
 import { lineOf } from '../src/shared/flow';
 import type { Level } from '../src/shared/engine-types';
@@ -67,6 +68,31 @@ describe('who answers at a port', () => {
     [[one('0.0.0.0', true), one('::', true), one('127.0.0.1', false)], '[::1]'], [[one('0.0.0.0', true), one('127.0.0.1', false)], 'other'], [[one('::', false)], 'other'],
     [[one('127.0.0.1', true), one('127.0.0.1', false)], 'other'], [[one('127.0.0.1', true, 81)], null],
   ])('%j is reached as %j', (listeners, host) => { expect(hostAt(listeners, 80)).toBe(host); });
+});
+
+describe('starting the pages by hand', () => {
+  it('is recognised in the ways people write it, and other commands are not', async () => {
+    const { folder } = await start({});
+    writeFileSync(join(folder, 'package.json'), scripts({ dev: 'node server.mjs', build: 'vite build', test: 'vitest run', docs: 'vite docs', start: 'vite' }));
+    const said = (command: string): string | null => startsPages(command, folder);
+    for (const one of ['npm run dev', '$env:PORT=47815; npm run dev', 'npm.cmd run dev -- --port 3000', 'cd . && npm run dev', '"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command \'npm run dev\'', "Start-Process npm -ArgumentList 'run','dev'", 'PORT=1 npm run dev', 'node server.mjs']) expect([one, said(one)]).toEqual([one, 'dev']);
+    expect(said('npx vite')).toBe('start');
+    expect(said('npm start')).toBe('start');
+    expect(said('python -m http.server 8000')).toBe('start');
+    for (const one of ['npm run build', 'npm test', 'npx vite build', 'npx vitest', 'node a.mjs', 'npm install', 'rg -n "npm run dev" README.md', 'git status']) expect([one, said(one)]).toEqual([one, null]);
+  });
+
+  it('asks nobody, points to the page tool, and lets who insists go the usual way', async () => {
+    const got: boolean[] = [];
+    const o = await start({ PM: simplePm(async (agent) => { await give(agent, 'Sara'); }), Sara: async (agent) => { for (let i = 0; i < 3; i++) got.push(await agent.command('npm run dev', { unsandboxed: true })); await done(agent); } }, { Sara: 'trusted' });
+    writeFileSync(join(o.folder, 'package.json'), scripts({ dev: 'node server.mjs' }));
+    o.engine.sendToPm(o.chat, 'go');
+    await until(() => pending(o).length === 1);
+    expect(got).toEqual([false, false]);
+    expect(o.log.filter((one) => one.type === 'permission' && one.data['by'] === 'page')).toHaveLength(2);
+    o.engine.answerApproval(pending(o)[0]!.id, 'refuse');
+    await until(() => task(o)?.status === 'accepted');
+  });
 });
 
 describe('the page of a task', () => {

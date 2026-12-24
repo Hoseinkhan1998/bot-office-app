@@ -19,10 +19,11 @@ import { founders } from '../shared/office/demo';
 import { lineId, lineOf, limitOf, workOf, type RouteInput } from '../shared/flow';
 import type { Look } from '../shared/office/types';
 import { humanOnly } from './human';
+import { startsPages } from './scripts';
 import { decide, isReading, leavesProject, unwrapShell, type Ask } from './rules';
 import { Store, type Place, type StoredTask } from './store';
 import { PAGE_TOOLS, type ToolName } from './tools';
-import { damageOf, difference, diffOf, joinRounds, knownBefore, type Looked, readTexts, snapshot, unproven, type Snapshot, type Texts } from './watch';
+import { brokenNow, damageOf, difference, guessed, diffOf, joinRounds, knownBefore, type Looked, readTexts, snapshot, unproven, type Snapshot, type Texts } from './watch';
 
 const DEFAULTS: Settings = { retryLimit: 3, maxAgents: 3, silenceMinutes: 10, approvalMinutes: 30, tokenLimit: 0, language: 'fa', notifyDone: true, notifyNeeds: true, welcomed: false, places: [] };
 /** How long a tool may only try to connect before its turn ends. */
@@ -96,6 +97,12 @@ interface Run {
   reminded: boolean;
   /** Destroyed letters were sent back once in this run. */
   mended: boolean;
+  /** Letters that stood broken in a file at some moment of this work. */
+  broken: Damage[];
+  /** Files that were looked at during the work, and how they were then. */
+  looked: Map<string, string>;
+  /** Commands that would start the pages by hand, and how often they were pointed to the page tool. */
+  pointed: Map<string, number>;
   idleSince: number;
   // what was seen in this round of the task
   before: Snapshot | null;
@@ -1085,7 +1092,7 @@ export class Engine {
     if (!employee || employee.removed) throw new Problem('no-employee', 'This employee no longer works here.');
     if (!project) throw new Problem('no-project', 'This project was removed.');
     const run: Run = {
-      key, role, employee, conversationId, project, folder: project.folder, taskId, inbox: [], images: [], session: null, token: null, turn: null, closing: null, reminded: false, mended: false,
+      key, role, employee, conversationId, project, folder: project.folder, taskId, inbox: [], images: [], session: null, token: null, turn: null, closing: null, reminded: false, mended: false, broken: [], looked: new Map(), pointed: new Map(),
       idleSince: this.now(), before: null, texts: new Map(), commands: [], edits: [], allowedEdits: new Set(), unsandboxed: new Set(), denied: new Map(), walls: new Set(), walled: null, shared: false, ms: 0, tokens: 0, report: null, pages: null, held: null, granted: new Set(),
     };
     this.runs.set(key, run);
@@ -1340,7 +1347,7 @@ export class Engine {
       sandbox: reading ? 'read-only' as const : 'project' as const,
       office: { url: this.server.url, token: run.token },
       onEvent: (event: AgentEvent) => this.hear(run, event),
-      onAsk: (ask: Ask) => this.asked(run, ask),
+      onAsk: async (ask: Ask) => this.toPage(run, ask) ?? this.asked(run, ask),
     };
     let lost = false;
     if (old?.provider === employee.provider) {
@@ -1422,7 +1429,10 @@ export class Engine {
       run.walled = tool.title;
       this.store.addWalled(run.project.id, unwrapShell(this.asProject(run.taskId, tool.title)));
     }
-    if (tool.kind === 'command' || (tool.kind === 'read' && tool.exitCode !== null)) {
+    this.glance(run, tool);
+    // it was only pointed to the page tool
+    const pointed = !tool.ran && run.pointed.has(tool.title);
+    if (!pointed && (tool.kind === 'command' || (tool.kind === 'read' && tool.exitCode !== null))) {
       run.commands.push({ command: this.asProject(run.taskId, tool.title), exitCode: tool.ran ? tool.exitCode : null, approved: tool.ran ? 'allowed' : 'refused', ...(!tool.ran && run.denied.has(tool.title) && { by: run.denied.get(tool.title)! }), ...(run.unsandboxed.has(tool.title) && { unsandboxed: true }) });
     }
     if (tool.kind !== 'edit' || !tool.ran) return;
@@ -1436,6 +1446,14 @@ export class Engine {
         void this.cut(run, 'outside');
       }
     }
+  }
+
+  /** Looks for destroyed letters while the work goes on: at the end a guess may stand where they were. */
+  private glance(run: Run, tool: Extract<AgentEvent, { type: 'tool' }>): void {
+    if (!tool.ran || !run.before || (tool.kind !== 'edit' && tool.kind !== 'command') || !this.writes(run)) return;
+    const named = [...tool.paths.flatMap((path) => { const full = isAbsolute(path) ? path : join(run.folder, path); return isInside(run.folder, full) ? [realPath(full).slice(realPath(run.folder).length + 1).replaceAll('\\', '/')] : []; }), ...run.edits.map((one) => one.path)];
+    const paths = tool.kind === 'edit' ? named : new Set([...named, ...run.texts.keys()]);
+    for (const one of brokenNow(run.folder, paths, run.texts, run.looked)) if (run.broken.length < 200 && !run.broken.some((old) => old.path === one.path && old.right === one.right)) run.broken.push(one);
   }
 
   private reviewing(run: Run): boolean {
@@ -1544,19 +1562,22 @@ export class Engine {
     const left = task.evidence?.damaged ?? [];
     const texts = round.length || left.length ? readTexts(run.folder, now, run.texts) : run.texts;
     this.texts.set(run.folder, texts);
-    const damaged = damageOf(round, run.texts, texts, left, (path) => this.store.files(task.id).find((one) => one.path === path)?.before ?? null);
-    if (damaged.length) {
-      const again = !run.mended && reason === 'completed';
-      this.log('damaged', run, { files: damaged, again });
+    const first = (path: string): string | null => this.store.files(task.id).find((one) => one.path === path)?.before ?? null;
+    const damaged = damageOf(round, run.texts, texts, left.filter((one) => !one.guess), first);
+    const guesses = guessed([...run.broken, ...left.filter((one) => one.guess)], (path) => first(path) ?? run.texts.get(path)?.text ?? null, texts, this.wordsOf(task)).filter((one) => !damaged.some((other) => other.path === one.path && other.right.includes(one.right)));
+    const kept = run.mended || reason !== 'completed';
+    if (damaged.length || (guesses.length && !kept)) {
+      const again = !kept;
+      this.log('damaged', run, { files: [...damaged, ...guesses], again });
       if (again) {
         // the work goes on nowhere before the text is right again
         run.mended = true;
         run.report = null;
         run.reminded = false;
-        run.inbox.push(mendText(damaged, run.employee.provider));
+        run.inbox.push(mendText([...damaged, ...guesses], run.employee.provider));
         // kept, so that nothing is forgotten when the app ends in the middle
         for (const file of round.slice(0, 200)) this.store.putFile(task.id, diffOf(file, run.texts, texts));
-        this.store.put('tasks', { ...task, evidence: { shared: run.shared, commands: [], ms: 0, tokens: 0, unproven: [], ...task.evidence, files: joinRounds(task.evidence?.files ?? [], round), damaged } });
+        this.store.put('tasks', { ...task, evidence: { shared: run.shared, commands: [], ms: 0, tokens: 0, unproven: [], ...task.evidence, files: joinRounds(task.evidence?.files ?? [], round), damaged: [...damaged, ...guesses] } });
         return;
       }
     }
@@ -1580,9 +1601,12 @@ export class Engine {
     ])];
     const known = task.evidence?.pages ?? [];
     const pages = run.pages ? run.pages.seen(now, known, (name, data) => { const id = newId('F'); this.store.attach(id, { name, mime: 'image/jpeg', data }); return id; }) : round.length ? known.map((one) => ({ ...one, old: true })) : known;
-    const kept = new Set(pages.flatMap((one) => [one.picture, one.before?.picture]));
-    for (const id of known.flatMap((one) => [one.picture, ...(one.before ? [one.before.picture] : [])])) if (!kept.has(id)) this.store.detach(id);
-    const before = run.report ? knownBefore(run.report, round, run.texts, texts) : [];
+    const shown = new Set(pages.flatMap((one) => [one.picture, one.before?.picture]));
+    for (const id of known.flatMap((one) => [one.picture, ...(one.before ? [one.before.picture] : [])])) if (!shown.has(id)) this.store.detach(id);
+    const before = [
+      ...guesses.map((one) => `"${one.right}" in ${one.path} was destroyed during this work, and now ${one.broken ? `"${one.broken}" stands there` : 'it is missing'}${run.mended ? '. The office asked for the right word back and it did not come; the report should say why' : ''}`),
+      ...(run.report ? knownBefore(run.report, round, run.texts, texts) : []),
+    ];
     task.evidence = {
       ...(pages.length && { pages }), ...(damaged.length && { damaged }), ...(before.length && { before }), files, shared: run.shared || (task.evidence?.shared ?? false), commands: run.commands, warnings,
       ms: (task.evidence?.ms ?? 0) + run.ms, tokens: (task.evidence?.tokens ?? 0) + run.tokens,
@@ -1604,6 +1628,12 @@ export class Engine {
     }
     this.runs.delete(run.key);
     this.tellAssigners();
+  }
+
+  /** Everything people said about a task, to know what was asked for. */
+  private wordsOf(task: StoredTask): string {
+    const said = this.store.events({ conversationId: task.conversationId, types: ['message'], limit: 200 }).filter((one) => one.data['from'] === CEO).map((one) => String(one.data['text']));
+    return [task.title, task.brief, ...task.criteria, ...said].join('\n');
   }
 
   /** What the office saw of pages in this round; `known` are earlier pictures that still show the files as they are. */
@@ -1628,6 +1658,19 @@ export class Engine {
   }
 
   // ---------------------------------------------------------------- permission
+
+  /** Whoever wants to start the pages by hand is told that the office does it. Who insists goes the usual way. */
+  private toPage(run: Run, ask: Ask): string | null {
+    if (ask.kind !== 'command' || ask.page || !run.turn || run.turn.cut || !this.toolsOf(run).includes('page_open')) return null;
+    const script = startsPages(ask.what, run.folder);
+    if (script === null) return null;
+    const often = (run.pointed.get(ask.what) ?? 0) + 1;
+    run.pointed.set(ask.what, often);
+    if (often > 2) return null;
+    run.turn.lastSign = this.now();
+    this.log('permission', run, { decision: 'refused', kind: ask.kind, what: ask.what, folder: ask.folder, by: 'page' });
+    return `From the office: this was not started, and nobody has to be asked. The office shows pages itself and finds a free port. Call the office tool page_open now with ${script ? `{"path": "/", "script": "${script}"}. That starts the script "${script}" and keeps it until your task ends.` : '{"path": "/index.html"}. Plain pages need no server.'} Do not start a server in another way. This is no refusal to report.`;
+  }
 
   private async asked(run: Run, ask: Ask): Promise<boolean> {
     const turn = run.turn;
@@ -2192,8 +2235,8 @@ const newId = (letter: string): string => letter + randomBytes(5).toString('hex'
 
 /** Asks for the right letters back. */
 const mendText = (damaged: Damage[], provider: Provider): string => `From the office: your work destroyed letters in files, so your report is not taken yet. The files were right before this task; your way of reading them showed the letters wrong, and that was written back.
-${damaged.slice(0, 40).map((one) => (one.line ? `- ${one.path}, line ${one.line}: right is «${one.right.slice(0, 300)}», now it says «${one.broken.slice(0, 300)}»` : `- ${one.path}: the file is no longer UTF-8. Save it as UTF-8 again, with all letters it had before.`)).join('\n')}${damaged.length > 40 ? `\n- and ${damaged.length - 40} more places` : ''}
-Put the right text back exactly as it stands here, only with your editing tool, and look for more such places in these files. Keep the rest of your work. To see the real letters: ${readingRule(provider)} When the right letters appear there, the file is right, whatever other commands show. Then call submit_report with a new full report.`;
+${damaged.slice(0, 40).map((one) => (one.guess ? `- ${one.path}, line ${one.line}: right is «${one.right.slice(0, 300)}». It stood there broken during your work, and now ${one.broken ? `«${one.broken}» stands there` : 'it is missing'}.` : one.line ? `- ${one.path}, line ${one.line}: right is «${one.right.slice(0, 300)}», now it says «${one.broken.slice(0, 300)}»` : `- ${one.path}: the file is no longer UTF-8. Save it as UTF-8 again, with all letters it had before.`)).join('\n')}${damaged.length > 40 ? `\n- and ${damaged.length - 40} more places` : ''}
+${damaged.some((one) => one.guess) ? 'Never guess a word that you could not read. Only when the task really wants the new word, keep it and say so in problems.\n' : ''}Put the right text back exactly as it stands here, only with your editing tool, and look for more such places in these files. Keep the rest of your work. To see the real letters: ${readingRule(provider)} When the right letters appear there, the file is right, whatever other commands show. Then call submit_report with a new full report.`;
 
 /** One task as its assigner reads it: what the person says, then what the office saw. */
 function reportText(task: Task, name: string): string {

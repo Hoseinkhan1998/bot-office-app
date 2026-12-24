@@ -14,7 +14,8 @@ app.disableDomainBlockingFor3DAPIs();
 
 const RENDERER_DIR = join(__dirname, '../renderer');
 const DEV_URL = app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL'];
-const DEBUG = process.env['BOT_OFFICE_DEBUG'] === '1';
+/** Every switch for developers is dead in the finished app, whatever its environment says. */
+const DEBUG = !app.isPackaged && process.env['BOT_OFFICE_DEBUG'] === '1';
 /** The demo office: scripted robots without agents, for looking at the scene. Always labelled. */
 const DEMO = !app.isPackaged && process.env['BOT_OFFICE_DEMO'] === '1';
 const CSP =

@@ -121,10 +121,10 @@ export class ClaudeAdapter implements Adapter {
     }, async (request) => {
       if (request['subtype'] !== 'can_use_tool') throw new Error(`${text(request['subtype'])} is not supported`);
       const input = record(request['input']);
-      const yes = text(request['tool_name']).startsWith('mcp__office__') || (await options.onAsk(claudeAsk(request, options.folder)));
-      return yes
+      const answer = text(request['tool_name']).startsWith('mcp__office__') || (await options.onAsk(claudeAsk(request, options.folder)));
+      return answer === true
         ? { behavior: 'allow', updatedInput: input, toolUseID: request['tool_use_id'] }
-        : { behavior: 'deny', message: 'The office refused this. Do not look for another way. Mention it in your report.', toolUseID: request['tool_use_id'] };
+        : { behavior: 'deny', message: answer || 'The office refused this. Do not look for another way. Mention it in your report.', toolUseID: request['tool_use_id'] };
     }, (why) => { if (busy) reader.end('crashed', why); });
     try {
       await control({ subtype: 'initialize', appendSystemPrompt: options.instructions, settings: { autoMemoryEnabled: false } });
