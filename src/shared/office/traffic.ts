@@ -42,6 +42,8 @@ export interface Start {
   leaves: Circle[];
   /** Half the width it needs between things. */
   body: number;
+  /** Something it carries that others must keep off, too. */
+  load?: number;
 }
 
 export const standing = (p: Point): Circle[] => [{ x: p[0], z: p[1], r: 0.29 }];
@@ -119,7 +121,7 @@ export function plan(start: Start, goal: Goal, pace: number, now: number, others
 
   const attempt = (moments: Moment[], delay: number): Claim | Circle => {
     const begin = start.time + delay;
-    const claim: Claim = { room: ROOM + start.body - BODY, hold: start.hold, until: begin + (start.leaves.length ? 0.3 : 0), walk: { start: begin, moments }, rest: goal.rest, leaves: start.leaves };
+    const claim: Claim = { room: ROOM + start.body - BODY + (start.load ?? 0), hold: start.hold, until: begin + (start.leaves.length ? 0.3 : 0), walk: { start: begin, moments }, rest: goal.rest, leaves: start.leaves };
     for (const o of others) {
       const hit = clash(claim, o, now);
       if (hit) return hit;

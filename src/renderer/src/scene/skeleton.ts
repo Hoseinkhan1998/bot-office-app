@@ -50,6 +50,8 @@ export class Skeleton {
   private stride = 0;
   private tall = STAND;
   private planted = 1;
+  /** The foot that went last on this walk. */
+  private stepped = -1;
   private lift = 0;
   private last: { x: number; z: number; yaw: number; sit: number } | null = null;
 
@@ -114,6 +116,7 @@ export class Skeleton {
       this.lift = 0;
       const turning = Math.abs(turned) / Math.max(dt, 1e-3);
       const going = speed > 0.12 && actor.sit < 0.02;
+      if (!going) this.stepped = -1;
       // a step takes less time the faster the pace; on the spot it is a quick shuffle
       const backwards = dx * Math.sin(actor.yaw) + dz * Math.cos(actor.yaw) < 0;
       const lasts = going ? Math.max(0.15, 0.34 - speed * 0.06) : turning > 0.5 ? 0.14 : 0.2;
@@ -143,8 +146,10 @@ export class Skeleton {
         const behind = (f: typeof foot, s: number) => f.world.distanceTo(place(s, 0)) + Math.abs(wrap(f.yaw - actor.yaw)) * 0.15;
         const off = behind(foot, side);
         const more = off - behind(other, -side);
-        // whichever foot is further behind goes first
-        if (off > (going ? 0.04 : 0.05) && (more > 0 || (more === 0 && i === 0))) {
+        // one after the other on the way; on the spot whichever is further out of place
+        const next = going && this.stepped >= 0 ? this.stepped !== i : more > 0 || (more === 0 && i === 0);
+        if (off > (going ? 0.04 : 0.05) && next) {
+          this.stepped = going ? i : -1;
           foot.from.copy(foot.world);
           foot.yawFrom = foot.yaw;
           foot.t = 1e-6;
@@ -163,7 +168,10 @@ export class Skeleton {
   private round(foot: Vector3, other: Vector3, yaw: number, side: number, askew: number): void {
     const c = Math.cos(yaw), n = Math.sin(yaw);
     const wide = ((foot.x - other.x) * c - (foot.z - other.z) * n) / side;
-    const more = Math.max(0, 0.155 + 0.08 * Math.min(0.6, Math.abs(wrap(askew))) - wide) * side;
+    // with one well ahead of the other there is nothing to go round
+    const along = Math.abs((foot.x - other.x) * n + (foot.z - other.z) * c) / Math.abs(side);
+    const near = Math.max(0, Math.min(1, (0.4 - along) / 0.14));
+    const more = near * Math.max(0, 0.155 + 0.08 * Math.min(0.6, Math.abs(wrap(askew))) - wide) * side;
     foot.x += more * c;
     foot.z -= more * n;
   }
@@ -225,6 +233,8 @@ export class Skeleton {
       if (!held) held = this.hands[i] = { at: at.clone(), turn: turn.clone() };
       const fast = damp(dt, actor.gesture === 'work' || actor.gesture === 'wave' ? 0.055 : 0.11);
       const before = held.at.y;
+      // beside the face on the way up to the coffee machine and back, not in front of it
+      if (sit === 0 && actor.gesture !== 'wave' && ((at.y > 1 && held.at.y < at.y - 0.05) || (held.at.y > 1.02 && at.y < held.at.y - 0.04))) at.x = side * Math.max(0.24, Math.abs(at.x));
       held.at.lerp(at, fast);
       // at the coffee machine: up first and then in, out first and then down
       if (sit === 0 && held.at.z > 0.25) {

@@ -310,8 +310,8 @@ export function pose(a: Actor, around: Around): Pose {
       break;
     case 'lean':
       p.torso = [-0.17, 0, 0];
-      p.left = hand(0.18, 0.68, 0.13, 0.35, 0.1);
-      p.right = hand(-0.18, 0.68, 0.13, 0.35, -0.1);
+      p.left = hand(0.15, 0.68, 0.2, 0.35, 0.1);
+      p.right = hand(-0.15, 0.68, 0.2, 0.35, -0.1);
       p.head = [-0.1, sin(clock * 0.5) * 0.25, sin(clock * 0.33) * 0.08];
       p.face = { eyes: 'arc', mouth: 'smile', x: 0, y: 0 };
       break;

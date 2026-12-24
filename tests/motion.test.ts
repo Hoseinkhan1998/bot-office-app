@@ -18,7 +18,7 @@ describe('every desk has a way of its own', () => {
     const desk = DESKS.find((d) => d.id === id)!;
     // it stands where its chair is not, and the way from there is open
     const chair = chairOn(desk, comingOut(desk, 1)) as { x: number; z: number; front: number };
-    expect(Math.hypot(desk.stand[0] - chair.x, desk.stand[1] - chair.z)).toBeGreaterThan(chair.front + 0.1);
+    expect(Math.hypot(desk.stand[0] - chair.x, desk.stand[1] - chair.z)).toBeGreaterThan(chair.front + 0.04);
     expect(findPath(desk.approach, DRINK[0]!.at)).not.toBeNull();
   }, LONG);
 

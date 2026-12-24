@@ -145,7 +145,7 @@ const armchair = (id: string, x: number, z: number, degrees: number): Seat => {
 
 export const SEATS: Seat[] = [
   sofa('sofa-left', -0.7),
-  sofa('sofa-right', 0),
+  sofa('sofa-right', -0.05),
   armchair('armchair-left', -1.34, -8.35, 48),
   armchair('armchair-right', 1.47, -6.55, -58),
 ];

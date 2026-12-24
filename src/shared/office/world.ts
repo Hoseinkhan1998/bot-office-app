@@ -432,7 +432,7 @@ export class World {
     const from = this.here(a);
     // right in front of a seat the first step is out into the open
     const seat = [a.desk, ...SEATS].find((p) => distance([a.x, a.z], p.stand) < distance(p.stand, p.approach) - 0.03 && distance([a.x, a.z], p.approach) < distance(p.stand, p.approach) + 0.05);
-    const claim = plan({ time: this.time, from, walk, first: seat?.approach, hold: standing([a.x, a.z]), leaves: [], body: a.role === 'pm' ? BIG : BODY }, goal, this.pace(a), this.time, this.others(a), this.chairs());
+    const claim = plan({ time: this.time, from, walk, first: seat?.approach, hold: standing([a.x, a.z]), leaves: [], body: a.role === 'pm' ? BIG : BODY, load: a.holding === 'box' ? 0.1 : 0 }, goal, this.pace(a), this.time, this.others(a), this.chairs());
     if (claim) a.pace = this.pace(a);
     return claim;
   }
@@ -518,7 +518,7 @@ export class World {
           first: place.approach,
           hold: a.seat ? seatFloor(a.seat) : deskFloor(a.desk),
           leaves: a.seat ? [] : [{ x, z, r: 0.36 * a.desk.scale }],
-          body: a.role === 'pm' ? BIG : BODY,
+          body: a.role === 'pm' ? BIG : BODY, load: a.holding === 'box' ? 0.1 : 0,
         }, goal, this.pace(a), this.time, this.others(a), [...this.chairs(), ...chair]);
         if (claim) {
           a.claim = claim;
