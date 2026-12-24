@@ -30,6 +30,12 @@ async function measure(label, extra, fullScreen = false, view = {}, seconds = 10
   });
   try {
     const page = await app.firstWindow();
+    // the office loads at an ordinary pace even when the frame limit is off; see steady()
+    await page.addInitScript(() => {
+      const next = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (draw) => (window.unlimited ? next(draw) : setTimeout(() => next(draw), 12));
+    });
+    await page.reload();
     const display = await app.evaluate(({ BrowserWindow, screen }, full) => {
       const window = BrowserWindow.getAllWindows()[0];
       if (full) window.setFullScreen(true);
@@ -40,6 +46,7 @@ async function measure(label, extra, fullScreen = false, view = {}, seconds = 10
     }, fullScreen);
     await page.waitForFunction(() => window.officeDebug, null, { timeout: 30000 });
     await page.evaluate((v) => window.officeDebug.setView(v), view);
+    await page.evaluate(() => { window.unlimited = true; });
     // the heaviest the office gets: everyone either working at a live screen or walking about
     await page.waitForTimeout(1000);
     await page.evaluate(() => {
@@ -76,7 +83,7 @@ async function measure(label, extra, fullScreen = false, view = {}, seconds = 10
   }
 }
 
-// Without a frame limit the page floods the GPU while the office loads, and Chromium sometimes ends the GPU process.
+// With the frame limit off from the start, the GPU process sometimes ended (exit code 34) while the office loaded.
 // The page then starts again and the numbers are worthless, so such a run is repeated.
 async function steady(...args) {
   for (let i = 1; ; i++) {
