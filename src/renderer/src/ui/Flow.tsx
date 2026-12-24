@@ -144,7 +144,7 @@ function Line({ id, source, target, data, selected }: EdgeProps<LineEdge>) {
   return (
     <g className="wire" data-tone={tone} data-selected={selected} data-odd={odd} data-busy={passing.length > 0}>
       <BaseEdge id={id} path={path} interactionWidth={line ? 26 : 0} markerEnd={`url(#tip-${tone})`} />
-      {passing.map((one) => <g key={one.key} className="folder" style={{ offsetPath: `path("${path}")` }}><rect x="-13" y="-9" width="26" height="19" rx="3" /><path d="M-13-5v-6a2 2 0 0 1 2-2h7l3 4h12a2 2 0 0 1 2 2v2z" /></g>)}
+      {passing.length > 0 && <EdgeLabelRenderer><svg className="passing">{passing.map((one) => <g key={one.key} className="folder" style={{ offsetPath: `path("${path}")` }}><rect x="-13" y="-9" width="26" height="19" rx="3" /><path d="M-13-5v-6a2 2 0 0 1 2-2h7l3 4h12a2 2 0 0 1 2 2v2z" /></g>)}</svg></EdgeLabelRenderer>}
       {words.length > 0 && <EdgeLabelRenderer><button type="button" className="tag nopan" data-tone={tone} data-selected={selected} style={{ translate: `calc(${middle.x}px - 50%) calc(${middle.y}px - 50%)` }} onClick={() => useChosen.setState({ line: id, person: null })}>{words.map((word) => <span key={word}>{word}</span>)}</button></EdgeLabelRenderer>}
     </g>
   );

@@ -23,7 +23,8 @@
     "e2e": "node scripts/e2e.mjs",
     "size-check": "node scripts/size-check.mjs",
     "ui-shots": "node scripts/ui-shots.mjs",
-    "chat-perf": "node scripts/chat-perf.mjs"
+    "chat-perf": "node scripts/chat-perf.mjs",
+    "flow-shots": "node scripts/flow-shots.mjs"
   },
   "dependencies": {
     "@fontsource-variable/vazirmatn": "^5.3.1",

@@ -43,7 +43,7 @@ export const simulatedTeam = (): FakeAdapter => new FakeAdapter(async (agent, { 
   const flow = /flow|loop|خط/.test(agent.text) || /flow|loop|خط/.test(agent.history[0] ?? '');
   if (flow) {
     const checks = /, (?:Reviewer|بازبین),/.test(agent.instructions);
-    await wait(agent, /slowflow/.test(agent.history[0] ?? '') ? 14_000 : 1800);
+    await wait(agent, 1800);
     if (!checks) {
       await agent.edit(join(folder, 'note.md'), () => writeFileSync(join(folder, 'note.md'), `# Note\n\nsimulated ${agent.history.length}\n`));
       await wait(agent, 1200);

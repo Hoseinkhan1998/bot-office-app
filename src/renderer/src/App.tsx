@@ -115,7 +115,7 @@ export function App() {
           </nav>
           {simulated && <div className="simulated" title={text.simulatedNote}>{text.simulated}</div>}
           {card && <PersonCard key={card} id={card} />}
-          {chat === 'closed' && !flow && <Doorway />}
+          {chat === 'closed' && <Doorway only={flow} />}
         </>}
         {!flow && <div className="views"><IconButton icon="home" label={`${text.homeView} (Home)`} aria-pressed={atDefault} onClick={reset} /></div>}
       </main>

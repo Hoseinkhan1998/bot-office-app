@@ -383,7 +383,8 @@ export function Chat() {
 }
 
 /** At the bottom of the office while the chat is closed: what waits, and the way in. */
-export function Doorway() {
+/** The way into the chat, and whatever waits for the user. Over the drawing only the second. */
+export function Doorway({ only = false }: { only?: boolean }) {
   const text = useText();
   const { approvals, questions } = useWaiting();
   const working = useOffice((office) => office.state.employees.filter(atWork).length);
@@ -393,12 +394,13 @@ export function Doorway() {
     useOffice.setState({ chat: 'beside' });
   };
   const more = approvals.length + questions.length - 1;
+  if (only && more < 0) return null;
   return (
-    <div className="doorway">
+    <div className="doorway" data-only={only}>
       {approvals[0] ? <ApprovalCard key={approvals[0].id} approval={approvals[0]} small />
         : questions[0] && <button type="button" className="card ask" onClick={show}><b>{text.pmAsks}</b><p dir={dirOf(questions[0].text)}>{questions[0].text}</p></button>}
       {more > 0 && <button type="button" className="pill" onClick={show}>{text.more(number(more))}</button>}
-      <button type="button" className="enter" onClick={show}><Icon name="chat" /><span>{text.composer}</span>{working > 0 && <i className="pulse" />}</button>
+      {!only && <button type="button" className="enter" onClick={show}><Icon name="chat" /><span>{text.composer}</span>{working > 0 && <i className="pulse" />}</button>}
     </div>
   );
 }

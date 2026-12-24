@@ -25,6 +25,7 @@ const form = async ({ role, tool, model }) => {
 try {
   await page.waitForFunction(() => document.querySelectorAll('.account .chip').length === 3, null, { timeout: 60000 });
   await shot('1-accounts');
+  note('limits:', (await page.locator('.account').allInnerTexts()).join(' / ').replace(/\s+/g, ' ').slice(0, 900));
   await footer(0);
   await page.locator('.label', { hasText: 'مدیر پروژه' }).focus();
   await page.keyboard.press('Enter');
@@ -33,35 +34,46 @@ try {
   await footer(2);
   await page.waitForSelector('dialog', { state: 'detached' });
   await page.locator('.person button').first().click();
-  for (const person of [{ role: 0, tool: 'codex', model: 'gpt-6-luna' }, { role: 1, tool: 'antigravity', model: 'gemini-4-hydrogen' }]) {
+  // the reviewer knows a rule of the house that nobody told the developer, so the first review has something real to find
+  const RULE = 'قاعدهٔ این پروژه: بالای هر تابعی که export می‌شود باید یک توضیح JSDoc با یک نمونه (@example) باشد. اگر برای تابع تازه نبود، کار ایراد دارد و باید برگردد.';
+  for (const person of [{ role: 0, tool: 'codex', model: 'gpt-6-luna' }, { role: 1, tool: 'antigravity', model: 'gemini-4-hydrogen', level: 'trusted', extra: RULE }]) {
     await page.locator('.menu button').first().click();
     await form(person);
+    if (person.level) await page.locator('dialog label', { hasText: 'سطح دسترسی' }).locator('select').selectOption(person.level);
+    if (person.extra) {
+      await page.locator('dialog details summary').last().click();
+      await page.locator('dialog textarea').last().fill(person.extra);
+    }
     await footer(2);
     await page.waitForSelector('dialog', { state: 'detached' });
   }
-  note('hired', (await state()).employees.map((one) => `${one.name} ${one.title} ${one.provider}/${one.model}/${one.effort}`).join(', '));
-
-  // the third tool only answers one tiny question, and only when asked for with --claude
-  if (process.argv.includes('--claude')) {
-    await page.locator('.menu button').first().click();
-  await form({ role: 5, tool: 'claude', model: 'haiku' });
-  await footer(0);
-  await page.waitForSelector('dialog .card', { timeout: 120000 });
-  note('try it, Claude Haiku:', (await page.locator('dialog .card').innerText()).replace(/\s+/g, ' '));
-  await page.locator('dialog .card').scrollIntoViewIfNeeded();
-  await shot('2-try-it');
-  await page.keyboard.press('Escape');
-  }
+  note('hired', (await state()).employees.map((one) => `${one.name} ${one.title} ${one.provider}/${one.model}/${one.effort}/${one.level}`).join(', '));
+  await page.waitForTimeout(9000); // they walk in
+  await page.locator('.menu button').nth(1).click();
+  await page.waitForSelector('.node');
+  await page.waitForTimeout(1500);
+  await page.locator('.drawings button').nth(1).click();
+  await page.waitForTimeout(1500);
+  await shot('2-drawn');
+  note('drawn', JSON.stringify((await state()).routes.map(({ from, to, kind, when, retry }) => [from, to, kind, when, retry])));
+  await page.evaluate(() => { window.moves = []; window.engine.subscribe((event) => { if (event.type === 'handover') window.moves.push([event.at, event.data.from, event.data.to, event.data.what]); }); });
+  await page.locator('.menu button').nth(1).click();
+  await page.waitForTimeout(1500);
 
   await page.locator('.enter').click();
   await page.locator('.empty button').click();
   await page.waitForSelector('.empty .example');
-  await page.locator('.composer textarea').pressSequentially('یک تابع toPersianText به price.js اضافه کنید که قیمت را با رقم فارسی و واژهٔ «تومان» برگرداند. در price.test.js برایش تست بنویسید و npm test را اجرا کنید. بعد بازبین فقط کد را بخواند و نظر بدهد.', { delay: 12 });
+  await page.locator('.composer textarea').pressSequentially('یک تابع toPersianText به price.js اضافه کنید که قیمت را با رقم فارسی و واژهٔ «تومان» برگرداند. در price.test.js برایش تست بنویسید و npm test را اجرا کنید.', { delay: 12 });
   await shot('3-asked');
+  const asked = Date.now();
   await page.keyboard.press('Enter');
   let answered = 0;
   let quiet = 0;
-  let pictured = false;
+  // the chat closes, and the drawing shows how the work moves; now and then a look at the office
+  await page.waitForTimeout(3000);
+  await page.locator('.chat > header button').last().click();
+  await page.locator('.menu button').nth(1).click();
+  let seen = 0;
   while (quiet < 4 && Date.now() - began < 540000) {
     await page.waitForTimeout(1000);
     const now = await state();
@@ -73,12 +85,27 @@ try {
       await page.locator('.card.ask .main').first().click();
       note('allowed once');
     }
-    if (!pictured && await page.locator('.live .task').count() && now.employees.some((one) => one.activity === 'coding')) { pictured = true; await shot('5-working'); }
+    const moves = await page.evaluate(() => window.moves);
+    if (moves.length > seen) {
+      const [, from, to, what] = moves.at(-1);
+      seen = moves.length;
+      note('hand-over:', from, '>', to, what);
+      await page.waitForTimeout(150);
+      await shot(`5-hand-over-${seen}`);
+      // after the second one the office is watched, where a robot brings the folder
+      if (seen === 2 || seen === 3) { await page.locator('.menu button').nth(1).click(); await page.waitForTimeout(6500); await shot(`5-office-${seen}`); await page.locator('.menu button').nth(1).click(); }
+    }
     quiet = now.tasks.length && now.employees.every((one) => ['idle', 'done', 'error'].includes(one.activity)) && !now.tasks.some((one) => ['waiting', 'running', 'reported', 'returned'].includes(one.status)) ? quiet + 1 : 0;
   }
+  if (await page.locator('.node').count()) await shot('6-drawing-at-the-end');
+  if (await page.locator('.node').count()) await page.locator('.menu button').nth(1).click();
+  await page.waitForTimeout(1500);
+  await page.locator('.enter').click();
+  await page.waitForTimeout(1200);
   await shot('6-finished');
+  note('from the question to the end:', Math.round((Date.now() - asked) / 1000), 's');
   const end = await state();
-  for (const task of end.tasks) note(task.id, task.status, end.employees.find((one) => one.id === task.to)?.title, `${Math.round((task.evidence?.ms ?? 0) / 1000)} s`, `${task.evidence?.tokens} tokens`, JSON.stringify(task.evidence?.commands.map((one) => [one.command.slice(-60), one.exitCode, one.approved])), 'unproven:', JSON.stringify(task.evidence?.unproven));
+  for (const task of end.tasks) note(task.id, task.status, `returned ${task.returns}`, `verdict ${task.report?.verdict ?? '-'}`, end.employees.find((one) => one.id === task.to)?.title, `${Math.round((task.evidence?.ms ?? 0) / 1000)} s`, `${task.evidence?.tokens} tokens`, JSON.stringify(task.evidence?.commands.map((one) => [one.command.slice(-60), one.exitCode, one.approved])), 'unproven:', JSON.stringify(task.evidence?.unproven));
   const turns = await page.evaluate(() => window.engine.events({ types: ['turn-ended'] }));
   note('PM', JSON.stringify(turns.filter((one) => one.employeeId === 'pm').map((one) => [Math.round(one.data.ms / 1000), one.data.tokens])));
   writeFileSync(join(out, 'tasks.json'), JSON.stringify(end.tasks, null, 1));
@@ -89,7 +116,7 @@ try {
   await page.locator('.report').evaluate((box) => { box.querySelectorAll('.diff').forEach((one) => { one.open = true; }); box.querySelector('.diff')?.scrollIntoView(); });
   await page.waitForTimeout(2500);
   await shot('8-diff');
-  await clip(join(out, 'real-run.mp4'), 4);
+  await clip(join(out, 'real-run.mp4'), 3);
   await app.close();
 
   ({ app, page, problems } = await start({ ...setup, fresh: false }));

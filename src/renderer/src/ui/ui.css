@@ -6,7 +6,7 @@
 }
 html, body, #root { font: 400 14px/1.75 'Vazirmatn Variable', 'Segoe UI', sans-serif; }
 .app { display: flex; height: 100%; color: var(--ink); }
-.stage { position: relative; flex: 1; min-width: 0; overflow: hidden; color: var(--ink); }
+.stage { position: relative; isolation: isolate; flex: 1; min-width: 0; overflow: hidden; color: var(--ink); }
 .status { display: grid; place-items: center; height: 100%; padding: 24px; box-sizing: border-box; color: #fff7ea; text-align: center; }
 
 /* ---- shared pieces */
@@ -255,6 +255,9 @@ html, body, #root { font: 400 14px/1.75 'Vazirmatn Variable', 'Segoe UI', sans-s
 .board { position: relative; flex: 1; min-width: 0; margin-top: 62px; }
 .board .react-flow { --xy-attribution-background-color: transparent; background: none; }
 .board .react-flow__attribution { margin: 6px 12px; background: none; font-size: 11px; }
+.board .react-flow__attribution a { color: var(--ink); opacity: .75; }
+.doorway[data-only='true'] { bottom: 72px; left: calc(50% - 160px); z-index: 2; }
+[dir='rtl'] .doorway[data-only='true'] { left: calc(50% + 160px); }
 .tips { position: absolute; width: 0; height: 0; }
 .tools { position: absolute; bottom: 16px; left: 50%; display: flex; align-items: center; gap: 2px; max-width: calc(100% - 24px); padding: 4px 14px 4px 6px; border-radius: 14px; background: var(--paper); box-shadow: 0 4px 16px rgb(45 28 12 / 18%); translate: -50% 0; white-space: nowrap; }
 .tools[dir='rtl'] { padding: 4px 6px 4px 14px; }
@@ -293,6 +296,7 @@ html, body, #root { font: 400 14px/1.75 'Vazirmatn Variable', 'Segoe UI', sans-s
 [dir='rtl'] .board .tag { direction: rtl; }
 .tag span + span::before { content: '·'; margin: 0 5px; }
 .app .board .tag[data-selected='true'] { background: var(--tone); color: #fff; }
+.board .passing { position: absolute; z-index: 1; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
 .folder { offset-rotate: 0deg; animation: hand 1.7s ease-in-out both; }
 .folder rect { fill: #f6c24a; stroke: #a36c00; stroke-width: 1.2; }
 .folder path { fill: #e3a526; }
