@@ -246,7 +246,9 @@ export class Skeleton {
       held.turn.slerp(turn, fast);
 
       // down past the head, not through it
-      if (held.at.y > 0.93 && held.at.y < 1.35 && at.y < 0.93 && held.at.z < 0.2) held.at.x = side * Math.max(0.31, Math.abs(held.at.x));
+      if (held.at.y > Math.max(0.93, at.y + 0.02) && held.at.y < 1.35 && at.y < 1.03 && actor.gesture !== 'sip' && held.at.z < 0.2) held.at.x = side * Math.max(0.31, Math.abs(held.at.x));
+      // and up beside it: out to the side first
+      if (Math.abs(at.x) > 0.3 && at.y > 1 && held.at.y > before && Math.abs(held.at.x) < 0.27) held.at.y = Math.max(before, Math.min(held.at.y, 0.93));
       // over the armrests of its chair, not through them
       if (sit > 0.02 && sit < 1 && !actor.seat && Math.abs(held.at.x) > 0.18 && held.at.z + RISE * forwardOf(sit) < 0.17) held.at.y = Math.max(held.at.y, 0.705 - (hips - SIT_HIPS));
       // and over the edge of the desk
@@ -255,7 +257,8 @@ export class Skeleton {
       const inTorso = wrist.sub(pelvis).applyQuaternion(inverse);
       // which way the elbow points: back when the hands are on the armrests, up when they reach
       const elbow =
-        actor.gesture === 'push' || (sit > 0 && sit < 1 && !actor.seat) ? new Vector3(side * 0.6, -0.1, -1)
+        actor.gesture === 'push' || (sit > 0 && sit < 1 && !actor.seat)
+          ? (actor.mug === 'hand' && i === 1 ? new Vector3(side * 0.6, -0.4, -0.6) : new Vector3(side * 0.6, -0.1, -1))
         : actor.gesture === 'reach' && target.reaching === side && sit > 0.5 ? new Vector3(side, 0.35, -0.2)
         // on a desk chair the elbows stay above the armrests
         : actor.where === 'desk' ? new Vector3(side, -0.12, -0.15)

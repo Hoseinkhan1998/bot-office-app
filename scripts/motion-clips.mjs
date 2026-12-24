@@ -86,7 +86,7 @@ const seat = (place, turn, far = 2.4) => async (name) => {
 };
 
 const CLIPS = {
-  ...Object.fromEntries(['green', 'blue', 'pink', 'purple', 'orange', 'red', 'pm'].map((id) => [`desk-${id}`, desk(id, ['purple', 'orange', 'red'].includes(id) ? 0.9 : -0.9)])),
+  ...Object.fromEntries(['green', 'blue', 'pink', 'purple', 'orange', 'red', 'pm'].map((id) => [`desk-${id}`, desk(id, id === 'pm' ? 0.5 : ['purple', 'orange', 'red'].includes(id) ? 0.9 : -0.9)])),
   ...Object.fromEntries(Object.keys(SIT).flatMap((id) => [[`${id}-front`, seat(id, 0.15)], [`${id}-side`, seat(id, { 'sofa-left': 0.9, 'sofa-right': -0.9 }[id] ?? 1.35, 2.2)]])),
   narrow: async (name) => {
     await look([-2.2, 3.0, -4.2], [-0.4, 0.5, -7.6], 42);
@@ -109,7 +109,7 @@ const CLIPS = {
   },
   leaving: async (name) => {
     const { desk: d } = await robot('orange');
-    await look(beside(d.rolled[0], d.rolled[1], d.yaw + d.turn, -0.8, 2.8, 1.6), [d.rolled[0], 0.75, d.rolled[1]], 42);
+    await look(beside(d.rolled[0], d.rolled[1], d.yaw + d.turn, 0.9, 2.8, 1.6), [d.rolled[0], 0.75, d.rolled[1]], 42);
     await page.evaluate(() => window.officeDebug.office.source.remove('orange'));
     begin(name);
     await film(8.5);
@@ -119,9 +119,10 @@ const CLIPS = {
     await page.evaluate(() => window.officeDebug.office.source.remove('purple'));
     await until(async () => !(await robot('purple')));
     const id = await page.evaluate(() => window.officeDebug.office.source.add('developer').id);
-    await until(async () => (await robot(id))?.gesture === 'reach');
+    await until(async () => (await robot(id))?.where === 'floor');
     const { desk: d } = await robot(id);
-    await look(beside(d.rolled[0], d.rolled[1], d.yaw + d.turn, -0.8, 2.8, 1.6), [d.rolled[0], 0.75, d.rolled[1]], 42);
+    await until(async () => { const a = await robot(id); return Math.hypot(a.x - d.rolled[0], a.z - d.rolled[1]) < 1.7; });
+    await look(beside(d.rolled[0], d.rolled[1], d.yaw + d.turn, 0.9, 2.8, 1.6), [d.rolled[0], 0.75, d.rolled[1]], 42);
     begin(name);
     await film(6.5);
     end(name);
