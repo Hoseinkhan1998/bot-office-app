@@ -33,6 +33,8 @@ export interface Office {
   flow: boolean;
   /** The browser lies over the office. */
   browser: boolean;
+  /** Open windows over the office; a page of the browser must make room for each of them. */
+  dialogs: number;
   passing: Passing[];
   /** Tasks whose work reached the project a moment ago. */
   joined: string[];
@@ -49,7 +51,7 @@ const EMPTY: EngineState = {
 };
 
 export const useOffice = create<Office>()(() => ({
-  state: EMPTY, projectId: null, conversationId: null, timeline: [], stream: '', doing: {}, since: {}, accounts: {}, chat: 'closed', window: null, flow: false, browser: false, passing: [], joined: [], card: null, draft: '', failure: null,
+  state: EMPTY, projectId: null, conversationId: null, timeline: [], stream: '', doing: {}, since: {}, accounts: {}, chat: 'closed', window: null, flow: false, browser: false, dialogs: 0, passing: [], joined: [], card: null, draft: '', failure: null,
 }));
 const { setState: set, getState: get } = useOffice;
 export const engine = window.engine;

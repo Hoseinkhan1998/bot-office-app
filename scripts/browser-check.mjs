@@ -183,8 +183,10 @@ await go(`${site.at}/hostile`);
 await loaded('/hostile');
 await app.evaluate(({ session }) => { globalThis.codes = []; session.fromPartition('persist:browser').webRequest.onCompleted((details) => { globalThis.codes.push([details.url, details.statusCode]); }); });
 const ports = execFileSync('powershell.exe', ['-NoProfile', '-Command', `Get-NetTCPConnection -State Listen -OwningProcess ${pid} | ForEach-Object LocalPort`]).toString().split(/\s+/).filter(Boolean);
-check('the tool server of the office runs', ports.length > 0, ports);
-const tool = `http://127.0.0.1:${ports[0]}/mcp`;
+// the test tools listen too; the office is the one that asks for its key
+const codesOf = await Promise.all(ports.map((port) => fetch(`http://127.0.0.1:${port}/mcp`, { method: 'POST', body: '{}' }).then((answer) => answer.status, () => 0)));
+check('the tool server of the office runs and asks for its key', codesOf.includes(401), [ports, codesOf]);
+const tool = `http://127.0.0.1:${ports[codesOf.indexOf(401)]}/mcp`;
 const out = await inside(`tryAll(${JSON.stringify(tool)})`, true);
 console.log('     ', JSON.stringify(out));
 check('no Node and nothing of ours', out.node === 'undefined'.repeat(3) && out.preload === 'undefined'.repeat(2), out);

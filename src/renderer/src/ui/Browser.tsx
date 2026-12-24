@@ -158,7 +158,7 @@ function Strips({ clearing, onCleared }: { clearing: boolean; onCleared: () => v
 function Screen({ tab }: { tab: Tab }) {
   const text = useText().web;
   const width = useWeb((now) => now.width);
-  const covered = useOffice((office) => office.window !== null);
+  const covered = useOffice((office) => office.window !== null || office.dialogs > 0);
   const away = useOffice((office) => office.chat === 'full');
   const place = useRef<HTMLDivElement>(null);
   const [still, setStill] = useState<string | null>(null);

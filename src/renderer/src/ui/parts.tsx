@@ -53,7 +53,11 @@ export function Face({ look, size = 36 }: { look: Look; size?: number }) {
 export function Dialog({ title, onClose, children, wide = false, footer }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; footer?: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const text = useText();
-  useEffect(() => { ref.current?.showModal(); }, []);
+  useEffect(() => {
+    ref.current?.showModal();
+    useOffice.setState((old) => ({ dialogs: old.dialogs + 1 }));
+    return () => useOffice.setState((old) => ({ dialogs: old.dialogs - 1 }));
+  }, []);
   return (
     <dialog ref={ref} className={wide ? 'window wide' : 'window'} aria-label={title}
       onCancel={(event) => { if (event.target === ref.current) { event.preventDefault(); onClose(); } }}
