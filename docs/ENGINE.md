@@ -125,6 +125,19 @@ A chain that starts along a line marked `together` gets its own copy of the proj
 - Stopped or failed work stays in its copy until it goes on or the CEO throws it away.
 - Needs Git 2.40. Without a repository, with submodules, LFS or an older Git, people take turns and the workflow view says why.
 
+### What the team remembers
+
+Two lists of short sentences (`src/engine/memory.ts`), at most 40 notes of 300 characters each: one per project, which everyone in that project gets, and one about how the CEO likes things, which only the PM gets and puts into briefs.
+
+- Only the PM (`save_note`, `remove_note`) and the CEO write notes. `learned` in an employee's report is a proposal. The chat shows every change with "undo".
+- Notes are given as information, never as orders, and change no permission, line or approval. Texts that look like a password, key or token are refused (best effort).
+- Deleting really removes the text from our data file; the log keeps only that something happened, and "undo" is gone after a restart. The same words in old messages, briefs and reports stay, and a PM who opens an old report can still follow them.
+- A new conversation also gets the last 10 accepted tasks of the project as titles. An open conversation gets the lists again when they changed.
+
+### Returns that cannot help
+
+When something was refused in a task, `review_result` returns it only with `other_way`: how to reach the goal without it. A second such return is refused if the first changed no file. Ends caused by the sandbox, a signed-out tool or a limit cannot be returned at all. Any later word of the CEO lifts this.
+
 ### Checked by us, not claimed by the agent
 
 Beside what the agent says, the report shows what the engine saw: files really changed, commands really run with exit codes, time, tokens. If the report claims a check that never ran, it is marked. The comparison ignores shell wrappers and quoting and accepts a claimed command that is a whole-word part of what ran.
