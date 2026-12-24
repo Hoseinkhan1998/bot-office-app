@@ -1,0 +1,124 @@
+# How it works
+
+A tour through Bot Office for people who want to know how it is built. The decisions with their reasons are in [ARCHITECTURE.md](ARCHITECTURE.md), measured facts and traps of the three tools in [ENGINE.md](ENGINE.md).
+
+## The shape
+
+```mermaid
+flowchart TB
+  subgraph window["Window (sandboxed, no Node)"]
+    chat[Chat, reports, workflow]
+    scene[3D office]
+  end
+  subgraph main["Main process"]
+    gate["Typed bridge: every call checked against a schema"]
+    subgraph engine["Engine (knows no Electron)"]
+      tasks[Tasks, lines, approvals, recovery]
+      log[(Event log, SQLite)]
+      tools["Office tools: local MCP server, one token per agent"]
+      watch["Watch: what really changed, what really ran"]
+    end
+    browser[Browser and pages of employees]
+  end
+  codex["codex app-server"]
+  agy["agy acp"]
+  claude["claude, stream-json"]
+  chat & scene <--> gate <--> engine
+  tasks --> log --> gate
+  tasks <--> codex & agy & claude
+  codex & agy & claude -- "assign, report, ask" --> tools --> tasks
+  watch --> tasks
+  tools --> browser
+```
+
+One rule holds it together: **the engine decides, everything else shows.** Chat, reports and the 3D office are three views of the same event log. A slow or closed window never delays work.
+
+## One request, from message to answer
+
+```mermaid
+sequenceDiagram
+  actor You
+  participant PM as Manager
+  participant O as Office (engine)
+  participant D as Developer
+  participant R as Reviewer
+  You->>PM: "Let customers sort the list by price"
+  PM->>O: assign_task(brief, criteria)
+  O->>O: Is there a line from the manager to this person?
+  O->>D: the task
+  D->>O: may I run "npm test"?
+  O->>You: asks, unless the level allows it
+  D->>O: submit_report
+  O->>O: compares the report with what really happened
+  O->>R: passes on along the drawn line
+  R->>O: verdict: fail, with reasons
+  O->>D: returned (counts against the limit)
+  D->>O: submit_report
+  R->>O: verdict: pass
+  O->>PM: the whole chain came to rest
+  PM->>You: one answer, with proof
+```
+
+Agents never wait inside an open turn for somebody else. They end their turn, and the office wakes them with a message. That keeps usage down and makes every step survive a restart.
+
+## Three tools, one interface
+
+The office starts the official, unmodified programs that the user has installed and signed in to. It never reads, stores or passes on a login.
+
+| | Codex | Antigravity | Claude Code |
+|---|---|---|---|
+| Connection | JSON-RPC over stdio | Agent Client Protocol | stream-json over stdio |
+| Asks before it acts through | approval requests | `session/request_permission` | `can_use_tool` |
+
+One-shot calls such as `codex exec` would have been simpler, but they cannot ask for permission. A fourth, scripted adapter drives the tests and the sample day.
+
+What it took in practice was mostly unglamorous: personal plugins that leak into every agent, a sandbox that does not start, a tool that reports success after its command was refused, text broken by a wrong code page. The 34 traps found are written down in [ENGINE.md](ENGINE.md).
+
+## Evidence instead of trust
+
+Language models report things that did not happen, usually without bad intent. So a report has two halves: what the agent says, and what the office saw.
+
+- **Files**: every file is compared before and after each round.
+- **Commands**: a check that is claimed in the report must be among the commands that really ran, with its exit code. Otherwise it is marked as not proven.
+- **Letters**: Persian text written through a wrong code page is recognised by computing every form in which it could have been broken. The work goes back by itself.
+- **Pages**: employees who build a page can open it, click and take pictures. The report keeps the last picture and one from before the change, and says when a picture is older than the last change.
+
+## Several people at once
+
+People on lines marked "at the same time" get a copy of the project each, including work that is not committed. The copies are small repositories beside the project; the user's own `.git` is only read. When a chain ends well, its changes are joined outside the folder and written all or nothing. A clash goes back to the last writer with both sides, and is checked again.
+
+## Safety
+
+The wall has several layers, and none of them is perfect alone:
+
+1. The official tool with its own sandbox, never started with a switch that skips its checks.
+2. The office decides on every request: four levels per person, an approver, and a list of things that always need the user (installing, publishing, pushing, paying, deleting many files, changing the system).
+3. A strict allow-list for commands that only look. What it does not understand, it asks about.
+4. Every agent runs in a Windows job object. If the app is killed, no agent goes on.
+5. The window is sandboxed and treated as untrusted. Pages from the web live in views of their own and reach nothing of the office; what they say is passed on as content, never as an instruction.
+
+**What it cannot do:** the rules read commands, not intentions. An allowed `npm test` runs whatever the project's tests contain. An agent may look things up on the web, and an address can carry data out. Use it on projects under version control, and do not give "full access" to an agent that reads texts from strangers.
+
+## The office
+
+- **Models** are written as Python scripts for Blender: room, furniture and robots can be built again with one command.
+- **Light** is baked with Cycles into four lightmaps. Robots, chairs and screens are lit live and fit in, because the environment light is captured from the office itself.
+- **Life** is planned, not random: a robot reserves its way, seat and place at the coffee machine before it gets up. Work always comes before coffee.
+- **Movement** is checked with bodies. A test poses the real skeleton, takes solid shapes from it and looks for anything that passes through a chair, a sofa or another robot, in every transition and over many simulated hours.
+- **Work flies.** Tasks and reports cross the room as a small card along a line of light, so you see who gives what to whom without anybody having to walk.
+- **In the background** the office draws nothing when it is covered or minimised.
+
+## How it is tested
+
+| Check | What it looks at |
+|---|---|
+| Unit tests | engine, routes, rules, joining with a real Git, damage to letters, movement |
+| `npm run e2e` | the whole app with a scripted team, in both languages |
+| Browser, eyes, crash, input, size checks | the real window: refusals of pages, a killed app, exact mouse control, small and scaled screens |
+| Bodies | collisions in every movement |
+| Installed app | the finished program from the installer's folder |
+| Real runs | real teams on throwaway projects, looked at by hand after every step |
+
+## What was measured
+
+<!-- numbers -->

@@ -1,52 +1,74 @@
+<div align="center">
+
 # Bot Office
 
-یک برنامهٔ ویندوزی که در آن کاربر (CEO) با یک مدیر (PM) چت می‌کند و PM کار را بین تیمی از ایجنت‌های هوش مصنوعی پخش می‌کند. کل ماجرا به شکل زنده در یک دفتر سه‌بعدی دیده می‌شود.
+**You are the boss. Your AI agents have an office, and you can watch them work.**
 
-## پوشه‌ها
+[فارسی](README.fa.md) · [How it works](docs/HOW-IT-WORKS.md) · [Film](docs/media/film.mp4)
 
-- `docs/PRODUCT.md` چیزی که می‌سازیم
-- `docs/ARCHITECTURE.md` تصمیم‌های فنی
-- `docs/ROADMAP.md` مرحله‌ها و وضعیت
-- `docs/reference/` تصویر مرجع و گفت‌وگوی اولیه
-- `prompts/` پرامپت‌های آماده برای چت کدنویسی
-- `CLAUDE.md` قانون‌هایی که چت کدنویسی خودکار می‌خواند
+![A real-time 3D office where small robots work at their desks](docs/media/work.gif)
 
-## روش کار
+</div>
 
-چت فرمانده پرامپت می‌نویسد و نتیجه را بررسی می‌کند. چت کدنویسی پرامپت را اجرا می‌کند. هر بار فقط یک پرامپت.
+Bot Office is a Windows desktop app. You talk to one person, your project manager. The manager plans, gives work to a team of AI employees, checks what comes back and reports to you. The team consists of the coding agents you already use: **Codex, Claude Code and Google Antigravity**, side by side in one team.
 
-## اجرا
+The 3D office is not a decoration on top. Every robot shows what its agent is really doing at that moment: thinking, typing, testing, waiting for your permission, or drinking coffee because it has nothing to do.
+
+## Try it without an account
+
+Choose **"Watch a sample day"** in the first window. A prepared team goes through one small job, from your message to the accepted report. Nothing real happens, no account is needed, and the window says "Sample" the whole time.
+
+## What it does
+
+| | |
+|---|---|
+| ![Chat beside the office](docs/media/chat.jpg) | **One conversation.** You write what you want, in Persian or English. The manager turns it into tasks with clear criteria, and you get one answer with proof. |
+| ![The workflow drawing](docs/media/workflow.jpg) | **You draw who may give work to whom.** Lines with conditions, retry limits and approvals. Work never takes a way you did not draw. |
+| ![A report](docs/media/report.jpg) | **Reports are checked, not believed.** The office compares what an agent says with what really happened: changed files, commands and their results. A claim without proof is marked. |
+| ![The browser](docs/media/browser.jpg) | **A browser inside.** Start your project, point at an element, and send it to the manager. Employees can look at the pages they build, too. |
+
+Also inside: several people writing at once in separate copies that are joined afterwards, notes the team remembers, approval by a colleague, stop and continue, recovery after a crash.
+
+## What makes it interesting to read
+
+- **Three different agent protocols behind one interface**: JSON-RPC (`codex app-server`), the Agent Client Protocol (`agy acp`) and Claude Code's stream-json, all with long-lived connections so that every action can be approved or refused.
+- **An engine that knows no window.** Tasks, routes, approvals and recovery are plain TypeScript with an event log in SQLite, tested with scripted agents.
+- **Evidence instead of trust.** Models say "all tests pass" when they do not. Snapshots before and after each round, seen commands and damage checks for non-Latin text make the difference visible.
+- **Security as a design input**: sandboxed renderer, one typed and validated bridge, a strict allow-list for commands that need no question, agents that end with the app even if it is killed.
+- **A modelled and baked scene**: everything is made by Blender scripts in this repository; light is baked, robots are lit live, and a body check looks for a robot passing through a chair in every movement.
+
+The long version, with diagrams, is in [How it works](docs/HOW-IT-WORKS.md).
+
+## Honest limits
+
+- Windows 10 and 11 only. The installer is not signed, so Windows warns before it starts.
+- You need at least one of the three tools with your own account for real work. Their terms and limits apply, and a team uses more of your quota than one agent.
+- **For a small task a team is slower than a single agent, and not better.** The worth lies in seeing, steering and checking the work. Measured numbers are in [How it works](docs/HOW-IT-WORKS.md#what-was-measured).
+- Approval rules read commands; they cannot see what a program does by itself. The tool's own sandbox is the second wall. Use it for projects you have under version control.
+
+## Run it from the source
+
+Needs Node.js 22.12 or newer.
 
 ```powershell
 npm install
 npm run dev
 ```
 
-بار اول یک راهنمای چهارمرحله‌ای باز می‌شود: وصل کردن ابزارها (Codex، Antigravity یا Claude، با حساب خودتان)، انتخاب پوشهٔ پروژه، مدل مدیر پروژه و یک تیم سه‌نفرهٔ آماده. بعد از کادر پایین صفحه با مدیر پروژه حرف می‌زنید. کلیک روی هر ربات کارت او را باز می‌کند و کلیک روی میز خالی فرم استخدام را.
+| Command | |
+|---|---|
+| `npm run build`, then `npm start` | the built app |
+| `npm run typecheck`, `npm test` | types and tests |
+| `npm run e2e` | the whole app with a scripted team, both languages |
+| `npm run dist` | the installer, into `release/` |
+| `npm run assets` | models and baked light again, needs Blender (about seven minutes on an RTX 4060) |
 
-حالت‌های توسعه (متغیر محیطی، فقط در نسخهٔ بسته‌بندی‌نشده):
+More checks and the switches for development are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
-- `BOT_OFFICE_DEMO=1` ربات‌های نمایشی و پنل قدیمی، با برچسب «نمایشی · Simulated».
-- `BOT_OFFICE_DEBUG=1` همراه `BOT_OFFICE_SIMULATED=1` همهٔ صفحه‌ها با یک تیم ساختگی، بدون مصرف سهمیه و با برچسب «نمایشی». داده‌ها جدا از دفتر واقعی می‌مانند (`BOT_OFFICE_DATA` یا `out/debug-data`).
+## How it was made
 
-`npm run build` و بعد `npm start` نسخهٔ ساخته‌شده را باز می‌کند. `npm run assets` مدل‌ها و نور پخته را از اسکریپت‌های Blender دوباره می‌سازد (حدود هفت دقیقه روی RTX 4060). `npm run assets -- --fast` نسخهٔ سریع و کم‌کیفیت برای آزمایش است. `npm run typecheck` و `npm test` بررسی‌ها هستند.
+One person decided what to build and judged every result. The planning, the code and the reviews were done with AI agents in two roles: one wrote the prompts and reviewed, the other implemented one prompt at a time. All prompts are in [`prompts/`](prompts), every review with its findings is in the [roadmap](docs/ROADMAP.md), and known faults are in the [backlog](docs/BACKLOG.md).
 
-کنترل دوربین:
+## Licences
 
-- کشیدن با دکمهٔ چپ: چرخش (حدود ۳۸ درجه به هر طرف) و تغییر زاویهٔ دید.
-- کشیدن با دکمهٔ راست، دکمهٔ وسط یا Shift + دکمهٔ چپ: جابه‌جایی تصویر. نقطه‌ای که گرفته‌اید زیر نشانگر می‌ماند.
-- چرخ ماوس یا pinch: زوم روی نقطهٔ زیر نشانگر.
-- دابل‌کلیک، کلید Home یا دکمهٔ خانه: برگشت به نمای اصلی.
-
-بررسی‌های اجرایی (بعد از `npm run build`): `node scripts/input-check.mjs` کنترل‌های ماوس را در خود برنامه آزمایش می‌کند، `node scripts/sweep.mjs` لبه‌های محدودهٔ دوربین را می‌گردد، `npm run perf` سرعت را می‌سنجد، `node scripts/memory.mjs` با افزودن و حذف پیاپی ربات‌ها رشد حافظه را بررسی می‌کند و `node scripts/clips.mjs` از همهٔ رفتارها فیلم کوتاه می‌گیرد (در `docs/progress/04/`، به ffmpeg نیاز دارد).
-
-بررسی صفحه‌ها (بعد از `npm run build`): `npm run e2e` استخدام، ویرایش، حذف، چت، اجازه، توقف، گزارش و باز کردن دوباره را در هر دو زبان با تیم ساختگی آزمایش می‌کند، `npm run ui-shots` از همهٔ پنجره‌ها عکس می‌گیرد (در `docs/progress/06/windows/`) `npm run flow-shots` گردش کار را با طرح‌های آماده، کشیدن خط، هشدارها و تحویل‌ها آزمایش می‌کند و عکس می‌گیرد (در `docs/progress/07/`) و `npm run chat-perf` روانی تایپ را وقتی همه کار می‌کنند می‌سنجد. `node scripts/real-run.mjs <پوشهٔ پروژه> <پوشهٔ خروجی>` همان مسیر را با ابزارهای واقعی می‌رود و فیلم می‌گیرد؛ سهمیه مصرف می‌کند و به ffmpeg نیاز دارد.
-
-موتور از خط فرمان (به ورود قبلی در Codex، Antigravity یا Claude نیاز دارد و سهمیه مصرف می‌کند). نمونهٔ فایل تیم در `docs/progress/05/teams/` است:
-
-```powershell
-npm run team -- --probe
-npm run team -- --project D:\Projects\BotOffice-playground\demo --team docs/progress/05/teams/1-codex-pm.json "درخواست"
-```
-
-`npm run engine-check -- <پوشهٔ خالی>` ابزارهای هر ایجنت، مدل و سطح فکر، توقف وسط کار و پردازش‌های جامانده را با چند پیام کوتاه واقعی بررسی می‌کند. `node scripts/engine-ipc.mjs <پوشهٔ پروژه>` همین را از راه خود برنامه آزمایش می‌کند.
+Fonts, packages and textures with their licences are listed in [docs/ASSETS.md](docs/ASSETS.md) and in "About" in the app. Bot Office is not connected to OpenAI, Anthropic or Google; their names belong to them.
