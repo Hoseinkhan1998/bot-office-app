@@ -45,7 +45,7 @@ async function talk(data, name, text, prepare) {
       const now = await page.evaluate(() => window.engine.state());
       for (const one of now.approvals.filter((item) => item.status === 'pending' && item.approver === 'ceo')) {
         // the project's own checks, and commands that only read; everything else is refused
-        const parts = one.what.replace(/^.*?-Command\s+/, '').replace(/"[^"]*"/g, '""').replace(/^'|'$/g, '').split(/[;|]/);
+        const parts = one.what.replace(/^.*?-Command\s+/, "").replace(/^(["'])(.*)\1$/s, "$2").replaceAll("\\\"", "\"").replace(/"[^"]*"|'[^']*'/g, "x").split(/[;|]/);
         const reads = !/[<>&`$({]/.test(parts.join()) && parts.every((part) => /^\s*(Get-Content|Get-ChildItem|Select-Object|rg)\b/.test(part));
         const good = one.kind === 'command' && !one.outside && (reads || /^[^;&|<>]*\bnode(\.exe)?\s+(\.[\\/])?tools[\\/]run\.js[^;&|<>]*$/.test(one.what));
         say(good ? 'allowed:' : 'REFUSED:', one.kind, one.what.slice(0, 200));

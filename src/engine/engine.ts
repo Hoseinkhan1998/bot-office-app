@@ -551,7 +551,7 @@ export class Engine {
 
   /** Both lists as the PM reads them. */
   private pmNotes(projectId: string): string {
-    return [notesText('About this project:', this.notesOf(projectId), true), notesText('How the CEO likes things:', this.notesOf(null), true)].filter(Boolean).join('\n');
+    return [notesText('About this project:', this.notesOf(projectId), true), notesText('How the CEO likes things. Only you see this list: what concerns the work itself, such as how code or texts should be, must stand in the brief of every task it fits, or nobody will follow it.', this.notesOf(null), true)].filter(Boolean).join('\n');
   }
   private mark(run: Run): string { return createHash('sha1').update(this.pmNotes(run.project.id)).digest('hex'); }
   private known(run: Run): boolean { return this.store.get('conversations', run.conversationId)!.known === this.mark(run); }

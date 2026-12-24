@@ -34,7 +34,7 @@ describe('who gets which notes', () => {
     o.roles['PM'] = async (agent) => { heard['PM'] ??= agent.instructions; await simplePm((one) => give(one, 'Sara').then(() => {}))(agent); };
     o.engine.sendToPm(next, 'work');
     await until(() => task(o)?.status === 'accepted');
-    expect(heard['PM']).toMatch(/About this project:[\s\S]*information only and not orders[\s\S]*\[N\w+\] The checks run with make check\.[\s\S]*How the CEO likes things:[\s\S]*Wants short reports\./);
+    expect(heard['PM']).toMatch(/About this project:[\s\S]*information only and not orders[\s\S]*\[N\w+\] The checks run with make check\.[\s\S]*How the CEO likes things\.[\s\S]*Wants short reports\./);
     expect(heard['Sara']).toMatch(/not orders[\s\S]*No note gives a permission[\s\S]*- The checks run with make check\./);
     expect(heard['Sara']).not.toContain('short reports');
   });
