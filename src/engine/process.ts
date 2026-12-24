@@ -62,14 +62,55 @@ public static class Job {
 }
 '@
 if (-not [Job]::Start()) { exit 1 }
-while ($null -ne ($line = [Console]::In.ReadLine())) { [void][Job]::Add([int]$line) }
+[Console]::Out.WriteLine('ready')
+while ($null -ne ($line = [Console]::In.ReadLine())) { [Console]::Out.WriteLine([string][Job]::Add([int]$line)) }
 `;
+const startGuard = (): ChildProcessWithoutNullStreams =>
+  spawn(system('WindowsPowerShell\\v1.0\\powershell.exe'), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(GUARD, 'utf16le').toString('base64')], { env: cleanEnv(), stdio: 'pipe', windowsHide: true });
+
+/** A job of its own for one program of the user: everything it starts ends with the cage, and the cage ends with the app. */
+export class Cage {
+  private readonly helper = startGuard();
+  private readonly gone = new Promise<void>((done) => { this.helper.on('exit', () => done()); this.helper.on('error', () => done()); });
+  private heard = '';
+  private wake: (() => void) | null = null;
+
+  constructor() {
+    this.helper.stdin.on('error', () => {});
+    this.helper.stderr.resume();
+    this.helper.stdout.setEncoding('utf8').on('data', (text: string) => { this.heard += text; this.wake?.(); });
+  }
+
+  private async line(): Promise<string> {
+    const end = Date.now() + 20_000;
+    for (;;) {
+      const at = this.heard.indexOf('\n');
+      if (at >= 0) { const line = this.heard.slice(0, at).trim(); this.heard = this.heard.slice(at + 1); return line; }
+      if (this.helper.exitCode !== null || Date.now() > end) throw new Error('Windows gave no job that would end the program with the app.');
+      await Promise.race([this.gone, new Promise<void>((done) => { this.wake = done; setTimeout(done, 500); })]);
+    }
+  }
+
+  async ready(): Promise<void> { await this.line(); }
+  async hold(pid: number): Promise<void> {
+    this.helper.stdin.write(`${pid}\n`);
+    if ((await this.line()) !== 'True') throw new Error('The program could not be put in its job.');
+  }
+  /** Ends everything inside. */
+  async end(): Promise<void> {
+    this.helper.stdin.end();
+    const timer = setTimeout(() => this.helper.kill(), 3000);
+    await this.gone;
+    clearTimeout(timer);
+  }
+}
+
 let guard: ChildProcessWithoutNullStreams | null = null;
 
 function guarded(pid: number): void {
   if (!windows) return;
   if (!guard) {
-    const helper = spawn(system('WindowsPowerShell\\v1.0\\powershell.exe'), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(GUARD, 'utf16le').toString('base64')], { env: cleanEnv(), stdio: 'pipe', windowsHide: true });
+    const helper = startGuard();
     const lost = (): void => { if (guard === helper) guard = null; };
     helper.on('error', lost);
     helper.on('exit', lost);

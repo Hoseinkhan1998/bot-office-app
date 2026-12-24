@@ -1,5 +1,8 @@
 // The conversation with the PM: messages, live lines, what waits for the user, and the box to write in.
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
+import type { PageItem } from '../../../shared/browser-types';
+import { itemFiles, itemText } from '../../../shared/page-item';
+import { useWeb } from '../web';
 import { MOST_ATTACHED, type Approval, type ApprovalAnswer, type Attachment, type CauseCode, type EngineEvent, type Question } from '../../../shared/engine-types';
 import { Problem } from '../../../shared/problem';
 import { unwrapShell } from '../../../shared/shell';
@@ -248,6 +251,20 @@ function Timeline() {
 
 const PICTURES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 
+/** Something of a page. It shows every word that goes to the PM, so nothing hidden travels along. */
+function PageCard({ item, onDrop, onPlain }: { item: PageItem; onDrop: () => void; onPlain: () => void }) {
+  const text = useText();
+  const picture = item.kind === 'errors' ? null : item.picture;
+  return (
+    <article className="page-card" aria-label={text.web.items[item.kind]}>
+      {picture && <img src={`data:image/jpeg;base64,${picture}`} alt={text.web.items.picture} />}
+      <div className="grow"><b>{text.web.items[item.kind]}</b><pre dir="ltr" tabIndex={0}>{itemText(item)}</pre>
+        {item.kind === 'element' && picture && <button type="button" className="text" onClick={onPlain}>{text.web.withoutPicture}</button>}</div>
+      <IconButton icon="close" label={`${text.remove} ${text.web.items[item.kind]}`} onClick={onDrop} />
+    </article>
+  );
+}
+
 function Composer() {
   const text = useText();
   const draft = useOffice((office) => office.draft);
@@ -258,7 +275,11 @@ function Composer() {
   const [sending, setSending] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
-  const pictures = files.some((file) => file.mime.startsWith('image/'));
+  const items = useWeb((now) => now.items);
+  const drop = (item: PageItem): void => useWeb.setState((old) => ({ items: old.items.filter((one) => one !== item) }));
+  const all = [...files, ...items.flatMap(itemFiles)];
+  const crowded = all.length > 10;
+  const pictures = all.some((file) => file.mime.startsWith('image/'));
   const { models } = useModels(pictures ? pm?.provider : undefined);
   const model = models?.find((one) => (pm?.model ? one.id === pm.model : one.isDefault));
   const blind = pictures && model?.images === false;
@@ -285,17 +306,19 @@ function Composer() {
     }
   };
   const send = async (): Promise<void> => {
-    if (sending || blind || (!draft.trim() && !files.length)) return;
+    if (sending || blind || crowded || (!draft.trim() && !all.length)) return;
     setSending(true);
     const sent = await act(async () => {
-      const id = await conversationFor(draft.trim() || files[0]!.name);
+      const id = await conversationFor(draft.trim() || files[0]?.name || text.web.fromPage);
       if (!id) throw new Problem('no-project', 'No project is chosen.');
-      await engine.sendToPm(id, draft, files);
+      await engine.sendToPm(id, draft, all);
       return true;
     });
     setSending(false);
     if (!sent) return;
     setFiles([]);
+    // what was picked while this was on its way stays
+    useWeb.setState((old) => ({ items: old.items.filter((one) => !items.includes(one)) }));
     useOffice.setState({ draft: '' });
     area.current?.focus();
   };
@@ -303,12 +326,13 @@ function Composer() {
   return (
     <form className="composer" onSubmit={(event) => { event.preventDefault(); void send(); }}
       onDragOver={(event: DragEvent) => event.preventDefault()} onDrop={(event: DragEvent) => { event.preventDefault(); void add(event.dataTransfer.files); }}>
+      {items.length > 0 && <div className="items">{items.map((item, index) => <PageCard key={index} item={item} onDrop={() => drop(item)} onPlain={() => useWeb.setState((old) => ({ items: old.items.map((one) => (one === item && one.kind === 'element' ? { ...one, picture: null } : one)) }))} />)}</div>}
       {files.length > 0 && <div className="files">{files.map((file, index) => (
         <span key={index} className="file">
           {file.mime.startsWith('image/') ? <img src={`data:${file.mime};base64,${file.data}`} alt="" /> : <Icon name="clip" />}<bdi>{file.name}</bdi>
           <IconButton icon="close" label={`${text.remove} ${file.name}`} onClick={() => setFiles(files.filter((one) => one !== file))} />
         </span>))}</div>}
-      {(blind || trouble) && <p className="warn" role="alert">{blind ? text.noImages : trouble}</p>}
+      {(blind || crowded || trouble) && <p className="warn" role="alert">{blind ? text.noImages : crowded ? text.web.crowded : trouble}</p>}
       <div className="box">
         <textarea ref={area} rows={1} dir={draft ? dirOf(draft) : undefined} value={draft} placeholder={text.composer} aria-label={text.composer}
           onChange={(event) => useOffice.setState({ draft: event.target.value })}
@@ -317,7 +341,7 @@ function Composer() {
           onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
         <input ref={picker} type="file" multiple hidden onChange={(event) => { void add([...event.target.files!]); event.target.value = ''; }} />
         <IconButton icon="clip" label={text.attach} onClick={() => picker.current?.click()} />
-        <button type="submit" className="main round" disabled={!ready || sending || blind || (!draft.trim() && !files.length)} aria-label={text.send} title={text.send}><Icon name="send" /></button>
+        <button type="submit" className="main round" disabled={!ready || sending || blind || crowded || (!draft.trim() && !all.length)} aria-label={text.send} title={text.send}><Icon name="send" /></button>
       </div>
     </form>
   );

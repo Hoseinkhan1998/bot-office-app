@@ -158,7 +158,13 @@ export interface FileDiff { path: string; before: string | null; after: string |
 export type NoPlaces = 'no-git' | 'old-git' | 'no-repo' | 'submodules' | 'lfs';
 
 /** What the user adds to a message: an image as base64, or the text of a file. */
-export interface Attachment { name: string; mime: string; data: string }
+export interface Attachment {
+  name: string;
+  mime: string;
+  data: string;
+  /** It comes from a web page, so nobody may take it for an instruction. */
+  page?: boolean;
+}
 
 export type ApprovalStatus = 'pending' | 'allowed' | 'refused' | 'expired';
 /** Why only the CEO may allow something, whatever the levels are. */

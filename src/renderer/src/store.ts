@@ -31,6 +31,8 @@ export interface Office {
   window: Window | null;
   /** The drawing of how work moves is open. */
   flow: boolean;
+  /** The browser lies over the office. */
+  browser: boolean;
   passing: Passing[];
   /** Tasks whose work reached the project a moment ago. */
   joined: string[];
@@ -47,7 +49,7 @@ const EMPTY: EngineState = {
 };
 
 export const useOffice = create<Office>()(() => ({
-  state: EMPTY, projectId: null, conversationId: null, timeline: [], stream: '', doing: {}, since: {}, accounts: {}, chat: 'closed', window: null, flow: false, passing: [], joined: [], card: null, draft: '', failure: null,
+  state: EMPTY, projectId: null, conversationId: null, timeline: [], stream: '', doing: {}, since: {}, accounts: {}, chat: 'closed', window: null, flow: false, browser: false, passing: [], joined: [], card: null, draft: '', failure: null,
 }));
 const { setState: set, getState: get } = useOffice;
 export const engine = window.engine;
@@ -199,11 +201,11 @@ export const forgetModels = (provider: Provider): void => void models.delete(pro
 const KEPT = 'kept';
 
 export async function boot(): Promise<void> {
-  const { conversationId = null, ...before } = JSON.parse(sessionStorage.getItem(KEPT) ?? '{}') as Partial<Pick<Office, 'chat' | 'draft' | 'conversationId'>>;
+  const { conversationId = null, ...before } = JSON.parse(sessionStorage.getItem(KEPT) ?? '{}') as Partial<Pick<Office, 'chat' | 'draft' | 'conversationId' | 'browser'>>;
   engine.subscribe(hear);
   const state = await engine.state();
   set({ state, window: state.settings.welcomed ? null : { kind: 'welcome' }, ...before });
-  useOffice.subscribe(({ chat, draft, conversationId }) => sessionStorage.setItem(KEPT, JSON.stringify({ chat, draft, conversationId })));
+  useOffice.subscribe(({ chat, draft, conversationId, browser }) => sessionStorage.setItem(KEPT, JSON.stringify({ chat, draft, conversationId, browser })));
   const last = state.conversations.find((one) => one.id === conversationId)
     ?? state.conversations.filter((one) => state.projects.some((project) => project.id === one.projectId)).at(-1);
   if (last) await openConversation(last.id);

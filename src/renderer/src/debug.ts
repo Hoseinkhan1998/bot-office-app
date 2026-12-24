@@ -20,6 +20,8 @@ export interface OfficeDebug {
   /** Gives the canvas another size behind the office's back, as the effects can do while they load. */
   misplace: (width: number, height: number) => void;
   renderer: () => string;
+  /** How often the office was drawn. */
+  frames: () => number;
   stats: () => { calls: number; triangles: number; geometries: number; textures: number };
   /** The source of the robots and the world, so that scripts can stage a scene. */
   office: { source: typeof source; world: typeof world; runtime: typeof runtime };
@@ -84,6 +86,7 @@ export function installDebug(get: () => RootState): void {
       get().scene.background = new Color(color);
     },
     misplace: (width, height) => get().gl.setSize(width, height),
+    frames: () => get().gl.info.render.frame,
     renderer: () => {
       const context = get().gl.getContext();
       const info = context.getExtension('WEBGL_debug_renderer_info');

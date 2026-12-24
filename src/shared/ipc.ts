@@ -1,3 +1,4 @@
+import type { BrowserApi } from './browser-types';
 import type { EngineApi } from './engine-types';
 
 export const EVENTS_CHANNEL = 'engine:event';
@@ -10,3 +11,12 @@ export const METHODS = [
   'dropWork', 'apart', 'saveNote', 'removeNote', 'undoNote', 'attachment', 'search', 'diff', 'tryEmployee', 'openLink',
 ] as const satisfies readonly Exclude<keyof EngineApi, 'subscribe'>[];
 export type Method = (typeof METHODS)[number];
+
+export const BROWSER_EVENTS = 'browser:event';
+export const browserChannel = (method: string): string => `browser:${method}`;
+/** The same for the browser and the running project. */
+export const BROWSER_METHODS = [
+  'state', 'place', 'still', 'go', 'newTab', 'selectTab', 'closeTab', 'back', 'forward', 'reload', 'outside', 'trustPage', 'pick', 'picture', 'errors',
+  'answerDownload', 'clear', 'runnable', 'run', 'stopRun', 'output',
+] as const satisfies readonly Exclude<keyof BrowserApi, 'subscribe'>[];
+export type BrowserMethod = (typeof BROWSER_METHODS)[number];

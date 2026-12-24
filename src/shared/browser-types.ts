@@ -1,0 +1,124 @@
+// The browser in the office and the running project, as the window sees them.
+
+/** Why a page could not be shown. The window draws these pages itself. */
+export type FaultKind = 'connect' | 'certificate' | 'crashed';
+export interface Fault {
+  kind: FaultKind;
+  /** Chromium's own name of the error. */
+  detail: string;
+  /** Only an address on this computer may be opened with a bad certificate. */
+  mayContinue: boolean;
+}
+
+export interface Tab {
+  id: string;
+  /** Empty for a new tab. */
+  url: string;
+  title: string;
+  loading: boolean;
+  canBack: boolean;
+  canForward: boolean;
+  fault: Fault | null;
+  /** Errors of the page since it was loaded. */
+  errors: number;
+  /** Came back after a restart and has not been loaded yet. */
+  asleep: boolean;
+}
+
+export interface Download {
+  id: string;
+  name: string;
+  /** Bytes; 0 when the site does not say. */
+  size: number;
+  /** Where it goes unless another place is chosen. */
+  place: string;
+  /** The page or address it comes from. */
+  from: string;
+}
+
+export type NoticeKind = 'permission' | 'protocol' | 'popup' | 'saved' | 'not-saved' | 'cleared';
+export interface Notice { key: number; kind: NoticeKind; what: string; from: string }
+
+export type RunStatus = 'starting' | 'running' | 'stopping' | 'stopped' | 'ended';
+export interface Run {
+  projectId: string;
+  /** The script's name; null when only the pages of the folder are served. */
+  script: string | null;
+  command: string;
+  status: RunStatus;
+  /** Its page on this computer, once it answers. */
+  address: string | null;
+  code: number | null;
+}
+
+export interface BrowserState {
+  tabs: Tab[];
+  active: string;
+  picking: boolean;
+  download: Download | null;
+  run: Run | null;
+}
+
+/** An element the CEO pointed at. */
+export interface Picked {
+  page: string;
+  selector: string;
+  /** What can be read in it; hidden words are left out. */
+  text: string;
+  width: number;
+  height: number;
+  /** JPEG as base64; null when no picture could be made. */
+  picture: string | null;
+}
+export interface PageError { text: string; from: string }
+export interface PagePicture { page: string; picture: string }
+
+/** Something of a page that waits in the message box. */
+export type PageItem =
+  | ({ kind: 'element' } & Picked)
+  | ({ kind: 'picture' } & PagePicture)
+  | { kind: 'errors'; page: string; errors: PageError[] };
+
+export interface Script { name: string; command: string }
+export interface Runnable { scripts: Script[]; /** The folder has an index.html that can be opened without a script. */ page: boolean }
+
+/** Where the page is drawn, in pixels of the window. */
+export interface Bounds { x: number; y: number; width: number; height: number }
+
+export type BrowserEvent =
+  | { type: 'state'; state: BrowserState }
+  | { type: 'notice'; notice: Notice }
+  | { type: 'picked'; picked: Picked }
+  | { type: 'output'; text: string };
+
+export interface BrowserApi {
+  state(): Promise<BrowserState>;
+  subscribe(listener: (event: BrowserEvent) => void): () => void;
+  /** Puts the page there; null takes it away. A page lies above everything the window draws itself. */
+  place(bounds: Bounds | null): Promise<void>;
+  /** Takes the page away and leaves a picture of it, so that a window of the office can be seen. */
+  still(): Promise<string | null>;
+  /** Opens what was typed in the address bar. */
+  go(text: string): Promise<void>;
+  newTab(): Promise<void>;
+  selectTab(id: string): Promise<void>;
+  closeTab(id: string): Promise<void>;
+  back(): Promise<void>;
+  forward(): Promise<void>;
+  reload(): Promise<void>;
+  /** Opens the page in the user's own browser. */
+  outside(): Promise<void>;
+  /** Goes on with a bad certificate; only for an address on this computer. */
+  trustPage(): Promise<void>;
+  pick(on: boolean): Promise<void>;
+  picture(whole: boolean): Promise<PagePicture>;
+  errors(): Promise<{ page: string; errors: PageError[] }>;
+  answerDownload(id: string, answer: 'save' | 'choose' | 'refuse'): Promise<void>;
+  /** Forgets all sites, tabs and stored data. */
+  clear(): Promise<void>;
+  runnable(projectId: string): Promise<Runnable>;
+  /** `command` is what the user saw. When the file says something else by now, nothing starts. `script` null serves the pages of the folder. */
+  run(projectId: string, script: string | null, command: string): Promise<void>;
+  stopRun(): Promise<void>;
+  output(): Promise<string>;
+}

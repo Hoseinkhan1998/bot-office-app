@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Notification, shell } from 'electron';
+import { app, BrowserWindow, dialog, Notification, shell } from 'electron';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { AntigravityAdapter } from '../engine/adapters/antigravity';
@@ -9,9 +9,9 @@ import { Engine } from '../engine/engine';
 import { FACES, ROLES } from '../shared/office/types';
 import { LEVELS, MOST_ATTACHED, type ApprovalAnswer, type Attachment, type EngineEvent, type EmployeeInput, type NoteInput, type Provider, type Settings } from '../shared/engine-types';
 import type { RouteInput } from '../shared/flow';
-import { pack } from '../shared/problem';
 import { simulatedTeam } from './simulated';
 import { channelOf, EVENTS_CHANNEL, METHODS, type Method } from '../shared/ipc';
+import { answer } from './answers';
 
 const id: Schema = { type: 'string', minLength: 1, maxLength: 100 };
 const short: Schema = { type: 'string', maxLength: 200 };
@@ -23,7 +23,7 @@ export const SIMULATED = !app.isPackaged && process.env['BOT_OFFICE_DEBUG'] === 
 const provider: Schema = { type: 'string', enum: SIMULATED ? ['fake'] : ['codex', 'antigravity', 'claude'] };
 const attachment: Schema = {
   type: 'object', required: ['name', 'mime', 'data'],
-  properties: { name: { ...short, minLength: 1 }, mime: { type: 'string', enum: ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'text/plain'] }, data: { type: 'string', maxLength: MOST_ATTACHED } },
+  properties: { name: { ...short, minLength: 1 }, mime: { type: 'string', enum: ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'text/plain'] }, data: { type: 'string', maxLength: MOST_ATTACHED }, page: flag },
 };
 const look: Schema = {
   type: 'object', required: ['color', 'antenna', 'headphones', 'face', 'glasses', 'star', 'bowtie'],
@@ -158,18 +158,7 @@ export function startEngine(trusted: (url: string) => boolean): Promise<Engine> 
       return shell.openExternal(url);
     },
   });
-  for (const method of METHODS) {
-    ipcMain.handle(channelOf(method), async (event, ...args: unknown[]) => {
-      if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame || !trusted(event.senderFrame.url)) throw new Error('This page may not use the engine.');
-      const problem = inputProblem(method, args);
-      if (problem) throw new Error(problem);
-      try {
-        return await answersOf(await starting)[method](...(args as never[]));
-      } catch (error) {
-        throw new Error(pack(error));
-      }
-    });
-  }
+  answer(METHODS, channelOf, inputProblem, trusted, starting.then(answersOf));
   return starting.then((engine) => {
     engine.subscribe((event) => {
       notify(engine, event);

@@ -2,6 +2,8 @@ import { app, BrowserWindow, dialog, Menu, net, protocol, session } from 'electr
 import { join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Engine } from '../engine/engine';
+import { startBrowser } from './browser';
+import type { Browser } from './browser/browser';
 import { startEngine } from './engine';
 
 // Laptops with two GPUs: ask for the fast one.
@@ -19,7 +21,10 @@ const CSP =
   "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'";
 
 // Check scripts never touch the real office.
-if (DEBUG) app.setPath('userData', process.env['BOT_OFFICE_DATA'] ?? join(app.getAppPath(), 'out/debug-data'));
+if (DEBUG) {
+  app.setPath('userData', process.env['BOT_OFFICE_DATA'] ?? join(app.getAppPath(), 'out/debug-data'));
+  app.setPath('downloads', join(app.getPath('userData'), 'saved'));
+}
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } },
@@ -38,7 +43,7 @@ function serveRenderer(): void {
   });
 }
 
-function createWindow(): void {
+function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
     width: 1536,
     height: 1024,
@@ -56,12 +61,14 @@ function createWindow(): void {
 
   window.once('ready-to-show', () => window.show());
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  window.webContents.on('will-navigate', (event) => event.preventDefault());
+  // our page may start again, as "try again" does, and go nowhere else
+  window.webContents.on('will-navigate', (event) => { if (event.url !== window.webContents.getURL()) event.preventDefault(); });
 
   const url = new URL(DEV_URL ?? 'app://office/index.html');
   if (DEBUG) url.searchParams.set('debug', '1');
   if (DEMO) url.searchParams.set('demo', '1');
   void window.loadURL(url.toString());
+  return window;
 }
 
 /** Our own page, as built or from the dev server. */
@@ -71,6 +78,7 @@ const trusted = (url: string): boolean => {
 };
 
 let engine: Promise<Engine> | undefined;
+let browser: Browser | undefined;
 // Two engines must not share one office. The second copy only brings the first to the front.
 const alone = app.requestSingleInstanceLock();
 if (!alone) app.quit();
@@ -87,7 +95,7 @@ if (alone) void app.whenReady().then(() => {
   serveRenderer();
   engine = startEngine(trusted);
   engine.catch((error: Error) => dialog.showErrorBox('Bot Office', `The office could not start its engine, so no agent can work.\n\n${error.message}`));
-  createWindow();
+  browser = startBrowser(createWindow(), engine, trusted);
 });
 
 // The baked light, the reflections and a half loaded office do not come back after a graphics crash, so the page
@@ -103,14 +111,15 @@ app.on('child-process-gone', (_event, { type, reason }) => {
 
 app.on('window-all-closed', () => app.quit());
 
-// Every agent and what it started must end before the app does.
+// Every agent, the running project and what they started must end before the app does.
 let ended = false;
 app.on('before-quit', (event) => {
   if (ended || !engine) return;
   event.preventDefault();
   const closing = engine;
   engine = undefined;
-  void closing.then((it) => it.close()).catch((error: Error) => console.error(error.message)).finally(() => {
+  // neither waits for the other: a fault in one must not keep the other's programs alive
+  void Promise.allSettled([closing.then((it) => it.close()), browser?.close()]).then((all) => { for (const one of all) if (one.status === 'rejected') console.error(String(one.reason)); }).finally(() => {
     ended = true;
     app.quit();
   });
