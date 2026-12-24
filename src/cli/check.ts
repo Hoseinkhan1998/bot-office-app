@@ -40,7 +40,7 @@ for (const { adapter, cheap, other } of cases) {
     let ended = (): void => {};
     const end = new Promise<void>((done) => { ended = done; });
     const session = await adapter.open({
-      folder, model, effort, instructions: 'You are a tester. Answer in as few words as possible.', hands: true, asks: 'all', sandbox: 'project', resume: null,
+      folder, model, effort, instructions: 'You are a tester. Answer in as few words as possible.', hands: true, sandbox: 'project', resume: null,
       office: { url: office.url, token }, onAsk: async (ask) => ask.what.includes('ping -n 60'),
       onEvent: (event) => { seen.push(event); if (event.type === 'ended') ended(); },
     });

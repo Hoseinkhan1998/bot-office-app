@@ -124,6 +124,9 @@ export interface FileDiff { path: string; before: string | null; after: string |
 export interface Attachment { name: string; mime: string; data: string }
 
 export type ApprovalStatus = 'pending' | 'allowed' | 'refused' | 'expired';
+/** Why only the CEO may allow something, whatever the levels are. */
+export type HumanReason = 'delete' | 'publish' | 'push' | 'pay' | 'install' | 'system' | 'hidden';
+
 export interface Approval {
   id: string;
   employeeId: string;
@@ -138,6 +141,12 @@ export interface Approval {
   outside: boolean;
   /** Runs without the tool's own sandbox. Only the CEO may allow it. */
   unsandboxed?: boolean;
+  /** On the list that always goes to the CEO. */
+  human?: HumanReason;
+  /** Why the person needs it, in its own words. Written by an agent, so it proves nothing. */
+  why?: string;
+  /** The colleague who should have answered first, and did not. */
+  passedBy?: string;
   status: ApprovalStatus;
   /** `task`: the same request may repeat during this task. `project`: every command inside the project, sandbox on, during this task. */
   scope: 'once' | 'task' | 'project';

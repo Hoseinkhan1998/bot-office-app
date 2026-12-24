@@ -15,6 +15,8 @@ export interface Ask {
   folder: string;
   /** The tool wants to run this without its own sandbox. That says nothing about where it works. */
   unsandboxed: boolean;
+  /** What the agent itself gives as its reason, where the tool passes it on. */
+  why?: string;
 }
 export type Decision = 'allow' | 'refuse' | 'ask';
 

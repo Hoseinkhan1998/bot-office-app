@@ -153,7 +153,7 @@ export function claudeAsk(request: Record<string, unknown>, folder: string): Ask
   const name = text(request['tool_name']);
   const input = record(request['input']);
   const blocked = text(request['blocked_path']);
-  if (name === 'Bash' || name === 'PowerShell') return { kind: 'command', what: text(input['command']), paths: blocked ? [blocked] : [], folder, unsandboxed: input['dangerouslyDisableSandbox'] === true };
+  if (name === 'Bash' || name === 'PowerShell') return { kind: 'command', what: text(input['command']), paths: blocked ? [blocked] : [], folder, unsandboxed: input['dangerouslyDisableSandbox'] === true, ...(input['description'] ? { why: text(input['description']) } : {}) };
   if (name === 'WebSearch' || name === 'WebFetch') return { kind: 'web', what: text(input['url']) || text(input['query']), paths: [], folder, unsandboxed: false };
   const path = text(input['file_path']) || text(input['notebook_path']) || text(input['path']) || blocked;
   return { kind: ['Edit', 'Write', 'NotebookEdit'].includes(name) ? 'edit' : LOOK.includes(name) ? 'read' : 'other', what: path || name, paths: path ? [path] : [], folder, unsandboxed: false };

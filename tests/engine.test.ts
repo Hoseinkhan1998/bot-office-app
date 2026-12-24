@@ -452,6 +452,55 @@ describe('permission', () => {
     expect(o.log.find((event) => event.type === 'approval-answered')?.data).toMatchObject({ by: o.ids['Boss'], status: 'allowed' });
   });
 
+  it.each<Level>(['ask', 'trusted', 'full'])('always asks the CEO before pushing, at level %s, with a colleague and after "all in this project"', async (level) => {
+    const got: boolean[] = [];
+    const o = await office({
+      PM: async (agent) => { if (agent.history.length === 1) await give(agent, 'Sara'); },
+      Sara: async (agent) => { got.push(await agent.command('node a.mjs'), await agent.command('git push', { why: 'to share it' })); await done(agent); }, Boss: () => {},
+      Approver: async (agent) => { await agent.tool('answer_approval', { approval_id: /id: (\w+)/.exec(agent.text)![1], allow: true, reason: 'fine' }); },
+    }, { Sara: level, Boss: 'full' });
+    const { activity: _a, taskId: _t, removed: _r, ...input } = o.engine.state().employees.find((one) => one.name === 'Sara')!;
+    if (level === 'trusted') o.engine.saveEmployee({ ...input, approver: o.ids['Boss']! });
+    o.engine.sendToPm(o.chat, 'go');
+    if (level === 'ask') { await until(() => pending(o).length === 1); o.engine.answerApproval(pending(o)[0]!.id, 'project'); }
+    await until(() => pending(o)[0]?.what === 'git push');
+    expect(pending(o)[0]).toMatchObject({ approver: 'ceo', human: 'push', why: 'to share it' });
+    o.engine.answerApproval(pending(o)[0]!.id, 'refuse');
+    await until(() => task(o)?.status === 'reported');
+    expect(got).toEqual([true, false]);
+  });
+
+  it('asks along a chain of approvers one step at a time, and never someone who lost the higher level', async () => {
+    const asked: string[] = [];
+    const o = await office({
+      PM: async (agent) => { if (agent.history.length === 1) { await give(agent, 'Sara', 'review'); await give(agent, 'Omid', 'code', { after: ['T1'] }); } },
+      Sara: async (agent) => { await agent.command('node a.mjs'); await done(agent); },
+      Omid: async (agent) => { await agent.command('node ..\\b.mjs'); await done(agent); }, Boss: () => {},
+      Approver: async (agent) => { asked.push(/^(\w+) .*asks/.exec(agent.text)![1]!); await agent.tool('answer_approval', { approval_id: /id: (\w+)/.exec(agent.text)![1], allow: true, reason: 'fine' }); },
+    }, { Sara: 'read', Omid: 'trusted', Boss: 'full' });
+    const input = (name: string) => { const { activity: _a, taskId: _t, removed: _r, ...rest } = o.engine.state().employees.find((one) => one.name === name)!; return rest; };
+    o.engine.saveEmployee({ ...input('Sara'), approver: o.ids['Omid']! });
+    o.engine.saveEmployee({ ...input('Omid'), approver: o.ids['Boss']! });
+    // a circle would need somebody above and below the same person
+    expect(() => o.engine.saveEmployee({ ...input('Boss'), approver: o.ids['Sara']! })).toThrow(/higher level/);
+    o.engine.saveEmployee({ ...input('Boss'), level: 'trusted' });
+    o.engine.sendToPm(o.chat, 'go');
+    await until(() => pending(o)[0]?.approver === 'ceo');
+    expect(asked).toEqual(['Sara']);
+    expect(pending(o)[0]).toMatchObject({ approver: 'ceo', employeeId: o.ids['Omid'], outside: true });
+  });
+
+  it('gives a colleague only so much time', async () => {
+    const o = await office({ PM: async (agent) => { if (agent.history.length === 1) await give(agent, 'Sara'); }, Sara: async (agent) => { await agent.command('node a.mjs'); await done(agent); }, Boss: () => {}, Approver: async (agent) => { await agent.stopped; } }, { Boss: 'full' });
+    const { activity: _a, taskId: _t, removed: _r, ...input } = o.engine.state().employees.find((one) => one.name === 'Sara')!;
+    o.engine.saveEmployee({ ...input, approver: o.ids['Boss']! });
+    o.engine.sendToPm(o.chat, 'go');
+    await until(() => pending(o).length === 1);
+    for (let i = 0; i < 6; i++) { o.clock.now += 55_000; await new Promise((r) => setTimeout(r, 45)); }
+    await until(() => pending(o)[0]?.approver === 'ceo');
+    expect(pending(o)[0]!.passedBy).toBe(o.ids['Boss']);
+  });
+
   it('goes to the CEO when the colleague says nothing', async () => {
     const o = await office({ PM: async (agent) => { if (agent.history.length === 1) await give(agent, 'Sara'); }, Sara: async (agent) => { await agent.command('node a.mjs'); await done(agent); }, Boss: () => {}, Approver: () => {} }, { Boss: 'full' });
     const { activity: _a, taskId: _t, removed: _r, ...input } = o.engine.state().employees.find((one) => one.name === 'Sara')!;

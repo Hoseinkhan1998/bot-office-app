@@ -37,8 +37,6 @@ export interface OpenOptions {
   instructions: string;
   /** May edit files and run commands at all, once approved. The PM may not. */
   hands: boolean;
-  /** Ask about every command (`all`), or only about what leaves the tool's sandbox (`leaving`). */
-  asks: 'all' | 'leaving';
   /** The tool's own sandbox, where it has one. */
   sandbox: 'read-only' | 'project';
   /** Continue this conversation instead of starting a new one. */

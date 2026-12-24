@@ -124,14 +124,14 @@ export class CodexAdapter implements Adapter {
         const looks = !again && actions.length > 0 && actions.every((action) => action['type'] !== 'unknown');
         const allowed = (options.hands || looks) && (await options.onAsk({
           kind: looks ? 'read' : 'command', what: text(params['command']), paths: [], folder: text(params['cwd']) || options.folder,
-          unsandboxed: again || options.asks === 'leaving' || Boolean(params['reason']) || Boolean(params['networkApprovalContext']),
+          unsandboxed: again || Boolean(params['reason']) || Boolean(params['networkApprovalContext']), why: text(params['reason']),
         }));
         return { decision: allowed ? 'accept' : 'decline' };
       }
       if (method === 'item/fileChange/requestApproval') {
         const paths = changed.get(item) ?? [];
         const allowed = options.hands && paths.length > 0 && (await options.onAsk({
-          kind: 'edit', what: paths.join('\n'), folder: options.folder, unsandboxed: false,
+          kind: 'edit', what: paths.join('\n'), folder: options.folder, unsandboxed: false, why: text(params['reason']),
           // a wider root counts as one more path, so it is refused when it leaves the project
           paths: params['grantRoot'] ? [...paths, text(params['grantRoot'])] : paths,
         }));
@@ -199,7 +199,7 @@ export class CodexAdapter implements Adapter {
         cwd: options.folder,
         ...(options.model && { model: options.model }),
         // without hands the read-only sandbox is the wall: looking at files is free, and leaving the sandbox is always refused
-        approvalPolicy: options.asks === 'all' && options.hands ? 'untrusted' : 'on-request',
+        approvalPolicy: options.hands ? 'untrusted' : 'on-request',
         sandbox: options.sandbox === 'read-only' ? 'read-only' : 'workspace-write',
         developerInstructions: options.instructions,
         config: {

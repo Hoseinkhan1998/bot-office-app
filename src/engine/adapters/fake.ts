@@ -15,7 +15,7 @@ export interface FakeAgent {
   tool(name: string, args?: object): Promise<{ ok: boolean; text: string; data: Record<string, unknown> }>;
   tools(): Promise<string[]>;
   /** Asks like a real tool; resolves true when it was allowed and "ran". */
-  command(what: string, options?: { exitCode?: number; folder?: string; unsandboxed?: boolean; sandboxed?: boolean }): Promise<boolean>;
+  command(what: string, options?: { exitCode?: number; folder?: string; unsandboxed?: boolean; sandboxed?: boolean; why?: string }): Promise<boolean>;
   edit(path: string, write: () => void): Promise<boolean>;
   say(text: string): void;
   end(reason: EndReason, message?: string, resetsAt?: number): void;
@@ -79,10 +79,10 @@ export class FakeAdapter implements Adapter {
         const mine = ++turn;
         busy = true;
         history.push(text);
-        const act = async (kind: 'command' | 'edit', what: string, paths: string[], exitCode: number | null, folder: string, unsandboxed: boolean, run: () => void, sandboxed = false): Promise<boolean> => {
+        const act = async (kind: 'command' | 'edit', what: string, paths: string[], exitCode: number | null, folder: string, unsandboxed: boolean, run: () => void, sandboxed = false, why = ''): Promise<boolean> => {
           const tool = { type: 'tool', id: `${mine}-${++calls}`, kind, title: what, paths } as const;
           emit({ ...tool, phase: 'start', exitCode: null, ran: false });
-          const allowed = await options.onAsk({ kind, what, paths, folder, unsandboxed });
+          const allowed = await options.onAsk({ kind, what, paths, folder, unsandboxed, why });
           if (!busy || mine !== turn) return false;
           if (allowed) run();
           emit({ ...tool, phase: 'end', exitCode: allowed ? exitCode : null, ran: allowed, ...(sandboxed && { sandboxed }) });
@@ -98,7 +98,7 @@ export class FakeAdapter implements Adapter {
             try { data = JSON.parse(answer) as Record<string, unknown>; } catch { /* plain words */ }
             return { ok: result['isError'] !== true, text: answer, data };
           },
-          command: (what, { exitCode = 0, folder = options.folder, unsandboxed = false, sandboxed = false } = {}) => act('command', what, [], exitCode, folder, unsandboxed, () => {}, sandboxed),
+          command: (what, { exitCode = 0, folder = options.folder, unsandboxed = false, sandboxed = false, why = '' } = {}) => act('command', what, [], exitCode, folder, unsandboxed, () => {}, sandboxed, why),
           edit: (path, write) => act('edit', path, [path], null, options.folder, false, write),
           offline: (why) => emit({ type: 'offline', message: why }),
           say: (words) => { emit({ type: 'delta', text: words }); emit({ type: 'message', text: words }); },
