@@ -43,7 +43,7 @@ The long version, with diagrams, is in [How it works](docs/HOW-IT-WORKS.md).
 
 - Windows 10 and 11 only. The installer is not signed, so Windows warns before it starts.
 - You need at least one of the three tools with your own account for real work. Their terms and limits apply, and a team uses more of your quota than one agent.
-- **For a small task a team is slower than a single agent, and not better.** The worth lies in seeing, steering and checking the work. Measured numbers are in [How it works](docs/HOW-IT-WORKS.md#what-was-measured).
+- **A team does not write better code than a single agent.** In two measured tasks it was slower once, quicker once, and one hidden test behind both times. The worth lies in seeing, steering and checking the work. Measured numbers are in [How it works](docs/HOW-IT-WORKS.md#what-was-measured).
 - Approval rules read commands; they cannot see what a program does by itself. The tool's own sandbox is the second wall. Use it for projects you have under version control.
 
 ## Run it from the source

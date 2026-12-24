@@ -121,4 +121,16 @@ The wall has several layers, and none of them is perfect alone:
 
 ## What was measured
 
-<!-- numbers -->
+The same request went once to a team (manager and developer on Codex, reviewer on Antigravity) and once to a single Codex agent, all with the same small models at low effort. Hidden tests, written before and never shown to anybody, judged the result.
+
+| Task | | Time | Hidden tests | Tokens read and written |
+|---|---|---|---|---|
+| Small: three functions | Team | 123 s | 27 of 28 | 222k and the manager |
+| | One agent | **89 s** | **28 of 28** | 285k |
+| Larger: five modules from a page of rules | Team | **205 s** | 86 of 87 | 443k and the manager |
+| | One agent | 332 s | **87 of 87** | 1,120k, nearly all of it cached |
+
+One run each, so this shows a direction and proves nothing. What can be said honestly: a team was not better in either case, and both times the reviewer passed a loosely written amount ("1,2,3" and "1234,567") that a hidden test caught. With the larger task it was quicker, probably because each agent carries a shorter conversation. The reason to use the office is that you can see, steer and check the work, not a promise of better code.
+
+Speed of the office on the development laptop (Ryzen 7 7435HS, RTX 4060 Laptop, 1920 x 1080): 84 to 134 frames per second without a limit. Covered or minimised it draws nothing.
+
