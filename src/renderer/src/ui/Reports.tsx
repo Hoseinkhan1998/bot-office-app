@@ -5,7 +5,7 @@ import { unwrapShell } from '../../../shared/shell';
 import { sample } from '../sample';
 import { act, engine, useOffice, useTasks } from '../store';
 import { clock, duration, number, useText, type Words } from '../text';
-import { canContinue } from './Chat';
+import { Backwards, canContinue } from './Chat';
 import { Commands, Diff, hunksOf, MARKS, refusal } from './Facts';
 import { ApartLine, apartWords, causeText, Chip, Dialog, dirOf, Finding, Icon, nameOf, Picture, Rich } from './parts';
 
@@ -134,7 +134,9 @@ function Detail({ task }: { task: Task }) {
         {evidence.shared && <p className="soft">{text.shared}</p>}
         {!evidence.files.length && <p className="soft">{text.noFiles}</p>}
         {evidence.files.map((file) => <Diff key={file.path} mark={MARKS[file.change]} file={diffs.find((one) => one.path === file.path) ?? { path: file.path, before: null, after: null, hidden: true }} />)}
+        {evidence.files.length > 0 && !['queued', 'running'].includes(task.status) && <Backwards task={task.id} />}
         {evidence.pages && <Pages pages={evidence.pages} />}
+        {evidence.skills && <p className="soft">{text.box.skills}: <bdi>{evidence.skills.join(text.comma)}</bdi></p>}
         <h4>{text.commands}</h4>
         {!evidence.commands.length && <p className="soft">{text.noCommands}</p>}
         <Commands list={evidence.commands} />

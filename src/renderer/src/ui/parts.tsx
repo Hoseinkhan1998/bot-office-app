@@ -19,6 +19,7 @@ const PATHS = {
   phone: 'M6.500 3h7v14h-7zM9 14.500h2', tablet: 'M4.500 3h11v14h-11zM9 14.500h2', wide: 'M2.500 4.500h15v9h-15zM7 16.500h6', play: 'M7 4.500v11l8.500-5.500z', point: 'M5 4l10 4.500-4.300 1.700L9 14.500zM11 10.500l4.500 5', camera: 'M3 6.500h3.500L8 4.500h4l1.500 2H17v9H3zM10 13.500a2.700 2.700 0 1 0 0-5.400 2.700 2.700 0 0 0 0 5.400Z',
   flow: 'M6.500 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM17.500 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM12 15.500a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM6.500 5h7M5.500 6.700l3.500 7M14.500 6.700l-3.500 7', undo: 'M4 8h8.500a4 4 0 0 1 0 8H8M7.500 4.500 4 8l3.500 3.500', redo: 'M16 8H7.500a4 4 0 0 0 0 8H12M12.500 4.500 16 8l-3.500 3.500', arrow: 'M4.500 10h11M11 5.500l4.500 4.500-4.500 4.500', bin: 'M4 6h12M8 6V4h4v2M5.500 6l.8 10h7.400l.8-10',
   box: 'M3 4.5h14v3.500H3zM4.500 8v8h11V8M8 11h4', pencil: 'M4 16l.8-3.6L13 4.2l2.8 2.8-8.200 8.200zM11.500 5.700l2.800 2.800', note: 'M5 3.5h10v9l-4 4H5zM15 12.5h-4v4M7.5 7h5M7.5 10h3', close: 'M5 5l10 10M15 5 5 15', plus: 'M10 4v12M4 10h12', send: 'M10 16V4M5 9l5-5 5 5', stop: 'M6 6h8v8H6z', clip: 'M14.5 9.5 9.8 14.2a3 3 0 0 1-4.3-4.3l5.6-5.6a2 2 0 0 1 2.9 2.9l-5.5 5.4a1 1 0 0 1-1.4-1.4l4.7-4.7',
+  folder: 'M3 5.500h5l1.500 2H17v8.500H3z', spark: 'M10 3.500l1.700 4.800 4.800 1.700-4.800 1.700L10 16.500l-1.700-4.800L3.500 10l4.800-1.700zM16 3v3M14.500 4.500h3', draw: 'M3.500 5h9M3.500 5v10h13v-4M9 11.500l.6-2.700 5.900-5.900 2.100 2.100-5.900 5.900z', square: 'M3.500 5h13v10h-13z', oval: 'M10 15.500c4 0 7-2.400 7-5.500s-3-5.500-7-5.500-7 2.400-7 5.500 3 5.500 7 5.500Z', line: 'M3.500 13c2-6 4-7 5.500-4s3 4 7.500-3',
   list: 'M4 6h12M4 10h12M4 14h8', full: 'M4 8V4h4M16 12v4h-4M4 4l5 5M16 16l-5-5', side: 'M3.5 4.5h13v11h-13zM12 4.5v11', home: 'M3 9.5 10 3.5l7 6M5.5 8v8h9V8',
   hire: 'M8 9.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM2.8 16c.4-3 2.500-4.500 5.200-4.500s4.800 1.500 5.200 4.500M15.500 6.500v5M13 9h5', report: 'M5.500 3h6l3 3v11h-9zM8 9h4M8 12h4', plug: 'M7 3v4M13 3v4M5 7h10v3a5 5 0 0 1-10 0zM10 15v3',
   gear: 'M3 6h8.200M15.300 6H17M3 14h1.700M8.800 14H17M13.200 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM6.800 16a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z', copy: 'M7.500 7.500h8v8h-8zM12.500 7.500v-3h-8v8h3', check: 'M4 10.500l4 4 8-9', search: 'M9 14a5 5 0 1 0 0-10 5 5 0 0 0 0 10ZM12.800 12.800 17 17', chat: 'M3.500 4.500h13v9h-7l-3.500 3v-3H3.500z',
@@ -86,7 +87,7 @@ interface Node { type?: string; value?: string; tagName?: string; children?: Nod
 /** Words only: code inside a sentence does not decide its direction. */
 const words = (node: Node | undefined): string => (!node || node.tagName === 'code' ? '' : (node.value ?? '') + (node.children ?? []).map(words).join(''));
 
-export function CopyButton({ read }: { read: () => string }) {
+export function CopyButton({ read, small = false }: { read: () => string; small?: boolean }) {
   const text = useText();
   const [done, setDone] = useState(false);
   useEffect(() => {
@@ -102,6 +103,7 @@ export function CopyButton({ read }: { read: () => string }) {
     setDone(document.execCommand('copy'));
     area.remove();
   };
+  if (small) return <IconButton icon={done ? 'check' : 'copy'} label={done ? text.copied : text.copy} onClick={copy} />;
   return <button type="button" className="copy" onClick={copy}><Icon name={done ? 'check' : 'copy'} />{done ? text.copied : text.copy}</button>;
 }
 

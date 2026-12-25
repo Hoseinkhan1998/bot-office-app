@@ -611,7 +611,10 @@ export class Engine {
     const skills = (message.skills ?? []).flatMap(({ id }) => known.find((one) => one.id === id) ?? []);
     const open = [...files.flatMap((file) => (file.path ? [file.path] : [])), ...skills.flatMap((one) => one.folder ?? [])];
     if (open.length) this.patch(message.conversationId, { opened: [...new Set([...(this.store.get('conversations', message.conversationId)!.opened ?? []), ...open])] });
-    const text = [wordsWith(message.text, files, message.to === PM), ...skills.map((one) => skillWords(one, message.to === PM))].filter(Boolean).join('\n\n');
+    const root = this.store.get('projects', projectId)?.folder ?? '';
+    // the paths go along and not what is in them
+    const named = [...new Set([...message.text.matchAll(/(?:^|\s)@(?:"([^"\n]+)"|(\S+))/g)].map((one) => one[1] ?? one[2]!))].filter((path) => root && isInside(root, join(root, path)) && existsSync(join(root, path)));
+    const text = [wordsWith(message.text, files, message.to === PM), ...(named.length ? [`Files and folders of the project the CEO names here: ${named.join(', ')}`] : []), ...skills.map((one) => skillWords(one, message.to === PM))].filter(Boolean).join('\n\n');
     return { text, images: files.filter((file) => file.mime.startsWith('image/')) };
   }
 

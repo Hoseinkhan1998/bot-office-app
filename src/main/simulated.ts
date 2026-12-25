@@ -21,13 +21,16 @@ export const simulatedTeam = (): FakeAdapter => new FakeAdapter(async (agent, { 
   const fa = /[\u0600-\u06ff]/.test(agent.text);
   if (/a new employee/.test(agent.instructions)) return agent.say(fa ? 'سلام، من آماده‌ام.' : 'Hello, I am ready.');
 
+  if (/only a plan now/.test(agent.text)) {
+    return agent.say(fa ? '**نقشه**\n\n1. عنوان در `title.txt` عوض می‌شود.\n2. نسخهٔ Node بررسی می‌شود.\n\nچیز نامعلومی نمانده است.' : '**Plan**\n\n1. The title in `title.txt` changes.\n2. The version of Node is looked at.\n\nNothing is unclear.');
+  }
   if (/writes to you directly/.test(agent.instructions)) {
     if (/before|قبل/.test(agent.text)) return agent.say(fa ? `قبلاً نوشتید: ${agent.history.at(-2) ?? 'هیچ'}` : `Before this you wrote: ${agent.history.at(-2) ?? 'nothing'}`);
     if (/slow|آهسته/.test(agent.text)) {
       for (let i = 0; i < 300 && !agent.heard.length; i++) { await wait(agent, 100); if (await Promise.race([agent.stopped.then(() => true), Promise.resolve(false)])) return; }
       return agent.say(fa ? `در میان کار شنیدم: ${agent.heard.join()}` : `Heard meanwhile: ${agent.heard.join()}`);
     }
-    if (!/change|عوض/.test(agent.text)) return agent.say(fa ? 'سلام! مستقیم در خدمتم. بگویید چه کاری لازم دارید.' : 'Hello! I am here directly. Tell me what you need.');
+    if (!/change|عوض|as planned|طبق نقشه/.test(agent.text.replace(/From the office:.*|Attached file[\s\S]*|The CEO chose the skill[\s\S]*/g, ''))) return agent.say(fa ? 'سلام! مستقیم در خدمتم. بگویید چه کاری لازم دارید.' : 'Hello! I am here directly. Tell me what you need.');
     await wait(agent, 1500);
     await agent.edit(join(folder, 'title.txt'), () => writeFileSync(join(folder, 'title.txt'), `Tea shop ${agent.history.length}\n`));
     await agent.command('node --version');

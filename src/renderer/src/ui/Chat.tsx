@@ -1,19 +1,16 @@
 // The conversation with the PM: messages, live lines, what waits for the user, and the box to write in.
-import { memo, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
-import type { PageItem } from '../../../shared/browser-types';
-import { itemFiles, itemText } from '../../../shared/page-item';
-import { useWeb } from '../web';
-import { MOST_ATTACHED, type Approval, type ApprovalAnswer, type Attachment, type CauseCode, type Conversation, type EngineEvent, type EngineState, type Evidence, type Question, type TaskStatus, type Work } from '../../../shared/engine-types';
-import { Problem } from '../../../shared/problem';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type Approval, type ApprovalAnswer, type CauseCode, type Conversation, type EngineEvent, type EngineState, type Evidence, type Question, type SentFile, type TaskStatus, type Work } from '../../../shared/engine-types';
 import { unwrapShell } from '../../../shared/shell';
 import { NoteLine } from './Notes';
 import { SAMPLE_WAIT } from '../../../shared/sample';
 import { sample } from '../sample';
-import { act, addProject, addressee, conversationFor, engine, grouped, mates, newest, openConversation, openProject, startConversation, useOffice, workKey, writeTo } from '../store';
-import { clock, duration, number, TOOLS, useText } from '../text';
+import { act, addProject, addressee, engine, grouped, newest, openConversation, openProject, startConversation, useOffice, workKey, writeTo } from '../store';
+import { Composer, focusBox, sayAgain } from './Composer';
+import { clock, duration, number, sizeOf, useText } from '../text';
 import { flyTo } from './Labels';
 import { Commands, Files } from './Facts';
-import { ApartLine, causeText, Chip, dirOf, Face, Finding, Icon, IconButton, nameOf, Rich, useModels, usePerson, type Person, Picture } from './parts';
+import { ApartLine, causeText, Chip, CopyButton, dirOf, Face, Finding, Icon, IconButton, nameOf, Rich, usePerson, type Person, Picture } from './parts';
 
 const HALTED = ['stopped', 'interrupted', 'failed', 'blocked'];
 export const canContinue = (status: string): boolean => HALTED.includes(status);
@@ -156,15 +153,21 @@ function Speaker({ id }: { id: string }) {
   return <div className="who">{person && <Face look={person.look} size={26} />}<b><bdi>{nameOf(state, id, text)}</bdi></b>{person && <small>{person.title}</small>}</div>;
 }
 
+/** The way to take back what a piece of work changed. The window behind it shows the files first. */
+export function Backwards({ task }: { task: string }) {
+  const text = useText();
+  return <button type="button" className="text backwards" onClick={() => useOffice.setState({ window: { kind: 'backward', task } })}><Icon name="undo" />{text.box.backward.open}</button>;
+}
+
 /** Folded under a direct answer: what the office itself saw of the work. */
 function DirectFacts({ data }: { data: Record<string, unknown> }) {
   const text = useText();
-  const { task: id, acted, status, files, commands, ms, tokens, warnings } = data as unknown as Pick<Evidence, 'files' | 'commands' | 'ms' | 'tokens'> & { task: string; acted: boolean; status: TaskStatus; warnings: string[] };
+  const { task: id, acted, status, files, commands, ms, tokens, warnings, skills = [] } = data as unknown as Pick<Evidence, 'files' | 'commands' | 'ms' | 'tokens' | 'skills'> & { task: string; acted: boolean; status: TaskStatus; warnings: string[] };
   const [open, setOpen] = useState(false);
   const task = useOffice((office) => office.state.tasks.find((one) => one.id === id));
   const spent = `${duration(ms)} · ${number(tokens)} ${text.tokens}`;
   if (!acted) return <p className="spent">{spent}</p>;
-  const counts = [files.length > 0 && text.nFiles(number(files.length), files.length === 1), commands.length > 0 && text.nCommands(number(commands.length), commands.length === 1), spent].filter(Boolean).join(' · ');
+  const counts = [files.length > 0 && text.nFiles(number(files.length), files.length === 1), commands.length > 0 && text.nCommands(number(commands.length), commands.length === 1), skills.length > 0 && `${text.box.skills}: ${skills.join(text.comma)}`, spent].filter(Boolean).join(' · ');
   return (
     <>
       <details className="facts-seen" onToggle={(event) => { if (event.target === event.currentTarget) setOpen(event.currentTarget.open); }}>
@@ -176,6 +179,7 @@ function DirectFacts({ data }: { data: Record<string, unknown> }) {
           <button type="button" className="text" onClick={() => useOffice.setState({ window: { kind: 'reports', task: id } })}>{text.showReport}</button>
         </div>}
       </details>
+      {files.length > 0 && <Backwards task={id} />}
       {task && <ApartLine task={task} />}
     </>
   );
@@ -201,6 +205,7 @@ function TaskLine({ id }: { id: string }) {
       {task.why && <p className="why" dir={dirOf(task.why)}>{task.why}</p>}
       {canContinue(task.status) && (task.cause ? <p className="why">{causeText(text, task.cause)}</p> : task.reason && <p className="why" dir={dirOf(task.reason)}>{task.reason}</p>)}
       {!task.via && <ApartLine task={task} />}
+      {(task.evidence?.files.length ?? 0) > 0 && !['queued', 'running'].includes(task.status) && <Backwards task={id} />}
       {page && <button type="button" className="glance" aria-label={text.lookedAt} onClick={open}><Picture id={page.picture} name={page.path} /></button>}
     </div>
   );
@@ -217,13 +222,15 @@ const Entry = memo(({ event, last }: { event: EngineEvent; last: boolean }) => {
   if (event.type === 'direct-ended') return <DirectFacts data={data} />;
   if (event.type === 'message') {
     const said = String(data['text']);
-    if (data['from'] !== 'ceo') return <article className="pm">{data['from'] !== 'pm' && <Speaker id={String(data['from'])} />}<Rich text={said} /></article>;
-    const files = (data['files'] ?? []) as { id: string; name: string; mime: string }[];
+    if (data['from'] !== 'ceo') return <article className="pm">{data['from'] !== 'pm' && <Speaker id={String(data['from'])} />}<Rich text={said} /><div className="acts"><CopyButton small read={() => said} /></div></article>;
+    const files = (data['files'] ?? []) as SentFile[];
+    const skills = (data['skills'] ?? []) as { id: string; name: string }[];
     return (
       <article className="me">
-        {files.length > 0 && <div className="files">{files.map((file) => (file.mime.startsWith('image/') ? <Picture key={file.id} id={file.id} name={file.name} /> : <span key={file.id} className="file"><Icon name="clip" /><bdi>{file.name}</bdi></span>))}</div>}
-        {said && <p dir={dirOf(said)}>{said}</p>}
-        <time>{data['to'] ? <>{text.to} <bdi>{to}</bdi> · </> : null}{clock(event.at)}</time>
+        {(files.length > 0 || skills.length > 0 || data['plan'] === true) && <div className="files">{data['plan'] === true && <span className="file"><Icon name="list" />{text.box.plan}</span>}{skills.map((one) => <span key={one.id} className="file"><Icon name="spark" /><bdi>{one.name}</bdi></span>)}{files.map((file) => (file.mime.startsWith('image/') ? <Picture key={file.id} id={file.id} name={file.name} /> : <span key={file.id} className="file"><Icon name="clip" /><bdi>{file.name}</bdi>{file.size !== undefined && <small>{sizeOf(file.size)}</small>}</span>))}</div>}
+        {said && <p dir={dirOf(said)}>{said.split(/((?:^|(?<=\s))@(?:"[^"\n]+"|[^\s"]*[./][^\s"]*))/).map((one, i) => (i % 2 ? <code key={i} dir="ltr">{one}</code> : one))}</p>}
+        <div className="foot"><time>{data['to'] ? <>{text.to} <bdi>{to}</bdi> · </> : null}{clock(event.at)}</time>
+        <div className="acts"><CopyButton small read={() => said} /><IconButton icon="pencil" label={text.box.again} onClick={() => { if (typeof data['to'] === 'string') writeTo(data['to']); void sayAgain({ text: said, files, skills, plan: data['plan'] === true }); }} /></div></div>
       </article>
     );
   }
@@ -234,6 +241,8 @@ const Entry = memo(({ event, last }: { event: EngineEvent; last: boolean }) => {
   if (event.type === 'needs-ceo' && event.data['why'] === 'git') return <p className="note">{text.gitOpened} <code dir="ltr">{String(event.data['reason'])}</code></p>;
   if (event.type === 'needs-ceo') return <p className="note">{text.needsCeo}</p>;
   if (event.type === 'note') return <NoteLine event={event} />;
+  if (event.type === 'taken-back') return <p className="note">{text.box.backward.done(number((data['files'] as string[]).length))} <bdi>{String(data['title'])}</bdi></p>;
+  if (event.type === 'compacted') return <p className="note">{text.box.compacted}</p>;
   if (event.type === 'unguarded') return <p className="note">{text.unguarded}</p>;
   if (event.type === 'slept') return <p className="note">{text.slept}</p>;
   if (event.type === 'turn-ended') return <div className="note">{whose !== 'pm' && <><b><bdi>{name}</bdi></b>: </>}{text.stoppedHere} {last && <button type="button" className="text" onClick={() => goOn(text.goOnText, whose)}>{text.goOn}</button>}</div>;
@@ -259,7 +268,8 @@ function Timeline() {
   const timeline = useOffice((office) => office.timeline);
   const streams = Object.entries(useOffice((office) => office.streams));
   const conversationId = useOffice((office) => office.conversationId);
-  const people = useOffice((office) => office.state.employees);
+  const state = useOffice((office) => office.state);
+  const people = state.employees;
   const projects = useOffice((office) => office.state.projects.length);
   const { approvals, questions } = useWaiting('here');
   const works = useOffice((office) => office.state.works);
@@ -281,6 +291,9 @@ function Timeline() {
   }, []);
 
   const lastKey = timeline.at(-1)?.seq;
+  // a plan waits for its answer as long as nothing was said after it
+  const said = timeline.findLast((event) => event.type === 'message');
+  const planner = said?.data['plan'] === true && said.data['from'] !== 'ceo' && said.employeeId && !busy.some((one) => one.employeeId === said.employeeId) && people.some((one) => one.id === said.employeeId) ? said.employeeId : null;
   return (
     <div className="timeline" ref={ref} tabIndex={0} role="log" aria-label={text.chatWithPm} onScroll={(event) => { const box = event.currentTarget; follow.current = box.scrollHeight - box.scrollTop - box.clientHeight < 60; }}>
       <div className="flow">
@@ -296,6 +309,10 @@ function Timeline() {
         )}
         {timeline.map((event) => <Entry key={event.seq} event={event} last={event.seq === lastKey} />)}
         {streams.map(([who, said]) => <article key={who} className="pm" aria-busy="true">{who !== 'pm' && <Speaker id={who} />}<Rich text={said} /></article>)}
+        {planner && <section className="card planned" aria-label={text.box.plan}><p>{text.box.planned(nameOf(state, planner, text))}</p><div className="buttons">
+          <button type="button" className="main" onClick={() => { useOffice.setState((old) => ({ cargo: { ...old.cargo, plan: false } })); goOn(text.box.doItText, planner); }}>{text.box.doIt}</button>
+          <button type="button" onClick={() => { writeTo(planner); useOffice.setState((old) => ({ cargo: { ...old.cargo, plan: true } })); focusBox(); }}>{text.box.changeIt}</button>
+        </div></section>}
         {questions.map((one) => <QuestionCard key={one.id} question={one} />)}
         {approvals.map((one) => <ApprovalCard key={one.id} approval={one} />)}
         {busy.length > 0 && <div className="lives">
@@ -304,196 +321,6 @@ function Timeline() {
         </div>}
       </div>
     </div>
-  );
-}
-
-// ------------------------------------------------------------- the box to write in
-
-const PICTURES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
-
-/** Something of a page. It shows every word that goes to the PM, so nothing hidden travels along. */
-function PageCard({ item, onDrop, onPlain }: { item: PageItem; onDrop: () => void; onPlain: () => void }) {
-  const text = useText();
-  const picture = item.kind === 'errors' ? null : item.picture;
-  return (
-    <article className="page-card" aria-label={text.web.items[item.kind]}>
-      {picture && <img src={`data:image/jpeg;base64,${picture}`} alt={text.web.items.picture} />}
-      <div className="grow"><b>{text.web.items[item.kind]}</b><pre dir="ltr" tabIndex={0}>{itemText(item)}</pre>
-        {item.kind === 'element' && picture && <button type="button" className="text" onClick={onPlain}>{text.web.withoutPicture}</button>}</div>
-      <IconButton icon="close" label={`${text.remove} ${text.web.items[item.kind]}`} onClick={onDrop} />
-    </article>
-  );
-}
-
-/** Who gets the message. An "@" at its beginning opens the same list. */
-function Recipient({ query, onPick, onClose, onOpen }: { query: string | null; onPick: (id: string) => void; onClose: () => void; onOpen: () => void }) {
-  const text = useText();
-  const state = useOffice((office) => office.state);
-  const projectId = useOffice((office) => office.projectId);
-  const to = useOffice(addressee);
-  const [at, setAt] = useState(0);
-  const box = useRef<HTMLDivElement>(null);
-  const people = mates(state, projectId);
-  const list = query === null ? [] : people.filter((one) => [one.id === 'pm' ? `${text.pm} pm` : one.name, one.id === 'pm' ? '' : one.title].some((name) => name.toLowerCase().includes(query.toLowerCase())));
-  const person = people.find((one) => one.id === to)!;
-  useEffect(() => setAt(query ? 0 : Math.max(0, list.findIndex((one) => one.id === to))), [query]);
-  useEffect(() => {
-    if (query === null) return;
-    // the keyboard stays in the message; the list only listens
-    const key = (event: KeyboardEvent): void => {
-      if (event.isComposing || !list.length) return;
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') setAt((old) => (old + (event.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length);
-      else if ((event.key === 'Enter' && !event.shiftKey) || event.key === 'Tab') onPick(list[Math.min(at, list.length - 1)]!.id);
-      else if (event.key === 'Escape') onClose();
-      else return;
-      event.preventDefault();
-      event.stopPropagation();
-    };
-    const away = (event: PointerEvent): void => { if (!box.current?.contains(event.target as Node)) onClose(); };
-    window.addEventListener('keydown', key, true);
-    window.addEventListener('pointerdown', away, true);
-    return () => { window.removeEventListener('keydown', key, true); window.removeEventListener('pointerdown', away, true); };
-  });
-  return (
-    <div className="recipient" ref={box}>
-      {list.length > 0 && <ul role="listbox" aria-label={text.toWhom}>{list.map((one, i) => {
-        const works = state.works.some((work) => work.employeeId === one.id);
-        return (
-          <li key={one.id} role="option" aria-selected={i === at}><button type="button" tabIndex={-1} onPointerMove={() => setAt(i)} onClick={() => onPick(one.id)}>
-            <Face look={one.look} size={30} /><span className="grow"><b><bdi>{nameOf(state, one.id, text)}</bdi></b><small>{one.id === 'pm' ? '' : <>{one.title} · </>}<bdi>{TOOLS[one.provider]}</bdi></small></span>
-            {works && <small className="busy"><i className="pulse" /> {text.worksNow}</small>}{one.id === to && <Icon name="check" />}
-          </button></li>);
-      })}</ul>}
-      <button type="button" className="to" aria-haspopup="listbox" aria-expanded={query !== null} aria-label={`${text.toWhom}: ${nameOf(state, to, text)}`} onClick={query === null ? onOpen : onClose}>{text.to} <Face look={person.look} size={20} /><b><bdi>{nameOf(state, to, text)}</bdi></b> <i aria-hidden="true">▾</i></button>
-    </div>
-  );
-}
-
-/** Messages that wait until the one they go to is done. */
-function InLine({ onBack }: { onBack: (text: string, files: Attachment[]) => void }) {
-  const text = useText();
-  const state = useOffice((office) => office.state);
-  const conversationId = useOffice((office) => office.conversationId);
-  const mine = state.queue.filter((one) => one.conversationId === conversationId);
-  if (!mine.length) return null;
-  return (
-    <ul className="in-line">{mine.map((one) => (
-      <li key={one.id}>
-        <span className="chip">{text.inLine}</span>
-        <span className="grow" dir={dirOf(one.text)}>{one.text || one.files.map((file) => file.name).join(', ')}</span>
-        <small>{text.to} <bdi>{nameOf(state, one.to, text)}</bdi></small>
-        <button type="button" className="text" onClick={() => void act(() => engine.sendNow(one.id))}>{text.sendNow}</button>
-        <button type="button" className="text" onClick={() => void act(() => engine.takeBack(one.id)).then((back) => { if (back) onBack(back.text, back.attachments); })}>{text.takeBack}</button>
-      </li>))}
-    </ul>
-  );
-}
-
-function Composer() {
-  const text = useText();
-  const to = useOffice(addressee);
-  const name = useOffice((office) => nameOf(office.state, addressee(office), text));
-  const conversationId = useOffice((office) => office.conversationId);
-  const works = useOffice((office) => office.state.works.some((one) => one.employeeId === addressee(office) && one.conversationId === office.conversationId));
-  const [picking, setPicking] = useState(false);
-  const [hushed, setHushed] = useState(false);
-  const draft = useOffice((office) => office.draft);
-  const ready = useOffice((office) => office.projectId !== null);
-  const pm = usePerson(to);
-  const [files, setFiles] = useState<Attachment[]>([]);
-  const [trouble, setTrouble] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
-  const area = useRef<HTMLTextAreaElement>(null);
-  const picker = useRef<HTMLInputElement>(null);
-  const items = useWeb((now) => now.items);
-  const drop = (item: PageItem): void => useWeb.setState((old) => ({ items: old.items.filter((one) => one !== item) }));
-  const all = [...files, ...items.flatMap(itemFiles)];
-  const crowded = all.length > 10;
-  const pictures = all.some((file) => file.mime.startsWith('image/'));
-  const { models } = useModels(pictures ? pm?.provider : undefined);
-  const model = models?.find((one) => (pm?.model ? one.id === pm.model : one.isDefault));
-  const blind = pictures && model?.images === false;
-
-  useEffect(() => { area.current?.focus(); }, []);
-  useLayoutEffect(() => {
-    const box = area.current!;
-    box.style.height = 'auto';
-    box.style.height = `${Math.min(box.scrollHeight, 180)}px`;
-  }, [draft]);
-
-  const add = async (list: Iterable<File>): Promise<void> => {
-    setTrouble(null);
-    for (const file of list) {
-      if (file.size > MOST_ATTACHED * 0.7) { setTrouble(text.tooLarge(file.name)); continue; }
-      if (PICTURES.includes(file.type)) {
-        const data = await new Promise<string>((done) => { const reader = new FileReader(); reader.onload = () => done(String(reader.result).split(',')[1] ?? ''); reader.readAsDataURL(file); });
-        setFiles((old) => [...old, { name: file.name, mime: file.type, data }].slice(0, 10));
-      } else {
-        const data = await file.text();
-        if (data.includes('\0') || data.includes('\ufffd')) setTrouble(text.badFile(file.name));
-        else setFiles((old) => [...old, { name: file.name, mime: 'text/plain', data }].slice(0, 10));
-      }
-    }
-  };
-  const mention = /^@([^\n]{0,40})$/.exec(draft)?.[1];
-  const query = picking ? '' : mention !== undefined && !hushed ? mention : null;
-  const pick = (id: string): void => {
-    writeTo(id);
-    if (mention !== undefined) useOffice.setState({ draft: '' });
-    setPicking(false);
-    area.current?.focus();
-  };
-  const write = (value: string): void => {
-    setHushed(false);
-    // "@Sara do this": a whole name and a space is a choice too, unless a longer name begins the same way
-    const { state, projectId } = useOffice.getState();
-    const names = mates(state, projectId).map((one) => ({ id: one.id, name: one.id === 'pm' ? text.pm : one.name }));
-    const said = names.find((one) => value.toLowerCase().startsWith(`@${one.name.toLowerCase()} `) && !names.some((other) => other !== one && other.name.toLowerCase().startsWith(`${one.name.toLowerCase()} `)));
-    if (said) writeTo(said.id);
-    useOffice.setState({ draft: said ? value.slice(said.name.length + 2) : value });
-  };
-  const send = async (): Promise<void> => {
-    if (sending || blind || crowded || (!draft.trim() && !all.length)) return;
-    setSending(true);
-    const sent = await act(async () => {
-      const id = await conversationFor(draft.trim() || files[0]?.name || text.web.fromPage);
-      if (!id) throw new Problem('no-project', 'No project is chosen.');
-      await engine.send(id, to, draft, all);
-      return true;
-    });
-    setSending(false);
-    if (!sent) return;
-    setFiles([]);
-    // what was picked while this was on its way stays
-    useWeb.setState((old) => ({ items: old.items.filter((one) => !items.includes(one)) }));
-    useOffice.setState({ draft: '' });
-    area.current?.focus();
-  };
-
-  return (
-    <form className="composer" onSubmit={(event) => { event.preventDefault(); void send(); }}
-      onDragOver={(event: DragEvent) => event.preventDefault()} onDrop={(event: DragEvent) => { event.preventDefault(); void add(event.dataTransfer.files); }}>
-      <InLine onBack={(said, back) => { useOffice.setState((old) => ({ draft: [said, old.draft].filter(Boolean).join('\n') })); setFiles((old) => [...back, ...old].slice(0, 10)); area.current?.focus(); }} />
-      <Recipient query={query} onPick={pick} onOpen={() => { setPicking(true); area.current?.focus(); }} onClose={() => { setPicking(false); setHushed(true); }} />
-      {items.length > 0 && <div className="items">{items.map((item, index) => <PageCard key={index} item={item} onDrop={() => drop(item)} onPlain={() => useWeb.setState((old) => ({ items: old.items.map((one) => (one === item && one.kind === 'element' ? { ...one, picture: null } : one)) }))} />)}</div>}
-      {files.length > 0 && <div className="files">{files.map((file, index) => (
-        <span key={index} className="file">
-          {file.mime.startsWith('image/') ? <img src={`data:${file.mime};base64,${file.data}`} alt="" /> : <Icon name="clip" />}<bdi>{file.name}</bdi>
-          <IconButton icon="close" label={`${text.remove} ${file.name}`} onClick={() => setFiles(files.filter((one) => one !== file))} />
-        </span>))}</div>}
-      {(blind || crowded || trouble) && <p className="warn" role="alert">{blind ? text.noImages : crowded ? text.web.crowded : trouble}</p>}
-      <div className="box">
-        <textarea ref={area} rows={1} dir={draft ? dirOf(draft) : undefined} value={draft} placeholder={to === 'pm' ? text.composer : text.writeTo(name)} aria-label={to === 'pm' ? text.composer : text.writeTo(name)}
-          onChange={(event) => write(event.target.value)}
-          onPaste={(event: ClipboardEvent) => { if (event.clipboardData.files.length) { event.preventDefault(); void add(event.clipboardData.files); } }}
-          // while a word is still being composed, Enter belongs to the keyboard
-          onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
-        <input ref={picker} type="file" multiple hidden onChange={(event) => { void add([...event.target.files!]); event.target.value = ''; }} />
-        <IconButton icon="clip" label={text.attach} onClick={() => picker.current?.click()} />
-        {works && !draft.trim() && !all.length ? <button type="button" className="main round halt" aria-label={`${text.stop} · ${name}`} title={`${text.stop} · ${name}`} onClick={() => void act(() => engine.stopEmployee(to, conversationId!))}><Icon name="stop" /></button>
-          : <button type="submit" className="main round" disabled={!ready || sending || blind || crowded || (!draft.trim() && !all.length)} aria-label={text.send} title={text.send}><Icon name="send" /></button>}
-      </div>
-    </form>
   );
 }
 

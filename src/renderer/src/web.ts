@@ -1,7 +1,7 @@
 // What the window knows of the browser in the office. The pages themselves live outside this window.
 import { create } from 'zustand';
 import type { BrowserState, Notice, PageItem } from '../../shared/browser-types';
-import { fail, useOffice } from './store';
+import { fail, onMove, useOffice } from './store';
 
 interface Web {
   state: BrowserState;
@@ -20,6 +20,9 @@ export const useWeb = create<Web>()(() => ({
   state: { tabs: [], active: '', picking: false, download: null, runs: [] }, notice: null, output: {}, items: [], width: 'full', runOpen: false,
 }));
 const { setState: set } = useWeb;
+/** Each conversation keeps its own. */
+const waiting = new Map<string, PageItem[]>();
+onMove.push((from, to) => { waiting.set(from, useWeb.getState().items); set({ items: waiting.get(to) ?? [] }); });
 
 /** Runs a call of the browser and shows what went wrong, if anything. */
 export async function web<T>(work: Promise<T>): Promise<T | undefined> {

@@ -1,6 +1,6 @@
 // Every word on screen, in both languages.
 import type { FaultKind, NoticeKind } from '../../shared/browser-types';
-import type { Activity, CauseCode, HumanReason, Level, Route, TaskKind, TaskStatus, NoPlaces } from '../../shared/engine-types';
+import type { Activity, CauseCode, HumanReason, Level, Route, SkillOrigin, TaskKind, TaskStatus, NoPlaces } from '../../shared/engine-types';
 import type { Drawing } from '../../shared/flow';
 import type { Role } from '../../shared/office/types';
 import type { ProblemCode, Values } from '../../shared/problem';
@@ -34,7 +34,7 @@ const en = {
   about: 'About', notices: 'Licences', independent: 'Bot Office is an independent product. It is not made or endorsed by the makers of the tools it starts.',
   goOn: 'Go on', goOnText: 'Please go on.', openAccounts: 'Open accounts', stoppedHere: 'You stopped the PM here.', unguarded: 'Windows does not let Bot Office use PowerShell on this computer. Work goes on, but if Bot Office crashes, its agents may keep running, and scripts of your projects cannot be started here. Whoever manages this computer can allow it.', slept: 'The computer slept for a while. Work went on afterwards.', needsCeo: 'This was sent back too often. You decide how to go on.', elsewhere: 'The words of this link name another site. It really leads to:', openAnyway: 'Open it', gitOpened: 'Git’s own files changed during this work. Git runs what they say, so look at them before your next Git command:',
   answers: 'is answering', showReport: 'Report', continueTask: 'Continue',
-  doing: { command: 'runs', edit: 'edits', read: 'reads', web: 'looks up', office: 'uses the office', other: 'uses', offline: 'cannot connect, trying again' } as Record<string, string>,
+  doing: { command: 'runs', edit: 'edits', read: 'reads', web: 'looks up', office: 'uses the office', skill: 'reads the skill', other: 'uses', offline: 'cannot connect, trying again' } as Record<string, string>,
   asks: (name: string) => `${name} asks to run a command`, asksEdit: (name: string) => `${name} asks to change files`, asksOther: (name: string) => `${name} asks for permission`, inFolder: 'in', fullText: 'Full text',
   forPage: (script: string, name: string) => `The office itself runs the project's script "${script}" beside this task, so that ${name} can see and try its page. It ends with the task.`,
   damaged: 'Letters in files were destroyed', damagedBack: 'The office found destroyed letters and sent the work back', became: 'became', line: (n: string) => `line ${n}`, notUtf8: 'the file can no longer be read as text',
@@ -80,6 +80,36 @@ const en = {
     interrupted: 'Bot Office was closed in the middle of this.', 'no-report': 'It ended twice without a report.', damaged: 'Letters in the files were destroyed, for example Persian words. The office sent the work back once, but they are still wrong. The report shows where.', 'waited-for': 'It waited for a task that was not finished.', 'retry-limit': 'It was sent back too often. You decide how to go on.', removed: 'This employee was removed.', 'no-project': 'This project was removed from the list.', 'not-allowed': 'You did not allow this hand-over.', clash: 'It kept clashing with the work of others. You decide.', join: 'The work is finished in its separate copy, but it could not be put into your project. Files there may be held open by another program.',
   } as Record<CauseCode, string>,
   toolProblem: 'This tool reported a problem.', unknownProblem: 'Something went wrong. The full text says more.',
+  box: {
+    add: 'Add', plan: 'Plan first', files: 'Files of the project', skills: 'Skills', office: 'The office', commandsAnd: 'Commands and skills', again: 'Edit and send again',
+    menu: {
+      file: { name: 'Files or photos', note: 'Any kind, up to 200 MB each. The office copies it; the person may only read that copy.' },
+      folder: { name: 'Add a folder', note: 'This conversation may read it. Changing something there asks you.' },
+      path: { name: 'A file of the project', note: 'Or type @ and its name' },
+      skill: { name: 'Skills and commands', note: 'Or type / and a few letters' },
+      page: { name: 'Picture of the page', note: 'What the browser shows now' },
+      draw: { name: 'Draw on the page', note: 'Mark a place and say what should change' },
+      plan: { name: 'Plan first', note: 'Looks and plans, changes nothing until you say so' },
+    },
+    commands: {
+      plan: { name: 'Plan first', note: 'Switches it on or off', words: 'plan نقشه' }, new: { name: 'New conversation', note: 'In the same project', words: 'new clear گفتگو جدید' }, stop: { name: 'Stop', note: 'Whoever this message would go to', words: 'stop توقف' },
+      model: { name: 'Change the model', note: 'And how hard it thinks', words: 'model effort مدل' }, skills: { name: 'All skills', note: 'Look at them, switch them on or off', words: 'skills plugins مهارت' }, notes: { name: 'Notes', note: 'What the team knows about this project', words: 'memory notes یادداشت' },
+      usage: { name: 'Accounts and usage', note: 'What is left of your limits', words: 'usage cost status limits مصرف' }, compact: { name: 'Sum up this conversation', note: 'Makes room in the memory of the session', words: 'compact خلاصه' },
+    },
+    changes: (name: string) => `This changes ${name} in every conversation, from the next message on.`, levels: { read: 'Reads', ask: 'Asks', trusted: 'Trusted', full: 'Full access' } as Record<Level, string>,
+    full: (part: string) => `Memory of this session: ${part} full`, fullNote: (name: string, used: string, size: string) => `${name} holds ${used} of ${size} thousand tokens of this conversation. When it is full, the tool sums it up by itself.`, compacted: 'The session was summed up, so there is room again.',
+    planned: (name: string) => `${name} has only planned. Nothing was changed.`, doIt: 'Do it', doItText: 'Do it as planned.', changeIt: 'Change it',
+    backward: {
+      open: 'Take back these changes', title: 'Take back changes', note: 'These files go back to how they were before this work. Only files that nobody changed since are touched.', none: 'Nothing here can be taken back.', go: (n: string) => `Take back (${n})`, outside: 'What commands did outside the project’s files, such as installed packages, does not come back.', done: (n: string) => `Changes in ${n} files were taken back:`,
+      states: { ready: 'goes back', goes: 'is removed', changed: 'was changed since, stays', unknown: 'the office has no text of it, stays', same: 'is already as before' },
+    },
+  },
+  skillWindow: {
+    title: 'Skills', note: 'Written ways of doing something well that already lie on this computer. The office only reads them, for every tool alike. The office’s own rules stand above them, and a skill gives nobody any permission.', search: 'Search skills', loading: 'Looking for skills…', none: 'No skills were found on this computer.', nothing: 'Nothing fits.',
+    origins: { project: 'This project', claude: 'Claude', codex: 'Codex', agents: 'Shared (.agents)', gemini: 'Antigravity', commands: 'Your own commands' } as Record<SkillOrigin, string>, plugin: (name: string) => `Plugin ${name}`,
+    broken: (n: string) => `${n} files could not be read as skills and were left out.`, projectOff: 'Skills that come with a project are off until you switch them on. Read them first: they tell your team what to do.', left: (what: string) => `Not started from this plugin: ${what}.`, parts: { hooks: 'hooks', mcp: 'tool servers', agents: 'agents' }, use: 'Use', read: 'Read', off: 'Off', on: 'On', many: (n: string) => `${n} more. Search to find them.`,
+    may: 'Skills this person may use', chosen: 'Only what I choose for a message', these: 'These', all: 'All that are on', count: (n: string) => `${n} chosen`, mayNote: 'With “these” or “all” the person may look them up without being told.',
+  },
   web: {
     browser: 'Browser', toOffice: 'Office', tabs: 'Tabs', newTab: 'New tab', closeTab: 'Close', address: 'Address', back: 'Back', forward: 'Forward', reload: 'Load again', outside: 'Open in your own browser',
     width: 'Width of the page', widths: { phone: 'Phone', tablet: 'Tablet', full: 'Full width' }, clear: 'Clear browser data', clearSure: 'This closes all tabs and forgets sign-ins, cookies and stored data of every site in this browser. Downloaded files stay.',
@@ -139,7 +169,7 @@ const fa: typeof en = {
   about: 'درباره', notices: 'مجوزها', independent: 'Bot Office محصولی مستقل است و سازندگان ابزارهایی که اجرا می‌کند، آن را نساخته‌اند و تأیید هم نکرده‌اند.',
   goOn: 'ادامه بده', goOnText: 'لطفاً ادامه بده.', openAccounts: 'باز کردن حساب‌ها', stoppedHere: 'اینجا مدیر پروژه را متوقف کردید.', unguarded: 'ویندوز این رایانه اجازهٔ استفاده از PowerShell را به Bot Office نمی‌دهد. کار ادامه پیدا می‌کند، ولی اگر Bot Office ناگهان بسته شود ممکن است کارمندها در پس‌زمینه باز بمانند، و اسکریپت‌های پروژه اینجا اجرا نمی‌شوند. مدیر این رایانه می‌تواند آن را مجاز کند.', slept: 'رایانه مدتی خواب بود. بعد از آن کار ادامه پیدا کرد.', needsCeo: 'این کار بیش از حد برگشت خورد. تصمیم با شماست.', elsewhere: 'نوشتهٔ این لینک سایت دیگری را نشان می‌دهد. مقصد واقعی‌اش:', openAnyway: 'باز کن', gitOpened: 'هنگام این کار فایل‌های خود Git تغییر کرد. Git چیزی را که در آن‌ها نوشته شده اجرا می‌کند؛ پیش از فرمان بعدی Git نگاهشان کنید:',
   answers: 'جواب می‌دهد', showReport: 'گزارش', continueTask: 'ادامه',
-  doing: { command: 'اجرا می‌کند:', edit: 'تغییر می‌دهد:', read: 'می‌خواند:', web: 'جست‌وجو می‌کند:', office: 'با ابزار دفتر کار می‌کند', other: 'استفاده می‌کند از', offline: 'وصل نمی‌شود، دوباره تلاش می‌کند' },
+  doing: { command: 'اجرا می‌کند:', edit: 'تغییر می‌دهد:', read: 'می‌خواند:', web: 'جست‌وجو می‌کند:', office: 'با ابزار دفتر کار می‌کند', skill: 'مهارت را می‌خواند:', other: 'استفاده می‌کند از', offline: 'وصل نمی‌شود، دوباره تلاش می‌کند' },
   asks: (name) => `${name} می‌خواهد فرمانی اجرا کند`, asksEdit: (name) => `${name} می‌خواهد فایل‌ها را تغییر دهد`, asksOther: (name) => `${name} اجازه می‌خواهد`, inFolder: 'در', fullText: 'متن کامل',
   forPage: (script: string, name: string) => `خود دفتر اسکریپت «${script}» پروژه را کنار این کار اجرا می‌کند تا ${name} صفحه‌اش را ببیند و امتحان کند. با تمام شدن کار بسته می‌شود.`,
   damaged: 'نوشته‌های فایل‌ها خراب شده', damagedBack: 'دفتر نوشتهٔ خراب‌شده پیدا کرد و کار را برگرداند', became: 'شده', line: (n: string) => `خط ${n}`, notUtf8: 'دیگر به‌شکل متن خوانده نمی‌شود',
@@ -197,6 +227,36 @@ const fa: typeof en = {
     interrupted: 'وسط این کار Bot Office بسته شد.', 'no-report': 'دو بار بدون گزارش تمام شد.', damaged: 'بعضی نوشته‌های فایل‌ها، مثل کلمه‌های فارسی، موقع کار خراب شد. دفتر یک بار کار را برگرداند، ولی هنوز درست نیست. جای خرابی‌ها در گزارش آمده است.', 'waited-for': 'منتظر کاری بود که تمام نشد.', 'retry-limit': 'بیش از حد برگشت خورد. تصمیم با شماست.', removed: 'این کارمند حذف شد.', 'no-project': 'این پروژه از فهرست برداشته شد.', 'not-allowed': 'شما این تحویل را اجازه ندادید.', clash: 'چند بار با کار دیگران تداخل داشت. تصمیم با شماست.', join: 'کار در نسخهٔ جدا تمام شده، ولی به پروژه اضافه نشد. شاید برنامهٔ دیگری فایل‌ها را باز نگه داشته است.',
   },
   toolProblem: 'این ابزار مشکلی گزارش کرد.', unknownProblem: 'مشکلی پیش آمد. متن کامل توضیح بیشتری دارد.',
+  box: {
+    add: 'افزودن', plan: 'اول نقشه', files: 'فایل‌های پروژه', skills: 'مهارت‌ها', office: 'دفتر', commandsAnd: 'فرمان‌ها و مهارت‌ها', again: 'ویرایش و ارسال دوباره',
+    menu: {
+      file: { name: 'فایل یا عکس', note: 'هر نوعی، هر کدام تا ۲۰۰ مگابایت. دفتر کپی می‌کند و کارمند فقط همان کپی را می‌خواند.' },
+      folder: { name: 'افزودن پوشه', note: 'این گفت‌وگو می‌تواند آن را بخواند. برای تغییر در آن از شما می‌پرسد.' },
+      path: { name: 'فایلی از پروژه', note: 'یا @ و اسم فایل را بنویسید' },
+      skill: { name: 'مهارت‌ها و فرمان‌ها', note: 'یا / و چند حرف بنویسید' },
+      page: { name: 'عکس صفحه', note: 'همان که مرورگر الان نشان می‌دهد' },
+      draw: { name: 'کشیدن روی صفحه', note: 'جایی را علامت بزنید و بگویید چه عوض شود' },
+      plan: { name: 'اول نقشه', note: 'نگاه می‌کند و نقشه می‌دهد؛ تا نگویید چیزی را تغییر نمی‌دهد' },
+    },
+    commands: {
+      plan: { name: 'اول نقشه', note: 'روشن یا خاموش می‌شود', words: 'plan نقشه' }, new: { name: 'گفت‌وگوی تازه', note: 'در همین پروژه', words: 'new clear گفتگو جدید' }, stop: { name: 'توقف', note: 'کسی که این پیام به او می‌رسد', words: 'stop توقف' },
+      model: { name: 'تغییر مدل', note: 'و میزان فکر کردنش', words: 'model effort مدل' }, skills: { name: 'همهٔ مهارت‌ها', note: 'دیدن، روشن یا خاموش کردن', words: 'skills plugins مهارت' }, notes: { name: 'یادداشت‌ها', note: 'چیزهایی که تیم از این پروژه می‌داند', words: 'memory notes یادداشت' },
+      usage: { name: 'حساب‌ها و مصرف', note: 'چقدر از سهمتان مانده', words: 'usage cost status limits مصرف' }, compact: { name: 'خلاصه کردن گفت‌وگو', note: 'در حافظهٔ نشست جا باز می‌کند', words: 'compact خلاصه' },
+    },
+    changes: (name) => `این انتخاب، ${name} را از پیام بعد در همهٔ گفت‌وگوها عوض می‌کند.`, levels: { read: 'فقط می‌خواند', ask: 'می‌پرسد', trusted: 'مورد اعتماد', full: 'دسترسی کامل' },
+    full: (part) => `حافظهٔ این نشست: ${part} پر`, fullNote: (name, used, size) => `${name} از این گفت‌وگو ${used} هزار توکن از ${size} هزار را در حافظه دارد. وقتی پر شود، ابزار خودش خلاصه‌اش می‌کند.`, compacted: 'نشست خلاصه شد و دوباره جا دارد.',
+    planned: (name) => `${name} فقط نقشه کشیده و چیزی تغییر نکرده است.`, doIt: 'انجامش بده', doItText: 'طبق نقشه انجامش بده.', changeIt: 'عوضش کن',
+    backward: {
+      open: 'پس گرفتن این تغییرات', title: 'پس گرفتن تغییرات', note: 'این فایل‌ها به حالت قبل از این کار برمی‌گردند. فقط به فایلی دست می‌خورد که بعد از آن کسی تغییرش نداده باشد.', none: 'اینجا چیزی برای پس گرفتن نیست.', go: (n) => `پس گرفتن (${n})`, outside: 'کاری که فرمان‌ها بیرون از فایل‌های پروژه کرده‌اند، مثل نصب بسته‌ها، برنمی‌گردد.', done: (n) => `تغییرات ${n} فایل پس گرفته شد:`,
+      states: { ready: 'برمی‌گردد', goes: 'پاک می‌شود', changed: 'بعداً تغییر کرده، می‌ماند', unknown: 'دفتر متنش را ندارد، می‌ماند', same: 'همین حالا مثل قبل است' },
+    },
+  },
+  skillWindow: {
+    title: 'مهارت‌ها', note: 'راهنماهایی برای خوب انجام دادن یک کار که از قبل روی این رایانه هست. دفتر فقط آن‌ها را می‌خواند و برای هر سه ابزار یکسان است. قانون‌های دفتر بالاتر از آن‌هاست و مهارت به کسی اجازه‌ای نمی‌دهد.', search: 'جست‌وجوی مهارت', loading: 'در حال پیدا کردن مهارت‌ها…', none: 'روی این رایانه مهارتی پیدا نشد.', nothing: 'چیزی پیدا نشد.',
+    origins: { project: 'همین پروژه', claude: 'Claude', codex: 'Codex', agents: 'مشترک (.agents)', gemini: 'Antigravity', commands: 'فرمان‌های خودتان' }, plugin: (name) => `افزونهٔ ${name}`,
+    broken: (n) => `${n} فایل به‌عنوان مهارت خوانده نشد و کنار گذاشته شد.`, projectOff: 'مهارت‌هایی که با یک پروژه می‌آیند تا روشنشان نکنید خاموش‌اند. اول بخوانید: این متن‌ها به تیم شما می‌گویند چه کند.', left: (what) => `این‌ها از این افزونه اجرا نمی‌شوند: ${what}.`, parts: { hooks: 'قلاب‌ها', mcp: 'سرورهای ابزار', agents: 'ایجنت‌ها' }, use: 'استفاده', read: 'خواندن', off: 'خاموش', on: 'روشن', many: (n) => `${n} مهارت دیگر هم هست. با جست‌وجو پیدایشان کنید.`,
+    may: 'مهارت‌هایی که این نفر می‌تواند استفاده کند', chosen: 'فقط آنچه برای یک پیام انتخاب می‌کنم', these: 'این‌ها', all: 'همهٔ مهارت‌های روشن', count: (n) => `${n} انتخاب‌شده`, mayNote: 'با «این‌ها» یا «همه»، خودش هم می‌تواند بدون گفتن شما سراغشان برود.',
+  },
   web: {
     browser: 'مرورگر', toOffice: 'دفتر', tabs: 'برگه‌ها', newTab: 'برگهٔ تازه', closeTab: 'بستن', address: 'نشانی', back: 'قبلی', forward: 'بعدی', reload: 'بارگذاری دوباره', outside: 'باز کردن در مرورگر خودتان',
     width: 'پهنای صفحه', widths: { phone: 'گوشی', tablet: 'تبلت', full: 'پهنای کامل' }, clear: 'پاک کردن داده‌های مرورگر', clearSure: 'همهٔ برگه‌ها بسته می‌شوند و ورودها، کوکی‌ها و داده‌های همهٔ سایت‌ها در این مرورگر پاک می‌شوند. فایل‌های دانلودشده می‌مانند.',
@@ -239,6 +299,11 @@ export const useText = (): Words => TEXT[useOffice((office) => office.state.sett
 const locale = (): string => (useOffice.getState().state.settings.language === 'fa' ? 'fa-IR' : 'en-US');
 export const number = (value: number): string => value.toLocaleString(locale());
 export const percent = (value: number): string => (value / 100).toLocaleString(locale(), { style: 'percent', maximumFractionDigits: 0 });
+/** 12 KB, 3.4 MB. */
+export function sizeOf(bytes: number): string {
+  const [value, unit] = bytes < 1e6 ? [Math.max(1, bytes / 1e3), 'KB'] : bytes < 1e9 ? [bytes / 1e6, 'MB'] : [bytes / 1e9, 'GB'];
+  return `\u2068${value.toLocaleString(locale(), { maximumFractionDigits: value < 10 ? 1 : 0 })} ${unit}\u2069`;
+}
 /** 0:42, 12:05 or 1:02:09. */
 export function duration(ms: number): string {
   const all = Math.max(0, Math.round(ms / 1000));

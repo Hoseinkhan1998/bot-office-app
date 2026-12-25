@@ -19,6 +19,8 @@ import { Icon, IconButton, Trouble } from './ui/parts';
 import { PersonCard, PersonForm } from './ui/People';
 import { Reports } from './ui/Reports';
 import { NotesWindow } from './ui/Notes';
+import { BackwardWindow } from './ui/Backward';
+import { SkillsWindow } from './ui/Skills';
 import { Accounts, SettingsWindow, Welcome } from './ui/Windows';
 import { isDefaultView, useView } from './view';
 
@@ -56,6 +58,8 @@ function Windows() {
     case 'reports': return <Reports task={open.task} person={open.person} onClose={close} />;
     case 'accounts': return <Accounts onClose={close} />;
     case 'notes': return <NotesWindow project={open.project} onClose={close} />;
+    case 'skills': return <SkillsWindow onClose={close} />;
+    case 'backward': return <BackwardWindow key={open.task} task={open.task} onClose={close} />;
     case 'settings': return <SettingsWindow onClose={close} />;
     case 'welcome': return <Welcome onClose={close} />;
     default: return null;

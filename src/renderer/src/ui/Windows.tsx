@@ -1,6 +1,6 @@
 // Accounts, settings and the first start.
 import { useEffect, useState } from 'react';
-import { MOST_EMPLOYEES, type EmployeeInput, type Identity, type Newest, type Provider, type Settings } from '../../../shared/engine-types';
+import { MOST_EMPLOYEES, type EmployeeInput, type Identity, type Newest, type Provider, type Quota, type Settings } from '../../../shared/engine-types';
 import { sample } from '../sample';
 import { act, addProject, checkAccounts, engine, fail, forgetModels, refresh, useOffice } from '../store';
 import { clock, number, percent, TOOLS, useText, type Template } from '../text';
@@ -68,6 +68,14 @@ function Newer({ provider, version }: { provider: Provider; version: string | nu
   );
 }
 
+/** What is used of each limit of an account. */
+export function Quotas({ quota: all }: { quota: Quota[] }) {
+  const text = useText();
+  return <>{all.map((quota) => (
+    <div key={quota.name} className="quota"><span title={quota.name}><bdi>{/week/i.test(quota.name) ? `${text.weekly}${/\((?:opus|sonnet)\)/i.exec(quota.name)?.[0].replace(/^/, ' ') ?? ''}` : /\b(5|five).?hour/i.test(quota.name) ? text.fiveHours : quota.name}</bdi></span><meter min={0} max={100} high={80} value={quota.usedPercent} aria-label={quota.name} /><small>{percent(quota.usedPercent)} {text.used}{quota.resetsAt && <> · {text.opensAgain} {clock(quota.resetsAt)}</>}</small></div>
+  ))}</>;
+}
+
 function Account({ provider }: { provider: Provider }) {
   const text = useText();
   const probe = useOffice((office) => office.accounts[provider]);
@@ -96,9 +104,7 @@ function Account({ provider }: { provider: Provider }) {
       {busy && <p className="soft" role="status"><i className="pulse" /> {text.connecting}</p>}
       {probe && !probe.installed && <div className="row"><p className="soft grow">{text.installHelp}</p><button type="button" onClick={() => void act(() => engine.openLink(SITES[provider]))}>{text.officialSite}</button></div>}
       {probe?.problem && probe.installed && <div className="warn"><Trouble told={{ code: null, values: {}, text: probe.problem }} say={text.toolProblem} /></div>}
-      {probe?.signedIn && probe.quota.map((quota) => (
-        <div key={quota.name} className="quota"><span title={quota.name}><bdi>{/week/i.test(quota.name) ? `${text.weekly}${/\((?:opus|sonnet)\)/i.exec(quota.name)?.[0].replace(/^/, ' ') ?? ''}` : /\b(5|five).?hour/i.test(quota.name) ? text.fiveHours : quota.name}</bdi></span><meter min={0} max={100} high={80} value={quota.usedPercent} aria-label={quota.name} /><small>{percent(quota.usedPercent)} {text.used}{quota.resetsAt && <> · {text.opensAgain} {clock(quota.resetsAt)}</>}</small></div>
-      ))}
+      {probe?.signedIn && <Quotas quota={probe.quota} />}
       {probe?.signedIn && !probe.quota.length && <p className="soft">{text.unknownQuota}</p>}
       {probe?.installed && <Newer provider={provider} version={probe.version} />}
       {probe?.personalFile && <p className="soft">{text.personalFile[0]} <code dir="ltr">{probe.personalFile}</code> {text.personalFile[1]}</p>}

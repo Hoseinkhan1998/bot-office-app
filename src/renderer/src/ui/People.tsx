@@ -8,6 +8,7 @@ import { act, engine, mates, openConversation, useOffice, useTasks, workKey, wri
 import { duration, TEXT, TOOLS, useText, type Template } from '../text';
 import { atWork } from './Chat';
 import { onLeft } from './Labels';
+import { SkillChoice } from './Skills';
 import { Chip, Dialog, dirOf, Face, IconButton, Trouble, useModels, usePerson } from './parts';
 
 const COLORS = ['#19b3a3', '#2f7fe0', '#8fd12b', '#f5871f', '#f45c95', '#8b52d9', '#e6402f', '#f2c230', '#5566e0', '#d156c9'];
@@ -197,6 +198,7 @@ export function PersonForm({ id, desk, onClose }: { id?: string; desk?: string; 
                 {person.projects && state.projects.map((project) => <label key={project.id} className="tick"><input type="checkbox" checked={person.projects!.includes(project.id)} onChange={(event) => change({ projects: event.target.checked ? [...person.projects!, project.id] : person.projects!.filter((one) => one !== project.id) })} /><bdi>{project.name}</bdi></label>)}
               </fieldset>
             </>}
+            <SkillChoice value={person.skills} onChange={(skills) => change({ skills })} />
             <label>{text.extra}<textarea rows={3} dir="auto" value={person.extra} onChange={(event) => change({ extra: event.target.value })} /></label>
           </div>
         </details>

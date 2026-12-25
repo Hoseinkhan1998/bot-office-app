@@ -37,7 +37,7 @@ export const faults = (page) => page.evaluate(() => {
     const box = element.getBoundingClientRect();
     return box.width > 1 && box.height > 1 && box.right > 0 && box.bottom > 0 && box.left < innerWidth && box.top < innerHeight;
   };
-  const idle = (element) => element.closest(':disabled, [aria-disabled=true], .face, .panel, canvas') !== null;
+  const idle = (element) => element.closest(':disabled, [aria-disabled=true], .face, .panel, .mirror, canvas') !== null;
   const found = new Set();
   const tell = (element, kind, value) => found.add(`${kind} ${value.toFixed(2)} ${element.tagName.toLowerCase()}.${[...element.classList].join('.')} in .${element.parentElement?.className?.baseVal ?? element.parentElement?.className} "${(element.textContent ?? '').trim().slice(0, 24)}"`);
   const walker = document.createTreeWalker(document.querySelector('.app') ?? document.body, NodeFilter.SHOW_TEXT);
