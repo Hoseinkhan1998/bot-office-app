@@ -1,7 +1,8 @@
 // What the screens know: the engine's state, the open conversation and what is happening right now.
+import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { unpack, type Told } from '../../shared/problem';
-import type { Conversation, EngineEvent, EngineState, ModelInfo, Probe, Provider } from '../../shared/engine-types';
+import type { Conversation, EngineEvent, EngineState, ModelInfo, Probe, Provider, Task, Work } from '../../shared/engine-types';
 
 export type Window =
   | { kind: 'person'; id?: string; desk?: string }
@@ -21,11 +22,12 @@ export interface Office {
   projectId: string | null;
   conversationId: string | null;
   timeline: EngineEvent[];
-  /** The PM's answer while it is being written. */
-  stream: string;
+  /** Answers of this conversation while they are being written, by who writes them. */
+  streams: Record<string, string>;
+  /** Whom a conversation that has not begun goes to. */
+  to: string;
+  /** By person and by `workKey`. */
   doing: Record<string, Doing>;
-  /** When each person's current turn began. */
-  since: Record<string, number>;
   accounts: Partial<Record<Provider, Probe>>;
   chat: 'closed' | 'beside' | 'full';
   window: Window | null;
@@ -51,7 +53,7 @@ const EMPTY: EngineState = {
 };
 
 export const useOffice = create<Office>()(() => ({
-  state: EMPTY, projectId: null, conversationId: null, timeline: [], stream: '', doing: {}, since: {}, accounts: {}, chat: 'closed', window: null, flow: false, browser: false, dialogs: 0, passing: [], joined: [], card: null, draft: '', failure: null,
+  state: EMPTY, projectId: null, conversationId: null, timeline: [], streams: {}, to: 'pm', doing: {}, accounts: {}, chat: 'closed', window: null, flow: false, browser: false, dialogs: 0, passing: [], joined: [], card: null, draft: '', failure: null,
 }));
 const { setState: set, getState: get } = useOffice;
 export const engine = window.engine;
@@ -62,12 +64,21 @@ const PASSING = 2400;
 const JOINED = 9000;
 
 /** What the chat shows; everything else belongs to the reports. */
-const SHOWN = ['message', 'task', 'question', 'problem', 'needs-ceo', 'slept', 'unguarded', 'turn-ended', 'note'];
+const SHOWN = ['direct-ended', 'message', 'task', 'question', 'problem', 'needs-ceo', 'slept', 'unguarded', 'turn-ended', 'note'];
 const inChat = (event: EngineEvent): boolean =>
   SHOWN.includes(event.type)
   && (event.type !== 'task' || event.data['title'] !== undefined)
   && (event.type !== 'message' || event.taskId === null)
-  && (event.type !== 'turn-ended' || (event.taskId === null && event.employeeId === 'pm' && event.data['reason'] === 'stopped'));
+  && (event.type !== 'turn-ended' || event.data['reason'] === 'stopped' && !event.data['onward'] && (event.data['direct'] === true || (event.taskId === null && event.employeeId === 'pm')));
+
+/** One person's work in one conversation. */
+export const workKey = (one: { conversationId: string | null; employeeId: string | null }): string => `${one.conversationId}:${one.employeeId}`;
+
+/** Of several works of one person the office shows the one of the open conversation. */
+function facing(state: EngineState, conversationId: string | null): EngineState {
+  const here = new Map(state.works.filter((one) => one.conversationId === conversationId && !one.waits).map((one) => [one.employeeId, one]));
+  return !here.size ? state : { ...state, employees: state.employees.map((one) => { const work = here.get(one.id); return work ? { ...one, activity: work.activity, taskId: work.taskId } : one; }) };
+}
 
 let asked = false;
 let again = false;
@@ -76,7 +87,7 @@ export function refresh(): void {
   if (asked) { again = true; return; }
   asked = true;
   setTimeout(() => {
-    void engine.state().then((state) => set({ state }), fail).finally(() => {
+    void engine.state().then((state) => set((old) => ({ state: facing(state, old.conversationId) })), fail).finally(() => {
       asked = false;
       if (again) { again = false; refresh(); }
     });
@@ -99,22 +110,25 @@ export async function act<T>(work: () => Promise<T>): Promise<T | undefined> {
   }
 }
 
-let waiting = '';
+let waiting: Record<string, string> = {};
 let frame = 0;
 function hear(event: EngineEvent): void {
   const { conversationId } = get();
   const here = event.conversationId === conversationId;
-  const pmSpeaks = event.employeeId === 'pm' && event.taskId === null;
+  const speaks = (event.employeeId === 'pm' && event.taskId === null) || event.data['direct'] === true || event.data['to'] === 'ceo' ? event.employeeId : null;
   if (event.type === 'delta') {
-    if (!here || !pmSpeaks) return;
-    waiting += String(event.data['text']);
+    if (!here || !speaks) return;
+    waiting[speaks] = (waiting[speaks] ?? '') + String(event.data['text']);
     // at most one drawing per frame, however fast the words come
-    frame ||= requestAnimationFrame(() => { frame = 0; const more = waiting; waiting = ''; set((old) => ({ stream: old.stream + more })); });
+    frame ||= requestAnimationFrame(() => { frame = 0; const more = waiting; waiting = {}; set((old) => ({ streams: { ...old.streams, ...Object.fromEntries(Object.entries(more).map(([who, text]) => [who, (old.streams[who] ?? '') + text])) } })); });
     return;
   }
   if (event.type === 'activity') {
-    const { activity } = event.data as { activity: EngineState['employees'][number]['activity'] };
-    set((old) => ({ state: { ...old.state, employees: old.state.employees.map((one) => (one.id === event.employeeId ? { ...one, activity } : one)) } }));
+    const { activity, person } = event.data as { activity: Work['activity']; person: Work['activity'] };
+    set((old) => ({ state: facing({
+      ...old.state, employees: old.state.employees.map((one) => (one.id === event.employeeId ? { ...one, activity: person } : one)),
+      works: old.state.works.map((one) => (workKey(one) === workKey(event) ? { ...one, activity } : one)),
+    }, old.conversationId) }));
     return;
   }
   if (event.type === 'quota') {
@@ -123,9 +137,11 @@ function hear(event: EngineEvent): void {
     return;
   }
   if (event.employeeId && event.type === 'tool-started') {
-    set((old) => ({ doing: { ...old.doing, [event.employeeId!]: { kind: String(event.data['kind']), title: String(event.data['title']) } } }));
+    const now = { kind: String(event.data['kind']), title: String(event.data['title']) };
+    set((old) => ({ doing: { ...old.doing, [event.employeeId!]: now, [workKey(event)]: now } }));
     return;
   }
+  if (event.type === 'works' || event.type === 'queue') return refresh();
   if (event.seq === null) return;
   if (event.type === 'handover') {
     const move: Passing = { key: event.seq, from: String(event.data['from']), to: String(event.data['to']) };
@@ -137,15 +153,17 @@ function hear(event: EngineEvent): void {
     set((old) => ({ joined: [...old.joined, id] }));
     setTimeout(() => set((old) => ({ joined: old.joined.filter((one) => one !== id) })), JOINED);
   }
-  if (event.employeeId && event.type === 'turn-started') set((old) => { const { [event.employeeId!]: _gone, ...doing } = old.doing; return { doing, since: { ...old.since, [event.employeeId!]: event.at } }; });
-  if (here && pmSpeaks && (event.type === 'message' || event.type === 'turn-ended')) { waiting = ''; set({ stream: '' }); }
+  if (event.employeeId && event.type === 'turn-started') set((old) => { const { [event.employeeId!]: _gone, [workKey(event)]: _too, ...doing } = old.doing; return { doing }; });
+  if (here && speaks && (event.type === 'message' || event.type === 'turn-ended')) { delete waiting[speaks]; set((old) => { const { [speaks]: _said, ...streams } = old.streams; return { streams }; }); }
   if (here && inChat(event)) set((old) => ({ timeline: [...old.timeline, event] }));
   if (!['message', 'tool', 'permission', 'settings', 'tools'].includes(event.type)) refresh();
 }
 
 export async function openConversation(id: string | null): Promise<void> {
-  waiting = '';
-  set({ conversationId: id, timeline: [], stream: '' });
+  waiting = {};
+  set((old) => ({ conversationId: id, timeline: [], streams: {}, to: 'pm', state: facing(old.state, id) }));
+  await watch();
+  refresh();
   if (!id) return;
   const project = get().state.conversations.find((one) => one.id === id)?.projectId;
   if (project) set({ projectId: project });
@@ -155,8 +173,54 @@ export async function openConversation(id: string | null): Promise<void> {
   set((old) => ({ timeline: [...events.filter(inChat), ...old.timeline.filter((event) => event.seq! > (events.at(-1)?.seq ?? 0))] }));
 }
 
+/** Tells the engine what is open here, so that it knows what was seen and which finished tasks this window needs. */
+async function watch(): Promise<void> {
+  const { conversationId, chat } = get();
+  await engine.watching(conversationId, chat !== 'closed').catch(() => {});
+}
+
+export const newest = (list: Conversation[]): Conversation[] => list.toSorted((a, b) => (b.lastAt ?? b.createdAt) - (a.lastAt ?? a.createdAt));
+
+/** Conversations as the list shows them: by project, the one with the latest word first. */
+export function grouped({ conversations, projects }: EngineState): { project: EngineState['projects'][number]; list: Conversation[] }[] {
+  const at = (list: Conversation[]): number => list[0]?.lastAt ?? list[0]?.createdAt ?? 0;
+  return projects.map((project) => ({ project, list: newest(conversations.filter((one) => one.projectId === project.id && !one.archived)) })).toSorted((a, b) => at(b.list) - at(a.list));
+}
+
+/** The next conversation of the list, or the one before. */
+export function step(by: 1 | -1): void {
+  const all = grouped(get().state).flatMap((one) => one.list);
+  if (!all.length) return;
+  const at = all.findIndex((one) => one.id === get().conversationId);
+  void openConversation(all[at < 0 ? 0 : (at + by + all.length) % all.length]!.id);
+  if (get().chat === 'closed') set({ chat: 'beside' });
+}
+
+/** A new conversation in this project; it exists once something is said in it. */
+export function startConversation(project = get().projectId): void {
+  set((old) => ({ projectId: project, chat: old.chat === 'closed' ? 'beside' : old.chat }));
+  void openConversation(null);
+}
+
+/** Who gets the next message. */
+export function addressee(office: Office): string {
+  const { state, conversationId, projectId, to } = office;
+  const wanted = (conversationId ? state.conversations.find((one) => one.id === conversationId)?.to : to) ?? 'pm';
+  return mates(state, projectId).some((one) => one.id === wanted) ? wanted : 'pm';
+}
+
+/** Who may work in this project. */
+export const mates = (state: EngineState, projectId: string | null): EngineState['employees'] => state.employees.filter((one) => one.id === 'pm' || !one.projects || (projectId !== null && one.projects.includes(projectId)));
+
+export function writeTo(id: string): void {
+  const { conversationId } = get();
+  if (!conversationId) return set({ to: id });
+  set((old) => ({ state: { ...old.state, conversations: old.state.conversations.map((one) => (one.id === conversationId ? { ...one, to: id } : one)) } }));
+  void act(() => engine.changeConversation(conversationId, { to: id }));
+}
+
 export function openProject(id: string): void {
-  const last = get().state.conversations.filter((one) => one.projectId === id).at(-1);
+  const last = newest(get().state.conversations.filter((one) => one.projectId === id && !one.archived))[0];
   set({ projectId: id });
   void openConversation(last?.id ?? null);
 }
@@ -176,6 +240,7 @@ export async function conversationFor(text: string): Promise<Conversation['id'] 
   if (!projectId) return null;
   const { id } = await engine.newConversation(projectId, text.replace(/\s+/g, ' ').slice(0, 60));
   set({ state: await engine.state(), conversationId: id, timeline: [] });
+  await watch();
   return id;
 }
 
@@ -208,9 +273,23 @@ export async function boot(): Promise<void> {
   const state = await engine.state();
   set({ state, window: state.settings.welcomed ? null : { kind: 'welcome' }, ...before });
   useOffice.subscribe(({ chat, draft, conversationId, browser }) => sessionStorage.setItem(KEPT, JSON.stringify({ chat, draft, conversationId, browser })));
+  useOffice.subscribe((now, old) => { if (now.chat !== old.chat) void watch().then(refresh); });
   const last = state.conversations.find((one) => one.id === conversationId)
-    ?? state.conversations.filter((one) => state.projects.some((project) => project.id === one.projectId)).at(-1);
+    ?? newest(state.conversations.filter((one) => !one.archived && state.projects.some((project) => project.id === one.projectId)))[0];
   if (last) await openConversation(last.id);
   else set({ projectId: state.projects.at(-1)?.id ?? null });
   checkAccounts();
+}
+
+/** Every task there is. Read when a window needs them, and again when one of them changed. */
+export function useTasks(): Task[] {
+  const open = useOffice((office) => office.state.tasks);
+  const stamp = open.map((one) => `${one.id}${one.updatedAt}`).join();
+  const [all, setAll] = useState(open);
+  useEffect(() => {
+    let here = true;
+    void engine.tasks().then((found) => { if (here) setAll(found); }, fail);
+    return () => { here = false; };
+  }, [stamp]);
+  return all;
 }

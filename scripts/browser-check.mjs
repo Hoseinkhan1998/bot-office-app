@@ -284,7 +284,7 @@ shot('12-run-en');
 scripts('node other.cjs');
 await page.click('.runner .main');
 await page.waitForSelector('.strip.trouble');
-check('a changed command does not start', (await state()).run === null, (await state()).run);
+check('a changed command does not start', (await state()).runs.length === 0, (await state()).runs[0]);
 await until('the new command is shown', async () => (await page.textContent('.runner .command')).includes('other.cjs'));
 await page.click('.strip.trouble .quiet');
 scripts('node server.cjs');
@@ -292,7 +292,7 @@ await page.click('.bar:not(.tell) > button:last-child'); await page.click('.bar:
 await until('read again', async () => (await page.textContent('.runner .command')).includes('server.cjs'));
 const runIt = async () => {
   await page.click('.runner .main');
-  await until('the project opens by itself', async () => { const now = await state(); return now.run?.address && tabOf(now).url === now.run.address && !tabOf(now).loading; }, 40000);
+  await until('the project opens by itself', async () => { const now = await state(); return now.runs[0]?.address && tabOf(now).url === now.runs[0].address && !tabOf(now).loading; }, 40000);
   return page.evaluate(() => window.browser.output());
 };
 const said = await runIt();
@@ -302,15 +302,15 @@ await fits('with the output open');
 const child = Number(/child (\d+)/.exec(said)?.[1]);
 check('its own child runs', alive(child));
 await page.click('.runner .danger');
-await until('stopped', async () => (await state()).run?.status === 'stopped');
+await until('stopped', async () => (await state()).runs[0]?.status === 'stopped');
 check('stopping ends what it started', !alive(child));
 await page.locator('.runner button', { hasText: 'Open the page' }).click();
 await until('the page of the folder', async () => tabOf(await state()).title === 'Plain');
-const at = (await state()).run.address;
+const at = (await state()).runs[0].address;
 const codeOf = async (path, options) => (await fetch(at + path, options)).status;
 check('hidden files are not served', (await codeOf('.env')) === 404 && (await codeOf('..%2f..%2f..%2fpackage.json')) === 404 && (await codeOf('package.json')) === 200);
 await page.click('.runner .danger');
-await until('stopped', async () => (await state()).run?.status === 'stopped');
+await until('stopped', async () => (await state()).runs[0]?.status === 'stopped');
 
 // ------------------------------------------------------------- after a restart
 // what is typed before the window has changed to the tab belongs to the tab before; a busy computer needs a moment

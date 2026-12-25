@@ -13,7 +13,7 @@ const flag: Schema = { type: 'boolean' };
 const edge: Schema = { type: 'number', minimum: 0, maximum: 20_000 };
 
 export const BROWSER_INPUTS: Record<BrowserMethod, Schema[]> = {
-  state: [], still: [], newTab: [], back: [], forward: [], reload: [], outside: [], trustPage: [], errors: [], clear: [], stopRun: [], output: [],
+  state: [], still: [], newTab: [], back: [], forward: [], reload: [], outside: [], trustPage: [], errors: [], clear: [], stopRun: [id], output: [],
   place: [{ type: 'object', required: ['x', 'y', 'width', 'height'], properties: { x: edge, y: edge, width: edge, height: edge } }],
   go: [{ type: 'string', maxLength: 4000 }],
   selectTab: [id],
@@ -70,7 +70,7 @@ export function startBrowser(window: BrowserWindow, engine: Promise<Engine>, tru
       if (SAMPLE && script !== null) throw new Problem('script-gone', 'There are no scripts in the sample.');
       return browser.run(project, script, command);
     },
-    stopRun: () => browser.stopRun(),
+    stopRun: (project: string) => browser.stopRun(project),
     output: () => browser.output(),
   }));
   return browser;

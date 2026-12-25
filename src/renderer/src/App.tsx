@@ -7,7 +7,7 @@ import { demo } from './office';
 import { Pace } from './scene/Pace';
 import { Office } from './scene/Office';
 import { beginDay, sample } from './sample';
-import { engine, useOffice } from './store';
+import { engine, startConversation, step, useOffice } from './store';
 import { useText } from './text';
 import { openBrowser } from './web';
 import { Browser } from './ui/Browser';
@@ -98,6 +98,20 @@ export function App() {
 
   useEffect(beginDay, []);
 
+  // these work everywhere, also while one writes
+  useEffect(() => {
+    if (demo) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (!event.ctrlKey || event.altKey || useOffice.getState().dialogs) return;
+      if (event.key === 'Tab') step(event.shiftKey ? -1 : 1);
+      else if (event.code === 'KeyN' && !event.shiftKey) startConversation();
+      else return;
+      event.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (typing(event.target) || useOffice.getState().browser) return;
@@ -140,7 +154,7 @@ export function App() {
           </nav>
           {simulated && <Simulated />}
           {card && <PersonCard key={card} id={card} />}
-          {chat === 'closed' && <Doorway only={flow} />}
+          {chat !== 'full' && <Doorway key={chat} only={flow || chat !== 'closed'} elsewhere={chat !== 'closed'} />}
         </>}
         {!flow && !browser && <div className="views"><IconButton icon="home" label={`${text.homeView} (Home)`} aria-pressed={atDefault} onClick={reset} /></div>}
       </main>

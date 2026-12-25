@@ -158,6 +158,8 @@ const round = () => ({
 const DIRECT = 'Directly with the CEO: ';
 /** So many of those lines are worth their tokens. */
 const MOST_DIRECT = 6;
+/** Work that ended so short a time ago may still move in the office and in the drawing. */
+const JUST = 60_000;
 const OPEN: Task['status'][] = ['waiting', 'running', 'returned'];
 
 export interface EngineOptions {
@@ -189,8 +191,12 @@ export class Engine {
   private readonly pictures = new Map<string, Attachment[]>();
   /** Conversations that are being stopped: nothing begins there meanwhile. */
   private readonly halting = new Set<string>();
-  /** The conversation the window shows. */
+  /** The conversation the window has open, and whether it can really be seen. */
   private watched: string | null = null;
+  private seen = true;
+
+  /** Whether the user has this conversation before them. */
+  isSeen(conversationId: string | null): boolean { return this.seen && this.watched === conversationId; }
   /** Accounts whose limit is reached, and until when. */
   private readonly paused = new Map<Provider, number>();
   /** Tools whose own updater runs now. */
@@ -280,7 +286,7 @@ export class Engine {
       conversations: this.shownConversations(),
       works: this.works(),
       queue: this.queue(),
-      tasks: this.shownTasks(this.store.tasksIn([...OPEN, 'reported'], this.watched)),
+      tasks: this.shownTasks(this.store.tasksIn([...OPEN, 'reported'], this.watched, this.now() - JUST)),
       approvals: this.store.pendingApprovals().map((approval) => this.asProject(approval.taskId, approval)),
       questions: this.store.all('questions').filter((one) => one.answer === null || one.conversationId === this.watched),
       settings: this.settings(),
@@ -324,9 +330,10 @@ export class Engine {
   }
 
   /** Whatever is said there while the window shows it counts as seen. */
-  watching(conversationId: string | null): void {
+  watching(conversationId: string | null, seen = true): void {
     this.watched = conversationId;
-    if (conversationId) this.patch(conversationId, { seen: this.now() });
+    this.seen = seen;
+    if (conversationId && seen) this.patch(conversationId, { seen: this.now() });
   }
 
   private patch(conversationId: string, change: Partial<StoredConversation>): void {
@@ -642,7 +649,7 @@ export class Engine {
       for (const task of this.store.tasksIn(OPEN).filter(here)) {
         if (this.held(task)) continue;
         this.change(task, status, why, { code: status });
-        if (task.direct && status === 'stopped') this.tellStopped(task);
+        if (task.direct) this.tellStopped(task);
       }
       for (const run of runs()) run.inbox = [];
       this.noteFor(open.map((id) => this.store.get('tasks', id)!).filter((task) => task.status === status), status === 'stopped' ? 'The CEO stopped' : 'The app was closed in the middle of');
@@ -2010,7 +2017,7 @@ export class Engine {
       this.change(task, 'accepted', null);
       if (acted) this.show(run.employee.id, 'done', run);
     } else this.change(task, reason === 'stopped' ? endAs : 'failed', why, { code: reason === 'stopped' ? endAs : reason, resetsAt });
-    this.log('direct-ended', { ...run, taskId: null }, { task: task.id, acted, status: task.status, files, commands: commands.slice(0, 200), ms, tokens, warnings: warnings ?? [] });
+    this.log('direct-ended', { ...run, taskId: null }, { task: task.id, acted, status: task.status, files, commands: commands.slice(0, 200), ms, tokens, warnings: warnings ?? [], said: (task.report?.summary ?? '').slice(0, 200) });
     if (reason !== 'completed' && reason !== 'stopped') this.log('problem', { ...run, taskId: null }, { reason, message: why, resetsAt, direct: true });
     const said = task.report?.summary && reason === 'completed' ? `${this.nameOf(task.to)} answered: "${clean(task.report.summary).slice(0, acted ? 400 : 200)}"` : `it ended as ${task.status}`;
     const brief = `"${clean(task.brief).slice(0, 200)}". ${said}.${files.length ? ` Changed files: ${files.slice(0, 10).map((one) => one.path).join(', ')}${files.length > 10 ? ' and more' : ''}.` : ''}`;
@@ -2585,7 +2592,7 @@ ${sides.join('\n\n')}`;
       status, reason, cause, returns: task.returns, ...(task.direct && { direct: true }), ...(['reported', 'failed', 'blocked', 'stopped'].includes(status) && { report: task.report, evidence: task.evidence }),
     });
     // a talk with an employee has no line in the chat that would show it
-    if (task.direct && status === 'interrupted') this.log('problem', { conversationId: task.conversationId, employeeId: task.to, taskId: null }, { reason: 'interrupted', message: '', resetsAt: null, direct: true });
+    if (task.direct && status === 'interrupted' && !this.runOf(task.id)) this.log('problem', { conversationId: task.conversationId, employeeId: task.to, taskId: null }, { reason: 'interrupted', message: '', resetsAt: null, direct: true });
   }
 
   private show(employeeId: string, activity: Activity, run: Run): void {
@@ -2609,7 +2616,7 @@ ${sides.join('\n\n')}`;
       const answer = type === 'message' && event.taskId === null && (event.employeeId === PM || event.data['to'] === CEO);
       this.patch(event.conversationId, {
         ...(event.data['from'] === CEO && { trouble: false, lastAt: event.at, archived: false }), ...(answer && { answered: event.at, lastAt: event.at }),
-        ...(type !== 'message' && { trouble: true }), ...(this.watched === event.conversationId && { seen: event.at }),
+        ...(type !== 'message' && { trouble: true }), ...(this.isSeen(event.conversationId) && { seen: event.at }),
       });
     }
     this.tell(event);

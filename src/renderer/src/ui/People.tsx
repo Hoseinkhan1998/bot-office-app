@@ -4,7 +4,7 @@ import { LEVELS, MOST_EMPLOYEES, type EmployeeInput, type Level, type Provider, 
 import { EMPLOYEE_DESKS } from '../../../shared/office/spots';
 import { FACES, type Look } from '../../../shared/office/types';
 import { unpack } from '../../../shared/problem';
-import { act, engine, useOffice } from '../store';
+import { act, engine, mates, openConversation, useOffice, useTasks, workKey, writeTo } from '../store';
 import { duration, TEXT, TOOLS, useText, type Template } from '../text';
 import { atWork } from './Chat';
 import { onLeft } from './Labels';
@@ -212,7 +212,10 @@ export function PersonForm({ id, desk, onClose }: { id?: string; desk?: string; 
 export function PersonCard({ id }: { id: string }) {
   const text = useText();
   const person = usePerson(id);
-  const tasks = useOffice((office) => office.state.tasks);
+  const tasks = useTasks();
+  const state = useOffice((office) => office.state);
+  const barred = useOffice((office) => !mates(office.state, office.projectId).some((one) => one.id === id));
+  const works = state.works.filter((one) => one.employeeId === id);
   const approver = useOffice((office) => (person && person.approver !== 'ceo' ? office.state.employees.find((one) => one.id === person.approver)?.name : undefined));
   const [sure, setSure] = useState(false);
   // opens on the other side of the office, so that it does not cover the person
@@ -231,6 +234,7 @@ export function PersonCard({ id }: { id: string }) {
         <IconButton icon="close" label={text.close} autoFocus onClick={close} />
       </header>
       <p className="now"><i className="pulse" data-still={!atWork(person)} data-waiting={person.activity === 'waiting'} />{text.activities[person.activity]}{now && <> · <bdi>{now.title}</bdi></>}</p>
+      {works.length > 1 && works.map((work) => <button key={workKey(work)} type="button" className="line" onClick={() => { useOffice.setState({ card: null, chat: 'beside' }); void openConversation(work.conversationId); }}><span className="grow"><span><bdi>{state.projects.find((one) => one.id === work.projectId)?.name}</bdi></span><small><bdi>{work.title ?? state.conversations.find((one) => one.id === work.conversationId)?.title}</bdi> · {work.waits ? text.waitsFor[work.waits] : text.activities[work.activity]}</small></span></button>)}
       {person.job && !pm && <p dir={dirOf(person.job)}>{person.job}</p>}
       <dl>
         <dt>{text.tool}</dt><dd><bdi>{TOOLS[person.provider]}</bdi></dd>
@@ -242,8 +246,9 @@ export function PersonCard({ id }: { id: string }) {
       {mine.slice(0, 3).map((task) => <button key={task.id} type="button" className="line" onClick={() => useOffice.setState({ window: { kind: 'reports', task: task.id } })}><span className="grow"><bdi>{task.title}</bdi></span><Chip status={task.status} /></button>)}
       {sure ? <div className="card trouble"><p>{text.removeSure(name)}</p><div className="buttons"><button type="button" className="danger" onClick={() => { close(); void act(() => engine.removeEmployee(id)); }}>{text.remove}</button><button type="button" autoFocus onClick={() => setSure(false)}>{text.cancel}</button></div></div>
         : <div className="buttons">
-          {atWork(person) && <button type="button" className="main" onClick={() => void act(() => engine.stopEmployee(id))}>{text.stop}</button>}
-          {pm && <button type="button" className="main" onClick={() => useOffice.setState({ card: null, chat: 'beside' })}>{text.chatWithPm}</button>}
+          {!pm && <button type="button" className="main" disabled={barred} title={barred ? text.notInProject : undefined} onClick={() => { writeTo(id); useOffice.setState((old) => ({ card: null, chat: old.chat === 'closed' ? 'beside' : old.chat })); setTimeout(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus(), 50); }}>{text.message}</button>}
+          {works.length > 0 && <button type="button" onClick={() => void act(() => engine.stopEmployee(id))}>{text.stop}</button>}
+          {pm && <button type="button" className="main" onClick={() => { writeTo('pm'); useOffice.setState({ card: null, chat: 'beside' }); }}>{text.chatWithPm}</button>}
           {!pm && <button type="button" onClick={() => useOffice.setState({ window: { kind: 'reports', person: id } })}>{text.reports}</button>}
           <button type="button" onClick={() => useOffice.setState({ window: { kind: 'person', id } })}>{text.edit}</button>
           {!pm && <button type="button" className="text" onClick={() => setSure(true)}>{text.remove}</button>}

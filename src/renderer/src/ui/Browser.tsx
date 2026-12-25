@@ -2,7 +2,7 @@
 // so everything here lies beside it and never on it; when a window of the office opens, the page makes room.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Runnable, Tab } from '../../../shared/browser-types';
-import { useOffice } from '../store';
+import { openProject, useOffice } from '../store';
 import { number, useText } from '../text';
 import { attach, browser, openBrowser, useWeb, web } from '../web';
 import { Doorway } from './Chat';
@@ -47,8 +47,10 @@ function RunPanel() {
   const text = all.web;
   const project = useOffice((office) => office.projectId);
   const projects = useOffice((office) => office.state.projects);
-  const run = useWeb((now) => now.state.run);
-  const output = useWeb((now) => now.output);
+  const runs = useWeb((now) => now.state.runs);
+  const run = runs.find((one) => one.projectId === project) ?? null;
+  const others = runs.filter((one) => one.projectId !== project && ['starting', 'running', 'stopping'].includes(one.status));
+  const output = useWeb((now) => now.output[project ?? ''] ?? '');
   const [found, setFound] = useState<Runnable | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   const [round, setRound] = useState(0);
@@ -68,7 +70,7 @@ function RunPanel() {
 
   const script = found?.scripts.find((one) => one.name === chosen);
   const start = async (name: string | null, command: string): Promise<void> => {
-    useWeb.setState({ output: '' });
+    useWeb.setState((old) => ({ output: { ...old.output, [project!]: '' } }));
     await web(browser.run(project!, name, command));
     // when it was refused because the file changed, the new command is shown
     setRound((old) => old + 1);
@@ -81,7 +83,7 @@ function RunPanel() {
           <i className="pulse" data-waiting={!run.address} />
           <span className="grow"><b><bdi>{name(run.projectId)}</bdi></b> · {run.script ? <code dir="ltr">{run.script}</code> : text.pages} · {run.status === 'stopping' ? text.stopping : run.address ? text.answers : run.status === 'starting' ? text.starting : text.noAnswer}</span>
           {run.address && <button type="button" className="text" dir="ltr" onClick={() => void web(browser.go(run.address!))}>{run.address}</button>}
-          <button type="button" className="danger" disabled={run.status === 'stopping'} onClick={() => void web(browser.stopRun())}><Icon name="stop" />{text.stop}</button>
+          <button type="button" className="danger" disabled={run.status === 'stopping'} onClick={() => void web(browser.stopRun(run.projectId))}><Icon name="stop" />{text.stop}</button>
         </div>
       ) : !project ? <p className="soft">{text.noProject}</p> : found && (
         <>
@@ -97,6 +99,7 @@ function RunPanel() {
         </>
       )}
       {run?.script && <pre ref={end} className="command output" dir="ltr" tabIndex={0} aria-label={text.output}>{output || all.checking}</pre>}
+      {others.length > 0 && <p className="soft">{text.alsoRuns} {others.map((one) => <button key={one.projectId} type="button" className="text" onClick={() => openProject(one.projectId)}><bdi>{name(one.projectId)}</bdi></button>)}</p>}
     </section>
   );
 }
@@ -196,7 +199,7 @@ function Screen({ tab }: { tab: Tab }) {
 
 export function Browser() {
   const text = useText().web;
-  const { tabs, active, picking, run } = useWeb((now) => now.state);
+  const { tabs, active, picking, runs } = useWeb((now) => now.state);
   const width = useWeb((now) => now.width);
   const runOpen = useWeb((now) => now.runOpen);
   const chat = useOffice((office) => office.chat);
@@ -220,7 +223,7 @@ export function Browser() {
           {(['phone', 'tablet', 'full'] as const).map((one) => <IconButton key={one} icon={one === 'full' ? 'wide' : one} label={text.widths[one]} aria-pressed={width === one} onClick={() => useWeb.setState({ width: one })} />)}
         </span>
         <IconButton icon="bin" label={text.clear} onClick={() => setClearing(true)} />
-        <button type="button" aria-pressed={runOpen} onClick={() => useWeb.setState({ runOpen: !runOpen })}>{run && ['starting', 'running'].includes(run.status) ? <i className="pulse" /> : <Icon name="play" />}{text.run}</button>
+        <button type="button" aria-pressed={runOpen} onClick={() => useWeb.setState({ runOpen: !runOpen })}>{runs.some((one) => ['starting', 'running'].includes(one.status)) ? <i className="pulse" /> : <Icon name="play" />}{text.run}</button>
       </div>
       <div className="bar tell">
         <span className="soft">{text.tell}</span>

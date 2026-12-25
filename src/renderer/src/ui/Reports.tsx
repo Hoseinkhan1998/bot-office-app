@@ -1,12 +1,12 @@
 // Every task with its brief, its report and what the office itself saw.
-import { structuredPatch } from 'diff';
-import { useEffect, useMemo, useState } from 'react';
-import type { Damage, Apart, EngineEvent, EngineState, FileDiff, SeenCommand, SeenPage, Task, TaskStatus } from '../../../shared/engine-types';
+import { useEffect, useState } from 'react';
+import type { Damage, Apart, EngineEvent, EngineState, FileDiff, SeenPage, Task, TaskStatus } from '../../../shared/engine-types';
 import { unwrapShell } from '../../../shared/shell';
 import { sample } from '../sample';
-import { act, engine, useOffice } from '../store';
+import { act, engine, useOffice, useTasks } from '../store';
 import { clock, duration, number, useText, type Words } from '../text';
 import { canContinue } from './Chat';
+import { Commands, Diff, hunksOf, MARKS, refusal } from './Facts';
 import { ApartLine, apartWords, causeText, Chip, Dialog, dirOf, Finding, Icon, nameOf, Picture, Rich } from './parts';
 
 /** A report as one Markdown file. */
@@ -30,22 +30,6 @@ function asMarkdown(task: Task, state: EngineState, diffs: FileDiff[], text: Wor
   return `# ${task.title}\n\n${sample ? `**${text.sample.badge}.** ${text.simulatedNote}\n\n` : ''}${facts.join(' · ')}\n\n${task.cause ? `${causeText(text, task.cause)}\n\n` : ''}${task.apart ? `${apartWords(task.apart, state, text)}\n\n` : ''}${parts.filter(([, body]) => body.trim()).map(([head, body]) => `## ${head}\n\n${body}`).join('\n\n')}\n`;
 }
 
-const hunksOf = (file: FileDiff): { head: string; lines: string[] }[] =>
-  structuredPatch(file.path, file.path, file.before ?? '', file.after ?? '', undefined, undefined, { context: 3 }).hunks
-    .map((hunk) => ({ head: `@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`, lines: hunk.lines }));
-
-function Diff({ file, mark }: { file: FileDiff | undefined; mark: string }) {
-  const text = useText();
-  const [open, setOpen] = useState(false);
-  const hunks = useMemo(() => (open && file && !file.hidden ? hunksOf(file) : []), [open, file]);
-  return (
-    <details className="diff" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary><b data-mark={mark}>{mark}</b> <bdi dir="ltr">{file?.path}</bdi></summary>
-      {file?.hidden ? <p className="soft">{text.hiddenDiff}</p> : <pre dir="ltr" tabIndex={0}>{hunks.map((hunk, i) => <span key={i}><i>{hunk.head}</i>{hunk.lines.slice(0, 1500).map((line, k) => <span key={k} data-mark={line[0]}>{line || ' '}</span>)}</span>)}</pre>}
-    </details>
-  );
-}
-
 /** The office took these itself. A click shows one in its full size. */
 function Pages({ pages }: { pages: SeenPage[] }) {
   const text = useText();
@@ -58,11 +42,6 @@ function Pages({ pages }: { pages: SeenPage[] }) {
   );
   return <><h4>{text.lookedAt}</h4><div className="pages">{pages.flatMap((page) => [...(page.before ? [one(page.before.picture, page.before.at, page, true)] : []), one(page.picture, page.at, page, false)])}</div></>;
 }
-
-const refusal = (one: SeenCommand, name: (id: string) => string, text: Words): string =>
-  !one.by ? text.refused : one.by === 'level' ? text.refusedLevel : one.by === 'nobody' ? text.refusedNobody : text.refusedBy(one.by === 'ceo' ? text.ceo : name(one.by));
-
-const MARKS = { added: '+', changed: '±', deleted: '−' } as const;
 
 /** What happened, one line each. */
 function lineOf(event: EngineEvent, state: EngineState, text: Words, name: (id: string) => string): { what: string; code?: string; why?: string; tone?: string } | null {
@@ -132,7 +111,7 @@ function Detail({ task }: { task: Task }) {
         <h3 dir={dirOf(task.title)}>{task.title}</h3>
         <button type="button" onClick={save}>{text.exportMd}</button>
       </header>
-      <p className="facts"><Chip status={task.status} /> <b>{nameOf(state, task.to, text)}</b> · {text.handedOut} {nameOf(state, task.from, text)} · {clock(task.createdAt)}{evidence && <> · {text.took} {duration(evidence.ms)} · {number(evidence.tokens)} {text.tokens}</>}{task.returns > 0 && <> · {text.returnedTimes(number(task.returns))}</>}</p>
+      <p className="facts"><Chip status={task.status} />{task.direct && <span className="chip">{text.direct}</span>} <b>{nameOf(state, task.to, text)}</b> · {text.handedOut} {nameOf(state, task.from, text)} · {clock(task.createdAt)}{evidence && <> · {text.took} {duration(evidence.ms)} · {number(evidence.tokens)} {text.tokens}</>}{task.returns > 0 && <> · {text.returnedTimes(number(task.returns))}</>}</p>
       {task.cause && canContinue(task.status) && <p className="warn">{causeText(text, task.cause)}</p>}
       {!task.cause && canContinue(task.status) && task.reason && <p className="warn" dir={dirOf(task.reason)}>{task.reason}</p>}
       <ApartLine task={task} />
@@ -158,7 +137,7 @@ function Detail({ task }: { task: Task }) {
         {evidence.pages && <Pages pages={evidence.pages} />}
         <h4>{text.commands}</h4>
         {!evidence.commands.length && <p className="soft">{text.noCommands}</p>}
-        <ul className="commands">{evidence.commands.map((one, i) => <li key={i}><code dir="ltr" title={one.command}>{unwrapShell(one.command)}</code><small data-bad={one.approved === 'refused' || (one.exitCode ?? 0) !== 0}>{one.approved === 'refused' ? refusal(one, (id) => nameOf(state, id, text), text) : one.serves ? text.servedPage : one.exitCode === null ? '—' : `${text.exit} ${number(one.exitCode)}`}{one.unsandboxed && ` · ${text.withoutSandbox}`}</small></li>)}</ul>
+        <Commands list={evidence.commands} />
       </>}
       <History task={task} />
       {canContinue(task.status) && state.employees.some((one) => one.id === task.to) && <div className="buttons"><button type="button" onClick={() => void act(() => engine.continueTask(task.id))}>{text.continueTask}</button></div>}
@@ -169,29 +148,30 @@ function Detail({ task }: { task: Task }) {
 export function Reports({ task: first, person: only, onClose }: { task?: string; person?: string; onClose: () => void }) {
   const text = useText();
   const state = useOffice((office) => office.state);
+  const tasks = useTasks();
   const [person, setPerson] = useState(only ?? '');
   const [status, setStatus] = useState('');
   const [project, setProject] = useState('');
   const [query, setQuery] = useState('');
   const [chosen, setChosen] = useState(first ?? null);
   const wanted = query.trim().toLowerCase();
-  const list = state.tasks.filter((task) => (!person || task.to === person) && (!status || task.status === status) && (!project || task.projectId === project)
+  const list = tasks.filter((task) => (!person || task.to === person) && (!status || task.status === status) && (!project || task.projectId === project)
     && (!wanted || [task.id, task.title, task.brief, task.report?.summary ?? ''].some((one) => one.toLowerCase().includes(wanted)))).toReversed();
-  const shown = state.tasks.find((task) => task.id === chosen) ?? list[0];
-  const people = [...state.employees.filter((one) => one.id !== 'pm'), ...state.former.filter((one) => state.tasks.some((task) => task.to === one.id))];
+  const shown = tasks.find((task) => task.id === chosen) ?? list[0];
+  const people = [...state.employees.filter((one) => one.id !== 'pm'), ...state.former.filter((one) => tasks.some((task) => task.to === one.id))];
   return (
     <Dialog title={text.reports} wide onClose={onClose}>
-      {!state.tasks.length ? <div className="empty"><Icon name="report" /><p>{text.noReports}</p><p className="soft">{text.noReportsNote}</p></div> : <div className="reports">
+      {!tasks.length ? <div className="empty"><Icon name="report" /><p>{text.noReports}</p><p className="soft">{text.noReportsNote}</p></div> : <div className="reports">
         <div className="side">
           <label className="search"><Icon name="search" /><input type="search" dir="auto" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={text.search} aria-label={text.search} /></label>
           <div className="filters">
             <select aria-label={text.allPeople} value={person} onChange={(event) => setPerson(event.target.value)}><option value="">{text.allPeople}</option>{people.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}</select>
-            <select aria-label={text.allStates} value={status} onChange={(event) => setStatus(event.target.value)}><option value="">{text.allStates}</option>{[...new Set(state.tasks.map((one) => one.status))].map((one) => <option key={one} value={one}>{text.states[one]}</option>)}</select>
+            <select aria-label={text.allStates} value={status} onChange={(event) => setStatus(event.target.value)}><option value="">{text.allStates}</option>{[...new Set(tasks.map((one) => one.status))].map((one) => <option key={one} value={one}>{text.states[one]}</option>)}</select>
             {state.projects.length > 1 && <select aria-label={text.allProjectsFilter} value={project} onChange={(event) => setProject(event.target.value)}><option value="">{text.allProjectsFilter}</option>{state.projects.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}</select>}
           </div>
           {!list.length && <p className="soft">{text.nothingFound}</p>}
           <ul>{list.map((task) => <li key={task.id}><button type="button" className="line" aria-current={task.id === shown?.id} onClick={() => setChosen(task.id)}>
-            <span className="grow"><span dir={dirOf(task.title)}>{task.title}</span><small>{nameOf(state, task.to, text)} · {clock(task.createdAt)}</small></span><Chip status={task.status} /></button></li>)}</ul>
+            <span className="grow"><span dir={dirOf(task.title)}>{task.title}</span><small>{task.direct && <b className="direct">{text.direct}</b>} {nameOf(state, task.to, text)} · {clock(task.createdAt)}</small></span><Chip status={task.status} /></button></li>)}</ul>
         </div>
         {shown && <Detail key={shown.id} task={shown} />}
       </div>}

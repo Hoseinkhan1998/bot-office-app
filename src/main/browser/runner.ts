@@ -1,34 +1,33 @@
-// Runs one script of the user's project, or serves its pages. Only the user starts it; it belongs to no task and no agent.
+// Runs one script of each of the user's projects, or serves its pages. Only the user starts it; it belongs to no task and no agent.
 import { answers, Program, runEnv, runnable, scriptsOf } from '../../engine/scripts';
 import { serveFolder } from '../../engine/static';
 import { serverAddress } from '../../shared/address';
 import type { Run } from '../../shared/browser-types';
 import { Problem } from '../../shared/problem';
 
-interface Going { run: Run; end: () => Promise<void> }
+interface Going { run: Run; text: string; end: () => Promise<void> }
 
 export class Runner {
-  private going: Going | null = null;
-  private text = '';
+  private readonly going = new Map<string, Going>();
 
   constructor(
     private readonly changed: () => void,
-    private readonly said: (text: string) => void,
+    private readonly said: (projectId: string, text: string) => void,
     /** Its page answers for the first time. */
     private readonly ready: (address: string) => void,
   ) {}
 
-  get run(): Run | null { return this.going?.run ?? null; }
-  get output(): string { return this.text; }
+  get runs(): Run[] { return [...this.going.values()].map((one) => one.run); }
+  get output(): Record<string, string> { return Object.fromEntries([...this.going].map(([id, one]) => [id, one.text])); }
 
   async start(projectId: string, folder: string, script: string | null, command: string): Promise<void> {
-    if (this.going && ['starting', 'running', 'stopping'].includes(this.going.run.status)) throw new Problem('run-busy', 'Something is already running. Stop it first.');
+    const old = this.going.get(projectId);
+    if (old && ['starting', 'running', 'stopping'].includes(old.run.status)) throw new Problem('run-busy', 'Something of this project is already running. Stop it first.');
     const run: Run = { projectId, script, command, status: 'starting', address: null, code: null };
     if (script === null) {
       if (!runnable(folder).page) throw new Problem('script-gone', 'There is no index.html any more.');
-      const going: Going = { run, end: async () => {} };
-      this.going = going;
-      this.text = '';
+      const going: Going = { run, text: '', end: async () => {} };
+      this.going.set(projectId, going);
       const served = await serveFolder(folder);
       going.end = served.close;
       Object.assign(run, { status: 'running', address: served.address });
@@ -42,16 +41,15 @@ export class Runner {
 
     let found = '';
     const program = new Program((text) => {
-      if (this.going !== going) return;
-      this.text = program.output;
-      this.said(text);
+      if (this.going.get(projectId) !== going) return;
+      going.text = program.output;
+      this.said(projectId, text);
       if (run.address || found) return;
-      found = serverAddress(this.text) ?? '';
+      found = serverAddress(going.text) ?? '';
       if (found) void this.wait(going, found);
     }, (code) => void this.over(going, code));
-    const going: Going = { run, end: () => program.end() };
-    this.going = going;
-    this.text = '';
+    const going: Going = { run, text: '', end: () => program.end() };
+    this.going.set(projectId, going);
     this.changed();
     try {
       const wanted = (): boolean => run.status === 'starting';
@@ -63,7 +61,7 @@ export class Runner {
       await program.end();
       // stopped by the user in the meantime
       if (run.status !== 'starting') return;
-      if (this.going === going) this.going = null;
+      if (this.going.get(projectId) === going) this.going.delete(projectId);
       this.changed();
       if (error instanceof Problem) throw error;
       throw new Problem('run-failed', error instanceof Error ? error.message : String(error));
@@ -72,7 +70,7 @@ export class Runner {
 
   private async wait(going: Going, address: string): Promise<void> {
     const end = Date.now() + 120_000;
-    while (going.run.status === 'running' && this.going === going && Date.now() < end) {
+    while (going.run.status === 'running' && this.going.get(going.run.projectId) === going && Date.now() < end) {
       if (await answers(address)) {
         if (going.run.status !== 'running') return;
         going.run.address = address;
@@ -92,8 +90,12 @@ export class Runner {
     await going.end();
   }
 
-  async stop(): Promise<void> {
-    const { going } = this;
+  async stopAll(): Promise<void> {
+    await Promise.all([...this.going.keys()].map((id) => this.stop(id)));
+  }
+
+  async stop(projectId: string): Promise<void> {
+    const going = this.going.get(projectId);
     if (!going || !['starting', 'running'].includes(going.run.status)) return;
     going.run.status = 'stopping';
     this.changed();

@@ -419,3 +419,54 @@ dialog .sample-day:last-child { position: sticky; bottom: 0; box-shadow: 0 0 0 2
 .sample-day h3, .sample-day p { margin: 0; }
 .app .sample-day button.main { flex: none; min-height: 40px; font-weight: 600; }
 .app .sample-day button:not(.main) { flex: none; min-height: 40px; border-color: var(--accent); color: var(--accent-dark); font-weight: 600; }
+
+/* who gets the message, messages in line, direct answers */
+.recipient { position: relative; display: flex; }
+.app .recipient > .to { gap: 5px; min-height: 28px; padding: 0 8px; border: 0; background: none; font-size: 13px; }
+.app .recipient > .to:hover { background: rgb(80 55 25 / 7%); }
+.recipient > .to i { font-style: normal; color: var(--soft); }
+.recipient > ul { position: absolute; bottom: calc(100% + 4px); inset-inline-start: 0; z-index: 3; width: min(360px, 100%); max-height: 330px; margin: 0; padding: 6px; box-sizing: border-box; overflow: auto; border-radius: 14px; background: var(--raised); box-shadow: var(--shadow); list-style: none; }
+.app .recipient li button { display: flex; justify-content: flex-start; gap: 10px; width: 100%; padding: 5px 8px; border: 0; background: none; text-align: start; }
+.app .recipient [aria-selected='true'] button { background: var(--wash); }
+.recipient .grow { display: grid; min-width: 0; line-height: 1.45; }
+.recipient .grow small { overflow: hidden; color: var(--soft); text-overflow: ellipsis; white-space: nowrap; }
+.recipient .busy { color: var(--accent-dark); white-space: nowrap; }
+.in-line { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.in-line li { display: flex; align-items: center; gap: 8px; padding: 4px 10px; border: 1px dashed #d9ccb8; border-radius: 12px; font-size: 13px; }
+.in-line .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.in-line small { color: var(--soft); white-space: nowrap; }
+.app .in-line button { min-height: 26px; white-space: nowrap; }
+.flow .pm > .who { display: flex; align-items: center; gap: 7px; margin-bottom: 4px; }
+.flow .pm > .who small { color: var(--soft); }
+.spent { margin: -8px 0 0; color: var(--soft); font-size: 12px; }
+.facts-seen { margin-top: -6px; font-size: 13px; }
+.facts-seen > summary { color: var(--soft); cursor: pointer; }
+.facts-seen > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 6px 12px; }
+.facts-seen h4 { margin: 4px 0 0; }
+.app .facts-seen button.text { justify-self: start; }
+.line small .direct { color: var(--accent-dark); }
+
+/* conversations by project */
+.chat > header h2 { overflow: hidden; text-overflow: ellipsis; }
+.wide-chat { display: flex; flex: 1; min-height: 0; }
+.wide-chat .talk { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.wide-chat .chats { flex: none; width: 300px; margin: 0; border-inline-end: 1px solid var(--line); }
+.chats section > header { display: flex; align-items: center; justify-content: space-between; }
+.chats section > header h3 { overflow: hidden; margin: 0; color: var(--soft); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.chats li { display: flex; align-items: center; }
+.app .chats li button.open { flex: 1; min-width: 0; }
+.app .chats li .quiet { display: flex; flex: none; width: 28px; min-height: 28px; padding: 0; opacity: 0; }
+.chats li:hover .quiet, .chats li:focus-within .quiet { opacity: 1; }
+.chats li input { flex: 1; min-width: 0; }
+.chats small b { display: inline-flex; align-items: center; gap: 5px; color: var(--accent-dark); font-weight: 600; }
+.chats small b i { width: 7px; height: 7px; border-radius: 50%; background: currentcolor; }
+.chats small b[data-state='waits'] { color: var(--amber); }
+.chats small b[data-state='failed'] { color: var(--red); }
+.chats details > summary { color: var(--soft); cursor: pointer; font-size: 13px; }
+
+/* one robot, several works */
+.label .more { margin-inline-start: 6px; padding: 0 6px; border-radius: 99px; background: var(--accent); color: #fff; font-size: 11px; }
+.tip ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.app[data-chat='beside'] .stage > .doorway[data-only='true'] { bottom: 16px; left: 50%; }
+.label .more { display: inline-block; line-height: 1.5; unicode-bidi: isolate; }
+.app .halt .icon { width: 22px; height: 22px; fill: currentcolor; }

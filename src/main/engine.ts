@@ -56,7 +56,7 @@ export const INPUTS: Record<Method, Schema[]> = {
   send: [id, id, { type: 'string', maxLength: 100_000 }, { type: 'array', items: attachment, maxItems: 10 }],
   sendNow: [id],
   takeBack: [id],
-  watching: [id],
+  watching: [id, flag],
   changeConversation: [id, { type: 'object', properties: { title: { ...short, minLength: 1 }, to: id, archived: flag } }],
   tasks: [],
   answerApproval: [id, { type: 'string', enum: ['once', 'task', 'project', 'refuse'] }],
@@ -98,7 +98,8 @@ export function inputProblem(method: Method, args: unknown[]): string | null {
   if (method === 'sendToPm' && args.length === 2) args = [...args, []];
   if (method === 'send' && args.length === 3) args = [...args, []];
   // everywhere, when no conversation is named
-  if ((method === 'stopAll' && !args.length) || (method === 'watching' && args[0] === null && args.length === 1)) return null;
+  if ((method === 'stopAll' && !args.length) || (method === 'watching' && args[0] === null && args.length < 3)) return null;
+  if (method === 'watching' && args.length === 1) args = [...args, true];
   if (method === 'stopEmployee' && args.length === 1) args = [...args, 'all'];
   if (args.length !== schemas.length) return `${method} needs ${schemas.length} values`;
   for (const [i, schema] of schemas.entries()) {
@@ -118,15 +119,22 @@ export function inputProblem(method: Method, args: unknown[]): string | null {
 
 /** A Windows notification when something ends or needs the user, and only while the window is not in front. */
 function notify(engine: Engine, event: EngineEvent, office: () => BrowserWindow | null): void {
-  if (BrowserWindow.getFocusedWindow() || !Notification.isSupported()) return;
+  if (!Notification.isSupported()) return;
+  // with the window in front only the end of work in another conversation is worth it; what waits stands in the office
+  const front = BrowserWindow.getFocusedWindow() !== null;
+  if (front && engine.isSeen(event.conversationId)) return;
   const { language, notifyDone, notifyNeeds } = engine.settings();
   const fa = language === 'fa';
-  const who = engine.state().employees.find((one) => one.id === event.employeeId)?.name ?? '';
+  const direct = event.type === 'direct-ended';
+  if (!direct && !['approval', 'question', 'needs-ceo', 'problem', 'message'].includes(event.type)) return;
+  const { employees, conversations, projects } = engine.state();
+  const project = projects.find((one) => one.id === conversations.find((chat) => chat.id === event.conversationId)?.projectId)?.name;
+  const who = employees.find((one) => one.id === event.employeeId)?.name ?? '';
   const needs = (event.type === 'approval' && event.data['approver'] === 'ceo') || event.type === 'question' || event.type === 'needs-ceo' || event.type === 'problem';
-  const ended = event.type === 'message' && event.data['from'] === 'pm' && !engine.state().employees.some((one) => one.id !== 'pm' && engine.busy(one.id));
-  if (!(needs && notifyNeeds) && !(ended && notifyDone)) return;
-  const title = needs ? (fa ? `${who} منتظر شماست` : `${who} needs you`) : fa ? 'مدیر پروژه جواب داد' : 'Your PM answered';
-  const note = new Notification({ title, body: String(event.data['what'] ?? event.data['text'] ?? event.data['message'] ?? '').slice(0, 140) });
+  const ended = direct ? event.data['status'] === 'accepted' : event.type === 'message' && event.data['from'] === 'pm' && !employees.some((one) => one.id !== 'pm' && engine.busy(one.id, event.conversationId ?? undefined));
+  if (!(needs && notifyNeeds && !front) && !(ended && notifyDone)) return;
+  const title = needs ? (fa ? `${who} منتظر شماست` : `${who} needs you`) : direct ? (fa ? `${who} جواب داد` : `${who} answered`) : fa ? 'مدیر پروژه جواب داد' : 'Your PM answered';
+  const note = new Notification({ title: project ? `${title} · ${project}` : title, body: String(event.data['what'] ?? event.data['said'] ?? event.data['text'] ?? event.data['message'] ?? '').slice(0, 140) });
   note.on('click', () => { const window = office(); if (window?.isMinimized()) window.restore(); window?.show(); window?.focus(); });
   note.show();
 }
@@ -151,7 +159,7 @@ export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, offic
     send: (conversation: string, to: string, text: string, files?: Attachment[]) => engine.send(conversation, to, text, files),
     sendNow: (message: string) => engine.sendNow(message),
     takeBack: (message: string) => engine.takeBack(message),
-    watching: (conversation: string | null) => engine.watching(conversation),
+    watching: (conversation: string | null, seen?: boolean) => engine.watching(conversation, seen),
     changeConversation: (conversation: string, change: { title?: string; to?: string; archived?: boolean }) => engine.changeConversation(conversation, change),
     tasks: () => engine.tasks(),
     answerApproval: (approval: string, answer: ApprovalAnswer) => engine.answerApproval(approval, answer),

@@ -76,7 +76,7 @@ export class Browser {
   private notices = 0;
   private refused = new Map<string, number>();
   private timer: NodeJS.Timeout | null = null;
-  private said = '';
+  private said: Record<string, string> = {};
   private readonly runner: Runner;
   private readonly kept: string;
   private readonly incoming: string;
@@ -88,7 +88,7 @@ export class Browser {
     this.session = session.fromPartition('persist:browser');
     this.guard();
     this.restore();
-    this.runner = new Runner(() => this.changed(), (text) => { this.said += text; this.changed(); }, (address) => this.openRun(address));
+    this.runner = new Runner(() => this.changed(), (project, text) => { this.said[project] = (this.said[project] ?? '') + text; this.changed(); }, (address) => this.openRun(address));
     // after a graphics crash the office starts again and says anew where the page belongs
     // Whatever of our own page has the keyboard, the first Escape ends the pointing and does nothing else: the chat would
     // take it to close itself, and right after the click on the button nothing in the page listens for it yet.
@@ -291,7 +291,8 @@ export class Browser {
       if (this.window.isDestroyed()) return;
       this.arrange();
       this.send({ type: 'state', state: this.state() });
-      if (this.said) { this.send({ type: 'output', text: this.said }); this.said = ''; }
+      for (const [projectId, text] of Object.entries(this.said)) this.send({ type: 'output', projectId, text });
+      this.said = {};
     }, 40);
   }
 
@@ -305,7 +306,7 @@ export class Browser {
       active: this.active,
       picking: this.picking,
       download: asked ? { id: asked.id, name: asked.name, size: asked.size, place: asked.place, from: asked.from } : null,
-      run: this.runner.run && { ...this.runner.run },
+      runs: this.runner.runs.map((run) => ({ ...run })),
     };
   }
 
@@ -537,8 +538,8 @@ export class Browser {
 
   runnable(projectId: string): Runnable { return runnable(this.folderOf(projectId)); }
   run(projectId: string, script: string | null, command: string): Promise<void> { return this.runner.start(projectId, this.folderOf(projectId), script, command); }
-  stopRun(): Promise<void> { return this.runner.stop(); }
-  output(): string { this.said = ''; return this.runner.output; }
+  stopRun(projectId: string): Promise<void> { return this.runner.stop(projectId); }
+  output(): Record<string, string> { this.said = {}; return this.runner.output; }
 
   private lastRun = '';
 
@@ -555,7 +556,7 @@ export class Browser {
 
   async close(): Promise<void> {
     if (this.timer) clearTimeout(this.timer);
-    await this.runner.stop();
+    await this.runner.stopAll();
     for (const { item, ended } of this.asked) if (!ended) item.cancel();
     rmSync(this.incoming, { recursive: true, force: true });
   }

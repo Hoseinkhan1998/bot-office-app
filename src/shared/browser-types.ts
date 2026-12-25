@@ -56,7 +56,8 @@ export interface BrowserState {
   active: string;
   picking: boolean;
   download: Download | null;
-  run: Run | null;
+  /** What was started, at most one of each project. */
+  runs: Run[];
 }
 
 /** An element the CEO pointed at. */
@@ -89,7 +90,7 @@ export type BrowserEvent =
   | { type: 'state'; state: BrowserState }
   | { type: 'notice'; notice: Notice }
   | { type: 'picked'; picked: Picked }
-  | { type: 'output'; text: string };
+  | { type: 'output'; projectId: string; text: string };
 
 export interface BrowserApi {
   state(): Promise<BrowserState>;
@@ -119,6 +120,7 @@ export interface BrowserApi {
   runnable(projectId: string): Promise<Runnable>;
   /** `command` is what the user saw. When the file says something else by now, nothing starts. `script` null serves the pages of the folder. */
   run(projectId: string, script: string | null, command: string): Promise<void>;
-  stopRun(): Promise<void>;
-  output(): Promise<string>;
+  stopRun(projectId: string): Promise<void>;
+  /** What each started script wrote, by project. */
+  output(): Promise<Record<string, string>>;
 }

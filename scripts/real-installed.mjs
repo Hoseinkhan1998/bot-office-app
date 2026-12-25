@@ -71,7 +71,7 @@ try {
   await page.getByRole('button', { name: 'مرورگر', exact: true }).click();
   await wait(3000);
   const seen = await page.evaluate(() => window.browser.state());
-  const address = seen.run?.address;
+  const address = seen.runs[0]?.address;
   check('the project can be served', Boolean(address), seen);
   if (address) { await page.evaluate((to) => window.browser.go(to), address); await wait(2500); }
   const tab = (await page.evaluate(() => window.browser.state())).tabs.at(-1);

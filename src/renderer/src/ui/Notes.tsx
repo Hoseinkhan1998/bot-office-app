@@ -1,7 +1,7 @@
 // What the team remembers: the line in the chat, and the two lists the CEO reads and changes.
 import { useState } from 'react';
-import { MOST_NOTES, NOTE_LENGTH, type EngineEvent, type Note } from '../../../shared/engine-types';
-import { act, engine, useOffice } from '../store';
+import { MOST_NOTES, NOTE_LENGTH, type EngineEvent, type Note, type Task } from '../../../shared/engine-types';
+import { act, engine, useOffice, useTasks } from '../store';
 import { day, number, useText } from '../text';
 import { Dialog, dirOf, IconButton, nameOf } from './parts';
 
@@ -38,14 +38,14 @@ function Field({ value, label, onSave, onCancel }: { value: string; label: strin
   );
 }
 
-function Line({ note }: { note: Note }) {
+function Line({ note, tasks }: { note: Note; tasks: Task[] }) {
   const text = useText();
   const state = useOffice((office) => office.state);
   const [mode, setMode] = useState<'read' | 'edit' | 'sure'>('read');
   const save = async (words: string): Promise<boolean> => { const good = (await act(() => engine.saveNote({ id: note.id, text: words }))) !== undefined; if (good) setMode('read'); return good; };
   if (mode === 'edit') return <li><Field value={note.text} label={text.edit} onSave={save} onCancel={() => setMode('read')} /></li>;
   const who = text.noteBy[note.by] ?? nameOf(state, note.by, text);
-  const task = note.taskId && state.tasks.find((one) => one.id === note.taskId)?.title;
+  const task = note.taskId && tasks.find((one) => one.id === note.taskId)?.title;
   return (
     <li>
       <div className="grow"><p dir={dirOf(note.text)}>{note.text}</p><small><bdi>{task ? text.noteFrom(who, task) : who}</bdi> · {day(note.at)}</small>{mode === 'sure' && <p className="warn">{text.noteStays}</p>}</div>
@@ -58,12 +58,13 @@ function Line({ note }: { note: Note }) {
 
 export function NoteList({ project }: { project: string | null }) {
   const text = useText();
+  const tasks = useTasks();
   const all = useOffice((office) => office.state.notes);
   const notes = all.filter((one) => one.projectId === project);
   const add = async (words: string): Promise<boolean> => (await act(() => engine.saveNote({ text: words, ...(project && { projectId: project }) }))) !== undefined;
   return (
     <div className="notes">
-      {notes.length ? <ul>{notes.map((note) => <Line key={note.id} note={note} />)}</ul> : <p className="soft">{text.noNotes}</p>}
+      {notes.length ? <ul>{notes.map((note) => <Line key={note.id} note={note} tasks={tasks} />)}</ul> : <p className="soft">{text.noNotes}</p>}
       {notes.length < MOST_NOTES && <Field value="" label={text.newNote} onSave={add} />}
       {notes.length >= MOST_NOTES - 10 && <small>{text.noteCount(number(notes.length), number(MOST_NOTES))}</small>}
     </div>

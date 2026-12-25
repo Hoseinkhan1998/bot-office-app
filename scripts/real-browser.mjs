@@ -65,7 +65,7 @@ try {
   say('command:', await page.textContent('.runner .command'));
   shot('14-real-run');
   await page.click('.runner .main');
-  await until('the page opens by itself', async () => { const now = await web(); return now.run?.address && now.tabs.find((one) => one.id === now.active)?.title; }, 60_000);
+  await until('the page opens by itself', async () => { const now = await web(); return now.runs[0]?.address && now.tabs.find((one) => one.id === now.active)?.title; }, 60_000);
   await page.locator('.bar:not(.tell) > button').last().click();
   await page.waitForTimeout(800);
   const inside = (code) => app.evaluate(({ BrowserWindow }, script) => { const window = BrowserWindow.getAllWindows()[0]; return window.contentView.children.find((one) => one.webContents && one.webContents !== window.webContents && one.getVisible()).webContents.executeJavaScript(script); }, code);
@@ -93,9 +93,9 @@ try {
   await page.waitForTimeout(1500);
   shot('17-real-repaired');
   say('now it says', await inside('[...document.querySelectorAll("button,a")].map(e=>e.textContent.trim()).join(" | ")'));
-  say('still running between tasks:', (await web()).run.status);
+  say('still running between tasks:', (await web()).runs[0].status);
   await page.evaluate(() => window.browser.stopRun());
-  say('stopped:', (await web()).run.status, 'port free:', await fetch('http://localhost:4173').then(() => false, () => true));
+  say('stopped:', (await web()).runs[0].status, 'port free:', await fetch('http://localhost:4173').then(() => false, () => true));
   say('tokens', JSON.stringify(now.tasks.map((one) => one.evidence?.tokens)), 'problems', JSON.stringify(problems));
 } catch (error) { say('FAILED', error.message); try { shot('failed'); } catch { /* no window */ } } finally { await app.close().catch(() => {}); }
 process.exit(0);

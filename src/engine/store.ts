@@ -130,10 +130,10 @@ export class Store {
     return this.db.prepare(`SELECT data FROM ${kind} ORDER BY rowid`).all().map((row) => JSON.parse(row['data'] as string) as Kinds[K]);
   }
 
-  /** Tasks in one of these states, and all of one conversation. */
-  tasksIn(states: Task['status'][], conversation: string | null = null): StoredTask[] {
-    return this.db.prepare(`SELECT data FROM tasks WHERE json_extract(data, '$.status') IN (SELECT value FROM json_each(?)) OR json_extract(data, '$.conversationId') = ? ORDER BY rowid`)
-      .all(JSON.stringify(states), conversation).map((row) => JSON.parse(row['data'] as string) as StoredTask);
+  /** Tasks in one of these states, all of one conversation, and what changed after a moment. */
+  tasksIn(states: Task['status'][], conversation: string | null = null, since = Number.MAX_SAFE_INTEGER): StoredTask[] {
+    return this.db.prepare(`SELECT data FROM tasks WHERE json_extract(data, '$.status') IN (SELECT value FROM json_each(?)) OR json_extract(data, '$.conversationId') = ? OR json_extract(data, '$.updatedAt') > ? ORDER BY rowid`)
+      .all(JSON.stringify(states), conversation, since).map((row) => JSON.parse(row['data'] as string) as StoredTask);
   }
 
   pendingApprovals(): Approval[] {

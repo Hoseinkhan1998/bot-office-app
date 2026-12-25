@@ -355,8 +355,8 @@ export interface EngineApi {
   sendNow(id: string): Promise<void>;
   /** Takes a waiting message out of the line and gives it back. */
   takeBack(id: string): Promise<{ text: string; attachments: Attachment[] }>;
-  /** Which conversation the window shows; its answers count as seen. */
-  watching(conversationId: string | null): Promise<void>;
+  /** Which conversation the window has open. While it can be seen, its answers count as seen. */
+  watching(conversationId: string | null, seen?: boolean): Promise<void>;
   changeConversation(id: string, change: { title?: string; to?: string; archived?: boolean }): Promise<void>;
   /** Every task there is, for the reports. */
   tasks(): Promise<Task[]>;

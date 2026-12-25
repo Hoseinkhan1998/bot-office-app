@@ -42,7 +42,7 @@ export function passedBy(event: EngineEvent): Passed | null {
     return { kind, from, to };
   }
   if (event.type !== 'message' || event.taskId !== null) return null;
-  return from === 'ceo' ? { kind: 'message', from, to: 'pm' } : from === 'pm' ? { kind: 'answer', from, to: 'ceo' } : null;
+  return from === 'ceo' ? { kind: 'message', from, to: to ?? 'pm' } : from && (from === 'pm' || to === 'ceo') ? { kind: 'answer', from, to: 'ceo' } : null;
 }
 
 /**

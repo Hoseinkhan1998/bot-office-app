@@ -1,6 +1,6 @@
 // End-to-end checks of the screens with the simulated team, in both languages.
 // Usage: node scripts/e2e.mjs
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { start } from './shell.mjs';
 
@@ -62,7 +62,7 @@ async function run(language) {
     check('a click opens the card', await page.locator('.person').isVisible());
 
     // ---- edit
-    await page.locator('.person .buttons button').nth(1).click();
+    await page.locator('.person .buttons button', { hasText: fa ? 'ویرایش' : 'Edit' }).click();
     await ready();
     await page.locator('dialog input').nth(1).fill('Architect');
     await footer(2);
@@ -165,8 +165,87 @@ async function run(language) {
     await page.locator('.chats input').fill('offline');
     await page.waitForFunction(() => document.querySelectorAll('.chats li').length === 1);
     check('search finds words inside a conversation', true);
-    await page.locator('.chats li button').click();
+    await page.locator('.chats li button.open').click();
     await page.waitForSelector('.step');
+
+    // ---- directly with one employee
+    const pmTasks = (await page.evaluate(() => window.engine.tasks())).length;
+    await page.locator('.chat > header button').nth(1).click();
+    await page.locator('.composer textarea').focus();
+    await page.keyboard.type('@Ad');
+    await page.waitForSelector('.recipient [role=option]');
+    await page.keyboard.press('Enter');
+    check('"@" chooses who gets it', (await page.locator('.recipient .to').innerText()).includes('Ada') && (await page.locator('.composer textarea').inputValue()) === '');
+    await say(fa ? 'سلام' : 'hi');
+    await page.waitForSelector('.spent');
+    check('the employee answers under their own name', (await page.locator('article.pm .who').last().innerText()).includes('Ada'));
+    check('a plain answer is no report', (await page.evaluate(() => window.engine.tasks())).length === pmTasks);
+    await say(fa ? 'عنوان را عوض کن' : 'change the title');
+    await page.waitForSelector('.chat .card.ask');
+    await page.locator('.chat .card.ask .main').click();
+    await page.waitForSelector('.facts-seen');
+    await page.locator('.facts-seen > summary').click();
+    await page.locator('.facts-seen .diff summary').click();
+    check('its facts are folded under the answer', (await page.locator('.facts-seen .diff pre').innerText()).includes('+Tea shop') && (await page.locator('.facts-seen .commands').innerText()).includes('node --version'));
+    check('and it is a report of its own', (await page.evaluate(() => window.engine.tasks())).at(-1).direct === true);
+    await page.screenshot({ path: join(folder, 'direct.png') });
+
+    // ---- a message in line, taken back, and said into the work
+    await say(fa ? 'کار آهسته' : 'something slow');
+    await page.waitForSelector('.composer .halt');
+    await say(fa ? 'پس بگیر' : 'take me back');
+    await page.waitForSelector('.in-line li');
+    await page.locator('.in-line button').nth(1).click();
+    await page.waitForFunction(() => !document.querySelector('.in-line li') && document.querySelector('.composer textarea').value.length > 3);
+    check('a waiting message can be taken back', true);
+    await say(fa ? 'رنگ سبز' : 'make it green');
+    await page.locator('.in-line button').first().click();
+    await soon('"send now" reaches the running work', (word) => [...document.querySelectorAll('article.pm')].at(-1)?.textContent.includes(word), fa ? 'رنگ سبز' : 'make it green');
+    await until('she is free again', (s) => !s.works.length);
+
+    // ---- two projects at once, with the same person
+    const first = (await state()).conversations.at(-1).id;
+    await say(fa ? 'کار آهسته' : 'something slow');
+    await until('she works in the first project', (s) => s.works.length === 1);
+    const garden = join(folder, 'garden');
+    mkdirSync(garden, { recursive: true });
+    await app.evaluate(({ dialog }, picked) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [picked] }); }, garden);
+    await page.locator('.chat > header select').selectOption('+');
+    await until('a second project', (s) => s.projects.length === 2);
+    await page.locator('.recipient .to').click();
+    await page.locator('.recipient [role=option]', { hasText: 'Ada' }).locator('button').click();
+    await say(fa ? 'عنوان را عوض کن' : 'change the title');
+    await until('she works in both', (s) => s.works.length === 2 && new Set(s.works.map((one) => one.projectId)).size === 2);
+    await page.waitForSelector('.chat .card.ask');
+    check('the chat shows only its own work', (await page.locator('.live').count()) === 1);
+    check('her sign counts them', (await page.locator('.label .more').count()) === 1);
+    await page.waitForTimeout(400);
+    [x, y] = await at();
+    await page.mouse.move(x, y);
+    await page.waitForSelector('.tip ul');
+    await page.screenshot({ path: join(folder, 'two-works.png') });
+    await page.keyboard.press('Control+Tab');
+    await soon('Ctrl+Tab goes to the next conversation', () => !document.querySelector('.chat .card.ask'));
+    check('a request from elsewhere stands in the office, with its project', (await page.locator('.doorway .card.ask').innerText()).includes('garden'));
+    await page.locator('.chat > header button').nth(3).click();
+    await page.waitForSelector('.wide-chat .chats section');
+    check('the list groups by project and tells the states', (await page.locator('.chats section').count()) === 2 && (await page.locator('.chats [data-state=waits]').count()) === 1 && (await page.locator('.chats [data-state=works]').count()) === 1);
+    await page.screenshot({ path: join(folder, 'chats.png') });
+    await page.locator('.chats [data-state=waits]').click();
+    await page.locator('.chat .card.ask .main').click();
+    await until('the second is done, the first still runs', (s) => s.works.length === 1 && s.works[0].conversationId === first);
+    await page.locator('.chat > header button').nth(2).click();
+    await page.evaluate((id) => window.engine.stopAll(id), first);
+    await until('stopped alone', (s) => !s.works.length);
+
+    // ---- the account's address: hidden by a button
+    await page.locator('.chat > header button').last().click();
+    await menu(4);
+    await page.waitForSelector('dialog .content');
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: join(folder, 'accounts.png') });
+    await page.keyboard.press('Escape');
+    await page.locator('.enter').click();
 
     // ---- restart: everything is still there
     const before = await state();
@@ -176,6 +255,16 @@ async function run(language) {
     check('after a restart everything is there', now.employees.length === 2 && now.tasks.length === before.tasks.length && now.settings.language === language && !(await page.locator('dialog').count()));
     check('people already sit at their desks', await page.evaluate((id) => window.officeDebug.office.world.actors.get(id)?.arriving !== true, ada.id));
 
+    // ---- the direct talk goes on after the restart
+    await page.locator('.enter').click();
+    await page.locator('.chat > header button').nth(2).click();
+    await page.locator('.chats section', { hasText: 'shop' }).locator('button.open').first().click();
+    await page.locator('.recipient .to').click();
+    await page.locator('.recipient [role=option]', { hasText: 'Ada' }).locator('button').click();
+    await say(fa ? 'قبل چه گفتم؟' : 'what did I say before?');
+    await soon('the talk goes on after a restart', (word) => document.querySelectorAll('article.pm').length > 1 && [...document.querySelectorAll('article.pm')].at(-1).textContent.includes(word), fa ? 'قبلاً نوشتید' : 'Before this you wrote');
+    await until('answered directly', (s) => !s.works.length);
+    await page.locator('.chat > header button').last().click();
     // ---- remove, but keep the reports
     await page.locator('.label', { hasText: 'Architect' }).focus();
     await page.keyboard.press('Enter');

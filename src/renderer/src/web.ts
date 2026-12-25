@@ -6,7 +6,8 @@ import { fail, useOffice } from './store';
 interface Web {
   state: BrowserState;
   notice: Notice | null;
-  output: string;
+  /** What the started scripts wrote, by project. */
+  output: Record<string, string>;
   /** Things of a page that wait in the message box. */
   items: PageItem[];
   width: 'phone' | 'tablet' | 'full';
@@ -16,7 +17,7 @@ interface Web {
 
 export const browser = window.browser;
 export const useWeb = create<Web>()(() => ({
-  state: { tabs: [], active: '', picking: false, download: null, run: null }, notice: null, output: '', items: [], width: 'full', runOpen: false,
+  state: { tabs: [], active: '', picking: false, download: null, runs: [] }, notice: null, output: {}, items: [], width: 'full', runOpen: false,
 }));
 const { setState: set } = useWeb;
 
@@ -37,7 +38,7 @@ export async function startWeb(): Promise<void> {
   browser.subscribe((event) => {
     if (event.type === 'state') set({ state: event.state });
     if (event.type === 'notice') set({ notice: event.notice });
-    if (event.type === 'output') set((old) => ({ output: (old.output + event.text).slice(-200_000) }));
+    if (event.type === 'output') set((old) => ({ output: { ...old.output, [event.projectId]: ((old.output[event.projectId] ?? '') + event.text).slice(-200_000) } }));
     if (event.type === 'picked') attach({ kind: 'element', ...event.picked });
   });
   set({ state: await browser.state(), output: await browser.output() });

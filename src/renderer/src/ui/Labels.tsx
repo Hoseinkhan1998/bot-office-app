@@ -7,7 +7,7 @@ import { EMPLOYEE_DESKS } from '../../../shared/office/spots';
 import type { Actor } from '../../../shared/office/world';
 import { demo, world } from '../office';
 import { useOffice } from '../store';
-import { TOOLS, useText } from '../text';
+import { number, TOOLS, useText } from '../text';
 import { FOLLOW, live, onPress, useView } from '../view';
 import { Face } from './parts';
 
@@ -117,7 +117,7 @@ let version = 0;
 world.subscribe(() => version++);
 const subscribe = (changed: () => void) => world.subscribe(changed);
 
-function Title({ id, title }: { id: string; title: string }) {
+function Title({ id, title, more }: { id: string; title: string; more: string | null }) {
   const ref = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     const node = ref.current!;
@@ -128,9 +128,9 @@ function Title({ id, title }: { id: string; title: string }) {
     measure();
     void document.fonts.ready.then(() => { if (labels.get(id)?.node === node) measure(); });
     return () => { labels.delete(id); };
-  }, [id, title]);
+  }, [id, title, more]);
   // the pointer goes through to the camera; the keyboard reaches it
-  return <button ref={ref} type="button" className="label" onClick={() => open({ kind: 'person', id })} onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) useHover.setState({ hit: { kind: 'person', id }, x: 0, y: 0 }); }} onBlur={() => useHover.setState({ hit: null })}>{title}</button>;
+  return <button ref={ref} type="button" className="label" onClick={() => open({ kind: 'person', id })} onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) useHover.setState({ hit: { kind: 'person', id }, x: 0, y: 0 }); }} onBlur={() => useHover.setState({ hit: null })}>{title}{more && <b className="more">{more}</b>}</button>;
 }
 
 export function Labels() {
@@ -138,6 +138,7 @@ export function Labels() {
   const text = useText();
   const people = useOffice((office) => office.state.employees);
   const former = useOffice((office) => office.state.former);
+  const works = useOffice((office) => office.state.works);
 
   useEffect(() => {
     const canvas = document.querySelector('canvas');
@@ -175,7 +176,8 @@ export function Labels() {
       {[...world.actors.values()].map((actor) => {
         const person = [...people, ...former].find((one) => one.id === actor.id);
         const roles: Record<string, string> = text.roles;
-        return <Title key={actor.id} id={actor.id} title={actor.id === 'ceo' ? text.ceo : actor.id === 'pm' ? text.pm : (person?.title ?? roles[actor.role] ?? '')} />;
+        const count = works.filter((one) => one.employeeId === actor.id).length;
+        return <Title key={actor.id} id={actor.id} more={count > 1 ? text.works(number(count)) : null} title={actor.id === 'ceo' ? text.ceo : actor.id === 'pm' ? text.pm : (person?.title ?? roles[actor.role] ?? '')} />;
       })}
       <Tip />
     </div>
@@ -201,6 +203,7 @@ function Tip() {
   }, [hit]);
   if (!hit || demo) return null;
   const person = state.employees.find((one) => one.id === hit.id);
+  const works = person ? state.works.filter((one) => one.employeeId === person.id) : [];
   const task = person?.taskId ? state.tasks.find((one) => one.id === person.taskId) : undefined;
   return (
     <div ref={ref} className="tip" style={place ?? { visibility: 'hidden' }}>
@@ -209,6 +212,7 @@ function Tip() {
         {person.job && <p dir="auto" className="job">{person.job}</p>}
         <p><bdi>{TOOLS[person.provider]}</bdi>{person.model && <> · <bdi>{person.model}</bdi></>}{person.effort && <> · <bdi>{person.effort}</bdi></>}</p>
         <p className="now">{text.activities[person.activity]}{task && <> · <bdi>{task.title}</bdi></>}</p>
+        {works.length > 1 && <ul>{works.map((one) => <li key={one.conversationId + one.taskId}><b><bdi>{state.projects.find((project) => project.id === one.projectId)?.name}</bdi></b> · {one.waits ? text.waitsFor[one.waits] : text.activities[one.activity]}</li>)}</ul>}
         {doing && person.activity !== 'idle' && doing.title && <code dir="ltr">{doing.title.slice(0, 90)}</code>}
       </>}
     </div>

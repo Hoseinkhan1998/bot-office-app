@@ -121,14 +121,14 @@ describe('the scripts of a project', () => {
     await expect(runner.start('P1', at, 'dev', 'echo old')).rejects.toMatchObject({ code: 'script-changed' });
     await expect(runner.start('P1', at, 'gone', 'x')).rejects.toMatchObject({ code: 'script-gone' });
     await expect(runner.start('P1', at, null, '')).rejects.toMatchObject({ code: 'script-gone' });
-    expect(runner.run).toBeNull();
+    expect(runner.runs).toEqual([]);
   });
   it('tells how a script ended', async () => {
     const at = folder('ends', { 'package.json': JSON.stringify({ scripts: { dev: 'echo hello && exit 3' } }) });
     const runner = new Runner(() => {}, () => {}, () => {});
     await runner.start('P1', at, 'dev', 'echo hello && exit 3');
-    await vi.waitFor(() => { expect(runner.run).toMatchObject({ status: 'ended', code: 3, address: null }); }, 10_000);
-    expect(runner.output).toContain('hello');
+    await vi.waitFor(() => { expect(runner.runs[0]).toMatchObject({ status: 'ended', code: 3, address: null }); }, 10_000);
+    expect(runner.output['P1']).toContain('hello');
   }, 40_000);
 });
 

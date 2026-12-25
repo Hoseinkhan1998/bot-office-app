@@ -9,6 +9,7 @@ const wait = (agent: FakeAgent, ms: number): Promise<void> => Promise.race([new 
  * Words in the message choose what happens: "table", "ask", "fail", "offline", "limit", "slow", "three", "flow" (no commands), "loop" (the reviewer finds a fault the first time),
  * "always" (the PM writes down a wish of the CEO), "learn" (a fact about the project), "outdated" (removes its newest note about the project),
  * "beside" (everyone who writes works at once), "clash" (the same, and all change the same line),
+ * To someone directly: "change" (writes a file and runs a command), "slow" (takes its time and tells what was said meanwhile), anything else is only answered.
  * "eyes [...]" (the employee uses the tools for pages as listed: [tool, input], ["write", file, text] or ["wait", ms], and reports the answers).
  */
 const BESIDE = /beside|clash|کنار|تداخل/;
@@ -19,6 +20,19 @@ let noted = '';
 export const simulatedTeam = (): FakeAdapter => new FakeAdapter(async (agent, { folder }) => {
   const fa = /[\u0600-\u06ff]/.test(agent.text);
   if (/a new employee/.test(agent.instructions)) return agent.say(fa ? 'سلام، من آماده‌ام.' : 'Hello, I am ready.');
+
+  if (/writes to you directly/.test(agent.instructions)) {
+    if (/before|قبل/.test(agent.text)) return agent.say(fa ? `قبلاً نوشتید: ${agent.history.at(-2) ?? 'هیچ'}` : `Before this you wrote: ${agent.history.at(-2) ?? 'nothing'}`);
+    if (/slow|آهسته/.test(agent.text)) {
+      for (let i = 0; i < 300 && !agent.heard.length; i++) { await wait(agent, 100); if (await Promise.race([agent.stopped.then(() => true), Promise.resolve(false)])) return; }
+      return agent.say(fa ? `در میان کار شنیدم: ${agent.heard.join()}` : `Heard meanwhile: ${agent.heard.join()}`);
+    }
+    if (!/change|عوض/.test(agent.text)) return agent.say(fa ? 'سلام! مستقیم در خدمتم. بگویید چه کاری لازم دارید.' : 'Hello! I am here directly. Tell me what you need.');
+    await wait(agent, 1500);
+    await agent.edit(join(folder, 'title.txt'), () => writeFileSync(join(folder, 'title.txt'), `Tea shop ${agent.history.length}\n`));
+    await agent.command('node --version');
+    return agent.say(fa ? 'عنوان را در `title.txt` عوض کردم و نسخهٔ Node را بررسی کردم.' : 'I changed the title in `title.txt` and looked at the version of Node.');
+  }
 
   if (/project manager/.test(agent.instructions)) {
     const reported = [...agent.text.matchAll(/^(T\d+) ".*: (reported|failed|blocked|stopped)/gm)];
