@@ -4,7 +4,7 @@
 
 **You are the boss. Your AI agents have an office, and you can watch them work.**
 
-[![Download for Windows](https://img.shields.io/badge/Download_for_Windows-112_MB-1f7a72?style=for-the-badge)](https://github.com/Hoseinkhan1998/bot-office-app/releases/latest/download/Bot-Office-Setup-1.0.0.exe)
+[![Download for Windows](media/download.svg)](https://github.com/Hoseinkhan1998/bot-office-app/releases/latest/download/Bot-Office-Setup-1.0.0.exe)
 
 [فارسی](README.fa.md) · [Film (61 s)](media/film.mp4) · [All versions](https://github.com/Hoseinkhan1998/bot-office-app/releases)
 
@@ -18,7 +18,7 @@ The 3D office is not a decoration on top. Every robot shows what its agent is re
 
 ## Install
 
-1. [Download the installer](https://github.com/Hoseinkhan1998/bot-office-app/releases/latest/download/Bot-Office-Setup-1.0.0.exe) and run it. It needs 64-bit Windows 10 or 11.
+1. [Download the installer](https://github.com/Hoseinkhan1998/bot-office-app/releases/latest/download/Bot-Office-Setup-1.0.0.exe) (112 MB) and run it. It needs 64-bit Windows 10 or 11.
 2. The app is not digitally signed, so Windows will probably say "Windows protected your PC". Choose **More info**, then **Run anyway**. If Smart App Control is on in Windows 11, it may block the app completely.
 3. The app opens by itself when it is ready.
 

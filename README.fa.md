@@ -4,7 +4,7 @@
 
 **شما رئیس هستید. ایجنت‌های هوش مصنوعی شما یک دفتر دارند و می‌توانید کارشان را تماشا کنید.**
 
-[![دانلود برای ویندوز](https://img.shields.io/badge/دانلود_برای_ویندوز-112_MB-1f7a72?style=for-the-badge)](https://github.com/Hoseinkhan1998/bot-office-app/releases/latest/download/Bot-Office-Setup-1.0.0.exe)
+[![دانلود برای ویندوز](media/download-fa.svg)](https://github.com/Hoseinkhan1998/bot-office-app/releases/latest/download/Bot-Office-Setup-1.0.0.exe)
 
 [English](README.md) · [فیلم ۶۱ ثانیه‌ای](media/film.mp4) · [همهٔ نسخه‌ها](https://github.com/Hoseinkhan1998/bot-office-app/releases)
 
@@ -20,7 +20,7 @@
 
 ## نصب
 
-۱. [نصب‌کننده را دانلود](https://github.com/Hoseinkhan1998/bot-office-app/releases/latest/download/Bot-Office-Setup-1.0.0.exe) و اجرا کنید. به ویندوز ۱۰ یا ۱۱، نسخهٔ ۶۴ بیتی، نیاز دارد.
+۱. [نصب‌کننده را دانلود](https://github.com/Hoseinkhan1998/bot-office-app/releases/latest/download/Bot-Office-Setup-1.0.0.exe) (۱۱۲ مگابایت) و اجرا کنید. به ویندوز ۱۰ یا ۱۱، نسخهٔ ۶۴ بیتی، نیاز دارد.
 
 ۲. برنامه امضای دیجیتال ندارد، پس ویندوز احتمالاً پیام <bdi>Windows protected your PC</bdi> را نشان می‌دهد. <bdi>**More info**</bdi> و بعد <bdi>**Run anyway**</bdi> را بزنید. اگر <bdi>Smart App Control</bdi> در ویندوز ۱۱ روشن باشد، ممکن است جلوی برنامه را کامل بگیرد.
 
