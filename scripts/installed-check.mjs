@@ -6,7 +6,7 @@ import { cpSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync
 import { get } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { EXE, install, links, open, playground, processesOf, ps, registered, uninstall, wait } from './packaged.mjs';
+import { EXE, install, installer, links, open, playground, processesOf, ps, registered, uninstall, wait } from './packaged.mjs';
 import { samples } from './sample-check.mjs';
 import { start } from './shell.mjs';
 
@@ -59,7 +59,7 @@ try {
     const found = await page.evaluate(async () => ({ dark: matchMedia('(prefers-color-scheme: dark)').matches, debug: 'officeDebug' in window, url: location.href, fake: await window.engine.probe('fake').then(() => 'answered', (error) => error.message), projects: (await window.engine.state()).projects.length }));
     check('no switch for developers works', !existsSync(other) && !found.debug && !found.dark && found.url === 'app://office/index.html' && found.fake !== 'answered' && found.projects === 1, found);
     const about = await page.evaluate(() => window.engine.about());
-    check('it knows its version and has the licences', about.version === JSON.parse(readFileSync('package.json', 'utf8')).version && about.notices, about);
+    check('it knows its version and has the licences', about.version === /Setup-(.+)\.exe$/.exec(installer())[1] && about.notices, about);
     check('the scene is drawn', await page.waitForSelector('canvas', { timeout: 30_000 }).then(() => true));
     check('no errors in the window', problems.length === 0, problems);
     await close();
