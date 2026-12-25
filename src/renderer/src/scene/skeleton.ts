@@ -229,7 +229,7 @@ export class Skeleton {
         at.z += Math.max(-0.12, Math.min(0.12, side * -this.stride * 0.35));
       }
       // a leg that swings wide in a bend pushes the hand out
-      if (moving) at.x += side * Math.max(0, side * this.local(feet[i]!, actor).x - 0.13) * (Math.abs(at.x) > 0.2 ? 1 : 0);
+      if (moving) at.x += side * Math.min(0.09, Math.max(0, side * this.local(feet[i]!, actor).x - 0.13)) * (Math.abs(at.x) > 0.2 ? 1 : 0);
       if (!held) held = this.hands[i] = { at: at.clone(), turn: turn.clone() };
       const fast = damp(dt, actor.gesture === 'work' || actor.gesture === 'wave' ? 0.055 : 0.11);
       const before = held.at.y;
