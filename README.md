@@ -4,15 +4,25 @@
 
 **You are the boss. Your AI agents have an office, and you can watch them work.**
 
-[فارسی](README.fa.md) · [How it works](docs/HOW-IT-WORKS.md) · [Film](docs/media/film.mp4)
+[![Download for Windows](docs/media/download.svg)](https://github.com/Hoseinkhan1998/bot-office-app/releases/latest/download/Bot-Office-Setup-1.1.0.exe)
+
+[فارسی](README.fa.md) · [How it works](docs/HOW-IT-WORKS.md) · [Film (61 s)](docs/media/film.mp4) · [All versions](https://github.com/Hoseinkhan1998/bot-office-app/releases)
 
 ![A real-time 3D office where small robots work at their desks](docs/media/work.gif)
 
 </div>
 
-Bot Office is a Windows desktop app. You talk to one person, your project manager. The manager plans, gives work to a team of AI employees, checks what comes back and reports to you. The team consists of the coding agents you already use: **Codex, Claude Code and Google Antigravity**, side by side in one team.
+Bot Office is a Windows desktop app. You talk to your project manager, or straight to any employee. The manager plans, gives work to a team of AI employees, checks what comes back and reports to you. The team consists of the coding agents you already use: **Codex, Claude Code and Google Antigravity**, side by side in one team.
 
 The 3D office is not a decoration on top. Every robot shows what its agent is really doing at that moment: thinking, typing, testing, waiting for your permission, or drinking coffee because it has nothing to do.
+
+## Install
+
+1. [Download the installer](https://github.com/Hoseinkhan1998/bot-office-app/releases/latest/download/Bot-Office-Setup-1.1.0.exe) (113 MB) and run it. It needs 64-bit Windows 10 or 11.
+2. The installer is [not signed yet](docs/CODE-SIGNING.md), so Windows will probably say "Windows protected your PC". Choose **More info**, then **Run anyway**. If Smart App Control is on in Windows 11, it may block the app completely.
+3. The app opens by itself when it is ready.
+
+For real work you need at least one of these tools with your own account: [Codex](https://learn.chatgpt.com/docs/codex/cli), [Claude Code](https://code.claude.com/docs/en/setup) or [Google Antigravity](https://antigravity.google/docs/cli). Install it from its official page, then press **Connect** under **Accounts**. The tool's own sign-in opens; Bot Office never sees your password.
 
 ## Try it without an account
 
@@ -29,7 +39,7 @@ The [film](docs/media/film.mp4) (61 s) shows a real team instead: the manager an
 | ![A report](docs/media/report.jpg) | **Reports are checked, not believed.** The office compares what an agent says with what really happened: changed files, commands and their results. A claim without proof is marked. |
 | ![The browser](docs/media/browser.jpg) | **A browser inside.** Start your project, point at an element or draw on the page, and send it with a word beside each mark. Employees can look at the pages they build, too. |
 
-Also inside: files, folders and `@` names in a message, a plan before any change, your own **skills** from Codex, Claude Code and Antigravity with `/` for the whole team, changes of a person taken back with one button, several people writing at once in separate copies that are joined afterwards, notes the team remembers, approval by a colleague, stop and continue, recovery after a crash.
+Also inside: several chats and projects at the same time, a dark theme with a real night in the office, files, folders and `@` names in a message, a plan before any change, your own **skills** from Codex, Claude Code and Antigravity with `/` for the whole team, changes of a person taken back with one button, several people writing at once in separate copies that are joined afterwards, notes the team remembers, approval by a colleague, stop and continue, recovery after a crash.
 
 ## What makes it interesting to read
 
@@ -43,8 +53,9 @@ The long version, with diagrams, is in [How it works](docs/HOW-IT-WORKS.md).
 
 ## Honest limits
 
-- Windows 10 and 11 only. The installer is not signed, so Windows warns before it starts.
-- You need at least one of the three tools with your own account for real work. Their terms and limits apply, and a team uses more of your quota than one agent.
+- Windows 10 and 11 only.
+- There are no automatic updates yet. Install a new version over the old one; your office stays.
+- The terms and limits of the tools you connect apply, and a team uses more of your quota than one agent.
 - **A team does not write better code than a single agent.** In two measured tasks it was slower once, quicker once, and one hidden test behind both times. The worth lies in seeing, steering and checking the work. Measured numbers are in [How it works](docs/HOW-IT-WORKS.md#what-was-measured).
 - Approval rules read commands; they cannot see what a program does by itself. The tool's own sandbox is the second wall. Use it for projects you have under version control.
 
@@ -69,8 +80,10 @@ More checks and the switches for development are in [docs/DEVELOPMENT.md](docs/D
 
 ## How it was made
 
-One person decided what to build and judged every result. The planning, the code and the reviews were done with AI agents in two roles: one wrote the prompts and reviewed, the other implemented one prompt at a time. All prompts are in [`prompts/`](prompts), every review with its findings is in the [roadmap](docs/ROADMAP.md), and known faults are in the [backlog](docs/BACKLOG.md).
+One person decided what to build and judged every result. The planning, the code and the reviews were done with AI agents in two roles: one wrote the prompts and reviewed, the other implemented one prompt at a time.
 
-## Licences
+## Licence
+
+The source code, the models and the pictures are under the [MIT licence](LICENSE). See also [Contributing](CONTRIBUTING.md), [Security](SECURITY.md), and [Code signing policy and privacy](docs/CODE-SIGNING.md).
 
 Fonts, packages and textures with their licences are listed in [docs/ASSETS.md](docs/ASSETS.md) and in "About" in the app. Bot Office is not connected to OpenAI, Anthropic or Google; their names belong to them.
