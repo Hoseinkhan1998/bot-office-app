@@ -8,11 +8,11 @@ import { copyFile } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 import { runnable } from '../../engine/scripts';
 import { addressOf, isLocal } from '../../shared/address';
-import type { Bounds, BrowserEvent, BrowserState, Fault, NoticeKind, PageError, PagePicture, Runnable, Tab } from '../../shared/browser-types';
+import type { Area, Bounds, BrowserEvent, BrowserState, Fault, Frozen, NoticeKind, PageError, PagePicture, Runnable, Tab, Under } from '../../shared/browser-types';
 import { seen } from '../../shared/page-item';
 import { Problem } from '../../shared/problem';
 import { guard, hostOf as host } from './guard';
-import { foundOf, lookScript, type Found } from './pick';
+import { foundOf, lookScript, scrollOf, scrollScript, type Found } from './pick';
 import { Runner } from './runner';
 
 const MOST_TABS = 20;
@@ -69,6 +69,8 @@ export class Browser {
   private shown: WebContentsView | null = null;
   private picking = false;
   private looking = false;
+  /** Which page the last picture for drawing shows. */
+  private frozen: { page: string; url: string } | null = null;
   private point: { x: number; y: number } | null = null;
   /** Bad certificates of this computer the user went on with, until the app ends. */
   private readonly trusted = new Set<string>();
@@ -396,8 +398,8 @@ export class Browser {
     } else for (const { view } of this.pages) if (view && !view.webContents.isDestroyed() && view.webContents.debugger.isAttached()) try { view.webContents.debugger.detach(); } catch { /* already gone */ }
   }
 
-  private async look(contents: WebContents, x: number, y: number): Promise<Found | null> {
-    return foundOf(await within(1500, contents.executeJavaScriptInIsolatedWorld(WORLD, [{ code: lookScript(x, y) }])));
+  private async look(contents: WebContents, x: number, y: number, width = 0, height = 0): Promise<Found | null> {
+    return foundOf(await within(1500, contents.executeJavaScriptInIsolatedWorld(WORLD, [{ code: lookScript(x, y, width, height) }])));
   }
 
   private async mark(contents: WebContents): Promise<void> {
@@ -459,6 +461,34 @@ export class Browser {
       if (!answer?.data || answer.data.length > 7_500_000) throw none;
       return { page: address, picture: answer.data };
     } finally { if (contents.debugger.isAttached()) contents.debugger.detach(); }
+  }
+
+  /** Every pixel of the screen, and the page itself stays where it is. */
+  async freeze(): Promise<Frozen> {
+    const page = this.page();
+    const contents = this.shown?.webContents;
+    const none = new Problem('no-picture', 'There is no page to take a picture of.');
+    if (!contents || !this.bounds) throw none;
+    if (this.picking) await this.pick(false);
+    const [picture, scroll] = await Promise.all([within(3000, contents.capturePage()), this.scroll(contents)]);
+    if (!picture || picture.isEmpty()) throw none;
+    this.frozen = { page: page.id, url: page.url };
+    return { page: line(page.url, 300), picture: picture.toJPEG(94).toString('base64'), width: this.bounds.width, height: this.bounds.height, scroll };
+  }
+
+  private async scroll(contents: WebContents): Promise<{ scrollX: number; scrollY: number }> {
+    return scrollOf(await within(1500, contents.executeJavaScriptInIsolatedWorld(WORLD, [{ code: scrollScript }])));
+  }
+
+  async under({ x, y, width, height, scrollX, scrollY }: Area): Promise<Under | null> {
+    const page = this.pages.find((one) => one.id === this.frozen?.page);
+    const contents = page?.view?.webContents;
+    // it went somewhere else meanwhile, so nothing there belongs to the picture
+    if (!page || !contents || page.url !== this.frozen!.url) return null;
+    const now = await this.scroll(contents);
+    const dx = scrollX - now.scrollX, dy = scrollY - now.scrollY;
+    const found = await this.look(contents, x + dx, y + dy, width, height);
+    return found && { ...found, rect: { ...found.rect, x: found.rect.x - dx, y: found.rect.y - dy } };
   }
 
   errors(): { page: string; errors: PageError[] } {

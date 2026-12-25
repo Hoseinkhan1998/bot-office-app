@@ -1,6 +1,8 @@
 /* Every colour of the interface, by its job. Nothing below or in a component names a colour itself (tests/theme.test.ts).
    Which of the two is shown follows the window: the main process gives it the user's choice or that of Windows. */
 :root {
+  /* the pen for pages: the same in light and dark, because the page decides what lies under it */
+  --pen: #d93a0b; --pen-rim: #ffffff;
   --paper: #fffaf2; --raised: #ffffff; --line: #eadfce; --edge: #a08c70; --ink: #2f2a25; --soft: #756a5e; --accent: #0d7570; --accent-dark: #095a56; --fill: #0d7570;
   --fill-dark: #095a56; --on-fill: #ffffff; --wash: #e3f1ee; --wash-soft: #4b6b67; --amber: #8a5200; --amber-wash: #fff0d2; --amber-card: #fffaf0; --amber-line: #e9c47c;
   --red: #a93224; --red-fill: #a93224; --red-wash: #fde9e4; --red-card: #fff6f3; --red-line: #efc6bc; --good: #33611f; --good-wash: #e4f2dc; --hover: #fbf3e6;
@@ -19,6 +21,7 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
+    --pen: #d93a0b; --pen-rim: #ffffff;
     --paper: #211914; --raised: #2c221b; --line: #46382d; --edge: #8b7762; --ink: #f3e9dc; --soft: #bbab99; --accent: #62c8be; --accent-dark: #93ddd5; --fill: #167a74;
     --fill-dark: #116660; --on-fill: #ffffff; --wash: #1b3a37; --wash-soft: #9fc4bf; --amber: #f2bd66; --amber-wash: #43311a; --amber-card: #32261a;
     --amber-line: #7c5c2b; --red: #f59a87; --red-fill: #ae3a2b; --red-wash: #48241d; --red-card: #35201a; --red-line: #7d4236; --good: #a5d68d; --good-wash: #263a1e;

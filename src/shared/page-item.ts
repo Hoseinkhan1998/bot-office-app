@@ -10,11 +10,23 @@ export const seen = (text: string, most: number): string => {
   return clean.length > most ? `${clean.slice(0, most)}…` : clean;
 };
 
+const SHAPES = { frame: 'Frame', oval: 'Oval', line: 'Line', arrow: 'Arrow', element: 'Clicked element' } as const;
+
+/** What the CEO wrote beside the marks. These are the CEO's own words, so they go into the message and not among the content of the page. */
+export function markWords(items: PageItem[]): string {
+  const marked = items.map((item, index) => ({ item, index })).filter((one) => one.item.kind === 'marked');
+  return marked.flatMap(({ item, index }) => (item.kind === 'marked' ? item.marks : []).filter((one) => one.word.trim()).map((one) => `(${marked.length > 1 ? `marked-${index + 1}, ` : ''}${one.n}) ${one.word.trim()}`)).join('\n');
+}
+
 /** The words of a card. The card shows exactly these and the PM gets exactly these. */
 export function itemText(item: PageItem): string {
   const page = `Page: ${item.page}`;
   if (item.kind === 'picture') return page;
   if (item.kind === 'errors') return [page, ...item.errors.map((one) => `- ${one.text}${one.from ? ` (${one.from})` : ''}`)].join('\n');
+  if (item.kind === 'marked') return [
+    page, `Visible part: ${item.width} × ${item.height}`, 'The picture shows it with numbered marks the CEO drew in red-orange.',
+    ...item.marks.map((one) => [`${one.n}. ${SHAPES[one.shape]} at ${Math.round(one.x)}, ${Math.round(one.y)}, size ${Math.round(one.width)} × ${Math.round(one.height)}`, `   Element: ${one.selector || '-'}`, `   Text: ${one.text.replaceAll('\n', ' ') || '-'}`].join('\n')),
+  ].join('\n');
   return [page, `Element: ${item.selector}`, `Size: ${item.width} × ${item.height}`, `Text: ${item.text || '-'}`].join('\n');
 }
 

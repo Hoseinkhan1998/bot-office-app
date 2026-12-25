@@ -74,10 +74,20 @@ export interface Picked {
 export interface PageError { text: string; from: string }
 export interface PagePicture { page: string; picture: string }
 
+export interface Spot { x: number; y: number }
+/** A page that stands still while somebody draws on it. The sizes are those of the page and not of the picture, which has every pixel of the screen. */
+export interface Frozen { page: string; picture: string; width: number; height: number; scroll: { scrollX: number; scrollY: number } }
+/** A place of the page as it stood then. Without a size it is a point. */
+export interface Area extends Spot { width: number; height: number; scrollX: number; scrollY: number }
+export interface Under { rect: Spot & { width: number; height: number }; selector: string; text: string }
+/** One numbered mark: where it is, and what lies there. `element`: it was clicked and not drawn. */
+export interface Mark extends Spot { n: number; shape: 'frame' | 'oval' | 'line' | 'arrow' | 'element'; width: number; height: number; selector: string; text: string; /** What the CEO wrote beside it. */ word: string }
+
 /** Something of a page that waits in the message box. */
 export type PageItem =
   | ({ kind: 'element' } & Picked)
   | ({ kind: 'picture' } & PagePicture)
+  | ({ kind: 'marked'; width: number; height: number; marks: Mark[] } & PagePicture)
   | { kind: 'errors'; page: string; errors: PageError[] };
 
 export interface Script { name: string; command: string }
@@ -113,6 +123,10 @@ export interface BrowserApi {
   trustPage(): Promise<void>;
   pick(on: boolean): Promise<void>;
   picture(whole: boolean): Promise<PagePicture>;
+  /** The visible part as a sharp picture to draw on. */
+  freeze(): Promise<Frozen>;
+  /** What lies in a place of the page, as it stood when it was frozen. */
+  under(area: Area): Promise<Under | null>;
   errors(): Promise<{ page: string; errors: PageError[] }>;
   answerDownload(id: string, answer: 'save' | 'choose' | 'refuse'): Promise<void>;
   /** Forgets all sites, tabs and stored data. */

@@ -64,6 +64,8 @@ export function Dialog({ title, onClose, children, wide = false, footer }: { tit
   }, []);
   return (
     <dialog ref={ref} className={wide ? 'window wide' : 'window'} aria-label={title}
+      // a window may stand inside the chat, and Escape means only the window
+      onKeyDown={(event) => { if (event.key === 'Escape') event.stopPropagation(); }}
       onCancel={(event) => { if (event.target === ref.current) { event.preventDefault(); onClose(); } }}
       onMouseDown={(event) => { if (event.target === ref.current) onClose(); }}>
       <div className="frame" tabIndex={-1} autoFocus>
@@ -160,9 +162,19 @@ export function Finding({ text: said }: { text: string }) {
   return <>{known[1]} {rest && <code dir="ltr">{rest}</code>}</>;
 }
 
+/** A picture that opens large. */
+export function Zoom({ src, name }: { src: string; name: string }) {
+  const text = useText();
+  const [open, setOpen] = useState(false);
+  return <>
+    <button type="button" className="zoom" aria-label={`${text.larger}: ${name}`} title={text.larger} onClick={() => setOpen(true)}><img src={src} alt={name} /></button>
+    {open && <Dialog title={name} wide onClose={() => setOpen(false)}><img className="large" src={src} alt={name} /></Dialog>}
+  </>;
+}
+
 const shown = new Map<string, Promise<Attachment | null>>();
 /** A picture the office keeps. Pictures are read once. */
-export function Picture({ id, name }: { id: string; name: string }) {
+export function Picture({ id, name, opens = false }: { id: string; name: string; opens?: boolean }) {
   const [file, setFile] = useState<Attachment | null>(null);
   useEffect(() => {
     let here = true;
@@ -170,6 +182,7 @@ export function Picture({ id, name }: { id: string; name: string }) {
     void shown.get(id)!.then((found) => { if (here) setFile(found); });
     return () => { here = false; };
   }, [id]);
+  if (file && opens) return <Zoom src={`data:${file.mime};base64,${file.data}`} name={name} />;
   return file ? <img src={`data:${file.mime};base64,${file.data}`} alt={name} /> : <span className="file">{name}</span>;
 }
 

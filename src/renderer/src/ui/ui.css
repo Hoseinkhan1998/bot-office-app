@@ -425,7 +425,7 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 .browser .address { width: 100%; text-align: left; }
 .browser .group { display: flex; border: 1px solid var(--line); border-radius: 10px; }
 .app .browser .group button[aria-pressed='true'] { background: var(--wash); color: var(--accent-dark); }
-[dir='rtl'] .browser .bar > .quiet:nth-child(-n+3) .icon { scale: -1 1; }
+[dir='rtl'] .browser .bar:not(.tell) > .quiet:nth-child(-n+3) .icon { scale: -1 1; }
 .app .browser .errors { border-color: var(--red-line); background: var(--red-wash); color: var(--red); }
 .browser .runner { display: grid; gap: 8px; max-height: 46%; margin: 0 10px 8px; padding: 10px 12px; overflow: auto; flex: none; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); }
 .browser .runner .row { flex-wrap: wrap; }
@@ -446,6 +446,18 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 .items { display: grid; gap: 6px; max-height: 260px; overflow: auto; }
 .page-card { display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); }
 .page-card > img { width: 92px; max-height: 92px; flex: none; border: 1px solid var(--line); border-radius: 8px; object-fit: contain; background: var(--page); }
+.page-card.marked { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.page-card header { display: flex; align-items: center; }
+.app .zoom { display: block; width: fit-content; max-width: 100%; min-height: 0; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.zoom img { display: block; max-width: 100%; max-height: 190px; border-radius: 8px; }
+.large { display: block; max-width: 100%; margin: 0 auto; }
+.items:has(.marked) { max-height: 330px; }
+/* scroll bars that come and go would move the page under the pen */
+.browser .screen:has(> .sheet) { overflow: hidden; }
+.sheet { position: absolute; inset: 0; margin: auto; }
+.browser .sheet > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; }
+.sheet canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+.app .sheet input { position: absolute; width: 210px; border: 2px solid var(--pen); }
 .page-card pre { max-height: 110px; margin: 2px 0 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; font-size: 12px; unicode-bidi: plaintext; }
 
 /* ---- the sample day */

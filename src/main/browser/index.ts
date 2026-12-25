@@ -1,7 +1,7 @@
 import { app, type BrowserWindow } from 'electron';
 import { problemWith, type Schema } from '../../engine/check';
 import type { Engine } from '../../engine/engine';
-import type { Bounds, BrowserEvent } from '../../shared/browser-types';
+import type { Area, Bounds, BrowserEvent } from '../../shared/browser-types';
 import { BROWSER_EVENTS, BROWSER_METHODS, browserChannel, type BrowserMethod } from '../../shared/ipc';
 import { Problem } from '../../shared/problem';
 import { answer } from '../answers';
@@ -12,14 +12,17 @@ const id: Schema = { type: 'string', minLength: 1, maxLength: 100 };
 const flag: Schema = { type: 'boolean' };
 const edge: Schema = { type: 'number', minimum: 0, maximum: 20_000 };
 
+const far: Schema = { type: 'number', minimum: -1e7, maximum: 1e7 };
+
 export const BROWSER_INPUTS: Record<BrowserMethod, Schema[]> = {
-  state: [], still: [], newTab: [], back: [], forward: [], reload: [], outside: [], trustPage: [], errors: [], clear: [], stopRun: [id], output: [],
+  state: [], still: [], freeze: [], newTab: [], back: [], forward: [], reload: [], outside: [], trustPage: [], errors: [], clear: [], stopRun: [id], output: [],
   place: [{ type: 'object', required: ['x', 'y', 'width', 'height'], properties: { x: edge, y: edge, width: edge, height: edge } }],
   go: [{ type: 'string', maxLength: 4000 }],
   selectTab: [id],
   closeTab: [id],
   pick: [flag],
   picture: [flag],
+  under: [{ type: 'object', required: ['x', 'y', 'width', 'height', 'scrollX', 'scrollY'], properties: { x: edge, y: edge, width: edge, height: edge, scrollX: far, scrollY: far } }],
   answerDownload: [id, { type: 'string', enum: ['save', 'choose', 'refuse'] }],
   runnable: [id],
   run: [id, { type: 'string', minLength: 1, maxLength: 500 }, { type: 'string', maxLength: 100_000 }],
@@ -61,6 +64,8 @@ export function startBrowser(window: BrowserWindow, engine: Promise<Engine>, tru
     trustPage: () => browser.trustPage(),
     pick: (on: boolean) => browser.pick(on),
     picture: (whole: boolean) => browser.picture(whole),
+    freeze: () => browser.freeze(),
+    under: (area: Area) => browser.under(area),
     errors: () => browser.errors(),
     answerDownload: (download: string, said: 'save' | 'choose' | 'refuse') => browser.answerDownload(download, said),
     clear: () => browser.clear(),

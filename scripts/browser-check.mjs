@@ -141,7 +141,7 @@ await page.click('.browser .errors');
 await until('errors reach the message box', async () => (await page.locator('.page-card').count()) === 2);
 const errors = await page.locator('.page-card pre').nth(1).textContent();
 check('console and failed requests are there', errors.includes('basket is broken') && errors.includes('404'), errors);
-await page.click('.tell button:nth-of-type(3)');
+await page.click('.tell button:nth-of-type(4)');
 await until('a picture of the whole page', async () => (await page.locator('.page-card').count()) === 3);
 const tall = await page.locator('.page-card img').last().evaluate((one) => one.naturalHeight);
 check('the picture shows the whole page', tall > 2000, tall);

@@ -71,12 +71,29 @@ function helpers() {
 }
 
 /** The body becomes the text of a script, so it may use nothing from outside. */
-function look({ parent, root, tagOf, box, selectorOf, readable }: ReturnType<typeof helpers>, x: number, y: number, most: number): unknown {
-  let at = document.elementFromPoint(x, y);
-  while (at) {
-    const inside = root(at)?.elementFromPoint(x, y);
-    if (!inside || inside === at) break;
-    at = inside;
+function look({ parent, root, tagOf, box, selectorOf, readable }: ReturnType<typeof helpers>, x: number, y: number, most: number, width: number, height: number): unknown {
+  const hit = (left: number, top: number): Element | null => {
+    let one = document.elementFromPoint(left, top);
+    while (one) {
+      const inside = root(one)?.elementFromPoint(left, top);
+      if (!inside || inside === one) break;
+      one = inside;
+    }
+    return one;
+  };
+  let at = hit(x + width / 2, y + height / 2);
+  if (width > 0 || height > 0) {
+    // somebody drew around it: the largest thing that lies in the drawing, with a little room for an unsteady hand
+    let most = 0;
+    const near = 10;
+    const inside = (one: Element): DOMRect | null => { const rect = box(one); return rect.left >= x - near && rect.top >= y - near && rect.right <= x + width + near && rect.bottom <= y + height + near ? rect : null; };
+    for (const across of [0.5, 0.2, 0.8, 0.35, 0.65]) for (const down of [0.5, 0.2, 0.8, 0.35, 0.65]) {
+      for (let one = hit(x + width * across, y + height * down); one; one = parent(one)) {
+        const rect = inside(one);
+        if (!rect) break;
+        if (rect.width * rect.height > most) { most = rect.width * rect.height; at = one; }
+      }
+    }
   }
   if (!at) return null;
   const selector = selectorOf(at);
@@ -98,7 +115,11 @@ function look({ parent, root, tagOf, box, selectorOf, readable }: ReturnType<typ
   return { rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height }, selector, text: words.join('\n').slice(0, most + 50) };
 }
 
-export const lookScript = (x: number, y: number): string => `(${look.toString()})((${helpers.toString()})(), ${Math.round(x)}, ${Math.round(y)}, ${MOST_TEXT})`;
+export const lookScript = (x: number, y: number, width = 0, height = 0): string => `(${look.toString()})((${helpers.toString()})(), ${Math.round(x)}, ${Math.round(y)}, ${MOST_TEXT}, ${Math.round(width)}, ${Math.round(height)})`;
+
+const scrolled = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? Math.max(-1e7, Math.min(1e7, value)) : 0);
+export const scrollScript = '({ x: scrollX, y: scrollY })';
+export const scrollOf = (value: unknown): { scrollX: number; scrollY: number } => { const { x, y } = (value ?? {}) as Record<string, unknown>; return { scrollX: scrolled(x), scrollY: scrolled(y) }; };
 
 /** The page's process is not trusted, so its answer is checked like any other input. */
 export function foundOf(value: unknown): Found | null {

@@ -4,7 +4,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Runnable, Tab } from '../../../shared/browser-types';
 import { openProject, useOffice } from '../store';
 import { number, useText } from '../text';
-import { attach, browser, openBrowser, useWeb, web } from '../web';
+import { attach, browser, openBrowser, startMarking, useWeb, web } from '../web';
+import { MarkSheet, MarkTools } from './Marks';
 import { Doorway } from './Chat';
 import { Icon, IconButton, Trouble } from './parts';
 
@@ -161,7 +162,9 @@ function Strips({ clearing, onCleared }: { clearing: boolean; onCleared: () => v
 function Screen({ tab }: { tab: Tab }) {
   const text = useText().web;
   const width = useWeb((now) => now.width);
-  const covered = useOffice((office) => office.window !== null || office.dialogs > 0);
+  const marking = useWeb((now) => now.marking !== null);
+  const under = useOffice((office) => office.window !== null || office.dialogs > 0);
+  const covered = under || marking;
   const away = useOffice((office) => office.chat === 'full');
   const place = useRef<HTMLDivElement>(null);
   const [still, setStill] = useState<string | null>(null);
@@ -188,7 +191,7 @@ function Screen({ tab }: { tab: Tab }) {
   return (
     <div className="room">
       <div ref={place} className="screen" data-width={width}>
-        {still && <img src={`data:image/jpeg;base64,${still}`} alt="" />}
+        {marking ? <MarkSheet /> : still && <img src={`data:image/jpeg;base64,${still}`} alt="" />}
         {tab.fault ? <FaultPage tab={tab} /> : empty && (
           <div className="empty"><Icon name="globe" /><h2>{text.emptyTitle}</h2><p className="soft">{text.emptyHelp}</p><button type="button" className="main" onClick={() => useWeb.setState({ runOpen: true })}><Icon name="play" />{text.run}</button></div>
         )}
@@ -202,6 +205,7 @@ export function Browser() {
   const { tabs, active, picking, runs } = useWeb((now) => now.state);
   const width = useWeb((now) => now.width);
   const runOpen = useWeb((now) => now.runOpen);
+  const marking = useWeb((now) => now.marking !== null);
   const chat = useOffice((office) => office.chat);
   const [clearing, setClearing] = useState(false);
   const tab = tabs.find((one) => one.id === active);
@@ -225,13 +229,14 @@ export function Browser() {
         <IconButton icon="bin" label={text.clear} onClick={() => setClearing(true)} />
         <button type="button" aria-pressed={runOpen} onClick={() => useWeb.setState({ runOpen: !runOpen })}>{runs.some((one) => ['starting', 'running'].includes(one.status)) ? <i className="pulse" /> : <Icon name="play" />}{text.run}</button>
       </div>
-      <div className="bar tell">
+      {marking ? <MarkTools /> : <div className="bar tell">
         <span className="soft">{text.tell}</span>
         <button type="button" className="pick" aria-pressed={picking} disabled={!live} onClick={() => void web(browser.pick(!picking))}><Icon name="point" />{picking ? text.picking : text.pick}</button>
+        <button type="button" disabled={!live} onClick={() => void startMarking()}><Icon name="draw" />{text.marks.start}</button>
         <button type="button" disabled={!live} onClick={() => void picture(false)}><Icon name="camera" />{text.visible}</button>
         <button type="button" disabled={!live} onClick={() => void picture(true)}><Icon name="camera" />{text.whole}</button>
         {tab.errors > 0 && <button type="button" className="errors" onClick={() => void errors()}>{text.errors(number(tab.errors), tab.errors)}</button>}
-      </div>
+      </div>}
       {runOpen && <RunPanel />}
       <Strips clearing={clearing} onCleared={() => setClearing(false)} />
       <Screen tab={tab} />

@@ -2,13 +2,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from 'react';
 import type { PageItem } from '../../../shared/browser-types';
 import { LEVELS, MOST_ATTACHED, type Attachment, type EmployeeInput, type SentFile } from '../../../shared/engine-types';
-import { itemFiles, itemText } from '../../../shared/page-item';
+import { itemFiles, itemText, markWords } from '../../../shared/page-item';
 import { Problem } from '../../../shared/problem';
 import { sample } from '../sample';
 import { act, addressee, conversationFor, engine, loadSkills, mates, NOTHING, startConversation, useOffice, writeTo, type Cargo } from '../store';
 import { number, percent, sizeOf, TOOLS, useText } from '../text';
-import { attach, browser, useWeb, web } from '../web';
-import { dirOf, Face, Icon, IconButton, nameOf, useModels, usePerson, type Person } from './parts';
+import { attach, browser, startMarking, useWeb, web } from '../web';
+import { dirOf, Face, Icon, IconButton, nameOf, Zoom, useModels, usePerson, type Person } from './parts';
 import { ModelFields } from './People';
 import { Quotas } from './Windows';
 
@@ -35,6 +35,14 @@ export async function sayAgain(said: { text: string; files?: SentFile[]; skills?
 function PageCard({ item, onDrop, onPlain }: { item: PageItem; onDrop: () => void; onPlain: () => void }) {
   const text = useText();
   const picture = item.kind === 'errors' ? null : item.picture;
+  if (item.kind === 'marked') return (
+    <article className="page-card marked" aria-label={text.web.items.marked}>
+      <header><b className="grow">{text.web.items.marked}</b><IconButton icon="close" label={`${text.remove} ${text.web.items.marked}`} onClick={onDrop} /></header>
+      <Zoom src={`data:image/jpeg;base64,${item.picture}`} name={text.web.items.marked} />
+      {markWords([item]) && <p className="soft" dir={dirOf(markWords([item]))}>{markWords([item])}</p>}
+      <details><summary>{text.web.marks.along}</summary><pre dir="ltr" tabIndex={0}>{itemText(item)}</pre></details>
+    </article>
+  );
   return (
     <article className="page-card" aria-label={text.web.items[item.kind]}>
       {picture && <img src={`data:image/jpeg;base64,${picture}`} alt={text.web.items.picture} />}
@@ -332,7 +340,7 @@ export function Composer() {
       const id = await conversationFor(draft.trim() || cargo.files[0]?.name || cargo.skills[0]?.name || text.web.fromPage);
       if (!id) throw new Problem('no-project', 'No project is chosen.');
       if (isNew && cargo.folders.length) await engine.changeConversation(id, { folders: cargo.folders });
-      await engine.send(id, to, draft, all, { ...(cargo.skills.length && { skills: cargo.skills.map((one) => one.id) }), ...(cargo.plan && { plan: true }) });
+      await engine.send(id, to, [draft.trimEnd(), markWords(items)].filter(Boolean).join('\n'), all, { ...(cargo.skills.length && { skills: cargo.skills.map((one) => one.id) }), ...(cargo.plan && { plan: true }) });
       return true;
     });
     setSending(false);
@@ -396,6 +404,7 @@ export function Composer() {
             {projectId && <Choice icon="note" {...say.menu.path} onClick={() => begin('@')} />}
             <Choice icon="spark" {...say.menu.skill} onClick={() => begin('/')} />
             {pageHere && <Choice icon="camera" {...say.menu.page} onClick={() => { setPop(null); void web(browser.picture(false)).then((picture) => { if (picture) attach({ kind: 'picture', ...picture }); }); }} />}
+            {pageHere && <Choice icon="draw" {...say.menu.draw} onClick={() => { setPop(null); void startMarking(); }} />}
             <Choice icon="list" {...say.menu.plan} on={cargo.plan} onClick={togglePlan} />
           </Pop>
           <div className="recipient">
