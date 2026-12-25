@@ -26,7 +26,14 @@ function office({ parent, root, tagOf, attribute, box, selectorOf, readable }: R
     return hit;
   };
   const labelled = (one: Element): string => attribute(one, 'aria-labelledby').split(/\s+/).filter(Boolean).slice(0, 5).map((id) => (one.getRootNode() as Document).getElementById?.(id)?.textContent ?? '').join(' ');
-  const labels = (one: Element): string => [...((one as HTMLInputElement).labels ?? [])].map((label) => label.innerText).join(' ');
+  /** The words of its labels, without the choices of a list that stands inside one. */
+  const labels = (one: Element): string => [...((one as HTMLInputElement).labels ?? [])].map((label) => {
+    if (!label.querySelector('select,textarea,button')) return label.innerText;
+    const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+    let said = '';
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) if (!node.parentElement!.closest('select,textarea,button')) said += ` ${(node as Text).data}`;
+    return said;
+  }).join(' ');
   const namesOf = (one: Element): string => clean([attribute(one, 'aria-label'), labelled(one), labels(one), attribute(one, 'title'), attribute(one, 'placeholder'), attribute(one, 'alt'), ...[...one.querySelectorAll('img[alt],svg title,[aria-label]')].slice(0, 5).map((inner) => attribute(inner, 'alt') || attribute(inner, 'aria-label') || inner.textContent), attribute(one, 'name'), attribute(one, 'id')].filter(Boolean).join(' '), 400);
   /** The name of a field as a person would say it. */
   const calledOf = (one: Element): string => clean(labels(one) || attribute(one, 'aria-label') || labelled(one) || attribute(one, 'placeholder') || attribute(one, 'title') || attribute(one, 'name') || attribute(one, 'id'), 80);

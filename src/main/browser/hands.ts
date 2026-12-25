@@ -463,6 +463,12 @@ export class Hold implements WebTab {
   async picture(): Promise<string | null> {
     await this.fine();
     await this.order('Overlay.hideHighlight').catch(() => {});
+    // a page nobody sees is drawn only while somebody films it, above all when the office is minimised
+    const film = !this.shown || this.lent.window.isMinimized();
+    if (film) await this.order('Page.startScreencast', { format: 'jpeg', quality: 1, maxWidth: 10, maxHeight: 10 });
+    try { return await this.take(); } finally { if (film) await this.order('Page.stopScreencast').catch(() => {}); }
+  }
+  private async take(): Promise<string | null> {
     for (let i = 0; i < 3; i++) {
       const before = await this.dark();
       const taken = await Promise.race([this.debugger.sendCommand('Page.captureScreenshot', { format: 'jpeg', quality: 75 }) as Promise<{ data?: string }>, wait(8000).then(() => null)]);

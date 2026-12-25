@@ -49,7 +49,7 @@ export function WebCard({ approval, web: ask, person, name, from }: { approval: 
       <div className="who">{person && <Face look={person.look} size={30} />}<b>{title}</b></div>
       {from}
       <p className="place"><Icon name="globe" />{site}{ask.url && ask.type !== 'act' && <code dir="ltr" title={ask.url}>{ask.url}</code>}</p>
-      {ask.type !== 'site' && ask.label && <p className="label">{ask.type === 'act' ? text.pressed : text.about} <bdi>«{ask.label}»</bdi></p>}
+      {ask.type !== 'site' && ask.label && <p className="called">{ask.type === 'act' ? text.pressed : text.about} <bdi>«{ask.label}»</bdi></p>}
       {ask.type === 'act' && ask.to && <p className="warn">{text.elsewhere} <bdi dir="ltr" className="site">{ask.to}</bdi></p>}
       {ask.type === 'act' && <Values values={ask.values} more={ask.more} />}
       {ask.type === 'hand' && ask.reason !== 'asked' && <p>{text.handWhy[ask.reason]}</p>}
