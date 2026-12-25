@@ -22,7 +22,7 @@ writeFileSync(join(project, 'package.json'), JSON.stringify({ scripts: { dev: 'n
 // the folder dialog of Windows cannot be answered from here, so the app from the sources puts the project into the office first
 {
   const { app, page } = await start({ data, fresh: false, simulated: false, project, size: [1100, 700] });
-  await page.evaluate(async () => { const { engine } = window; await engine.setSettings({ welcomed: true, language: 'fa' }); await engine.addProject(); });
+  await page.evaluate(async () => { const { engine } = window; await engine.setSettings({ welcomed: true, language: 'fa', theme: 'light' }); await engine.addProject(); });
   await app.close();
 }
 
@@ -41,7 +41,7 @@ try {
   const mark = join(root, 'mark.txt');
   writeFileSync(join(root, 'spy.cjs'), `require('fs').appendFileSync(${JSON.stringify(mark)}, 'x')`);
   const other = join(root, 'other');
-  const wrong = { BOT_OFFICE_DEBUG: '1', BOT_OFFICE_DATA: other, BOT_OFFICE_SIMULATED: '1', BOT_OFFICE_DEMO: '1', BOT_OFFICE_BLIND: '1', ELECTRON_RENDERER_URL: 'http://127.0.0.1:9' };
+  const wrong = { BOT_OFFICE_DEBUG: '1', BOT_OFFICE_DATA: other, BOT_OFFICE_SIMULATED: '1', BOT_OFFICE_DEMO: '1', BOT_OFFICE_BLIND: '1', BOT_OFFICE_TIME: '23:30', BOT_OFFICE_THEME: 'dark', ELECTRON_RENDERER_URL: 'http://127.0.0.1:9' };
   mkdirSync(join(home, 'resources/app'));
   writeFileSync(join(home, 'resources/app/package.json'), '{"main":"spy.cjs"}');
   cpSync(join(root, 'spy.cjs'), join(home, 'resources/app/spy.cjs'));
@@ -54,8 +54,8 @@ try {
     check('NODE_OPTIONS and a loose app folder are ignored', !existsSync(mark));
     check('--inspect opens nothing', !(await answers('http://127.0.0.1:9377/json')));
     await wait(1500);
-    const found = await page.evaluate(async () => ({ debug: 'officeDebug' in window, url: location.href, fake: await window.engine.probe('fake').then(() => 'answered', (error) => error.message), projects: (await window.engine.state()).projects.length }));
-    check('no switch for developers works', !existsSync(other) && !found.debug && found.url === 'app://office/index.html' && found.fake !== 'answered' && found.projects === 1, found);
+    const found = await page.evaluate(async () => ({ dark: matchMedia('(prefers-color-scheme: dark)').matches, debug: 'officeDebug' in window, url: location.href, fake: await window.engine.probe('fake').then(() => 'answered', (error) => error.message), projects: (await window.engine.state()).projects.length }));
+    check('no switch for developers works', !existsSync(other) && !found.debug && !found.dark && found.url === 'app://office/index.html' && found.fake !== 'answered' && found.projects === 1, found);
     const about = await page.evaluate(() => window.engine.about());
     check('it knows its version and has the licences', about.version === JSON.parse(readFileSync('package.json', 'utf8')).version && about.notices, about);
     check('the scene is drawn', await page.waitForSelector('canvas', { timeout: 30_000 }).then(() => true));

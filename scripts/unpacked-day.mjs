@@ -29,7 +29,7 @@ const before = places();
   await wait(3000);
   await page.screenshot({ path: join(out, 'first.jpg'), type: 'jpeg', quality: 84 });
   const about = await page.evaluate(() => window.engine.about());
-  check('it says version 1.0.0', JSON.stringify(about).includes('1.0.0'), about);
+  check('it says version 1.1.0', JSON.stringify(about).includes('1.1.0'), about);
   check('no errors at the first start', problems.length === 0, problems);
   await close();
 }

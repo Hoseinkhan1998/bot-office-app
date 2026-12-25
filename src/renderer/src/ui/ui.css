@@ -17,13 +17,13 @@ html, body, #root { font: 400 14px/1.75 'Vazirmatn Variable', 'Segoe UI', sans-s
 .app button.quiet:hover, .app button.quiet[aria-expanded='true'] { background: var(--touch); color: var(--ink); }
 .app button[aria-pressed='true'] { border-color: var(--accent); background: var(--wash); color: var(--accent-dark); }
 .app :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.app input:not([type='checkbox']), .app textarea, .app select { box-sizing: border-box; min-height: 36px; padding: 5px 10px; border: 1px solid var(--edge); border-radius: 10px; background: var(--raised); }
+.app input:not([type='checkbox'], [type='radio']), .app textarea, .app select { box-sizing: border-box; min-height: 36px; padding: 5px 10px; border: 1px solid var(--edge); border-radius: 10px; background: var(--raised); }
 /* its own arrow: the system's one sticks to the edge */
 .app select { appearance: none; padding-inline-end: 30px; background-image: var(--arrow); background-position: right 8px center; background-repeat: no-repeat; background-size: 16px; text-overflow: ellipsis; cursor: pointer; }
 [dir='rtl'] .app select { background-position: left 8px center; }
 .frame:focus { outline: none; }
 .app textarea { resize: vertical; line-height: 1.7; }
-.app input[type='checkbox'] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.app input[type='checkbox'], .app input[type='radio'] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .app h2, .app h3, .app h4, .app p { margin: 0; }
 .app h2 { font-size: 16px; font-weight: 650; }
 .app h3 { font-size: 15px; font-weight: 650; }

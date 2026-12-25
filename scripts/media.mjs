@@ -98,7 +98,7 @@ function gif(frames, fps, width = 960) {
 // ------------------------------------------------------------- the sample day
 
 async function day(language, work) {
-  const { app, page } = await start({ data: `out/media/sample-${language}`, args: [`--sample=${language}`] });
+  const { app, page } = await start({ data: `out/media/sample-${language}`, args: [`--sample=${language}`, `--sample-theme=${language === 'en' ? 'light' : 'dark'}`] });
   const folder = await page.evaluate(async () => (await window.engine.state()).projects[0].folder);
   try {
     if (language === 'en') { rmSync(join(WORK, 'shop'), { recursive: true, force: true }); cpSync(folder, join(WORK, 'shop'), { recursive: true }); }
@@ -144,24 +144,24 @@ async function sample() {
     await page.evaluate((id) => window.browser.run(id, null, ''), project);
     await page.waitForTimeout(2500);
     const inside = (code) => app.evaluate(({ webContents }, text) => webContents.getAllWebContents().find((one) => /127\.0\.0\.1|localhost/.test(one.getURL())).executeJavaScript(text), code);
-    const box = await inside('(()=>{const r=document.querySelectorAll("li")[1].getBoundingClientRect();return [Math.round(r.x+9),Math.round(r.y+r.height/2)]})()');
-    await page.click('.pick');
-    await page.waitForTimeout(400);
-    const mouse = (type, more = {}) => app.evaluate(({ webContents }, event) => webContents.getAllWebContents().find((one) => /127\.0\.0\.1|localhost/.test(one.getURL())).sendInputEvent(event), { type, x: box[0], y: box[1], ...more });
-    await mouse('mouseMove');
+    const card = (at) => inside(`(()=>{const r=document.querySelectorAll("li")[${at}].getBoundingClientRect();return [r.x,r.y,r.width,r.height]})()`);
+    const wanted = [await card(1), await card(2)];
+    // drawn as a person draws: the page stands still then and lies in our own window, so one picture shows it all
+    await page.locator('.bar.tell button:not(.pick)').first().click();
+    await page.waitForSelector('.sheet canvas');
+    await page.waitForTimeout(500);
+    const sheet = await page.locator('.sheet').boundingBox();
+    const drag = async (from, to) => { await page.mouse.move(sheet.x + from[0], sheet.y + from[1]); await page.mouse.down(); await page.mouse.move(sheet.x + to[0], sheet.y + to[1], { steps: 12 }); await page.mouse.up(); await page.waitForSelector('.sheet input'); };
+    const [[x, y, w, h], [x2, y2, w2, h2]] = wanted;
+    await drag([x - 7, y - 7], [x + w + 7, y + h + 7]);
+    await page.keyboard.type('Best seller, make it stand out');
+    await page.keyboard.press('Enter');
+    await page.locator('.bar.tell .group button').nth(3).click();
+    await drag([x2 + w2 / 2 + 60, y2 + h2 + 200], [x2 + 90, y2 + h2 - 30]);
+    await page.keyboard.type('Say what it costs');
+    await page.keyboard.press('Enter');
     await page.waitForTimeout(300);
-    await mouse('mouseDown', { button: 'left', clickCount: 1 });
-    await mouse('mouseUp', { button: 'left', clickCount: 1 });
-    await page.waitForSelector('.page-card');
-    await page.locator('.composer textarea').pressSequentially('Make the name on this card a little larger, please.');
-    await page.waitForTimeout(800);
-    // the page is a window of its own inside ours, so the picture is put together from both
-    const view = await page.locator('.browser .screen').boundingBox();
-    await page.screenshot({ path: join(WORK, 'around.png') });
-    const pagePicture = await app.evaluate(async ({ webContents }) => (await webContents.getAllWebContents().find((one) => /127\.0\.0\.1|localhost/.test(one.getURL())).capturePage()).toPNG().toString('base64'));
-    writeFileSync(join(WORK, 'inside.png'), Buffer.from(pagePicture, 'base64'));
-    ffmpeg('-i', join(WORK, 'around.png'), '-i', join(WORK, 'inside.png'), '-filter_complex', `[0][1]overlay=${Math.round(view.x)}:${Math.round(view.y)}`, '-q:v', '2', join(OUT, 'browser.jpg'));
-    size('browser.jpg');
+    await shot(page, 'browser.jpg');
   });
 }
 

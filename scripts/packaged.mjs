@@ -2,14 +2,14 @@
 // folder of its own: the real office of the user in %APPDATA%\Bot Office is never opened.
 import { chromium } from '@playwright/test';
 import { execFile, execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 
 export const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 export const playground = (folder) => { const full = resolve(folder); if (!full.includes('BotOffice-playground')) throw new Error('Only in the playground.'); return full; };
 export const EXE = 'Bot Office.exe';
-export const installer = () => { const found = readdirSync('release').find((one) => /^Bot-Office-Setup-.*\d\.exe$/.test(one)); if (!found) throw new Error('Run npm run dist first.'); return resolve('release', found); };
+export const installer = () => { const found = resolve('release', `Bot-Office-Setup-${JSON.parse(readFileSync('package.json', 'utf8')).version}.exe`); if (!existsSync(found)) throw new Error('Run npm run dist first.'); return found; };
 const ps = (command) => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `[Console]::OutputEncoding=[Text.Encoding]::UTF8;${command}`], { encoding: 'utf8', windowsHide: true, maxBuffer: 1e8 }).trim();
 export { ps };
 
@@ -22,7 +22,7 @@ export function nothingInstalled() {
   const there = [...links().map((one) => one.target), ...registered().map((one) => one.UninstallString)].filter((one) => !/BotOffice-playground/i.test(one ?? ''));
   if (there.length) throw new Error(`Bot Office is really installed here, so this check would damage it: ${there.join(', ')}`);
 }
-export const install = async (folder, extra = '/S') => { nothingInstalled(); return runLine(installer(), `${extra} /D=${playground(folder)}`); };
+export const install = async (folder, extra = '/S', file = installer()) => { nothingInstalled(); return runLine(file, `${extra} /D=${playground(folder)}`); };
 export async function uninstall(folder) {
   const exe = join(playground(folder), 'Uninstall Bot Office.exe');
   if (!existsSync(exe)) return null;
