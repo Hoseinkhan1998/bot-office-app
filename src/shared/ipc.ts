@@ -1,4 +1,5 @@
 import type { BrowserApi } from './browser-types';
+import type { ChromeApi } from './chrome-types';
 import type { EngineApi } from './engine-types';
 import type { UpdatesApi } from './update-types';
 
@@ -22,6 +23,12 @@ export const BROWSER_METHODS = [
   'answerDownload', 'clear', 'runnable', 'run', 'stopRun', 'output',
 ] as const satisfies readonly Exclude<keyof BrowserApi, 'subscribe'>[];
 export type BrowserMethod = (typeof BROWSER_METHODS)[number];
+
+export const CHROME_EVENTS = 'chrome:event';
+export const chromeChannel = (method: string): string => `chrome:${method}`;
+/** And for the user's own Chrome. */
+export const CHROME_METHODS = ['state', 'setUp', 'openFolder', 'copy', 'answer', 'forget', 'show', 'holdTab'] as const satisfies readonly Exclude<keyof ChromeApi, 'subscribe'>[];
+export type ChromeMethod = (typeof CHROME_METHODS)[number];
 
 export const UPDATE_EVENTS = 'updates:event';
 export const updateChannel = (method: string): string => `updates:${method}`;

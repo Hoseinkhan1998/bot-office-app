@@ -21,6 +21,7 @@ import { Reports } from './ui/Reports';
 import { NotesWindow } from './ui/Notes';
 import { BackwardWindow } from './ui/Backward';
 import { SkillsWindow } from './ui/Skills';
+import { ChromeWindow } from './ui/Chrome';
 import { Accounts, SettingsWindow, Welcome } from './ui/Windows';
 import { UpdateSign, UpdateWindow } from './ui/Updates';
 import { WebSigns } from './ui/Web';
@@ -62,6 +63,7 @@ function Windows() {
     case 'notes': return <NotesWindow project={open.project} onClose={close} />;
     case 'skills': return <SkillsWindow onClose={close} />;
     case 'backward': return <BackwardWindow key={open.task} task={open.task} onClose={close} />;
+    case 'chrome': return <ChromeWindow onClose={close} />;
     case 'settings': return <SettingsWindow onClose={close} />;
     case 'update': return <UpdateWindow onClose={close} />;
     case 'welcome': return <Welcome onClose={close} />;

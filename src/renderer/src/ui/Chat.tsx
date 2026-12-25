@@ -22,7 +22,7 @@ export function ApprovalCard({ approval, small = false }: { approval: Approval; 
   const text = useText();
   const person = usePerson(approval.employeeId);
   const [busy, setBusy] = useState(false);
-  const answer = (choice: ApprovalAnswer) => (): void => { setBusy(true); void act(() => engine.answerApproval(approval.id, choice)).finally(() => setBusy(false)); };
+  const answer = (choice: ApprovalAnswer) => (): void => { setBusy(true); void act(() => engine.answerApproval(approval.id, choice, 'office')).finally(() => setBusy(false)); };
   const inner = approval.kind === 'command' ? unwrapShell(approval.what) : approval.what;
   const wide = !approval.human && approval.kind === 'command' && !approval.outside && !approval.unsandboxed;
   const state = useOffice((office) => office.state);

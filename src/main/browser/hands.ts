@@ -128,6 +128,7 @@ export class Hold implements WebTab {
 
   /** What every new document begins with, and what the documents of now are told. */
   private async lie(user: boolean): Promise<void> {
+    await this.lent.turned?.(user);
     if (this.script) await this.order('Page.removeScriptToEvaluateOnNewDocument', { identifier: this.script }).catch(() => {});
     this.script = String((await this.order('Page.addScriptToEvaluateOnNewDocument', { worldName: WORLD, source: officeScript(user) }))['identifier'] ?? '');
     await this.order('Page.setInterceptFileChooserDialog', { enabled: !user });
@@ -293,9 +294,9 @@ export class Hold implements WebTab {
   }
 
   /** The user closed the tab. */
-  closed(): void {
+  closed(why = 'The CEO closed this tab. Do not open the site again unless your task cannot be done without it.'): void {
     if (this.over !== null) return;
-    this.over = 'The CEO closed this tab. Do not open the site again unless your task cannot be done without it.';
+    this.over = why;
     this.waiting?.done('changed');
     this.who.gone();
   }

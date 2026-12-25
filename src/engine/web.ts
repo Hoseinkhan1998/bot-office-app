@@ -1,7 +1,7 @@
 // Websites an employee uses in a tab of the office's browser. Which browser is behind the tabs is not known here: it comes
 // from outside as `WebTabs`, like `Eyes`. What may be done is decided here, before anything reaches a page.
 import { addressOf, isLocal } from '../shared/address';
-import type { ActReason, HandReason, SeenSite, WebAsk, WebDoing } from '../shared/web-types';
+import type { ActReason, HandReason, SeenSite, WebAsk, WebDoing, Where } from '../shared/web-types';
 import { seen } from '../shared/page-item';
 import { asContent, leadsNear, MOST_ACTS, MOST_PICTURES, Shown, type Route } from './pages';
 import { siteOf } from './sites';
@@ -74,11 +74,13 @@ export interface Holder {
   gone(): void;
 }
 export interface WebTabs {
-  open(who: Holder): Promise<WebTab>;
+  open(who: Holder, where: Where): Promise<WebTab>;
   /** A tab the user handed over; null when it is gone or somebody has it. */
   take(tabId: string, who: Holder): Promise<WebTab | null>;
   /** The page of a tab the user wants to hand over. `own`: it is the running project of the user. */
   offered(tabId: string): { url: string; title: string; own: boolean };
+  /** The user's Chrome is there and can be used. */
+  chrome?(): boolean;
   /** The site has cookies of the user. */
   known(site: string): Promise<boolean>;
   /** The numbers behind a name, as the browser finds them; none when there is no such name. */
@@ -91,8 +93,12 @@ export interface Words<T> { now: string; then: string | ((value: T) => string); 
 /** What the office around it answers. */
 export interface Desk {
   who: { employeeId: string; conversationId: string };
-  /** What the CEO already said about this site, for this task, this chat or always. */
-  rule(site: string): 'look' | 'use' | 'never' | undefined;
+  /** What the CEO already said about this site in this browser, for this task, this chat or always. */
+  rule(site: string, where: Where): 'look' | 'use' | 'never' | undefined;
+  /** The browser the CEO chose for the site. Nobody else chooses, and a task stays with it. */
+  where(site: string): Where;
+  /** Whether the card can offer the CEO's Chrome. */
+  chrome(): 'ready' | 'wanted' | 'away' | undefined;
   /** Shows a card and waits. For a site the rule stands afterwards; for the rest it says yes or no. */
   ask(ask: WebAsk, why: string): Promise<boolean>;
   /** Waits for a person as long as a tool can wait, then throws `Later`; the answer is there when the same thing is asked again. */
@@ -102,7 +108,7 @@ export interface Desk {
   /** The same, only when one is free now. */
   seatNow(): (() => void) | null;
   /** A tab of this site the CEO handed over in this chat. */
-  given(site: string | null): { tabId: string; url: string; own: boolean } | null;
+  given(site: string | null): { tabId: string; url: string; own: boolean; where: Where } | null;
   /** A page was really read: from now on commands are looked at more closely. */
   online(): void;
   /** Only looking is wanted: the CEO wants a plan. */
@@ -120,6 +126,8 @@ const short = (text: string, most = 200): string => seen(text, most).replaceAll(
 
 export class TaskWeb {
   private tab: WebTab | null = null;
+  /** The browser of the open tabs; an employee has tabs in only one at a time. */
+  private place: Where = 'office';
   /** Tabs behind the open one: a page opened it as a new one. */
   private readonly behind: { tab: WebTab; leave: () => void }[] = [];
   private leave: (() => void) | null = null;
@@ -171,10 +179,11 @@ export class TaskWeb {
     return how;
   }
 
-  private who(own: () => string): Holder {
+  private who(own: () => string, place: Where): Holder {
+    const rule = (site: string): boolean => ['look', 'use'].includes(this.desk.rule(site, place) ?? '');
     return {
       ...this.desk.who,
-      may: (url) => { const site = siteOf(url); return site !== '' && (site === own() || site === this.once || ['look', 'use'].includes(this.desk.rule(site) ?? '')); },
+      may: (url) => { const site = siteOf(url); return site !== '' && (site === own() || site === this.once || rule(site)); },
       route: async (target, main, find) => {
         if (/^(data|blob|about):/i.test(target)) return main ? null : target;
         let url: URL;
@@ -185,7 +194,7 @@ export class TaskWeb {
         if (own() && (main ? site === own() : isLocal(url.hostname) && this.tab !== null && siteOf(this.tab.address()) === own())) return target;
         if (await leadsNear(url.hostname, find)) return null;
         if (!main) return target;
-        return ['look', 'use'].includes(this.desk.rule(site) ?? '') || site === this.once ? target : null;
+        return rule(site) || site === this.once ? target : null;
       },
       gone: () => { this.tab = null; this.leave?.(); this.leave = null; this.back(); },
     };
@@ -197,23 +206,27 @@ export class TaskWeb {
   }
 
   /** Sees to it that the CEO allowed this on the site, or throws what the employee should hear. */
-  private async allowed(url: string, wants: 'look' | 'use', why: string): Promise<'look' | 'use'> {
+  private async allowed(url: string, wants: 'look' | 'use', why: string, fresh = false): Promise<'look' | 'use'> {
     const site = siteOf(url);
     if (!site) throw new Error('This is no web page.');
     if (site === this.own) return 'use';
-    const rule = this.desk.rule(site);
+    const said = () => this.desk.rule(site, fresh ? this.desk.where(site) : this.place);
+    const rule = said();
     const no = `The CEO does not want you to use ${site}. Do not look for a way around it. Go on without this site and say so in your report.`;
     if (rule === 'never') throw new Error(no);
     if (rule === 'use' || (rule === 'look' && (wants === 'look' || this.only.has(site)))) return rule;
     if (this.desk.plan) wants = 'look';
     if (rule === 'look' && wants === 'look') return 'look';
     this.tab?.tell('asks', site);
-    const known = await this.tabs.known(site).catch(() => false);
-    await this.desk.patient(`site ${site} ${wants}`, () => this.desk.ask({ type: 'site', site, url: short(url, 500), wants, known }, why), {
+    // more of the same site stays in its browser; for a new one the CEO may choose
+    const chosen = fresh ? this.desk.where(site) : this.place;
+    const chrome = fresh && !rule ? this.desk.chrome() : undefined;
+    const known = chosen === 'chrome' || await this.tabs.known(site).catch(() => false);
+    await this.desk.patient(`site ${site} ${wants}`, () => this.desk.ask({ type: 'site', site, url: short(url, 500), wants, known, ...(chosen === 'chrome' && { where: chosen }), ...(chrome && { chrome }) }, why), {
       now: `The CEO is asked whether you may use ${site}. ${END}`, then: `The CEO answered about ${site}. Do the same step again: either it works now, or the office says what was decided.`,
     });
     this.living();
-    const now = this.desk.rule(site);
+    const now = said();
     if (now === 'use' || now === 'look') { if (now === 'look' && wants === 'use') this.only.add(site); return now; }
     throw new Error(now === 'never' ? no : `Nobody allowed ${site} in time. Go on without it and say so in your report.`);
   }
@@ -231,14 +244,17 @@ export class TaskWeb {
         const numbers = /^[\d.]+$|:/.test(hostname) || isLocal(hostname) ? [] : await this.tabs.numbers(hostname).catch(() => []);
         if (await leadsNear(hostname, async () => numbers)) throw numbers.length || /^[\d.]+$|:/.test(hostname) || isLocal(hostname) || /\.local$/i.test(hostname) ? near() : new Error(`No website was found under the name ${hostname}.`);
       }
-      if (!(mine?.own)) await this.allowed(url, use ? 'use' : 'look', why);
+      if (!(mine?.own)) await this.allowed(url, use ? 'use' : 'look', why, true);
+      const where = mine?.own ? 'office' : this.desk.where(site);
+      if (this.tab && where !== this.place) this.leaveAll();
+      this.place = where;
       const done = await this.careful(url, why);
-      if (!this.tab && mine && (await this.grip(mine))) {
+      if (!this.tab && mine?.where === where && (await this.grip(mine))) {
         if (new URL(url).href === new URL(this.tab!.address()).href) return this.answer(true, 'This is the page the CEO handed over to you, as it is now.');
       }
       if (!this.tab) {
         const leave = await this.seat();
-        try { this.tab = await this.tabs.open(this.who(() => this.own)); this.leave = leave; } catch (error) { leave(); throw error; }
+        try { this.tab = await this.tabs.open(this.who(() => this.own, where), where); this.leave = leave; } catch (error) { leave(); throw error; }
       }
       this.tab.tell('opens', site);
       await this.tab.open(url);
@@ -257,19 +273,19 @@ export class TaskWeb {
     return this.desk.patient('seat', take, { now: `${MOST_HELD} colleagues use websites already, and more than that is not possible at a time. ${END}`, then: 'There is room for your website now. Do the same step again.' });
   }
 
-  private async grip(given: { tabId: string; url: string; own: boolean }): Promise<boolean> {
+  private async grip(given: { tabId: string; url: string; own: boolean; where: Where }): Promise<boolean> {
     const leave = await this.seat();
     const own = given.own ? siteOf(given.url) : '';
-    const tab = await this.tabs.take(given.tabId, this.who(() => own)).catch((error: Error) => { leave(); throw error; });
+    const tab = await this.tabs.take(given.tabId, this.who(() => own, given.where)).catch((error: Error) => { leave(); throw error; });
     if (!tab) { leave(); return false; }
-    Object.assign(this, { tab, leave, own });
+    Object.assign(this, { tab, leave, own, place: given.where });
     return true;
   }
 
   /** An address that does something just by being opened is asked for like a button. */
   private async careful(url: string, why: string): Promise<() => void> {
     const reason = actOf(url);
-    return !reason ? () => {} : this.yes({ type: 'act', site: siteOf(url), url: short(url, 500), reason, label: short(url, 500), to: null, values: [], more: 0 }, `open ${url}`, why);
+    return !reason ? () => {} : this.yes({ type: 'act', ...this.there(), site: siteOf(url), url: short(url, 500), reason, label: short(url, 500), to: null, values: [], more: 0 }, `open ${url}`, why);
   }
 
   /** The CEO says yes to exactly this one step, or it is not done. What comes back writes down that it was really done. */
@@ -380,7 +396,7 @@ export class TaskWeb {
       const sent = thing.form && (/^(?:submit|image)$/.test(thing.type) || act === 'enter') ? thing.form : null;
       const to = sent ? siteOf(sent.action) : thing.href ? siteOf(thing.href) : here;
       const more = (thing.form?.fields ?? []).filter((one) => one.type === 'hidden').length + Math.max(0, values.length - MOST_FIELDS);
-      done = await this.yes({ type: 'act', site: here, url: short(tab.address(), 500), reason: verdict.reason, label, to: to && to !== here ? to : null, ...(!to && { lost: true as const }), values: values.slice(0, MOST_FIELDS).map(({ name, value, hidden }) => ({ name: short(name, 80), value: hidden ? '' : seen(value, 1000), ...(hidden && { hidden }) })), more }, `${act} ${thing.print} ${step.kind === 'choose' ? step.text : ''}`, why);
+      done = await this.yes({ type: 'act', ...this.there(), site: here, url: short(tab.address(), 500), reason: verdict.reason, label, to: to && to !== here ? to : null, ...(!to && { lost: true as const }), values: values.slice(0, MOST_FIELDS).map(({ name, value, hidden }) => ({ name: short(name, 80), value: hidden ? '' : seen(value, 1000), ...(hidden && { hidden }) })), more }, `${act} ${thing.print} ${step.kind === 'choose' ? step.text : ''}`, why);
       if (to && to !== here) this.once = to;
     }
     if (tab.held()) throw new Interrupted();
@@ -398,7 +414,7 @@ export class TaskWeb {
     const url = tab.address();
     const no = `${HANDS[reason]} The CEO did not do it now. Go on without it and say in your report what is missing.`.trim();
     const wait = async (): Promise<boolean> => {
-      if (!(await this.desk.ask({ type: 'hand', site: siteOf(url), url: short(url, 500), reason, label }, why))) return false;
+      if (!(await this.desk.ask({ type: 'hand', ...this.there(), site: siteOf(url), url: short(url, 500), reason, label }, why))) return false;
       if (this.ended) return false;
       tab.hand();
       await tab.held();
@@ -416,7 +432,7 @@ export class TaskWeb {
   private still(tab: WebTab): string {
     const url = tab.address();
     const site = siteOf(url);
-    if (site !== this.own && !['look', 'use'].includes(this.desk.rule(site) ?? '')) throw new Error(`The page is at ${short(url)} now, a site nobody allowed yet. If you need it, call web_open with this address.`);
+    if (site !== this.own && !['look', 'use'].includes(this.desk.rule(site, this.place) ?? '')) throw new Error(`The page is at ${short(url)} now, a site nobody allowed yet. If you need it, call web_open with this address.`);
     return url;
   }
 
@@ -428,6 +444,7 @@ export class TaskWeb {
     this.sites.delete(name);
     this.sites.set(name, known);
     if (title || !known.url) Object.assign(known, { url: short(url, 500), title: short(title, 120), at: this.desk.now() });
+    if (this.place === 'chrome') known.where = 'chrome'; else delete known.where;
     return known;
   }
 
@@ -459,10 +476,10 @@ export class TaskWeb {
     refused = [...refused, ...later.refused, ...later.popups.map((url) => `a new tab for ${short(url)}`)];
     const spent = this.letters > MOST_LETTERS;
     const about = !wanted ? '' : picture ? ` The picture shows what is in the window; ${left - 1} of ${MOST_PICTURES} pictures are left.` : left > 0 ? ' No picture could be taken now.' : ` No picture: all ${MOST_PICTURES} pictures of this round are used. Words still come.`;
-    const rule = siteOf(view.url) === this.own ? 'use' : this.desk.rule(siteOf(view.url));
+    const rule = siteOf(view.url) === this.own ? 'use' : this.desk.rule(siteOf(view.url), this.place);
     return new Shown([
       ...[first, added].filter(Boolean),
-      `The window shows screen ${view.at} of ${view.of}.${about}${rule === 'look' ? ' On this site you may only look: open, follow plain links of the same site, scroll, read.' : ''}${view.blind.length ? ` ${view.blind.join(' ')}` : ''}`,
+      `${this.place === 'chrome' ? 'This tab is in the Chrome of the CEO, who may be signed in there. ' : ''}The window shows screen ${view.at} of ${view.of}.${about}${rule === 'look' ? ' On this site you may only look: open, follow plain links of the same site, scroll, read.' : ''}${view.blind.length ? ` ${view.blind.join(' ')}` : ''}`,
       ...(refused.length ? [`Refused or noticed by the office: ${refused.join('; ')}.`] : []),
       CONTENT,
       `<page>\n${asContent([`Address: ${view.url}`, `Title: ${view.title || '-'}`, ...(spent ? [`(You read ${MOST_LETTERS} letters of websites, which is the limit of this round, so the rest is left out. Report what you know.)`] : ['What can be read, as selector "text":', ...view.lines])].join('\n'))}\n</page>`,
@@ -471,12 +488,12 @@ export class TaskWeb {
 
   private async popup(url: string): Promise<boolean> {
     const site = siteOf(url);
-    if (!site || (site !== this.own && !['look', 'use'].includes(this.desk.rule(site) ?? '')) || actOf(url)) return false;
-    const { own } = this;
+    if (!site || (site !== this.own && !['look', 'use'].includes(this.desk.rule(site, this.place) ?? '')) || actOf(url)) return false;
+    const { own, place } = this;
     const leave = this.desk.seatNow();
     if (!leave) return false;
     this.leaves.add(leave);
-    const tab = await this.tabs.open(this.who(() => own)).catch(() => null);
+    const tab = await this.tabs.open(this.who(() => own, place), place).catch(() => null);
     if (!tab) { leave(); return false; }
     this.behind.push({ tab: this.tab!, leave: this.leave! });
     Object.assign(this, { tab, leave });
@@ -501,10 +518,18 @@ export class TaskWeb {
   end(): void {
     if (this.ended) return;
     this.ended = true;
-    for (const { tab, leave } of [...this.behind.splice(0), ...(this.tab ? [{ tab: this.tab, leave: this.leave ?? (() => {}) }] : [])]) { tab.end(); leave(); }
+    this.leaveAll();
     for (const leave of this.leaves) leave();
+  }
+
+  private there(): { where?: 'chrome' } { return this.place === 'chrome' ? { where: 'chrome' } : {}; }
+
+  /** Another browser is needed, or nothing any more. */
+  private leaveAll(): void {
+    for (const { tab, leave } of [...this.behind.splice(0), ...(this.tab ? [{ tab: this.tab, leave: this.leave ?? (() => {}) }] : [])]) { tab.end(); leave(); }
     this.tab = null;
     this.leave = null;
+    this.own = '';
   }
 }
 

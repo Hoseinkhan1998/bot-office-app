@@ -7,7 +7,7 @@ import type { Conversation, EngineEvent, EngineState, Attachment, Memory, ModelI
 export type Window =
   | { kind: 'person'; id?: string; desk?: string }
   | { kind: 'reports'; task?: string; person?: string }
-  | { kind: 'accounts' } | { kind: 'settings' } | { kind: 'update' } | { kind: 'welcome' }
+  | { kind: 'accounts' } | { kind: 'settings' } | { kind: 'chrome' } | { kind: 'update' } | { kind: 'welcome' }
   /** What the team knows about this project. */
   | { kind: 'notes'; project: string }
   | { kind: 'skills' }

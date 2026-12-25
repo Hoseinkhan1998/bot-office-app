@@ -1,0 +1,25 @@
+:root { --paper: #fffaf2; --raised: #ffffff; --line: #eadfce; --ink: #2f2a25; --soft: #6f6458; --accent: #0d7570; --fill: #0d7570; --on: #ffffff; --wash: #e3f1ee; --red: #a93224; --amber: #fff0d2; --amber-line: #e9c47c; color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root { --paper: #211914; --raised: #2c221b; --line: #46382d; --ink: #f3e9dc; --soft: #bbab99; --accent: #62c8be; --fill: #167a74; --wash: #1b3a37; --red: #ae3a2b; --amber: #43311a; --amber-line: #7c5c2b; color-scheme: dark; } }
+* { box-sizing: border-box; }
+body { width: 340px; margin: 0; background: var(--paper); color: var(--ink); font: 14px/1.6 'Segoe UI', Tahoma, sans-serif; }
+html.page { background: var(--paper); }
+.page body { width: 420px; margin: 8vh auto; }
+main { display: grid; gap: 12px; padding: 16px; }
+header { display: flex; align-items: center; gap: 10px; }
+h1 { margin: 0; font-size: 16px; }
+header small { margin-inline-start: auto; padding: 1px 10px; border-radius: 99px; background: var(--wash); color: var(--accent); }
+p { margin: 0; overflow-wrap: anywhere; }
+.soft { color: var(--soft); font-size: 13px; }
+.warn { padding: 8px 10px; border: 1px solid var(--amber-line); border-radius: 10px; background: var(--amber); }
+button { min-height: 36px; padding: 5px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); color: var(--ink); font: inherit; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.main { border-color: var(--fill); background: var(--fill); color: var(--on); font-weight: 600; }
+button.stop { min-height: 48px; border-color: var(--red); background: var(--red); color: #ffffff; font-size: 16px; font-weight: 700; }
+button.text { min-height: 28px; justify-self: start; padding: 0; border: 0; background: none; color: var(--soft); text-decoration: underline; }
+.row { display: flex; gap: 8px; } .row > button { flex: 1; }
+.number { padding: 8px; border-radius: 12px; background: var(--wash); color: var(--accent); font-size: 34px; font-weight: 700; letter-spacing: 6px; text-align: center; }
+ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+li { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); }
+li > div { flex: 1; min-width: 0; }
+li span { display: block; overflow: hidden; color: var(--soft); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }

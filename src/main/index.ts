@@ -4,6 +4,8 @@ import { pathToFileURL } from 'node:url';
 import type { Engine } from '../engine/engine';
 import { startBrowser } from './browser';
 import type { Browser } from './browser/browser';
+import { Browsers, startChrome } from './chrome';
+import type { Chrome } from './chrome/chrome';
 import { startUpdates } from './updates';
 import type { Updates } from './updates/updater';
 import { PageEyes } from './browser/eyes';
@@ -115,6 +117,7 @@ app.on('web-contents-created', (_event, contents) => {
 let office: BrowserWindow | null = null;
 let engine: Promise<Engine> | undefined;
 let browser: Browser | undefined;
+let chrome: Chrome | undefined;
 let updates: Updates | undefined;
 // Two engines must not share one office. The second copy only brings the first to the front.
 const alone = app.requestSingleInstanceLock();
@@ -137,13 +140,16 @@ if (alone) void app.whenReady().then(() => {
   if (!SAMPLE) tidySamples();
   const eyes = new PageEyes();
   const hands = new Hands();
-  engine = startEngine(trusted, eyes, hands, () => office);
+  const browsers = new Browsers(hands);
+  engine = startEngine(trusted, eyes, browsers, () => office);
   engine.catch((error: Error) => dialog.showErrorBox('Bot Office', `The office could not start its engine, so no agent can work.\n\n${error.message}`));
   office = createWindow();
   // hidden windows must not keep the app alive
   office.on('closed', () => { office = null; eyes.close(); });
   browser = startBrowser(office, engine, trusted);
   hands.connect(browser);
+  chrome = startChrome(office, engine, hands, trusted);
+  browsers.connect(chrome);
   updates = startUpdates(engine, browser, () => office, trusted);
   office.on('session-end', () => updates?.forget());
 });
@@ -167,6 +173,7 @@ app.on('before-quit', (event) => {
   if (ended || !engine) return;
   event.preventDefault();
   const closing = engine;
+  chrome?.close();
   engine = undefined;
   // neither waits for the other: a fault in one must not keep the other's programs alive
   void Promise.allSettled([closing.then((it) => it.close()), browser?.close()]).then((all) => { for (const one of all) if (one.status === 'rejected') console.error(String(one.reason)); }).then(() => updates?.leave()).finally(() => {

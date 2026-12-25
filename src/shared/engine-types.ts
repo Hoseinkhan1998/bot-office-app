@@ -2,7 +2,7 @@
 
 import type { RouteInput } from './flow';
 import type { Look, Role } from './office/types';
-import type { SeenSite, SiteChoice, WebAsk } from './web-types';
+import type { SeenSite, SiteChoice, WebAsk, Where } from './web-types';
 
 export type Provider = 'codex' | 'antigravity' | 'claude' | 'fake';
 export type Level = 'read' | 'ask' | 'trusted' | 'full';
@@ -457,7 +457,8 @@ export interface EngineApi {
   leaveSample(): Promise<void>;
   /** Shows them in the user's own program for texts. */
   openNotices(): Promise<void>;
-  answerApproval(approvalId: string, answer: ApprovalAnswer): Promise<void>;
+  /** `where`: the browser the user chose for a website. */
+  answerApproval(approvalId: string, answer: ApprovalAnswer, where: Where): Promise<void>;
   /** The next employee who wants to use this site asks again. */
   forgetSite(site: string): Promise<void>;
   answerQuestion(questionId: string, answer: string): Promise<void>;

@@ -8,6 +8,7 @@ import { isNewer } from '../../../shared/version';
 import { draftOf, hire, ModelFields, usableTools } from './People';
 import { NoteList } from './Notes';
 import { UpdateSettings } from './Updates';
+import { ChromeSettings } from './Chrome';
 import { SiteList } from './Web';
 import { Dialog, Face, Icon, IconButton, Trouble, usePerson } from './parts';
 
@@ -192,6 +193,7 @@ export function SettingsWindow({ onClose }: { onClose: () => void }) {
           {!sample && <button type="button" onClick={() => void addProject()}>{text.addProject}</button>}
         </fieldset>
         <SiteList />
+        <ChromeSettings />
         {!sample && <SampleDay />}
         <About />
       </div>

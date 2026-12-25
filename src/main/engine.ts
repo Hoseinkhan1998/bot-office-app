@@ -8,6 +8,7 @@ import { problemWith, type Schema } from '../engine/check';
 import { Engine } from '../engine/engine';
 import type { Eyes } from '../engine/pages';
 import type { WebTabs } from '../engine/web';
+import type { Where } from '../shared/web-types';
 import { FACES, ROLES } from '../shared/office/types';
 import { LEVELS, MOST_ATTACHED, type ApprovalAnswer, type Attachment, type EngineEvent, type EmployeeInput, type Extras, type NoteInput, type Provider, type Settings } from '../shared/engine-types';
 import type { RouteInput } from '../shared/flow';
@@ -73,7 +74,7 @@ export const INPUTS: Record<Method, Schema[]> = {
   watching: [id, flag],
   changeConversation: [id, { type: 'object', properties: { title: { ...short, minLength: 1 }, to: id, archived: flag, folders: { type: 'array', items: path, maxItems: 5 } } }],
   tasks: [],
-  answerApproval: [id, { type: 'string', enum: ['once', 'task', 'project', 'refuse', 'look', 'use', 'look-always', 'use-always', 'refuse-always'] }],
+  answerApproval: [id, { type: 'string', enum: ['once', 'task', 'project', 'refuse', 'look', 'use', 'look-always', 'use-always', 'refuse-always'] }, { type: 'string', enum: ['office', 'chrome'] }],
   forgetSite: [{ type: 'string', minLength: 1, maxLength: 300 }],
   answerQuestion: [id, { ...long, minLength: 1 }],
   stopEmployee: [id, id],
@@ -197,7 +198,7 @@ export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, web: 
     watching: (conversation: string | null, seen?: boolean) => engine.watching(conversation, seen),
     changeConversation: (conversation: string, change: { title?: string; to?: string; archived?: boolean; folders?: string[] }) => engine.changeConversation(conversation, change),
     tasks: () => engine.tasks(),
-    answerApproval: (approval: string, answer: ApprovalAnswer) => engine.answerApproval(approval, answer),
+    answerApproval: (approval: string, answer: ApprovalAnswer, where: Where) => engine.answerApproval(approval, answer, where),
     forgetSite: (site: string) => engine.forgetSite(site),
     answerQuestion: (question: string, answer: string) => engine.answerQuestion(question, answer),
     stopEmployee: (employee: string, conversation?: string) => engine.stopEmployee(employee, conversation),

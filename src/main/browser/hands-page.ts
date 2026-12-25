@@ -131,6 +131,7 @@ function office({ safe, parent, root, tagOf, attribute, box, selectorOf, readabl
 
   // ------------------------------------------------------------- the guard at the moment of a click or a key
 
+  const says = (globalThis as { officeSays?: (words: string) => void }).officeSays;
   const same = (): boolean => { const { armed } = state; return Boolean(armed?.target && safe(armed.target).isConnected) && describe(armed!.target!)['print'] === armed!.print; };
   const stop = (event: Event, why: string): void => { event.stopImmediatePropagation(); event.preventDefault(); state.fault ||= why; };
   const watch = (event: Event): void => {
@@ -139,7 +140,12 @@ function office({ safe, parent, root, tagOf, attribute, box, selectorOf, readabl
       if (event.isTrusted && /input/.test(event.type)) { const at = event.composedPath()[0]; if (at instanceof Element) own.add(at); }
       return;
     }
-    if (!event.isTrusted || !state.armed) return;
+    if (!event.isTrusted) return;
+    // Chrome tells nobody else that a person clicked or typed there; in the office's browser the window itself notices
+    // a frame does not know where it lies, so there a click counts only while none of ours is expected
+    if (says && event.type === 'keydown') says(JSON.stringify({ key: (event as KeyboardEvent).key }));
+    else if (says && event.type === 'pointerdown' && (globalThis.top === globalThis.self || !state.armed)) says(JSON.stringify(globalThis.top === globalThis.self ? { x: (event as MouseEvent).clientX, y: (event as MouseEvent).clientY } : {}));
+    if (!state.armed) return;
     const { target, keys } = state.armed;
     const path = event.composedPath();
     const at = path[0];

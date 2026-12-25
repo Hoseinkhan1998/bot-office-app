@@ -11,12 +11,13 @@ const productName = check ? 'Bot Office Check' : 'Bot Office';
 export default {
   appId: check ? `${appId}.check` : appId,
   productName,
-  ...(check && { extraMetadata: { name: 'bot-office-check', productName, version: process.env.BOT_OFFICE_CHECK_VERSION || '1.2.0-beta.1' } }),
+  ...(check && { extraMetadata: { name: 'bot-office-check', productName, version: process.env.BOT_OFFICE_CHECK_VERSION || '1.3.0-beta.1' } }),
   copyright: 'Copyright © 2026 Hoseinkhan1998',
   directories: { output: check ? 'release-check' : 'release', buildResources: 'build' },
+  // the extension for Chrome lies beside the app, because Chrome has to read it
   // everything the app needs is bundled into these three folders, so no package goes along
   files: ['out/main/**', 'out/preload/**', 'out/renderer/**', 'package.json', '!node_modules'],
-  extraResources: [{ from: 'out/NOTICES.txt', to: 'NOTICES.txt' }],
+  extraResources: [{ from: 'out/NOTICES.txt', to: 'NOTICES.txt' }, { from: 'out/extension', to: 'extension' }],
   asar: true,
   npmRebuild: false,
   electronLanguages: ['en-US', 'fa'],

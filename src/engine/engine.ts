@@ -27,7 +27,8 @@ import { Store, type Place, type StoredConversation, type StoredTask } from './s
 import { PAGE_TOOLS, SKILL_TOOLS, WEB_TOOLS, type ToolName } from './tools';
 import { siteOf } from './sites';
 import { Later, MOST_HELD, reachesOut, Seats, TaskWeb, type WebTabs, type Words } from './web';
-import type { SiteChoice, SiteRule, WebAsk } from '../shared/web-types';
+import { CHROME_TAB } from '../shared/chrome-types';
+import type { SiteChoice, SiteRule, WebAsk, Where } from '../shared/web-types';
 import { brokenNow, damageOf, difference, gitFiles, guessed, diffOf, joinRounds, knownBefore, type Looked, markOf, readTexts, snapshot, unproven, type Snapshot, type Texts } from './watch';
 
 const DEFAULTS: Settings = { retryLimit: 3, maxAgents: 6, silenceMinutes: 10, approvalMinutes: 30, tokenLimit: 0, language: 'fa', theme: 'system', notifyDone: true, notifyNeeds: true, lookForUpdates: true, welcomed: false, places: [] };
@@ -229,9 +230,9 @@ export class Engine {
   private readonly web: WebTabs | null;
   private readonly seats = new Seats(MOST_HELD);
   /** What the CEO said about websites for one task, or for one person in one chat. Only until the app ends. */
-  private readonly rules = new Map<string, Map<string, SiteRule>>();
+  private readonly rules = new Map<string, Map<string, { rule: SiteRule; where: Where }>>();
   /** Tabs the CEO handed over in a chat. */
-  private readonly given = new Map<string, { tabId: string; url: string; own: boolean }[]>();
+  private readonly given = new Map<string, { tabId: string; url: string; own: boolean; where: Where }[]>();
   private readonly patience: number;
   /** Servers of ended tasks that are still going away. */
   private readonly ending = new Set<Promise<void>>();
@@ -551,7 +552,7 @@ export class Engine {
     if (!site) throw new Problem('tab-gone', 'This tab shows no website.');
     // an earlier no for this site is over
     for (const run of this.runs.values()) if (run.conversationId === conversationId) this.rules.get(run.key)?.delete(site);
-    this.given.set(conversationId, [...(this.given.get(conversationId) ?? []).filter((one) => one.tabId !== tabId), { tabId, url, own }].slice(-10));
+    this.given.set(conversationId, [...(this.given.get(conversationId) ?? []).filter((one) => one.tabId !== tabId), { tabId, url, own, where: tabId.startsWith(CHROME_TAB) ? 'chrome' as const : 'office' as const }].slice(-10));
     return { url: url.slice(0, 500), title: title.slice(0, 120) };
   }
 
@@ -751,12 +752,12 @@ export class Engine {
     this.post(this.pmRun(question.conversationId), `The CEO answers your question "${question.text}":\n${answer}`);
   }
 
-  answerApproval(id: string, answer: ApprovalAnswer): void {
+  answerApproval(id: string, answer: ApprovalAnswer, where: Where = 'office'): void {
     const approval = this.store.get('approvals', id);
     if (!approval || approval.status !== 'pending') throw new Problem('request-closed', 'This request is no longer open.');
     if (answer === 'project' && !mayWiden(approval)) throw new Problem('too-wide', 'Only a command inside the project, with the sandbox on, can be allowed for the whole task.');
     if (approval.kind === 'handover' && answer !== 'refuse') answer = 'once';
-    if (approval.kind === 'web') return this.answerWeb(approval, answer);
+    if (approval.kind === 'web') return this.answerWeb(approval, answer, where);
     if (answer !== 'once' && answer !== 'task' && answer !== 'project' && answer !== 'refuse') throw new Problem('request-closed', 'This answer is only for websites.');
     this.settle(approval, answer === 'refuse' ? 'refused' : 'allowed', answer === 'refuse' ? 'once' : answer, CEO, 'Answered by the CEO.');
     if (approval.kind !== 'handover') return;
@@ -769,17 +770,20 @@ export class Engine {
     this.pump();
   }
 
-  private answerWeb(approval: Approval, answer: ApprovalAnswer): void {
+  private answerWeb(approval: Approval, answer: ApprovalAnswer, chosen: Where): void {
     const ask = approval.web!;
     const no = answer.startsWith('refuse');
     if (ask.type === 'site') {
       const rule: SiteRule | null = no ? 'never' : answer.startsWith('look') ? 'look' : answer.startsWith('use') ? 'use' : null;
       if (!rule) throw new Problem('request-closed', 'A website needs another answer.');
+      // for a page that is open already there is nothing to choose
+      const where: Where = ask.chrome ? chosen : ask.where ?? 'office';
+      if (where === 'chrome' && !no && !this.web?.chrome?.()) throw new Problem('no-chrome', 'Chrome is not connected to the office now.');
       const run = approval.taskId ? this.runOf(approval.taskId) : undefined;
-      if (run) this.rulesOf(run).set(ask.site, rule);
-      if (answer.endsWith('-always')) this.store.keep('sites', [...this.sites().filter((one) => one.site !== ask.site), { site: ask.site, rule, at: this.now() }]);
+      if (run) this.rulesOf(run).set(ask.site, { rule, where });
+      if (answer.endsWith('-always')) this.store.keep('sites', [...this.sites().filter((one) => one.site !== ask.site || (!no && one.rule !== 'never' && (one.where ?? 'office') !== where)), { site: ask.site, rule, at: this.now(), ...(where === 'chrome' && !no && { where }) }]);
       // whoever waits for the same answer about the same site has it too
-      if (answer.endsWith('-always')) for (const other of this.store.all('approvals')) if (other.id !== approval.id && other.status === 'pending' && other.web?.type === 'site' && other.web.site === ask.site && (rule !== 'look' || other.web.wants === 'look')) this.settle(other, no ? 'refused' : 'allowed', 'once', CEO, 'Answered by the CEO for every task.');
+      if (answer.endsWith('-always')) for (const other of this.store.all('approvals')) if (other.id !== approval.id && other.status === 'pending' && other.web?.type === 'site' && other.web.site === ask.site && (no || other.web.chrome !== undefined || (other.web.where ?? 'office') === where) && (rule !== 'look' || other.web.wants === 'look')) this.settle(other, no ? 'refused' : 'allowed', 'once', CEO, 'Answered by the CEO for every task.');
       this.settle(approval, no ? 'refused' : 'allowed', 'task', CEO, `Answered by the CEO: ${rule}${answer.endsWith('-always') ? ', from now on' : ''}.`);
       return;
     }
@@ -1329,8 +1333,8 @@ export class Engine {
 
   // ---------------------------------------------------------------- websites
 
-  private rulesOf(run: Run): Map<string, SiteRule> {
-    const known = this.rules.get(run.key) ?? new Map<string, SiteRule>();
+  private rulesOf(run: Run): Map<string, { rule: SiteRule; where: Where }> {
+    const known = this.rules.get(run.key) ?? new Map<string, { rule: SiteRule; where: Where }>();
     this.rules.set(run.key, known);
     return known;
   }
@@ -1356,9 +1360,25 @@ export class Engine {
   private webOf(run: Run): TaskWeb {
     const { conversationId, employee } = run;
     const given = () => this.given.get(conversationId) ?? [];
+    const ready = (): boolean => this.web?.chrome?.() ?? false;
+    const wanted = (): boolean => this.wantsChrome(conversationId);
+    /** What the CEO decided about a site, and for which browser. A yes for Chrome is worth nothing while Chrome is away. */
+    const choice = (site: string): { rule: SiteRule; where: Where } | undefined => {
+      const known = this.rulesOf(run).get(site);
+      if (known && (known.rule === 'never' || known.where === 'office' || ready())) return known;
+      const tab = given().findLast((one) => siteOf(one.url) === site && (one.where === 'office' || ready()));
+      if (tab) return { rule: 'use', where: tab.where };
+      const always = this.sites().filter((one) => one.site === site && (one.where !== 'chrome' || ready()));
+      const one = always.find((it) => it.where === (wanted() ? 'chrome' : undefined)) ?? always[0];
+      // a task stays with the browser it began with
+      if (one) this.rulesOf(run).set(site, { rule: one.rule, where: one.where ?? 'office' });
+      return one && { rule: one.rule, where: one.where ?? 'office' };
+    };
     return new TaskWeb(this.web!, {
       who: { employeeId: employee.id, conversationId },
-      rule: (site) => this.rulesOf(run).get(site) ?? (given().some((one) => siteOf(one.url) === site) ? 'use' : undefined) ?? this.sites().find((one) => one.site === site)?.rule,
+      rule: (site, where) => { const said = choice(site); return said && (said.rule === 'never' || said.where === where) ? said.rule : undefined; },
+      where: (site) => choice(site)?.where ?? 'office',
+      chrome: () => (ready() ? (wanted() ? 'wanted' : 'ready') : wanted() ? 'away' : undefined),
       ask: (ask, why) => this.askWeb(run, ask, why),
       patient: (key, wait, words) => this.patient(run, key, wait, words),
       seat: () => this.seats.take(), seatNow: () => this.seats.now(),
@@ -1366,6 +1386,12 @@ export class Engine {
       online: () => this.goOnline(run),
       plan: this.plans(run), now: this.now,
     });
+  }
+
+  /** The CEO spoke of Chrome in this conversation. That only sets the card; the CEO still answers it. */
+  private wantsChrome(conversationId: string): boolean {
+    const said = this.store.events({ conversationId, types: ['message'], limit: 40 }).filter((one) => one.data['from'] === CEO).slice(-3);
+    return said.some((one) => /\bchrome\b|کروم/i.test(String(one.data['text'] ?? '')));
   }
 
   /** A question about a website. Only the CEO answers it, whatever anybody's level is and whoever approves for them. */

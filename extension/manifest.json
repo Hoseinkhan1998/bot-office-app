@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "Bot Office",
+  "version": "1.3.0",
+  "description": "Lets the employees of your Bot Office work in tabs of their own, while you watch.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqDO40LtlypC7IoMC4+pXjpsgmNyvxaF3/Pj9EUygQoUXW/cZ1l1lptjK5rDgVUELKOke2DUAVBDrGVVLpWSKJ/1eEg9cCK40ANl1Wfl8C6ZdlrjiOwi3lNqzVhf/CdhkaPHk0j6K/QGI8LE9h2M5c7q7C5gjBt7TLBQzgLv0qtiuvP62pkdM/Hh9cyrhG01jor5xn+4iFf+FFr2umEG1I/HyQft6fl7GBdJ4t9oQbx4NQV/Zu3osSo0KQVr4iJcu0qBm3tL0DlPxCnc988KUBLKVEL5s4e0mrhESsao/MYD9PWl1PAXWtfZVSKF0zP3TnP6SLe/qCcK4/Wv068UzMQIDAQAB",
+  "minimum_chrome_version": "125",
+  "incognito": "not_allowed",
+  "externally_connectable": {
+    "ids": []
+  },
+  "permissions": [
+    "debugger",
+    "tabs",
+    "tabGroups",
+    "storage",
+    "alarms",
+    "scripting",
+    "declarativeNetRequest"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png"
+    }
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  }
+}

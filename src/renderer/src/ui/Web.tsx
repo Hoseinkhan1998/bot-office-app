@@ -2,17 +2,20 @@
 // office, the list in the settings and the part of a report. Words of a page are always shown as words of a page.
 import { useState, type ReactNode } from 'react';
 import type { Tab } from '../../../shared/browser-types';
+import { CHROME_TAB } from '../../../shared/chrome-types';
 import type { Approval, ApprovalAnswer } from '../../../shared/engine-types';
-import type { SeenSite, SentField, WebAsk } from '../../../shared/web-types';
+import type { Grip, SeenSite, SentField, WebAsk, Where } from '../../../shared/web-types';
+import { ownChrome, useChrome } from '../chrome';
 import { act, engine, useOffice } from '../store';
 import { clock, number, useText } from '../text';
 import { browser, openBrowser, useWeb, web } from '../web';
 import { Face, Icon, IconButton, nameOf, Picture, type Person } from './parts';
 
 /** The tab somebody works in now, if there is one. */
-const heldBy = (employeeId: string, conversationId?: string): Tab | undefined => useWeb.getState().state.tabs.find((tab) => tab.held?.employeeId === employeeId && (!conversationId || tab.held.conversationId === conversationId));
+const heldBy = (employeeId: string, conversationId?: string): { id: string } | undefined => [...useWeb.getState().state.tabs, ...useChrome.getState().tabs].find((tab) => tab.held?.employeeId === employeeId && (!conversationId || tab.held.conversationId === conversationId));
 
 export function goToTab(id: string): void {
+  if (id.startsWith(CHROME_TAB)) return void act(() => ownChrome.show(id));
   openBrowser(true);
   void web(browser.selectTab(id));
 }
@@ -36,10 +39,18 @@ export function WebCard({ approval, web: ask, person, name, from }: { approval: 
   const text = all.sites;
   const [busy, setBusy] = useState(false);
   const [always, setAlways] = useState(false);
-  const tab = useWeb((now) => now.state.tabs.find((one) => one.held?.employeeId === approval.employeeId && (!approval.conversationId || one.held.conversationId === approval.conversationId)));
+  const ready = useChrome((now) => now.state === 'on');
+  const choice = ask.type === 'site' && ask.chrome !== undefined && ask.chrome !== 'away' && ready;
+  const [where, setWhere] = useState<Where>(ask.type === 'site' && ask.chrome === 'wanted' ? 'chrome' : 'office');
+  const there: Where = choice ? where : ask.where ?? 'office';
+  const mine = (one: { held?: { employeeId: string; conversationId: string } }): boolean => one.held?.employeeId === approval.employeeId && (!approval.conversationId || one.held.conversationId === approval.conversationId);
+  const inOffice = useWeb((now) => now.state.tabs.find(mine)), inChrome = useChrome((now) => now.tabs.find(mine));
+  const tab = inOffice ?? inChrome;
+  // signed in as the user, looking is the safer beginning
+  const main = there === 'chrome' || (ask.type === 'site' && ask.wants === 'look') ? 'look' : 'use';
   const answer = async (choice: ApprovalAnswer): Promise<boolean> => {
     setBusy(true);
-    try { return (await act(async () => { await engine.answerApproval(approval.id, choice); return true; })) === true; } finally { setBusy(false); }
+    try { return (await act(async () => { await engine.answerApproval(approval.id, choice, there); return true; })) === true; } finally { setBusy(false); }
   };
   const site = <bdi dir="ltr" className="site">{ask.site}</bdi>;
   const kind = (choice: 'look' | 'use' | 'refuse'): ApprovalAnswer => (always ? `${choice}-always` : choice);
@@ -55,15 +66,21 @@ export function WebCard({ approval, web: ask, person, name, from }: { approval: 
       {ask.type === 'act' && <Values values={ask.values} more={ask.more} />}
       {ask.type === 'hand' && ask.reason !== 'asked' && <p>{text.handWhy[ask.reason]}</p>}
       {approval.why && <p className="why">{all.saysWhy(name)} <bdi>{approval.why}</bdi></p>}
-      {ask.type === 'site' && ask.known && <p className="warn">{text.known}</p>}
+      {choice && <div className="choices where-to" role="group" aria-label={text.whereTo}>
+        <button type="button" aria-pressed={where === 'office'} onClick={() => setWhere('office')}><Icon name="home" /><span>{text.inOffice}</span></button>
+        <button type="button" aria-pressed={where === 'chrome'} onClick={() => setWhere('chrome')}><Icon name="globe" /><span>{text.inChrome}<small>{text.signedIn}</small></span></button>
+      </div>}
+      {ask.type === 'site' && ask.chrome === 'away' && <p className="where">{text.chromeAway} <button type="button" className="text" onClick={() => useOffice.setState({ window: { kind: 'chrome' } })}>{all.chrome.setUp}</button></p>}
+      {!choice && there === 'chrome' && <p className="where">{text.isChrome}</p>}
+      {ask.type === 'site' && (there === 'chrome' ? <p className="warn">{text.chromeKnown}</p> : ask.known && <p className="warn">{text.known}</p>)}
       {ask.type === 'site' && <>
         <p className="where">{text.means}</p>
-        <label className="tick"><input type="checkbox" checked={always} onChange={(event) => setAlways(event.target.checked)} />{text.always}</label>
+        <label className="tick"><input type="checkbox" checked={always} onChange={(event) => setAlways(event.target.checked)} />{there === 'chrome' ? text.alwaysChrome : text.always}</label>
       </>}
       <div className="buttons">
         {ask.type === 'site' ? <>
-          <button type="button" className={ask.wants === 'look' ? 'main' : ''} disabled={busy} onClick={() => void answer(kind('look'))}>{text.onlyLook}</button>
-          <button type="button" className={ask.wants === 'use' ? 'main' : ''} disabled={busy} onClick={() => void answer(kind('use'))}>{text.useIt}</button>
+          <button type="button" className={main === 'look' ? 'main' : ''} disabled={busy} onClick={() => void answer(kind('look'))}>{text.onlyLook}</button>
+          <button type="button" className={main === 'use' ? 'main' : ''} disabled={busy} onClick={() => void answer(kind('use'))}>{text.useIt}</button>
           <button type="button" disabled={busy} onClick={() => void answer(kind('refuse'))}>{text.no}</button>
         </> : ask.type === 'act' ? <>
           <button type="button" className="main" disabled={busy} onClick={() => void answer('once')}>{all.once}</button>
@@ -106,14 +123,19 @@ export function WebSigns() {
   const text = all.sites;
   const state = useOffice((office) => office.state);
   const tabs = useWeb((now) => now.state.tabs);
-  const held = tabs.filter((one) => one.held);
+  const chrome = useChrome((now) => now.tabs);
+  const held: { id: string; url: string; held?: Grip }[] = [...tabs.filter((one) => one.held), ...chrome];
   if (!held.length) return null;
   return (
     <div className="web-signs">{held.map((tab) => {
       const person = state.employees.find((one) => one.id === tab.held!.employeeId);
       let site = '';
       try { site = new URL(tab.url).hostname.replace(/^www\./, ''); } catch { /* not opened yet */ }
-      return <button key={tab.id} type="button" className="web-sign" data-state={tab.held!.state} title={text.watch} onClick={() => goToTab(tab.id)}>{person && <Face look={person.look} size={22} />}<span>{nameOf(state, tab.held!.employeeId, all)}</span>{site ? <bdi dir="ltr">{site}</bdi> : <span className="soft">{text.doing.opens}</span>}</button>;
+      const own = tab.id.startsWith(CHROME_TAB);
+      const now_ = tab.held!.state;
+      const sign = <button key={tab.id} type="button" className="web-sign" data-state={tab.held!.state} title={own ? text.watchChrome : text.watch} onClick={() => goToTab(tab.id)}>{person && <Face look={person.look} size={22} />}<span>{nameOf(state, tab.held!.employeeId, all)}</span>{site ? <bdi dir="ltr">{site}</bdi> : <span className="soft">{text.doing.opens}</span>}{own && <small>Chrome</small>}</button>;
+      // a tab in Chrome has no bar of ours above it
+      return !own ? sign : <div key={tab.id} className="web-pair">{sign}{now_ === 'works' ? <IconButton icon="pause" label={text.pause} onClick={() => void act(() => ownChrome.holdTab(tab.id, 'pause'))} /> : <button type="button" className="main small" onClick={() => void act(() => ownChrome.holdTab(tab.id, 'give'))}>{now_ === 'taken' ? text.giveShort : text.goOn}</button>}</div>;
     })}</div>
   );
 }
@@ -125,8 +147,8 @@ export function SiteList() {
   return (
     <fieldset className="site-list"><legend>{text.title}</legend>
       <p className="soft">{text.listNote}</p>
-      {!sites.length ? <p className="soft">{text.listEmpty}</p> : sites.toSorted((a, b) => a.site.localeCompare(b.site)).map((one) => (
-        <div key={one.site} className="row"><bdi dir="ltr" className="grow site">{one.site}</bdi><span className="soft">{text.rules[one.rule]}</span><IconButton icon="close" label={`${text.takeBack}: ${one.site}`} onClick={() => void act(() => engine.forgetSite(one.site))} /></div>
+      {!sites.length ? <p className="soft">{text.listEmpty}</p> : [...new Set(sites.map((one) => one.site))].sort((a, b) => a.localeCompare(b)).map((site) => (
+        <div key={site} className="row"><bdi dir="ltr" className="grow site">{site}</bdi><span className="soft">{sites.filter((one) => one.site === site).map((one) => `${one.where === 'chrome' ? 'Chrome: ' : ''}${text.rules[one.rule]}`).join(' · ')}</span><IconButton icon="close" label={`${text.takeBack}: ${site}`} onClick={() => void act(() => engine.forgetSite(site))} /></div>
       ))}
     </fieldset>
   );
@@ -146,10 +168,10 @@ export function Sites({ sites }: { sites: SeenSite[] }) {
           <figcaption><bdi dir="ltr">{one.site}</bdi> · {clock(one.at)}<br /><bdi>{one.title}</bdi></figcaption>
         </figure>
       ))}</div>
-      <ul>{sites.map((one) => <li key={one.site}><code dir="ltr">{one.url || one.site}</code>{one.sent.length === 0 ? <> · <span className="soft">{text.nothingSent}</span></> : <ul>{one.sent.map((sent, i) => <li key={i}>{text.acts[sent.reason]} <bdi>«{sent.label}»</bdi>{sent.to && <> · {text.elsewhere} <bdi dir="ltr">{sent.to}</bdi></>} · {clock(sent.at)}{sent.values.length > 0 && <Values values={sent.values} more={0} />}</li>)}</ul>}</li>)}</ul>
+      <ul>{sites.map((one) => <li key={one.site}><code dir="ltr">{one.url || one.site}</code>{one.where === 'chrome' && <> · {text.isChrome}</>}{one.sent.length === 0 ? <> · <span className="soft">{text.nothingSent}</span></> : <ul>{one.sent.map((sent, i) => <li key={i}>{text.acts[sent.reason]} <bdi>«{sent.label}»</bdi>{sent.to && <> · {text.elsewhere} <bdi dir="ltr">{sent.to}</bdi></>} · {clock(sent.at)}{sent.values.length > 0 && <Values values={sent.values} more={0} />}</li>)}</ul>}</li>)}</ul>
     </>
   );
 }
 
 /** The same as lines of text, for the file. */
-export const sitesText = (sites: SeenSite[], text: ReturnType<typeof useText>): string => sites.map((one) => `- ${one.site} · ${one.url} · ${clock(one.at)}${one.sent.length ? one.sent.map((sent) => `\n  - ${text.sites.acts[sent.reason]} «${sent.label}»${sent.to ? ` · ${text.sites.elsewhere} ${sent.to}` : ''}${sent.values.map((it) => `\n    - ${it.name || '-'}: ${it.hidden ? text.sites.unseen : it.value.replaceAll('\n', ' ')}`).join('')}`).join('') : ` · ${text.sites.nothingSent}`}`).join('\n');
+export const sitesText = (sites: SeenSite[], text: ReturnType<typeof useText>): string => sites.map((one) => `- ${one.site} · ${one.url} · ${one.where === 'chrome' ? `${text.sites.isChrome} · ` : ''}${clock(one.at)}${one.sent.length ? one.sent.map((sent) => `\n  - ${text.sites.acts[sent.reason]} «${sent.label}»${sent.to ? ` · ${text.sites.elsewhere} ${sent.to}` : ''}${sent.values.map((it) => `\n    - ${it.name || '-'}: ${it.hidden ? text.sites.unseen : it.value.replaceAll('\n', ' ')}`).join('')}`).join('') : ` · ${text.sites.nothingSent}`}`).join('\n');
