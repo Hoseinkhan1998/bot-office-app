@@ -7,19 +7,22 @@ import { number, useText } from '../text';
 import { attach, browser, openBrowser, startMarking, useWeb, web } from '../web';
 import { MarkSheet, MarkTools } from './Marks';
 import { Doorway } from './Chat';
-import { Icon, IconButton, Trouble } from './parts';
+import { HoldBar } from './Web';
+import { Face, Icon, IconButton, Trouble } from './parts';
 
 function Tabs({ tabs, active }: { tabs: Tab[]; active: string }) {
   const text = useText().web;
+  const people = useOffice((office) => office.state.employees);
   return (
     <div className="tabs">
       <button type="button" className="home" onClick={() => openBrowser(false)}><Icon name="home" />{text.toOffice}</button>
       <div className="list" role="tablist" aria-label={text.tabs}>
         {tabs.map((tab) => {
+          const holder = tab.held && people.find((one) => one.id === tab.held!.employeeId);
           const name = tab.title || tab.url.replace(/^https?:\/\//, '') || text.newTab;
           return (
-            <span key={tab.id} className="tab" data-active={tab.id === active} data-asleep={tab.asleep}>
-              <button type="button" role="tab" aria-selected={tab.id === active} title={tab.url || name} onClick={() => void web(browser.selectTab(tab.id))}>{tab.loading && <i className="pulse" />}<bdi>{name}</bdi></button>
+            <span key={tab.id} className="tab" data-active={tab.id === active} data-asleep={tab.asleep} data-held={tab.held?.state}>
+              <button type="button" role="tab" aria-selected={tab.id === active} title={tab.url || name} onClick={() => void web(browser.selectTab(tab.id))}>{holder && <Face look={holder.look} size={20} />}{tab.loading && !holder && <i className="pulse" />}<bdi>{name}</bdi></button>
               <IconButton icon="close" label={`${text.closeTab}: ${name}`} onClick={() => void web(browser.closeTab(tab.id))} />
             </span>
           );
@@ -169,6 +172,8 @@ function Screen({ tab }: { tab: Tab }) {
   const place = useRef<HTMLDivElement>(null);
   const [still, setStill] = useState<string | null>(null);
   const empty = !tab.url;
+  // the coloured edge of a page an employee has lies around it, because nothing can lie on it
+  const edge = tab.held ? 3 : 0;
 
   useLayoutEffect(() => {
     const box = place.current!;
@@ -177,7 +182,7 @@ function Screen({ tab }: { tab: Tab }) {
       void browser.still().then((picture) => { if (here) setStill(picture); }, () => {});
       return () => { here = false; };
     }
-    const tell = (): void => { const { x, y, width: w, height: h } = box.getBoundingClientRect(); void browser.place({ x: Math.max(0, x), y: Math.max(0, y), width: w, height: h }).catch(() => {}); };
+    const tell = (): void => { const { x, y, width: w, height: h } = box.getBoundingClientRect(); void browser.place({ x: Math.max(0, x) + edge, y: Math.max(0, y) + edge, width: Math.max(0, w - 2 * edge), height: Math.max(0, h - 2 * edge) }).catch(() => {}); };
     tell();
     setStill(null);
     // the narrow page also moves when only the room around it grows
@@ -185,12 +190,12 @@ function Screen({ tab }: { tab: Tab }) {
     watch.observe(box);
     watch.observe(box.parentElement!);
     return () => watch.disconnect();
-  }, [covered, away, width]);
+  }, [covered, away, width, edge]);
   useEffect(() => () => void browser.place(null).catch(() => {}), []);
 
   return (
     <div className="room">
-      <div ref={place} className="screen" data-width={width}>
+      <div ref={place} className="screen" data-width={width} data-held={tab.held?.state}>
         {marking ? <MarkSheet /> : still && <img src={`data:image/jpeg;base64,${still}`} alt="" />}
         {tab.fault ? <FaultPage tab={tab} /> : empty && (
           <div className="empty"><Icon name="globe" /><h2>{text.emptyTitle}</h2><p className="soft">{text.emptyHelp}</p><button type="button" className="main" onClick={() => useWeb.setState({ runOpen: true })}><Icon name="play" />{text.run}</button></div>
@@ -238,6 +243,7 @@ export function Browser() {
         {tab.errors > 0 && <button type="button" className="errors" onClick={() => void errors()}>{text.errors(number(tab.errors), tab.errors)}</button>}
       </div>}
       {runOpen && <RunPanel />}
+      <HoldBar tab={tab} />
       <Strips clearing={clearing} onCleared={() => setClearing(false)} />
       <Screen tab={tab} />
       {chat === 'closed' && <Doorway />}

@@ -15,8 +15,8 @@ export type Window =
   | { kind: 'backward'; task: string };
 
 /** What waits in the message box beside the words. */
-export interface Cargo { files: Attachment[]; skills: { id: string; name: string }[]; plan: boolean; /** Folders of a conversation that has not begun. */ folders: string[]; /** Names of project files in the text. */ paths: string[] }
-export const NOTHING: Cargo = { files: [], skills: [], plan: false, folders: [], paths: [] };
+export interface Cargo { files: Attachment[]; skills: { id: string; name: string }[]; plan: boolean; /** The page that is handed over. */ tab: { id: string; title: string; url: string } | null; /** Folders of a conversation that has not begun. */ folders: string[]; /** Names of project files in the text. */ paths: string[] }
+export const NOTHING: Cargo = { files: [], skills: [], plan: false, tab: null, folders: [], paths: [] };
 
 /** A task or report on its way from one person to another, as the engine told it. */
 export interface Passing { key: number; from: string; to: string }
@@ -60,7 +60,7 @@ export interface Office {
 }
 
 const EMPTY: EngineState = {
-  employees: [], routes: [], projects: [], conversations: [], works: [], queue: [], tasks: [], approvals: [], questions: [], former: [], providers: [], notes: [], undoable: [],
+  employees: [], routes: [], projects: [], conversations: [], works: [], queue: [], tasks: [], approvals: [], questions: [], former: [], providers: [], notes: [], undoable: [], sites: [],
   settings: { retryLimit: 3, maxAgents: 6, silenceMinutes: 10, approvalMinutes: 30, tokenLimit: 0, language: 'fa', theme: 'system', notifyDone: true, notifyNeeds: true, lookForUpdates: true, welcomed: true, places: [] },
 };
 
@@ -158,7 +158,7 @@ function hear(event: EngineEvent): void {
     set((old) => ({ doing: { ...old.doing, [event.employeeId!]: now, [workKey(event)]: now } }));
     return;
   }
-  if (event.type === 'works' || event.type === 'queue') return refresh();
+  if (event.type === 'works' || event.type === 'queue' || event.type === 'sites') return refresh();
   if (event.seq === null) return;
   if (event.type === 'handover') {
     const move: Passing = { key: event.seq, from: String(event.data['from']), to: String(event.data['to']) };

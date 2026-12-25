@@ -49,6 +49,7 @@
     "rehype-highlight": "^7.0.2",
     "remark-gfm": "^4.0.1",
     "three": "^0.187.0",
+    "tldts": "^7.6.10",
     "zustand": "^5.1.1"
   },
   "devDependencies": {

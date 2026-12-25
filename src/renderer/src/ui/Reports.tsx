@@ -7,6 +7,7 @@ import { act, engine, useOffice, useTasks } from '../store';
 import { clock, duration, number, useText, type Words } from '../text';
 import { Backwards, canContinue } from './Chat';
 import { Commands, Diff, hunksOf, MARKS, refusal } from './Facts';
+import { Sites, sitesText } from './Web';
 import { ApartLine, apartWords, causeText, Chip, Dialog, dirOf, Finding, Icon, nameOf, Picture, Rich } from './parts';
 
 /** A report as one Markdown file. */
@@ -24,6 +25,7 @@ function asMarkdown(task: Task, state: EngineState, diffs: FileDiff[], text: Wor
     ] as [string, string][] : []),
     [text.damaged, list((evidence?.damaged ?? []).map((one) => (one.line ? `${one.path} · ${text.line(number(one.line))}: ${one.right} ${text.became} ${one.broken}` : `${one.path} · ${text.notUtf8}`)))],
     [text.lookedAt, list((evidence?.pages ?? []).map((one) => `${one.path} · ${text.wide(number(one.width))} · ${clock(one.at)}${one.old ? ` · ${text.oldPicture}` : ''}`))],
+    [text.sites.visited, sitesText(evidence?.sites ?? [], text)],
     [text.changes, diffs.filter((file) => !file.hidden).map((file) => fence(hunksOf(file).flatMap((hunk) => [hunk.head, ...hunk.lines]).join('\n'), 'diff')).join('\n\n')],
   ];
   const facts = [`${nameOf(state, task.to, text)}`, text.states[task.status], new Date(task.createdAt).toISOString(), ...(evidence ? [`${text.took} ${duration(evidence.ms)}`, `${number(evidence.tokens)} ${text.tokens}`] : [])];
@@ -50,6 +52,7 @@ function lineOf(event: EngineEvent, state: EngineState, text: Words, name: (id: 
   switch (event.type) {
     case 'task': return { what: text.states[read('status') as TaskStatus], why: read('status') === 'returned' ? read('reason') : '', tone: read('status') };
     case 'tool': if (/page_(open|look|act)/.test(read('title')) && read('kind') === 'office') return { what: text.looksAtPage };
+      if (/web_(open|look|read|act)/.test(read('title')) && read('kind') === 'office') return { what: text.sites.onWeb };
       return { what: text.doing[read('kind')] ?? text.doing['other']!, code: unwrapShell(read('title')), why: typeof data['exitCode'] === 'number' ? `${text.exit} ${number(data['exitCode'])}` : '' };
     case 'message': return { what: '', why: read('text') };
     case 'handover': return { what: `${name(read('from'))} ${text.right ? '←' : '→'} ${name(read('to'))}`, why: text.handed[read('what') as 'task'] ?? '' };
@@ -136,6 +139,7 @@ function Detail({ task }: { task: Task }) {
         {evidence.files.map((file) => <Diff key={file.path} mark={MARKS[file.change]} file={diffs.find((one) => one.path === file.path) ?? { path: file.path, before: null, after: null, hidden: true }} />)}
         {evidence.files.length > 0 && !['queued', 'running'].includes(task.status) && <Backwards task={task.id} />}
         {evidence.pages && <Pages pages={evidence.pages} />}
+        {evidence.sites && <Sites sites={evidence.sites} />}
         {evidence.skills && <p className="soft">{text.box.skills}: <bdi>{evidence.skills.join(text.comma)}</bdi></p>}
         <h4>{text.commands}</h4>
         {!evidence.commands.length && <p className="soft">{text.noCommands}</p>}

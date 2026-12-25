@@ -340,7 +340,7 @@ export function Composer() {
       const id = await conversationFor(draft.trim() || cargo.files[0]?.name || cargo.skills[0]?.name || text.web.fromPage);
       if (!id) throw new Problem('no-project', 'No project is chosen.');
       if (isNew && cargo.folders.length) await engine.changeConversation(id, { folders: cargo.folders });
-      await engine.send(id, to, [draft.trimEnd(), markWords(items)].filter(Boolean).join('\n'), all, { ...(cargo.skills.length && { skills: cargo.skills.map((one) => one.id) }), ...(cargo.plan && { plan: true }) });
+      await engine.send(id, to, [draft.trimEnd(), markWords(items)].filter(Boolean).join('\n'), all, { ...(cargo.skills.length && { skills: cargo.skills.map((one) => one.id) }), ...(cargo.plan && { plan: true }), ...(cargo.tab && { tab: cargo.tab.id }) });
       return true;
     });
     setSending(false);
@@ -373,8 +373,9 @@ export function Composer() {
       {items.length > 0 && <div className="items">{items.map((item, index) => <PageCard key={index} item={item} onDrop={() => drop(item)} onPlain={() => useWeb.setState((old) => ({ items: old.items.map((one) => (one === item && one.kind === 'element' ? { ...one, picture: null } : one)) }))} />)}</div>}
       {(blind || crowded || trouble) && <p className="warn" role="alert">{blind ? text.noImages : crowded ? text.web.crowded : trouble}</p>}
       <div className="box" data-plan={cargo.plan}>
-        {(cargo.files.length > 0 || cargo.skills.length > 0 || folders.length > 0 || cargo.plan) && <div className="files">
+        {(cargo.files.length > 0 || cargo.skills.length > 0 || folders.length > 0 || cargo.plan || cargo.tab) && <div className="files">
           {cargo.plan && <span className="file" data-kind="plan"><Icon name="list" /><bdi>{say.plan}</bdi><IconButton icon="close" label={`${text.remove} ${say.plan}`} onClick={togglePlan} /></span>}
+          {cargo.tab && <span className="file" data-kind="tab" title={cargo.tab.url}><Icon name="globe" /><bdi>{cargo.tab.title || cargo.tab.url}</bdi><small>{text.sites.handed}</small><IconButton icon="close" label={`${text.remove} ${cargo.tab.title}`} onClick={() => load(() => ({ tab: null }))} /></span>}
           {folders.map((folder) => <span key={folder} className="file" title={folder}><Icon name="folder" /><bdi>{folder.split(/[\\/]/).at(-1) || folder}</bdi><IconButton icon="close" label={`${text.remove} ${folder}`} onClick={() => setFolders(folders.filter((one) => one !== folder))} /></span>)}
           {cargo.skills.map((one) => <span key={one.id} className="file" data-kind="skill"><Icon name="spark" /><bdi>{one.name}</bdi><IconButton icon="close" label={`${text.remove} ${one.name}`} onClick={() => load((old) => ({ skills: old.skills.filter((other) => other.id !== one.id) }))} /></span>)}
           {cargo.files.map((file, index) => (
@@ -405,6 +406,7 @@ export function Composer() {
             <Choice icon="spark" {...say.menu.skill} onClick={() => begin('/')} />
             {pageHere && <Choice icon="camera" {...say.menu.page} onClick={() => { setPop(null); void web(browser.picture(false)).then((picture) => { if (picture) attach({ kind: 'picture', ...picture }); }); }} />}
             {pageHere && <Choice icon="draw" {...say.menu.draw} onClick={() => { setPop(null); void startMarking(); }} />}
+            {pageHere && <Choice icon="globe" {...say.menu.hand} onClick={() => { setPop(null); const { tabs, active } = useWeb.getState().state; const page = tabs.find((one) => one.id === active); if (page) load(() => ({ tab: { id: page.id, title: page.title, url: page.url } })); focusBox(); }} />}
             <Choice icon="list" {...say.menu.plan} on={cargo.plan} onClick={togglePlan} />
           </Pop>
           <div className="recipient">

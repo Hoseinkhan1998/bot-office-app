@@ -23,6 +23,7 @@ import { BackwardWindow } from './ui/Backward';
 import { SkillsWindow } from './ui/Skills';
 import { Accounts, SettingsWindow, Welcome } from './ui/Windows';
 import { UpdateSign, UpdateWindow } from './ui/Updates';
+import { WebSigns } from './ui/Web';
 import { isDefaultView, useView } from './view';
 
 class SceneBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
@@ -164,6 +165,7 @@ export function App() {
           </nav>
           {simulated && <Simulated />}
           <UpdateSign />
+          <WebSigns />
           {card && <PersonCard key={`${card}${cardWorks}`} id={card} brief={cardWorks} />}
           {chat !== 'full' && <Doorway key={chat} only={flow || chat !== 'closed'} elsewhere={chat !== 'closed'} />}
         </>}

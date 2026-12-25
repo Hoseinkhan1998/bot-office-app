@@ -8,6 +8,7 @@ import { isNewer } from '../../../shared/version';
 import { draftOf, hire, ModelFields, usableTools } from './People';
 import { NoteList } from './Notes';
 import { UpdateSettings } from './Updates';
+import { SiteList } from './Web';
 import { Dialog, Face, Icon, IconButton, Trouble, usePerson } from './parts';
 
 const connecting = new Set<Provider>();
@@ -190,6 +191,7 @@ export function SettingsWindow({ onClose }: { onClose: () => void }) {
           {projects.map((one) => <div key={one.id} className="row"><b><bdi>{one.name}</bdi></b><code className="grow" dir="ltr">{one.folder}</code><IconButton icon="note" label={`${text.notes}: ${one.name}`} onClick={() => { saveLimit(); useOffice.setState({ window: { kind: 'notes', project: one.id } }); }} /><IconButton icon="close" label={`${text.forgetProject}: ${one.name}`} onClick={() => void act(async () => { await engine.removeProject(one.id); if (useOffice.getState().projectId === one.id) useOffice.setState({ projectId: null, conversationId: null, timeline: [] }); })} /></div>)}
           {!sample && <button type="button" onClick={() => void addProject()}>{text.addProject}</button>}
         </fieldset>
+        <SiteList />
         {!sample && <SampleDay />}
         <About />
       </div>

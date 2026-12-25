@@ -7,6 +7,7 @@ import type { Browser } from './browser/browser';
 import { startUpdates } from './updates';
 import type { Updates } from './updates/updater';
 import { PageEyes } from './browser/eyes';
+import { Hands, testSites } from './browser/hands';
 import { startEngine } from './engine';
 import { introduce } from './installed';
 import { SAMPLE, sampleReady, tidySamples } from './sample';
@@ -16,6 +17,9 @@ import { wearStored } from './theme';
 app.commandLine.appendSwitch('force_high_performance_gpu');
 // After a graphics crash the page may use 3D again; how often is decided below.
 app.disableDomainBlockingFor3DAPIs();
+// only checks have such names, and never the finished app
+const tests = testSites(app.isPackaged, process.env);
+if (tests.length) app.commandLine.appendSwitch('host-resolver-rules', tests.map((name) => `MAP ${name} 127.0.0.1`).join(','));
 
 const RENDERER_DIR = join(__dirname, '../renderer');
 const DEV_URL = app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL'];
@@ -128,12 +132,14 @@ if (alone) void app.whenReady().then(() => {
   serveRenderer();
   if (!SAMPLE) tidySamples();
   const eyes = new PageEyes();
-  engine = startEngine(trusted, eyes, () => office);
+  const hands = new Hands();
+  engine = startEngine(trusted, eyes, hands, () => office);
   engine.catch((error: Error) => dialog.showErrorBox('Bot Office', `The office could not start its engine, so no agent can work.\n\n${error.message}`));
   office = createWindow();
   // hidden windows must not keep the app alive
   office.on('closed', () => { office = null; eyes.close(); });
   browser = startBrowser(office, engine, trusted);
+  hands.connect(browser);
   updates = startUpdates(engine, browser, () => office, trusted);
   office.on('session-end', () => updates?.forget());
 });
