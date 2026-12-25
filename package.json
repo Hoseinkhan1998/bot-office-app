@@ -1,9 +1,9 @@
 {
   "name": "bot-office",
   "productName": "Bot Office",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
-  "description": "A 3D office where your AI team does real work",
+  "description": "A desktop app where you give work to a project manager, a team of AI agents does it, and a live 3D office shows what is really happening.",
   "author": "Bot Office",
   "license": "UNLICENSED",
   "main": "./out/main/index.js",
