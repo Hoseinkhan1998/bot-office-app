@@ -101,6 +101,9 @@ Field names are the ones in `src/engine/tools.ts`. An error names all missing an
 | `review_result` | the assigner | accept, or return with a `reason` |
 | `read_report` | PM | any earlier report in full |
 | `ask_ceo` | PM | a question with options; shown in chat |
+| `find_skill`, `read_skill` | whoever the user allowed skills | search by a few words, then the text or one file of the skill's folder |
+
+`assign_task` also takes `pictures[]` and `skills[]`: only ids of what the CEO really showed or chose in this conversation.
 
 ### Life of a task
 
@@ -168,7 +171,11 @@ The engine decides every request. The CLI's own sandbox stays on as a second wal
 | Project, trusted | allowed | allowed | asks the CEO | asks the approver |
 | Full access | allowed | allowed | allowed | allowed |
 
-- **Plain looking** (`src/engine/looking.ts`) is a strict allow-list: one single command that lists, shows or tests paths inside the project, with the sandbox on. Anything not understood there asks as before.
+- **Plain looking** (`src/engine/looking.ts`) is a strict allow-list: one command, or several with `;` between them, each of which only lists, shows or tests paths inside the project or a place the CEO opened, with the sandbox on. `rg -n '^' <path>` in exactly this form counts too: it is the one way in which Codex sees Persian letters on Windows. Anything not understood there asks as before.
+- **What the CEO opened** for one conversation: an added folder may be read freely, and a change there asks. An attached file is a copy in the office's data folder, alone in a folder of its own, and may only be read; so may the folder of a chosen skill. A command that names only the project and such places asks, also at read level, instead of being refused as "outside". The window can name no folder the user did not pick in the system dialog.
+- **A plan first**: whatever is more than looking is refused by the engine at every level, full access included, and the PM can hand out nothing. The next ordinary message ends it. It does not rest on the model's obedience.
+- **Skills** (`src/engine/skills.ts`) are only read, never started: hooks, servers and agents of a plugin are left alone and the window says so. The rules of the office stand above a skill, and it gives no permission. Skills that come with a project are off until the user switches them on, and a changed text counts as a new one.
+- **Taking work back** writes the text from before only into files that are byte for byte as the work left them. Binary, very large or meanwhile changed files are named and left alone, and nothing is touched while somebody works there.
 - **Always the CEO** (`src/engine/human.ts`): deleting many files, publishing, pushing, paying, installing, changing the system, and hidden commands. This holds at every level, full access included, and no colleague may approve it. It is best effort: a deletion inside a script or through an edit tool is not recognised.
 - **Git's own files** (`guarded` in `src/engine/paths.ts`): an edit in `.git`, or a command that writes there or gives Git a program to run, always goes to the CEO, however the path is written. An edit in `node_modules`, `.venv` or `__pycache__` goes to the CEO below full access, because the comparison of files does not look there. The office starts no Git inside a copy an agent can write to. A program that writes to `.git` from inside is not always caught beforehand; the report then names the changed files.
 - **Pages of employees** are judged by the address a name really has: this computer, the network around it and names that lead nowhere are refused.

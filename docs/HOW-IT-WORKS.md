@@ -59,6 +59,8 @@ sequenceDiagram
   PM->>You: one answer, with proof
 ```
 
+The manager is the usual way and not the only one: the user can also write straight to one employee, without a line and without a review, and the manager hears of it afterwards. Several conversations in several projects run at the same time, and the same employee can work in more than one.
+
 Agents never wait inside an open turn for somebody else. They end their turn, and the office wakes them with a message. That keeps usage down and makes every step survive a restart.
 
 ## Three tools, one interface
@@ -83,6 +85,14 @@ Language models report things that did not happen, usually without bad intent. S
 - **Letters**: Persian text written through a wrong code page is recognised by computing every form in which it could have been broken. The work goes back by itself.
 - **Pages**: employees who build a page can open it, click and take pictures. The report keeps the last picture and one from before the change, and says when a picture is older than the last change.
 
+## What a message can carry
+
+One plus holds it all: any file (the office copies it and agents only read the copy), another folder, a file of the project with `@`, a skill with `/`, and "plan first". A plan is not a request to the model: until the user says so, the engine refuses every change and every hand-out.
+
+**Skills.** Claude Code, Codex and their plugins keep written guides on the computer. The office finds them (263 on the development laptop, in about an eighth of a second), reads them and gives them to any of the three tools, whoever they were written for. It runs nothing that comes with them.
+
+**Drawing on a page.** The page stands still, the user draws frames, ovals, arrows or lines and writes a word beside them. The picture goes to the agent together with the element that lies under every mark, so a model without good eyes finds the place too.
+
 ## Several people at once
 
 People on lines marked "at the same time" get a copy of the project each, including work that is not committed. The copies are small repositories beside the project; the user's own `.git` is only read. When a chain ends well, its changes are joined outside the folder and written all or nothing. A clash goes back to the last writer with both sides, and is checked again.
@@ -104,7 +114,7 @@ An example of what a review of the finished code found: edits inside a project n
 ## The office
 
 - **Models** are written as Python scripts for Blender: room, furniture and robots can be built again with one command.
-- **Light** is baked with Cycles into four lightmaps. Robots, chairs and screens are lit live and fit in, because the environment light is captured from the office itself.
+- **Light** is baked with Cycles into lightmaps, once for the day and once for the lamps alone. The office mixes the two by the real position of the sun for the user's time zone. Robots, chairs and screens are lit live and fit in, because the environment light is captured from the office itself.
 - **Life** is planned, not random: a robot reserves its way, seat and place at the coffee machine before it gets up. Work always comes before coffee.
 - **Movement** is checked with bodies. A test poses the real skeleton, takes solid shapes from it and looks for anything that passes through a chair, a sofa or another robot, in every transition and over many simulated hours.
 - **Work flies.** Tasks and reports cross the room as a small card along a line of light, so you see who gives what to whom without anybody having to walk.
