@@ -311,7 +311,7 @@ check('and stays, without group and rule', !mine.isClosed() && (await rules()).l
 console.log('--- stop, sleep and starting again');
 const begin = async () => {
   await page.evaluate(async (text) => window.engine.sendToPm((await window.engine.newConversation((await window.engine.state()).projects[0].id, 'long')).id, text), `eyes ${JSON.stringify([open(web.other), ['wait', 90_000]])} end`);
-  await until(async () => { for (const one of (await stateOf()).approvals) if (one.status === 'pending') await page.evaluate((id) => window.engine.answerApproval(id, 'look', 'chrome'), one.id); return (await heldNow())?.url.includes('other.test') && (await heldNow()).held.doing === 'thinks'; }, 20_000);
+  return until(async () => { for (const one of (await stateOf()).approvals) if (one.status === 'pending') await page.evaluate((id) => window.engine.answerApproval(id, 'look', 'chrome'), one.id); return (await heldNow())?.url.includes('other.test') && (await heldNow()).held.doing === 'thinks'; }, 20_000);
 };
 await begin();
 await popup.bringToFront();
@@ -340,9 +340,18 @@ await begin();
 process.kill(await app.evaluate(() => process.pid), 'SIGKILL');
 await until(async () => (await rules()).length === 0);
 check('when the app dies, the guard and the tab go', (await rules()).length === 0 && !context.pages().some((one) => one.url().includes('other.test')), context.pages().map((one) => one.url()));
+// another program took the first port meanwhile, lets everybody in and says nothing
+const mute = createServer(() => {});
+await new Promise((done, fail) => { mute.once('error', fail); mute.listen(47631, '127.0.0.1', done); });
 started = await start({ data: 'out/chrome-check', fresh: false, env });
 ({ app, page } = started);
 check('after a new start of the app they find each other', Boolean(await until(async () => (await chromeOf()).state === 'on', 45_000)), await chromeOf());
+// Chrome ran on all the time, and the app counts its orders from one again
+await page.evaluate((id) => window.engine.stopEmployee(id), sara);
+check('and work goes on there, although a silent program sits on the first port', Boolean(await begin()), (await page.evaluate(() => window.engine.events({ limit: 500 }))).filter((one) => one.type === 'call-refused').slice(-2).map((one) => one.data));
+await page.evaluate((id) => window.engine.stopEmployee(id), sara);
+mute.close();
+mute.closeAllConnections();
 await context.close();
 await until(async () => (await chromeOf()).state === 'away');
 check('without Chrome it says so', (await chromeOf()).state === 'away');

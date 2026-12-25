@@ -19,6 +19,7 @@ button.stop { min-height: 48px; border-color: var(--red); background: var(--red)
 button.text { min-height: 28px; justify-self: start; padding: 0; border: 0; background: none; color: var(--soft); text-decoration: underline; }
 .row { display: flex; gap: 8px; } .row > button { flex: 1; }
 .number { padding: 8px; border-radius: 12px; background: var(--wash); color: var(--accent); font-size: 34px; font-weight: 700; letter-spacing: 6px; text-align: center; }
+.number span + span { margin-inline-start: 15px; }
 ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 li { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); }
 li > div { flex: 1; min-width: 0; }

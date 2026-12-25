@@ -458,7 +458,7 @@ export interface EngineApi {
   /** Shows them in the user's own program for texts. */
   openNotices(): Promise<void>;
   /** `where`: the browser the user chose for a website. */
-  answerApproval(approvalId: string, answer: ApprovalAnswer, where: Where): Promise<void>;
+  answerApproval(approvalId: string, answer: ApprovalAnswer, where?: Where): Promise<void>;
   /** The next employee who wants to use this site asks again. */
   forgetSite(site: string): Promise<void>;
   answerQuestion(questionId: string, answer: string): Promise<void>;

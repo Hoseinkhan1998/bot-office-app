@@ -52,7 +52,8 @@ export function ChromeWindow({ onClose }: { onClose: () => void }) {
         <section className="chrome-number">
           <h3>{text.asks}</h3>
           <p>{text.same}</p>
-          <output dir="ltr" aria-label={text.number}>{[...(code ?? '')].map((one) => number(Number(one))).join('')}</output>
+          {/* the same signs and the same gap as in Chrome, whatever the language: people compare what they see */}
+          <output dir="ltr" lang="en" aria-label={`${text.number} ${code}`}><span>{code?.slice(0, 3)}</span><span>{code?.slice(3)}</span></output>
           <p className="soft">{text.both}</p>
           <div className="buttons"><button type="button" className="main" onClick={() => void act(() => ownChrome.answer(true))}>{text.yes}</button><button type="button" onClick={() => void act(() => ownChrome.answer(false))}>{text.no}</button></div>
         </section>
