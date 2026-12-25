@@ -2,7 +2,7 @@
 // folder of its own: the real office of the user in %APPDATA%\Bot Office is never opened.
 import { chromium } from '@playwright/test';
 import { execFile, execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { playground } from './playground.mjs';
@@ -13,7 +13,7 @@ export const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 /** Checks install only the build with a name of its own (`npm run dist -- --check`), never the app somebody really uses. */
 const NAME = 'Bot Office Check';
 export const EXE = `${NAME}.exe`;
-export const installer = () => { const found = resolve('release-check', `Bot-Office-Check-Setup-${JSON.parse(readFileSync('package.json', 'utf8')).version}.exe`); if (!existsSync(found)) throw new Error('Run npm run dist -- --check first.'); return found; };
+export const installer = () => { const found = existsSync('release-check') && readdirSync('release-check').filter((one) => /^Bot-Office-Check-Setup-.+\.exe$/.test(one)).map((one) => resolve('release-check', one))[0]; if (!found) throw new Error('Run npm run dist -- --check first.'); return found; };
 const ps = (command) => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `[Console]::OutputEncoding=[Text.Encoding]::UTF8;${command}`], { encoding: 'utf8', windowsHide: true, maxBuffer: 1e8 }).trim();
 export { ps };
 
@@ -21,9 +21,10 @@ export { ps };
 export const runLine = (exe, line) => new Promise((done) => { execFile(exe, [line], { windowsVerbatimArguments: true }, (error) => done(error ? error.code : 0)); });
 export const links = () => shortcuts(NAME);
 export const registered = () => JSON.parse(ps(`ConvertTo-Json @(Get-ChildItem HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall | Get-ItemProperty | Where-Object { $_.DisplayName -like '${NAME}*' } | Select-Object DisplayName,DisplayVersion,UninstallString,DisplayIcon)`) || '[]');
-export const install = async (folder, extra = '/S') => runLine(installer(), `${extra} /D=${playground(folder)}`);
-export async function uninstall(folder) {
-  const exe = join(playground(folder), `Uninstall ${EXE}`);
+export const install = async (folder, extra = '/S', file = installer()) => runLine(file, `${extra} /D=${playground(folder)}`);
+/** `anywhere` is for the place the installer chose itself; only a check build has an uninstaller of this name. */
+export async function uninstall(folder, anywhere = false) {
+  const exe = join(anywhere ? folder : playground(folder), `Uninstall ${EXE}`);
   if (!existsSync(exe)) return null;
   const code = await runLine(exe, '/S');
   // it goes on as a copy of itself

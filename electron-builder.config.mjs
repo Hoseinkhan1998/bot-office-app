@@ -11,7 +11,7 @@ const productName = check ? 'Bot Office Check' : 'Bot Office';
 export default {
   appId: check ? `${appId}.check` : appId,
   productName,
-  ...(check && { extraMetadata: { name: 'bot-office-check', productName } }),
+  ...(check && { extraMetadata: { name: 'bot-office-check', productName, version: process.env.BOT_OFFICE_CHECK_VERSION || '1.2.0-beta.1' } }),
   copyright: 'Copyright © 2026 Hoseinkhan1998',
   directories: { output: check ? 'release-check' : 'release', buildResources: 'build' },
   // everything the app needs is bundled into these three folders, so no package goes along
@@ -29,7 +29,8 @@ export default {
     onlyLoadAppFromAsar: true,
     grantFileProtocolExtraPrivileges: false,
   },
-  win: { target: [{ target: 'nsis', arch: ['x64'] }], icon: 'build/icon.ico' },
+  // the installer is not signed by a certificate; the app looks for our own signature instead (src/main/updates)
+  win: { verifyUpdateCodeSignature: false, target: [{ target: 'nsis', arch: ['x64'] }], icon: 'build/icon.ico' },
   nsis: {
     oneClick: true,
     perMachine: false,
@@ -44,10 +45,11 @@ export default {
     installerIcon: 'build/icon.ico',
     uninstallerIcon: 'build/icon.ico',
     artifactName: `${productName.replaceAll(' ', '-')}-Setup-\${version}.\${ext}`,
-    differentialPackage: false,
+    // an update loads only the blocks that changed
+    differentialPackage: true,
     // only installers for all users need it
     packElevateHelper: false,
   },
-  // nothing is uploaded and nothing is looked for on the web
-  publish: null,
+  // writes latest.yml beside the installer. Nothing is uploaded: `npm run dist` says so too
+  publish: { provider: 'generic', channel: 'latest', url: check ? 'http://127.0.0.1/' : 'https://github.com/Hoseinkhan1998/bot-office-app/releases/latest/download/' },
 };

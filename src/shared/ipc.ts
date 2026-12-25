@@ -1,5 +1,6 @@
 import type { BrowserApi } from './browser-types';
 import type { EngineApi } from './engine-types';
+import type { UpdatesApi } from './update-types';
 
 export const EVENTS_CHANNEL = 'engine:event';
 export const channelOf = (method: string): string => `engine:${method}`;
@@ -21,3 +22,9 @@ export const BROWSER_METHODS = [
   'answerDownload', 'clear', 'runnable', 'run', 'stopRun', 'output',
 ] as const satisfies readonly Exclude<keyof BrowserApi, 'subscribe'>[];
 export type BrowserMethod = (typeof BROWSER_METHODS)[number];
+
+export const UPDATE_EVENTS = 'updates:event';
+export const updateChannel = (method: string): string => `updates:${method}`;
+/** And for a newer version of the app. */
+export const UPDATE_METHODS = ['state', 'look', 'load', 'install', 'seen', 'page'] as const satisfies readonly Exclude<keyof UpdatesApi, 'subscribe'>[];
+export type UpdateMethod = (typeof UPDATE_METHODS)[number];

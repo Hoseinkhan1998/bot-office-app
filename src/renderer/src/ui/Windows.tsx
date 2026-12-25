@@ -7,6 +7,7 @@ import { clock, number, percent, TOOLS, useText, type Template } from '../text';
 import { isNewer } from '../../../shared/version';
 import { draftOf, hire, ModelFields, usableTools } from './People';
 import { NoteList } from './Notes';
+import { UpdateSettings } from './Updates';
 import { Dialog, Face, Icon, IconButton, Trouble, usePerson } from './parts';
 
 const connecting = new Set<Provider>();
@@ -159,6 +160,7 @@ function About() {
   return (
     <fieldset className="about"><legend>{text.about}</legend>
       <div className="row"><span className="grow"><b>Bot Office</b> {app && <bdi dir="ltr">{app.version}</bdi>}</span><button type="button" onClick={() => void act(() => engine.openLink(SOURCE))}>{text.source}</button>{app?.notices && <button type="button" onClick={() => void act(() => engine.openNotices())}>{text.notices}</button>}</div>
+      <UpdateSettings />
       <p className="soft">{text.openSource}</p>
       <p className="soft">{text.independent}</p>
     </fieldset>

@@ -39,6 +39,9 @@ function bend(root: Vector3, target: Vector3, a: number, b: number, pole: Vector
 }
 
 
+/** How far to the side of the body a foot may swing past it. */
+const WIDE = 0.2;
+
 export class Skeleton {
   /** Height of the hips and how far it sits, as last posed. */
   hips = STAND;
@@ -46,11 +49,11 @@ export class Skeleton {
   private hands: { at: Vector3; turn: Quaternion }[] = [];
   private torso = new Euler();
   private head = new Euler();
-  private feet: { world: Vector3; from: Vector3; to: Vector3; off: Vector3; yaw: number; yawFrom: number; yawTo: number; t: number; height: number }[] = [];
+  private feet: { world: Vector3; from: Vector3; to: Vector3; off: Vector3; yaw: number; yawFrom: number; yawTo: number; wide: number; t: number; height: number }[] = [];
   private stride = 0;
   private tall = STAND;
   private planted = 1;
-  /** The foot that went last on this walk. */
+  /** The foot that went last, unless both have stood for a while. */
   private stepped = -1;
   private lift = 0;
   private last: { x: number; z: number; yaw: number; sit: number } | null = null;
@@ -92,7 +95,7 @@ export class Skeleton {
     if (!this.feet.length || moved > 0.6) {
       this.feet = [1, -1].map((side) => {
         const at = place(side, 0);
-        return { world: at, from: at.clone(), to: at.clone(), off: new Vector3(), yaw: actor.yaw, yawFrom: actor.yaw, yawTo: actor.yaw, t: 1, height: 0 };
+        return { world: at, from: at.clone(), to: at.clone(), off: new Vector3(), yaw: actor.yaw, yawFrom: actor.yaw, yawTo: actor.yaw, wide: 0, t: 1, height: 0 };
       });
     }
     if (seated) {
@@ -116,7 +119,8 @@ export class Skeleton {
       this.lift = 0;
       const turning = Math.abs(turned) / Math.max(dt, 1e-3);
       const going = speed > 0.12 && actor.sit < 0.02;
-      if (!going) this.stepped = -1;
+      // a walk that sets off slowly must not take its second step with the same foot, or the other stays far behind and swings wide
+      if (!going && this.planted > 0.25 && this.feet.every((foot) => foot.t >= 1)) this.stepped = -1;
       // a step takes less time the faster the pace; on the spot it is a quick shuffle
       const backwards = dx * Math.sin(actor.yaw) + dz * Math.cos(actor.yaw) < 0;
       const lasts = going ? Math.max(0.15, 0.34 - speed * 0.06) : turning > 0.5 ? 0.14 : 0.2;
@@ -135,7 +139,17 @@ export class Skeleton {
             this.round(foot.to, other.world, foot.yawTo, side * s, foot.yawTo - other.yaw);
           }
           foot.yaw = foot.yawFrom + wrap(foot.yawTo - foot.yawFrom) * ease(foot.t);
-          foot.world.lerpVectors(foot.from, foot.to, ease(foot.t));
+          // there a moment before it touches the floor, so that it does not slide on it
+          foot.world.lerpVectors(foot.from, foot.to, ease(Math.min(1, foot.t / 0.95)));
+          // left far out to the side by a turn, it first comes in under the body, as nothing is in the way there, and not round outside
+          if (going && foot.wide > WIDE) {
+            const c = Math.cos(actor.yaw), n = Math.sin(actor.yaw);
+            const out = (side * ((foot.world.x - actor.x) * c - (foot.world.z - actor.z) * n)) / s;
+            const most = foot.wide + (WIDE - foot.wide) * ease(Math.min(1, foot.t / 0.35));
+            const over = Math.max(0, out - most) * (1 - ease(Math.max(0, (foot.t - 0.6) / 0.4))) * side * s;
+            foot.world.x -= over * c;
+            foot.world.z += over * n;
+          }
           if (foot.t < 0.8) this.round(foot.world, other.world, actor.yaw, side * s, foot.yaw - other.yaw);
           foot.height = Math.sin(Math.PI * foot.t) * (going ? 0.05 + Math.min(0.04, speed * 0.02) : 0.035);
           if (foot.t >= 1) this.planted = 0;
@@ -149,9 +163,10 @@ export class Skeleton {
         // one after the other on the way; on the spot whichever is further out of place
         const next = going && this.stepped >= 0 ? this.stepped !== i : more > 0 || (more === 0 && i === 0);
         if (off > (going ? 0.04 : 0.05) && next) {
-          this.stepped = going ? i : -1;
+          this.stepped = i;
           foot.from.copy(foot.world);
           foot.yawFrom = foot.yaw;
+          foot.wide = side * this.local(foot.world, actor).x;
           foot.t = 1e-6;
         }
       });
@@ -232,7 +247,7 @@ export class Skeleton {
       if (moving) at.x += side * Math.min(0.09, Math.max(0, side * this.local(feet[i]!, actor).x - 0.13)) * (Math.abs(at.x) > 0.2 ? 1 : 0);
       if (!held) held = this.hands[i] = { at: at.clone(), turn: turn.clone() };
       const fast = damp(dt, actor.gesture === 'work' || actor.gesture === 'wave' ? 0.055 : 0.11);
-      const before = held.at.y;
+      const before = held.at.y, deep = held.at.z;
       // down in front of the chest, not through the screen
       if (actor.where === 'desk' && sit > 0.9 && actor.gesture !== 'reach' && held.at.y > 0.82 && at.y < held.at.y - 0.03) at.z = Math.min(at.z, 0.2);
       // beside the face on the way up to the coffee machine and back, not in front of it
@@ -248,7 +263,11 @@ export class Skeleton {
       // down past the head, not through it
       if (held.at.y > Math.max(0.93, at.y + 0.02) && held.at.y < 1.35 && at.y < 1.03 && actor.gesture !== 'sip' && held.at.z < 0.2) held.at.x = side * Math.max(0.31, Math.abs(held.at.x));
       // and up beside it: out to the side first
-      if (Math.abs(at.x) > 0.3 && at.y > 1 && held.at.y > before && Math.abs(held.at.x) < 0.27) held.at.y = Math.max(before, Math.min(held.at.y, 0.93));
+      if (Math.abs(at.x) > 0.3 && at.y > 1 && held.at.y > before && Math.abs(held.at.x) < 0.27) {
+        held.at.y = Math.max(before, Math.min(held.at.y, 0.9));
+        // from the middle it stays in front of the chin until it is past it
+        held.at.z = Math.max(held.at.z, Math.min(deep, 0.22));
+      }
       // over the armrests of its chair, not through them
       if (sit > 0.02 && sit < 1 && !actor.seat && Math.abs(held.at.x) > 0.18 && held.at.z + RISE * forwardOf(sit) < 0.17) held.at.y = Math.max(held.at.y, 0.705 - (hips - SIT_HIPS));
       // and over the edge of the desk

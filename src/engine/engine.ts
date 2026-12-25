@@ -27,7 +27,7 @@ import { Store, type Place, type StoredConversation, type StoredTask } from './s
 import { PAGE_TOOLS, SKILL_TOOLS, type ToolName } from './tools';
 import { brokenNow, damageOf, difference, gitFiles, guessed, diffOf, joinRounds, knownBefore, type Looked, markOf, readTexts, snapshot, unproven, type Snapshot, type Texts } from './watch';
 
-const DEFAULTS: Settings = { retryLimit: 3, maxAgents: 6, silenceMinutes: 10, approvalMinutes: 30, tokenLimit: 0, language: 'fa', theme: 'system', notifyDone: true, notifyNeeds: true, welcomed: false, places: [] };
+const DEFAULTS: Settings = { retryLimit: 3, maxAgents: 6, silenceMinutes: 10, approvalMinutes: 30, tokenLimit: 0, language: 'fa', theme: 'system', notifyDone: true, notifyNeeds: true, lookForUpdates: true, welcomed: false, places: [] };
 /** How long a tool may only try to connect before its turn ends. */
 const OFFLINE = 45_000;
 /** Whole numbers with their smallest and largest value; other settings are only checked for their type. */

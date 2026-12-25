@@ -1,4 +1,5 @@
-# Makes a tested pre-release the latest release. Started by hand; it builds nothing and changes no file.
+# Makes a tested pre-release the latest release. Started by hand; it builds nothing. From then on every installed app offers it, so it needs
+# docs/releases/<version>.update.json, signed by hand on the computer that has the key: see docs/DEVELOPMENT.md.
 name: Promote
 
 on:
@@ -28,6 +29,18 @@ jobs:
       GH_REPO: ${{ github.repository }}
       VERSION: ${{ inputs.version }}
     steps:
+      # only the signed file, the public key and the script that compares them; no package is installed
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            docs/releases
+            scripts
+            src/main/updates
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
       - name: It is a pre-release
         run: |
           if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::This is no version."; exit 1; fi
@@ -36,9 +49,17 @@ jobs:
       - name: The installer is the one that was built
         run: |
           file="Bot-Office-Setup-$VERSION.exe"
-          gh release download "v$VERSION" --pattern "$file" --pattern SHA256SUMS.txt
+          gh release download "v$VERSION" --pattern "$file" --pattern "$file.blockmap" --pattern latest.yml --pattern SHA256SUMS.txt
           if [ "$(cat SHA256SUMS.txt)" != "$(sha256sum "$file")" ]; then echo "::error::The hash is not the one of SHA256SUMS.txt."; exit 1; fi
           gh attestation verify "$file" --repo "$GH_REPO" \
             --signer-workflow "$GH_REPO/.github/workflows/release.yml" --source-ref "refs/tags/v$VERSION"
+      - name: It is signed for the updates inside the app
+        run: |
+          signed="docs/releases/$VERSION.update.json"
+          if [ ! -s "$signed" ]; then echo "::error::$signed is missing. Sign the installer first."; exit 1; fi
+          if [ ! -s "Bot-Office-Setup-$VERSION.exe.blockmap" ]; then echo "::error::The block map is missing."; exit 1; fi
+          node scripts/check-update.mjs "$VERSION" "$signed" "Bot-Office-Setup-$VERSION.exe" latest.yml
+          cp "$signed" update.json
+          gh release upload "v$VERSION" update.json --clobber
       - name: Make it the latest
         run: gh release edit "v$VERSION" --prerelease=false --latest

@@ -22,6 +22,7 @@ import { NotesWindow } from './ui/Notes';
 import { BackwardWindow } from './ui/Backward';
 import { SkillsWindow } from './ui/Skills';
 import { Accounts, SettingsWindow, Welcome } from './ui/Windows';
+import { UpdateSign, UpdateWindow } from './ui/Updates';
 import { isDefaultView, useView } from './view';
 
 class SceneBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
@@ -61,6 +62,7 @@ function Windows() {
     case 'skills': return <SkillsWindow onClose={close} />;
     case 'backward': return <BackwardWindow key={open.task} task={open.task} onClose={close} />;
     case 'settings': return <SettingsWindow onClose={close} />;
+    case 'update': return <UpdateWindow onClose={close} />;
     case 'welcome': return <Welcome onClose={close} />;
     default: return null;
   }
@@ -161,6 +163,7 @@ export function App() {
             <button type="button" className="theme" aria-label={dark ? text.toLight : text.toDark} title={dark ? text.toLight : text.toDark} onClick={() => void act(() => engine.setSettings({ theme: dark ? 'light' : 'dark' }))}><Icon name={dark ? 'sun' : 'moon'} /></button>
           </nav>
           {simulated && <Simulated />}
+          <UpdateSign />
           {card && <PersonCard key={`${card}${cardWorks}`} id={card} brief={cardWorks} />}
           {chat !== 'full' && <Doorway key={chat} only={flow || chat !== 'closed'} elsewhere={chat !== 'closed'} />}
         </>}

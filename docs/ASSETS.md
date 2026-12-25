@@ -25,4 +25,5 @@ Everything else is our own:
 
 Libraries from npm are dependencies, not assets. `npm run dist` collects the licences of what is really shipped (105 packages on 2026-12-24: MIT, ISC, BSD-3-Clause, Zlib, CC0-1.0, OFL-1.1) into `NOTICES.txt` and stops at a missing or unknown licence (`scripts/notices.mjs`).
 Two were looked at by hand on 2026-12-24. `n8ao` (soft shadows in corners) carries the full CC0 1.0 text: commercial use is allowed without conditions. `webgl-constants` carries an MIT licence (2019, Tim van Scherpenzeel): allowed; it only comes along with a development package and is not in the finished app.
+`electron-updater` (2026-12-25) brought two packages under the Blue Oak Model License 1.0.0 (`sax`, `graceful-fs`): use, change and sale are allowed when its text goes along, which `NOTICES.txt` does. `lazy-val` names MIT and its author but brings no text, so the MIT text lies in `build/licences/lazy-val.txt`.
 React Flow (`@xyflow/react` 13.1.0, the drawing of how work moves) is MIT, checked on 2026-12-24: commercial use is allowed. Its small "React Flow" credit in the corner stays visible.

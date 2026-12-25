@@ -347,6 +347,8 @@ export interface Settings {
   theme: 'light' | 'dark' | 'system';
   notifyDone: boolean;
   notifyNeeds: boolean;
+  /** Asks GitHub now and then whether there is a newer version of the app. Off means no request at all. */
+  lookForUpdates: boolean;
   /** The first-start path was finished or skipped. */
   welcomed: boolean;
   /** Where the user put the cards of the drawing. */

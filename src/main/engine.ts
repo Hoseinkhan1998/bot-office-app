@@ -15,6 +15,7 @@ import { furnish, openShop, sampleTeam } from './sample-story';
 import { simulatedTeam } from './simulated';
 import { channelOf, EVENTS_CHANNEL, METHODS, type Method } from '../shared/ipc';
 import { answer } from './answers';
+import { CHECK } from './check-build';
 import { INSTALLED } from './installed';
 import { wear, wearing } from './theme';
 
@@ -27,8 +28,8 @@ const long: Schema = { type: 'string', maxLength: 20_000 };
 const path: Schema = { type: 'string', minLength: 1, maxLength: 32_000 };
 const number: Schema = { type: 'number', minimum: 0 };
 const flag: Schema = { type: 'boolean' };
-/** The scripted team exists only behind a developer switch of an unpackaged app. */
-export const SIMULATED = !SAMPLE && !app.isPackaged && process.env['BOT_OFFICE_DEBUG'] === '1' && process.env['BOT_OFFICE_SIMULATED'] === '1';
+/** The scripted team exists only behind a developer switch of an unpackaged app, and in the build for checks. */
+export const SIMULATED = !SAMPLE && (CHECK?.simulated === true || (!app.isPackaged && process.env['BOT_OFFICE_DEBUG'] === '1' && process.env['BOT_OFFICE_SIMULATED'] === '1'));
 const provider: Schema = { type: 'string', enum: SIMULATED || SAMPLE ? ['fake'] : ['codex', 'antigravity', 'claude'] };
 const attachment: Schema = {
   type: 'object', required: ['name', 'mime', 'data'],
@@ -83,7 +84,7 @@ export const INPUTS: Record<Method, Schema[]> = {
   setRoutes: [{ type: 'array', maxItems: 1000, items: { type: 'object', required: ['from', 'to'], properties: { from: id, to: id, kind: { type: 'string', enum: ['assign', 'pass'] }, when: { type: 'string', enum: ['always', 'success', 'failure'] }, approval: flag, retry: number, together: flag } } }],
   addProject: [],
   removeProject: [id],
-  setSettings: [{ type: 'object', properties: { retryLimit: number, maxAgents: number, silenceMinutes: number, approvalMinutes: number, tokenLimit: number, language: { type: 'string', enum: ['fa', 'en'] }, theme: { type: 'string', enum: ['light', 'dark', 'system'] }, notifyDone: flag, notifyNeeds: flag, welcomed: flag, places: { type: 'array', maxItems: 100, items: { type: 'object', required: ['id', 'x', 'y'], properties: { id, x: { type: 'number' }, y: { type: 'number' } } } } } }],
+  setSettings: [{ type: 'object', properties: { retryLimit: number, maxAgents: number, silenceMinutes: number, approvalMinutes: number, tokenLimit: number, language: { type: 'string', enum: ['fa', 'en'] }, theme: { type: 'string', enum: ['light', 'dark', 'system'] }, notifyDone: flag, notifyNeeds: flag, lookForUpdates: flag, welcomed: flag, places: { type: 'array', maxItems: 100, items: { type: 'object', required: ['id', 'x', 'y'], properties: { id, x: { type: 'number' }, y: { type: 'number' } } } } } }],
   probe: [provider],
   models: [provider],
   connect: [provider],
