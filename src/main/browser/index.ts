@@ -5,6 +5,7 @@ import type { Bounds, BrowserEvent } from '../../shared/browser-types';
 import { BROWSER_EVENTS, BROWSER_METHODS, browserChannel, type BrowserMethod } from '../../shared/ipc';
 import { Problem } from '../../shared/problem';
 import { answer } from '../answers';
+import { SAMPLE } from '../sample';
 import { Browser } from './browser';
 
 const id: Schema = { type: 'string', minLength: 1, maxLength: 100 };
@@ -63,8 +64,12 @@ export function startBrowser(window: BrowserWindow, engine: Promise<Engine>, tru
     errors: () => browser.errors(),
     answerDownload: (download: string, said: 'save' | 'choose' | 'refuse') => browser.answerDownload(download, said),
     clear: () => browser.clear(),
-    runnable: (project: string) => browser.runnable(project),
-    run: (project: string, script: string | null, command: string) => browser.run(project, script, command),
+    runnable: (project: string) => { const found = browser.runnable(project); return SAMPLE ? { ...found, scripts: [] } : found; },
+    run: (project: string, script: string | null, command: string) => {
+      // the sample shows its page, and starts no command
+      if (SAMPLE && script !== null) throw new Problem('script-gone', 'There are no scripts in the sample.');
+      return browser.run(project, script, command);
+    },
     stopRun: () => browser.stopRun(),
     output: () => browser.output(),
   }));

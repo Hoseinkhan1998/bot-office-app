@@ -10,6 +10,8 @@ import type { Eyes } from '../engine/pages';
 import { FACES, ROLES } from '../shared/office/types';
 import { LEVELS, MOST_ATTACHED, type ApprovalAnswer, type Attachment, type EngineEvent, type EmployeeInput, type NoteInput, type Provider, type Settings } from '../shared/engine-types';
 import type { RouteInput } from '../shared/flow';
+import { openSample, SAMPLE } from './sample';
+import { furnish, openShop, sampleTeam } from './sample-story';
 import { simulatedTeam } from './simulated';
 import { channelOf, EVENTS_CHANNEL, METHODS, type Method } from '../shared/ipc';
 import { answer } from './answers';
@@ -23,8 +25,8 @@ const long: Schema = { type: 'string', maxLength: 20_000 };
 const number: Schema = { type: 'number', minimum: 0 };
 const flag: Schema = { type: 'boolean' };
 /** The scripted team exists only behind a developer switch of an unpackaged app. */
-export const SIMULATED = !app.isPackaged && process.env['BOT_OFFICE_DEBUG'] === '1' && process.env['BOT_OFFICE_SIMULATED'] === '1';
-const provider: Schema = { type: 'string', enum: SIMULATED ? ['fake'] : ['codex', 'antigravity', 'claude'] };
+export const SIMULATED = !SAMPLE && !app.isPackaged && process.env['BOT_OFFICE_DEBUG'] === '1' && process.env['BOT_OFFICE_SIMULATED'] === '1';
+const provider: Schema = { type: 'string', enum: SIMULATED || SAMPLE ? ['fake'] : ['codex', 'antigravity', 'claude'] };
 const attachment: Schema = {
   type: 'object', required: ['name', 'mime', 'data'],
   properties: { name: { ...short, minLength: 1 }, mime: { type: 'string', enum: ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'text/plain'] }, data: { type: 'string', maxLength: MOST_ATTACHED }, page: flag },
@@ -77,6 +79,8 @@ export const INPUTS: Record<Method, Schema[]> = {
   openLink: [{ type: 'string', maxLength: 2000 }],
   about: [],
   openNotices: [],
+  sample: [{ type: 'string', enum: ['fa', 'en'] }],
+  leaveSample: [],
 };
 
 export function inputProblem(method: Method, args: unknown[]): string | null {
@@ -110,20 +114,22 @@ function notify(engine: Engine, event: EngineEvent, office: () => BrowserWindow 
   if (!(needs && notifyNeeds) && !(ended && notifyDone)) return;
   const title = needs ? (fa ? `${who} منتظر شماست` : `${who} needs you`) : fa ? 'مدیر پروژه جواب داد' : 'Your PM answered';
   const note = new Notification({ title, body: String(event.data['what'] ?? event.data['text'] ?? event.data['message'] ?? '').slice(0, 140) });
-  note.on('click', () => { const window = office(); window?.restore(); window?.focus(); });
+  note.on('click', () => { const window = office(); if (window?.isMinimized()) window.restore(); window?.show(); window?.focus(); });
   note.show();
 }
 
 /** Starts the engine and answers the window. `trusted` says whether a page is really ours. Calls that come early wait for the start. */
 export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, office: () => BrowserWindow | null): Promise<Engine> {
   const data = app.getPath('userData');
-  const starting = Engine.start({
+  const shop = join(data, 'tea-shop');
+  if (SAMPLE) openShop(shop, SAMPLE.language);
+  const starting = Engine.start(SAMPLE ? { file: join(data, 'sample.sqlite'), places: join(data, 'places'), stage: shop, adapters: { fake: sampleTeam(SAMPLE.language) } } : {
     // only for measuring what the eyes are worth
     ...(!(!app.isPackaged && process.env['BOT_OFFICE_DEBUG'] === '1' && process.env['BOT_OFFICE_BLIND'] === '1') && { eyes }),
     file: join(data, SIMULATED ? 'simulated.sqlite' : 'office.sqlite'),
     places: join(data, SIMULATED ? 'simulated-places' : 'places'),
     adapters: SIMULATED ? { fake: simulatedTeam() } : { codex: new CodexAdapter(), antigravity: new AntigravityAdapter(join(data, 'antigravity')), claude: new ClaudeAdapter() },
-  });
+  }).then((engine) => { if (SAMPLE) furnish(engine, shop, SAMPLE.language); return engine; });
   const answersOf = (engine: Engine): Record<Method, (...args: never[]) => unknown> => ({
     state: () => engine.state(),
     events: (filter: { conversationId?: string }) => engine.events(filter),
@@ -141,6 +147,7 @@ export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, offic
     setRoutes: (routes: RouteInput[]) => engine.setRoutes(routes),
     // the window never names a folder itself; the person picks it in the system dialog
     addProject: async () => {
+      if (SAMPLE) return null;
       const window = office();
       const picked = window ? await dialog.showOpenDialog(window, { properties: ['openDirectory', 'createDirectory'] }) : null;
       return picked?.filePaths[0] ? engine.addProject(picked.filePaths[0]) : null;
@@ -165,6 +172,13 @@ export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, offic
       if (!/^https?:$/.test(new URL(url).protocol)) throw new Error('Only web pages can be opened.');
       return shell.openExternal(url);
     },
+    sample: (language: Settings['language']) => {
+      const window = office();
+      // a check script needs a way into the window of the sample
+      const port = !app.isPackaged && process.env['BOT_OFFICE_DEBUG'] === '1' ? process.env['BOT_OFFICE_SAMPLE_PORT'] : undefined;
+      return window ? openSample(language, window, port ? [`--remote-debugging-port=${port}`] : []) : undefined;
+    },
+    leaveSample: () => { if (SAMPLE) setImmediate(() => app.quit()); },
     about: () => ({ version: app.getVersion(), notices: existsSync(noticesFile()) }),
     openNotices: async () => { const fault = await shell.openPath(noticesFile()); if (fault) throw new Error(fault); },
   });

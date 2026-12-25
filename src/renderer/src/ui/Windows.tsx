@@ -1,6 +1,7 @@
 // Accounts, settings and the first start.
 import { useEffect, useState } from 'react';
 import { MOST_EMPLOYEES, type EmployeeInput, type Provider, type Settings } from '../../../shared/engine-types';
+import { sample } from '../sample';
 import { act, addProject, checkAccounts, engine, fail, forgetModels, refresh, useOffice } from '../store';
 import { clock, number, percent, TOOLS, useText, type Template } from '../text';
 import { draftOf, hire, ModelFields, usableTools } from './People';
@@ -63,6 +64,20 @@ function Languages() {
   return <div className="choices" role="group" aria-label={useText().language}><button type="button" lang="fa" aria-pressed={language === 'fa'} onClick={() => change({ language: 'fa' })}>فارسی</button><button type="button" lang="en" aria-pressed={language === 'en'} onClick={() => change({ language: 'en' })}>English</button></div>;
 }
 
+/** The second way in: a prepared day, for people without an account and for everybody who wants to look first. */
+function SampleDay({ lead }: { lead?: string }) {
+  const text = useText();
+  const { language } = useOffice((office) => office.state.settings);
+  const [busy, setBusy] = useState(false);
+  const open = (): void => { setBusy(true); void act(() => engine.sample(language)).finally(() => setBusy(false)); };
+  return (
+    <section className="sample-day">
+      <div className="grow">{lead && <h3>{lead}</h3>}<p className="soft">{text.sample.note}</p></div>
+      <button type="button" disabled={busy} onClick={open}><Icon name="play" />{busy ? text.sample.opening : text.sample.watch}</button>
+    </section>
+  );
+}
+
 function About() {
   const text = useText();
   const [app, setApp] = useState<{ version: string; notices: boolean } | null>(null);
@@ -95,8 +110,9 @@ export function SettingsWindow({ onClose }: { onClose: () => void }) {
         <fieldset><legend>{text.wishes}</legend><p className="soft">{text.wishesNote}</p><NoteList project={null} /></fieldset>
         <fieldset><legend>{text.projects}</legend>
           {projects.map((one) => <div key={one.id} className="row"><b><bdi>{one.name}</bdi></b><code className="grow" dir="ltr">{one.folder}</code><IconButton icon="note" label={`${text.notes}: ${one.name}`} onClick={() => { saveLimit(); useOffice.setState({ window: { kind: 'notes', project: one.id } }); }} /><IconButton icon="close" label={`${text.forgetProject}: ${one.name}`} onClick={() => void act(async () => { await engine.removeProject(one.id); if (useOffice.getState().projectId === one.id) useOffice.setState({ projectId: null, conversationId: null, timeline: [] }); })} /></div>)}
-          <button type="button" onClick={() => void addProject()}>{text.addProject}</button>
+          {!sample && <button type="button" onClick={() => void addProject()}>{text.addProject}</button>}
         </fieldset>
+        {!sample && <SampleDay />}
         <About />
       </div>
     </Dialog>
@@ -136,7 +152,7 @@ export function Welcome({ onClose }: { onClose: () => void }) {
     setBusy(false);
   };
   const steps = [
-    { title: text.stepAccounts, done: tools.length > 0, body: <><Languages /><p className="soft">{text.accountsNote}</p><AccountList />{!tools.length && Object.keys(accounts).length > 0 && <p className="soft">{text.noConnected}</p>}</> },
+    { title: text.stepAccounts, done: tools.length > 0, body: <><p className="soft">{text.accountsNote}</p><AccountList />{!tools.length && Object.keys(accounts).length > 0 && <p className="soft">{text.noConnected}</p>}<SampleDay lead={text.sample.or} /></> },
     { title: text.stepProject, done: projects.length > 0, body: <><p className="soft">{text.stepProjectNote}</p>{projects.map((one) => <p key={one.id}><b><bdi>{one.name}</bdi></b> <code dir="ltr">{one.folder}</code></p>)}<button type="button" className={projects.length ? '' : 'main'} onClick={() => void addProject()}>{projects.length ? text.addProject : text.pickProject}</button></> },
     { title: text.stepTeam, done: employees.length > 1, body: <>
       <p className="soft">{text.stepTeamNote}</p>
@@ -169,6 +185,7 @@ export function Welcome({ onClose }: { onClose: () => void }) {
       {step > 0 && <button type="button" onClick={() => setStep(step - 1)}>{text.back}</button>}
       {step < steps.length - 1 ? <button type="button" className={now.done ? 'main' : ''} onClick={() => void next()}>{text.next}</button> : <button type="button" className="main" onClick={finish}>{text.start}</button>}
     </>}>
+      {step === 0 && <><Languages /><p className="intro">{text.intro}</p></>}
       <ol className="steps" aria-label={text.welcomeNote}>{steps.map((one, i) => <li key={i} aria-current={i === step ? 'step' : undefined} data-done={one.done && i < step}>{i < step && one.done ? <Icon name="check" /> : number(i + 1)}</li>)}</ol>
       <div className="fields"><h3>{now.title}</h3>{now.body}</div>
     </Dialog>

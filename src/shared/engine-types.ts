@@ -323,6 +323,10 @@ export interface EngineApi {
   openLink(url: string): Promise<void>;
   /** The version of the app, and whether the licences of what it contains are there. */
   about(): Promise<{ version: string; notices: boolean }>;
+  /** Opens the sample day in a window of its own; this office waits behind it. */
+  sample(language: Settings['language']): Promise<void>;
+  /** Ends the sample. Only there. */
+  leaveSample(): Promise<void>;
   /** Shows them in the user's own program for texts. */
   openNotices(): Promise<void>;
   answerApproval(approvalId: string, answer: ApprovalAnswer): Promise<void>;

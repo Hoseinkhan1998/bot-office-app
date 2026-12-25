@@ -142,6 +142,8 @@ export interface EngineOptions {
   adapters: Partial<Record<Provider, Adapter>>;
   /** Where copies of projects are kept: never under Temp and never inside a project. Beside the file when missing. */
   places?: string;
+  /** The one folder of the sample. With it no other folder can become a project, and Git is never started. */
+  stage?: string;
   /** Windows through which employees look at pages. Without them they do not get the tools. */
   eyes?: Eyes;
   /** How long a page waits for an answer. For tests. */
@@ -162,6 +164,7 @@ export class Engine {
   /** Accounts whose limit is reached, and until when. */
   private readonly paused = new Map<Provider, number>();
   private readonly places: Places;
+  private readonly stage: string | null;
   private readonly eyes: Eyes | null;
   private readonly patience: number;
   /** Servers of ended tasks that are still going away. */
@@ -187,6 +190,7 @@ export class Engine {
     this.store = new Store(options.file);
     this.adapters = options.adapters;
     this.places = new Places(options.places ?? join(dirname(options.file), 'places'));
+    this.stage = options.stage ?? null;
     this.eyes = options.eyes ?? null;
     this.patience = options.patience ?? PATIENCE;
     this.now = options.now ?? Date.now;
@@ -284,8 +288,9 @@ export class Engine {
   }
 
   addProject(folder: string): Project {
-    const problem = projectProblem(folder);
+    const problem = this.stage ? null : projectProblem(folder);
     if (problem) throw problem;
+    folder = this.stage ?? folder;
     const real = realPath(folder);
     const known = this.store.all('projects').find((project) => project.folder.toLowerCase() === real.toLowerCase());
     if (known) return known;
@@ -1853,7 +1858,7 @@ export class Engine {
   async apart(projectId: string): Promise<NoPlaces | null> {
     const project = this.store.get('projects', projectId);
     if (!project) throw new Problem('no-project', 'This project does not exist.');
-    return this.places.problem(project.folder);
+    return this.stage ? 'no-repo' : this.places.problem(project.folder);
   }
 
   private shownTasks(tasks = this.store.all('tasks')): Task[] {
@@ -1931,7 +1936,7 @@ export class Engine {
     this.making.add(project.id);
     let why: Apart['why'];
     try {
-      why = (await this.places.problem(project.folder)) ?? undefined;
+      why = (this.stage ? 'no-repo' : await this.places.problem(project.folder)) ?? undefined;
       if (!why) {
         const base = await this.places.snapshot(project.id, project.folder);
         const place: Place = { id: root.id, projectId: project.id, folder: this.places.folderOf(project.id, root.id), base, since: this.now(), state: 'making', writing: null, tries: 0 };

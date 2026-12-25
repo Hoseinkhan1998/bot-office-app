@@ -7,6 +7,7 @@ import type { Browser } from './browser/browser';
 import { PageEyes } from './browser/eyes';
 import { APP_ID } from '../shared/app-id';
 import { startEngine } from './engine';
+import { SAMPLE, sampleReady } from './sample';
 
 // Laptops with two GPUs: ask for the fast one.
 app.commandLine.appendSwitch('force_high_performance_gpu');
@@ -18,7 +19,7 @@ const DEV_URL = app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL'
 /** Every switch for developers is dead in the finished app, whatever its environment says. */
 const DEBUG = !app.isPackaged && process.env['BOT_OFFICE_DEBUG'] === '1';
 /** The demo office: scripted robots without agents, for looking at the scene. Always labelled. */
-const DEMO = !app.isPackaged && process.env['BOT_OFFICE_DEMO'] === '1';
+const DEMO = !SAMPLE && !app.isPackaged && process.env['BOT_OFFICE_DEMO'] === '1';
 const CSP =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
   "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'";
@@ -26,8 +27,11 @@ const CSP =
 // the same name as on the shortcut, so that notifications show ours
 if (app.isPackaged) app.setAppUserModelId(APP_ID);
 
-// Check scripts never touch the real office.
-if (DEBUG) {
+// Check scripts and the sample never touch the real office.
+if (SAMPLE) {
+  app.setPath('userData', SAMPLE.folder);
+  app.setPath('sessionData', SAMPLE.folder);
+} else if (DEBUG) {
   app.setPath('userData', process.env['BOT_OFFICE_DATA'] ?? join(app.getAppPath(), 'out/debug-data'));
   app.setPath('downloads', join(app.getPath('userData'), 'saved'));
 }
@@ -69,13 +73,14 @@ function createWindow(): BrowserWindow {
     },
   });
 
-  window.once('ready-to-show', () => window.show());
+  window.once('ready-to-show', () => { window.show(); if (SAMPLE) sampleReady(); });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   // our page may start again, as "try again" does, and go nowhere else
   window.webContents.on('will-navigate', (event) => { if (event.url !== window.webContents.getURL()) event.preventDefault(); });
 
   const url = new URL(DEV_URL ?? 'app://office/index.html');
   if (DEBUG) url.searchParams.set('debug', '1');
+  if (SAMPLE) url.searchParams.set('sample', '1');
   if (DEMO) url.searchParams.set('demo', '1');
   void window.loadURL(url.toString());
   return window;
@@ -96,6 +101,7 @@ const alone = app.requestSingleInstanceLock();
 if (!alone) app.quit();
 app.on('second-instance', () => {
   if (office?.isMinimized()) office.restore();
+  office?.show();
   office?.focus();
 });
 

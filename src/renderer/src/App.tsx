@@ -6,7 +6,8 @@ import { Panel } from './Panel';
 import { demo } from './office';
 import { Pace } from './scene/Pace';
 import { Office } from './scene/Office';
-import { useOffice } from './store';
+import { beginDay, sample } from './sample';
+import { engine, useOffice } from './store';
 import { useText } from './text';
 import { openBrowser } from './web';
 import { Browser } from './ui/Browser';
@@ -33,6 +34,14 @@ class SceneBoundary extends Component<{ children: ReactNode }, { error: string |
 function NoScene({ why }: { why: string }) {
   const text = useText();
   return <div className="status"><div><p>{text.noScene}</p><p><code dir="ltr">{why}</code></p><button type="button" className="main" onClick={() => location.reload()}>{text.retry}</button></div></div>;
+}
+
+/** Says all the time that nothing here is real; in the sample it is also the way out. */
+function Simulated() {
+  const text = useText();
+  return sample
+    ? <div className="simulated sample" title={text.simulatedNote}><span>{text.sample.badge}</span><button type="button" onClick={() => void engine.leaveSample()}>{text.sample.leave}</button></div>
+    : <div className="simulated" title={text.simulatedNote}>{text.simulated}</div>;
 }
 
 /** Keys that belong to a field or a window must not move the camera. */
@@ -87,6 +96,8 @@ export function App() {
     document.documentElement.dir = language === 'fa' ? 'rtl' : 'ltr';
   }, [language]);
 
+  useEffect(beginDay, []);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (typing(event.target) || useOffice.getState().browser) return;
@@ -118,7 +129,7 @@ export function App() {
         </SceneBoundary>
         <Labels />
         {flow && !browser && <Flow />}
-        {demo ? <Panel /> : browser ? <><Browser />{simulated && <div className="simulated" title={text.simulatedNote}>{text.simulated}</div>}</> : <>
+        {demo ? <Panel /> : browser ? <><Browser />{simulated && <Simulated />}</> : <>
           <nav className="menu" aria-label="Bot Office">
             <button type="button" onClick={() => useOffice.setState({ window: { kind: 'person' } })}><Icon name="hire" />{text.hire}</button>
             <button type="button" aria-pressed={flow} onClick={() => openFlow(!flow)}><Icon name={flow ? 'home' : 'flow'} />{flow ? text.toOffice : text.flow}</button>
@@ -127,7 +138,7 @@ export function App() {
             <button type="button" onClick={() => useOffice.setState({ window: { kind: 'accounts' } })}><Icon name="plug" />{text.accounts}</button>
             <button type="button" onClick={() => useOffice.setState({ window: { kind: 'settings' } })}><Icon name="gear" />{text.settings}</button>
           </nav>
-          {simulated && <div className="simulated" title={text.simulatedNote}>{text.simulated}</div>}
+          {simulated && <Simulated />}
           {card && <PersonCard key={card} id={card} />}
           {chat === 'closed' && <Doorway only={flow} />}
         </>}

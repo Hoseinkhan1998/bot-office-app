@@ -202,7 +202,7 @@ export function officeMaterial(
     }
     case 'sign_pm':
     case 'sign_ceo':
-      material = new MeshStandardMaterial({ map: signTexture(name === 'sign_pm' ? 'Product Manager' : 'CEO'), roughness: 0.5 });
+      material = new MeshStandardMaterial({ map: signTexture(name === 'sign_pm' ? 'Project Manager' : 'CEO'), roughness: 0.5 });
       break;
     case 'gantt':
       material = new MeshStandardMaterial({ map: ganttTexture(), roughness: 0.4 });

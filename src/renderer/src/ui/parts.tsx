@@ -6,6 +6,7 @@ import remarkGfm from 'remark-gfm';
 import type { Apart, Attachment, Cause, Clash, EngineState, ModelInfo, Provider, Task } from '../../../shared/engine-types';
 import type { Look } from '../../../shared/office/types';
 import { unpack, type ProblemCode, type Told } from '../../../shared/problem';
+import { sample } from '../sample';
 import { act, engine, modelsOf, useOffice } from '../store';
 import { clock, useText, type Words } from '../text';
 
@@ -63,7 +64,7 @@ export function Dialog({ title, onClose, children, wide = false, footer }: { tit
       onCancel={(event) => { if (event.target === ref.current) { event.preventDefault(); onClose(); } }}
       onMouseDown={(event) => { if (event.target === ref.current) onClose(); }}>
       <div className="frame" tabIndex={-1} autoFocus>
-        <header><h2>{title}</h2><IconButton icon="close" label={text.close} onClick={onClose} /></header>
+        <header><h2>{title}</h2>{sample && <span className="chip sampled">{text.sample.badge}</span>}<IconButton icon="close" label={text.close} onClick={onClose} /></header>
         <div className="content">{children}</div>
         {footer && <footer>{footer}</footer>}
       </div>

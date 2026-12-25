@@ -3,6 +3,7 @@ import { structuredPatch } from 'diff';
 import { useEffect, useMemo, useState } from 'react';
 import type { Damage, Apart, EngineEvent, EngineState, FileDiff, SeenCommand, SeenPage, Task, TaskStatus } from '../../../shared/engine-types';
 import { unwrapShell } from '../../../shared/shell';
+import { sample } from '../sample';
 import { act, engine, useOffice } from '../store';
 import { clock, duration, number, useText, type Words } from '../text';
 import { canContinue } from './Chat';
@@ -26,7 +27,7 @@ function asMarkdown(task: Task, state: EngineState, diffs: FileDiff[], text: Wor
     [text.changes, diffs.filter((file) => !file.hidden).map((file) => fence(hunksOf(file).flatMap((hunk) => [hunk.head, ...hunk.lines]).join('\n'), 'diff')).join('\n\n')],
   ];
   const facts = [`${nameOf(state, task.to, text)}`, text.states[task.status], new Date(task.createdAt).toISOString(), ...(evidence ? [`${text.took} ${duration(evidence.ms)}`, `${number(evidence.tokens)} ${text.tokens}`] : [])];
-  return `# ${task.title}\n\n${facts.join(' · ')}\n\n${task.cause ? `${causeText(text, task.cause)}\n\n` : ''}${task.apart ? `${apartWords(task.apart, state, text)}\n\n` : ''}${parts.filter(([, body]) => body.trim()).map(([head, body]) => `## ${head}\n\n${body}`).join('\n\n')}\n`;
+  return `# ${task.title}\n\n${sample ? `**${text.sample.badge}.** ${text.simulatedNote}\n\n` : ''}${facts.join(' · ')}\n\n${task.cause ? `${causeText(text, task.cause)}\n\n` : ''}${task.apart ? `${apartWords(task.apart, state, text)}\n\n` : ''}${parts.filter(([, body]) => body.trim()).map(([head, body]) => `## ${head}\n\n${body}`).join('\n\n')}\n`;
 }
 
 const hunksOf = (file: FileDiff): { head: string; lines: string[] }[] =>

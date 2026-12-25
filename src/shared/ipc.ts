@@ -8,7 +8,7 @@ export const channelOf = (method: string): string => `engine:${method}`;
 export const METHODS = [
   'state', 'events', 'newConversation', 'sendToPm', 'answerApproval', 'answerQuestion', 'stopEmployee', 'stopAll', 'continueTask',
   'saveEmployee', 'removeEmployee', 'setRoutes', 'addProject', 'removeProject', 'setSettings', 'probe', 'models', 'connect',
-  'dropWork', 'apart', 'saveNote', 'removeNote', 'undoNote', 'attachment', 'search', 'diff', 'tryEmployee', 'openLink', 'about', 'openNotices',
+  'dropWork', 'apart', 'saveNote', 'removeNote', 'undoNote', 'attachment', 'search', 'diff', 'tryEmployee', 'openLink', 'about', 'openNotices', 'sample', 'leaveSample',
 ] as const satisfies readonly Exclude<keyof EngineApi, 'subscribe'>[];
 export type Method = (typeof METHODS)[number];
 

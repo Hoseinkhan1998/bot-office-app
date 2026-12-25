@@ -394,3 +394,14 @@ html, body, #root { font: 400 14px/1.75 'Vazirmatn Variable', 'Segoe UI', sans-s
 .page-card { display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); }
 .page-card > img { width: 92px; max-height: 92px; flex: none; border: 1px solid var(--line); border-radius: 8px; object-fit: contain; background: #fff; }
 .page-card pre { max-height: 110px; margin: 2px 0 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; font-size: 12px; unicode-bidi: plaintext; }
+
+/* ---- the sample day */
+.simulated.sample { top: auto; bottom: 16px; inset-inline: 16px auto; display: flex; align-items: center; gap: 12px; padding: 5px 5px 5px 14px; box-shadow: 0 4px 16px rgb(45 28 12 / 18%); }
+[dir='rtl'] .simulated.sample { padding: 5px 14px 5px 5px; }
+.app .simulated.sample button { min-height: 30px; border-radius: 99px; border-color: #e9c47c; color: var(--ink); font-weight: 500; }
+.chip.sampled { background: var(--amber-wash); color: var(--amber); }
+.goes-on { margin: 0; padding: 6px 12px; border-radius: 10px; background: var(--amber-wash); color: var(--amber); }
+.window .intro { margin: 18px 0 22px; font-size: 16px; line-height: 1.8; text-align: center; text-wrap: balance; }
+.sample-day { display: flex; align-items: center; gap: 18px; margin-top: 6px; padding: 14px 18px; border-radius: 14px; background: var(--wash); }
+.sample-day h3, .sample-day p { margin: 0; }
+.app .sample-day button { flex: none; min-height: 40px; border-color: var(--accent); color: var(--accent-dark); font-weight: 600; }

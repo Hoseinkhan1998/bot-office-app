@@ -7,6 +7,8 @@ import { MOST_ATTACHED, type Approval, type ApprovalAnswer, type Attachment, typ
 import { Problem } from '../../../shared/problem';
 import { unwrapShell } from '../../../shared/shell';
 import { NoteLine } from './Notes';
+import { SAMPLE_WAIT } from '../../../shared/sample';
+import { sample } from '../sample';
 import { act, addProject, conversationFor, engine, openConversation, openProject, useOffice } from '../store';
 import { clock, duration, number, useText } from '../text';
 import { flyTo } from './Labels';
@@ -51,7 +53,8 @@ export function ApprovalCard({ approval, small = false }: { approval: Approval; 
       {late && <p className="where">{text.lateColleague(late)}</p>}
       {approval.unsandboxed && <p className="warn">{text.unsandboxed}</p>}
       {approval.outside && <p className="warn">{text.outside}</p>}
-      {approval.kind === 'command' && person && person.provider !== 'codex' && <p className="warn">{text.commandFree}</p>}
+      {approval.kind === 'command' && !sample && person && person.provider !== 'codex' && <p className="warn">{text.commandFree}</p>}
+      {sample && <GoesOn since={approval.createdAt} />}
       {inner !== approval.what && !small && <details><summary>{text.fullText}</summary><pre className="command" dir="ltr">{approval.what}</pre></details>}
       <div className="buttons">
         <button type="button" className="main" disabled={busy} onClick={answer('once')}>{text.once}</button>
@@ -61,6 +64,14 @@ export function ApprovalCard({ approval, small = false }: { approval: Approval; 
       </div>
     </section>
   );
+}
+
+/** In the sample a question does not hold up the day for ever. */
+function GoesOn({ since }: { since: number }) {
+  const text = useText();
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 250); return () => clearInterval(timer); }, []);
+  return <p className="goes-on">{text.sample.goesOn(number(Math.max(0, Math.ceil((since + SAMPLE_WAIT - now) / 1000))))}</p>;
 }
 
 function QuestionCard({ question }: { question: Question }) {
@@ -381,7 +392,7 @@ export function ProjectPicker() {
     <select aria-label={text.project} title={projects.find((one) => one.id === projectId)?.folder} value={projectId ?? ''}
       onChange={(event) => { if (event.target.value === '+') void addProject(); else openProject(event.target.value); }}>
       {projects.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}
-      <option value="+">{text.addProject}</option>
+      {!sample && <option value="+">{text.addProject}</option>}
     </select>
   );
 }
@@ -395,6 +406,7 @@ export function Chat() {
     <aside className="chat" aria-label={text.chatWithPm} onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); if (list) setList(false); else useOffice.setState({ chat: 'closed' }); } }}>
       <header>
         <h2>{text.pm}</h2>
+        {sample && chat === 'full' && <span className="chip sampled">{text.sample.badge}</span>}
         <ProjectPicker />
         {projectId && <IconButton icon="note" label={text.notes} onClick={() => useOffice.setState({ window: { kind: 'notes', project: projectId } })} />}
         <span className="grow" />
