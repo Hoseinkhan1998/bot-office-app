@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { request } from 'node:http';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { addressOf, isLocal, serverAddress } from '../src/shared/address';
+import { addressOf, isLocal, isNear, otherSite, serverAddress } from '../src/shared/address';
 import { itemFiles, itemText, seen } from '../src/shared/page-item';
 import { BROWSER_METHODS } from '../src/shared/ipc';
 
@@ -24,6 +24,21 @@ const folder = (name: string, files: Record<string, string> = {}): string => {
   for (const [file, text] of Object.entries(files)) { mkdirSync(join(at, file, '..'), { recursive: true }); writeFileSync(join(at, file), text); }
   return at;
 };
+
+describe('links and numbers', () => {
+  it('know what belongs to this computer and the network around it', () => {
+    const near = ['127.0.0.1', '10.1.2.3', '172.16.0.1', '172.31.9.9', '192.168.1.1', '169.254.169.254', '100.64.0.1', '100.127.1.1', '0.0.0.0', '::1', '::', '[::1]', 'fc00::1', 'fd12:3::1', 'fe80::1%eth0', 'febf::1', '::ffff:192.168.1.1', '::ffff:c0a8:101', '64:ff9b::a00:1'];
+    expect(near.filter((one) => !isNear(one))).toEqual([]);
+    expect(['8.8.8.8', '172.15.0.1', '172.32.0.1', '100.63.0.1', '100.128.0.1', '192.169.0.1', '2606:4700::1111', '::ffff:8.8.8.8', 'example.com', 'fc.example.com'].filter(isNear)).toEqual([]);
+  });
+  it('say when their words name another site than they lead to', () => {
+    for (const [words, to, named] of [
+      ['github.com', 'https://evil.example/', 'github.com'], ['https://github.com/a/b', 'https://github.com.evil.example/a/b', 'github.com'], ['Sign in at www.bank.com now', 'https://x.io', 'bank.com'], ['github.com', 'https://github.com@evil.example/', 'github.com'],
+      ['docs.github.com', 'https://github.com/', 'docs.github.com'], ['localhost:3000', 'https://x.io', 'localhost'], ['аpple.com', 'https://apple.com', 'xn--pple-43d.com'],
+    ] as const) expect([words, otherSite(words, to)]).toEqual([words, named]);
+    for (const [words, to] of [['github.com', 'https://github.com/a'], ['www.github.com', 'https://github.com'], ['github.com', 'https://docs.github.com/x'], ['the docs', 'https://x.io'], ['README.md', 'https://github.com/a'], ['three.js', 'https://threejs.org'], ['version 1.2.3', 'https://x.io'], ['node 22.12', 'https://nodejs.org'], ['x', 'nonsense']] as const) expect([words, otherSite(words, to)]).toEqual([words, null]);
+  });
+});
 
 describe('the address bar', () => {
   it.each([

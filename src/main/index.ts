@@ -22,7 +22,7 @@ const DEBUG = !app.isPackaged && process.env['BOT_OFFICE_DEBUG'] === '1';
 const DEMO = !SAMPLE && !app.isPackaged && process.env['BOT_OFFICE_DEMO'] === '1';
 const CSP =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-  "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'";
+  "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'";
 
 // the same name as on the shortcut, so that notifications show ours
 if (app.isPackaged) app.setAppUserModelId(APP_ID);
@@ -74,9 +74,6 @@ function createWindow(): BrowserWindow {
   });
 
   window.once('ready-to-show', () => { window.show(); if (SAMPLE) sampleReady(); });
-  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  // our page may start again, as "try again" does, and go nowhere else
-  window.webContents.on('will-navigate', (event) => { if (event.url !== window.webContents.getURL()) event.preventDefault(); });
 
   const url = new URL(DEV_URL ?? 'app://office/index.html');
   if (DEBUG) url.searchParams.set('debug', '1');
@@ -91,6 +88,17 @@ const trusted = (url: string): boolean => {
   const page = new URL(url);
   return page.protocol === 'app:' ? page.host === 'office' : DEV_URL !== undefined && page.origin === new URL(DEV_URL).origin;
 };
+
+// Whatever the app ever shows: no second window and nothing embedded. The tabs of the user and the windows of the employees,
+// which have sessions of their own, put their own rules on top; everything else is our page and stays at its address.
+app.on('web-contents-created', (_event, contents) => {
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  contents.on('will-attach-webview', (event) => event.preventDefault());
+  if (contents.session !== session.defaultSession) return;
+  // our page may start again, as "try again" does, and go nowhere else
+  contents.on('will-frame-navigate', (event) => { if (!event.isMainFrame || event.url !== contents.getURL()) event.preventDefault(); });
+  contents.on('will-redirect', (event) => event.preventDefault());
+});
 
 /** The window of the office. Employees look at pages in windows of their own that nobody sees. */
 let office: BrowserWindow | null = null;
@@ -109,6 +117,8 @@ if (alone) void app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   // The office needs no browser permissions at all.
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  session.defaultSession.setPermissionCheckHandler(() => false);
+  session.defaultSession.setDevicePermissionHandler(() => false);
   serveRenderer();
   const eyes = new PageEyes();
   engine = startEngine(trusted, eyes, () => office);

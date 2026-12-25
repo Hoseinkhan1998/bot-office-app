@@ -1,8 +1,9 @@
 // The page of one task: served from the folder the employee works in, looked at in a window of its own, gone with the task.
 // The window comes from outside as `Eyes`, so nothing here knows Electron and tests can use a scripted one.
+import { lookup } from 'node:dns/promises';
 import { createServer, type AddressInfo } from 'node:net';
 import { networkInterfaces } from 'node:os';
-import { isLocal, serverAddress } from '../shared/address';
+import { isLocal, isNear, serverAddress } from '../shared/address';
 import type { PageError } from '../shared/browser-types';
 import type { SeenPage } from '../shared/engine-types';
 import { seen } from '../shared/page-item';
@@ -50,7 +51,7 @@ export interface Eye {
   close(): void;
 }
 /** Where a request of the page really goes; null refuses it. `main` is the page itself. */
-export type Route = (url: string, main: boolean) => Promise<string | null>;
+export type Route = (url: string, main: boolean, /** The numbers a name really has, as the window itself finds them. */ find?: (host: string) => Promise<string[]>) => Promise<string | null>;
 export interface Eyes { open(route: Route): Promise<Eye> }
 
 /** What a tool answers: words, and sometimes a picture. */
@@ -86,6 +87,15 @@ const here = (host: string): boolean => {
   const bare = host.replace(/^\[|\]$/g, '').toLowerCase();
   return isLocal(host) || /^(0\.0\.0\.0|::|::ffff:.*)$/.test(bare) || Object.values(networkInterfaces()).some((all) => all?.some((one) => one.address.toLowerCase() === bare));
 };
+const numbersOf = async (host: string): Promise<string[]> => (await lookup(host, { all: true })).map((one) => one.address);
+/** Whether an address belongs to this computer or the network around it, by what its name really stands for. */
+export async function leadsNear(host: string, find: (host: string) => Promise<string[]> = numbersOf): Promise<boolean> {
+  const bare = host.replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (/^[\d.]+$/.test(bare) || bare.includes(':')) return isNear(bare);
+  if (/(^|\.)local$/i.test(bare)) return true;
+  const found = await find(bare).catch(() => []);
+  return !found.length || found.some((one) => isNear(one) || here(one));
+}
 const portOf = (url: URL): number => Number(url.port || (/^(https|wss):$/.test(url.protocol) ? 443 : 80));
 /** Words of a page can look like our marks. */
 export const asContent = (text: string): string => text.replace(/<(?=\s*\/?\s*(?:page|file)\b)/gi, '‹');
@@ -157,7 +167,7 @@ export class TaskPages {
       else if (!this.server?.script || (!script && this.server.over)) await this.plain(path);
       if (width) this.width = width;
       const url = await this.address(path);
-      this.eye ??= await this.eyes.open((target, main) => this.route(target, main));
+      this.eye ??= await this.eyes.open((target, main, find) => this.route(target, main, find));
       await this.size();
       await this.eye.open(url);
       return this.answer(true, false);
@@ -289,12 +299,13 @@ export class TaskPages {
     return url.href;
   }
 
-  private async route(target: string, main: boolean): Promise<string | null> {
+  private async route(target: string, main: boolean, find = numbersOf): Promise<string | null> {
     if (/^(data|blob|about):/i.test(target)) return main ? null : target;
     let url: URL;
     try { url = new URL(target); } catch { return null; }
     if (!/^(https?|wss?):$/.test(url.protocol) || !this.server) return null;
-    if (!here(url.hostname)) return main ? null : target;
+    // a name can lead here or to the network at home just as well as a number; one that leads nowhere is of no use either
+    if (!here(url.hostname)) return main || (await leadsNear(url.hostname, find)) ? null : target;
     const host = await this.server.host(portOf(url), true).catch(() => null);
     if (!host || host === 'other') return null;
     if (host === 'localhost' || url.hostname === host) return target;

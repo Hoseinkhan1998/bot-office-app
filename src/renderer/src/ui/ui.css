@@ -166,6 +166,9 @@ html, body, #root { font: 400 14px/1.75 'Vazirmatn Variable', 'Segoe UI', sans-s
 .rich th, .rich td { padding: 5px 12px; border: 1px solid var(--line); text-align: start; }
 .rich th { background: #f7efe3; }
 .rich a { color: var(--accent); }
+/* the real address, where a browser shows it */
+.rich a[data-goes]:is(:hover, :focus-visible)::after { content: attr(data-goes); position: fixed; z-index: 50; bottom: 0; left: 0; max-width: min(70ch, 80%); padding: 4px 10px; overflow: hidden; border-radius: 0 8px 0 0; background: #2b211a; color: #fff; font-size: 12px; line-height: 1.6; direction: ltr; text-align: left; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+.elsewhere { display: block; margin-block-start: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fbeadf; }
 .code { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: #fbf5eb; }
 .code pre { margin: 0; padding: 34px 14px 12px; overflow-x: auto; text-align: left; }
 .code pre code { overflow-wrap: normal; }

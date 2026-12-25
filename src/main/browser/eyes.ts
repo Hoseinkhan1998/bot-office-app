@@ -48,8 +48,8 @@ class Window implements Eye {
       protocol: (what) => this.refuse(`an address that starts with "${line(what, 40)}:"`),
       route: async (url, main) => {
         this.busy = Date.now();
-        const to = await this.route(url, main);
-        if (to === null) this.refuse(main ? `going to ${line(url, 200)}: it is not part of your task` : `a request to ${line(url, 200)}: another program on this computer`);
+        const to = await this.route(url, main, (host) => this.numbers(host));
+        if (to === null) this.refuse(main ? `going to ${line(url, 200)}: it is not part of your task` : `a request to ${line(url, 200)}: it leads to this computer or its network, or nowhere`);
         return to;
       },
     });
@@ -61,6 +61,8 @@ class Window implements Eye {
     this.session.setCertificateVerifyProc((request, answer) => answer(isLocal(request.hostname) ? 0 : -3));
   }
 
+  /** The same finder of names the page itself uses. */
+  private async numbers(host: string): Promise<string[]> { return (await this.session.resolveHost(host)).endpoints.map((one) => one.address); }
   private refuse(what: string): void { if (this.refused.size < MOST_NEWS) this.refused.add(what); }
   private error(text: string, from: string): void {
     const one = { text: line(text, 300), from: line(from, 200) };

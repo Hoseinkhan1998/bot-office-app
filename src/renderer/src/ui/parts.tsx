@@ -5,6 +5,7 @@ import rehypeHighlight from 'rehype-highlight';
 import remarkGfm from 'remark-gfm';
 import type { Apart, Attachment, Cause, Clash, EngineState, ModelInfo, Provider, Task } from '../../../shared/engine-types';
 import type { Look } from '../../../shared/office/types';
+import { otherSite } from '../../../shared/address';
 import { unpack, type ProblemCode, type Told } from '../../../shared/problem';
 import { sample } from '../sample';
 import { act, engine, modelsOf, useOffice } from '../store';
@@ -108,6 +109,20 @@ function Code({ children }: { children?: ReactNode }) {
   return <div className="code" dir="ltr"><CopyButton read={() => ref.current?.textContent ?? ''} /><pre ref={ref} tabIndex={0}>{children}</pre></div>;
 }
 
+const every = (node: Node | undefined): string => (node?.value ?? '') + (node?.children ?? []).map(every).join('');
+/** Shows where it really leads, and asks once more when its own words name another place. */
+function Link({ href, said, children }: { href: string | undefined; said: string; children?: ReactNode }) {
+  const text = useText();
+  const [asks, setAsks] = useState(false);
+  if (!href) return <span>{children}</span>;
+  const named = otherSite(said, href);
+  const open = (): void => { setAsks(false); void act(() => engine.openLink(href)); };
+  return <>
+    <a href={href} data-goes={href} onClick={(event) => { event.preventDefault(); if (named) setAsks(!asks); else open(); }}>{children}</a>
+    {asks && named && <span className="elsewhere" role="alert">{text.elsewhere} <code dir="ltr">{href}</code> <button type="button" onClick={open}>{text.openAnyway}</button> <button type="button" onClick={() => setAsks(false)}>{text.cancel}</button></span>}
+  </>;
+}
+
 const COMPONENTS: Components = {
   p: ({ node, children }) => <p dir={dirOf(words(node as Node))}>{children}</p>,
   ul: ({ node, children }) => <ul dir={dirOf(words(node as Node))}>{children}</ul>,
@@ -119,7 +134,7 @@ const COMPONENTS: Components = {
   table: ({ node, children }) => <div className="table" dir={dirOf(words(node as Node))}><table>{children}</table></div>,
   pre: ({ children }) => <Code>{children}</Code>,
   code: ({ className, children }) => <code dir="ltr" className={className}>{children}</code>,
-  a: ({ href, children }) => <a href={href} onClick={(event) => { event.preventDefault(); if (href) void act(() => engine.openLink(href)); }}>{children}</a>,
+  a: ({ node, href, children }) => <Link href={href} said={every(node as Node)}>{children}</Link>,
   // nothing is loaded from the web by itself
   img: ({ alt, src }) => <span>[{alt || String(src ?? '')}]</span>,
 };

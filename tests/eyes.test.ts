@@ -5,7 +5,7 @@ import { createServer, get } from 'node:http';
 import { createServer as createNet, type AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { hostAt, MOST_ACTS, MOST_PICTURES, TaskPages, type Eye, type Eyes, type Route } from '../src/engine/pages';
+import { leadsNear, hostAt, MOST_ACTS, MOST_PICTURES, TaskPages, type Eye, type Eyes, type Route } from '../src/engine/pages';
 import { startsPages } from '../src/engine/scripts';
 import { snapshot } from '../src/engine/watch';
 import { lineOf } from '../src/shared/flow';
@@ -43,6 +43,17 @@ class FakeEyes implements Eyes {
     };
   }
 }
+
+describe('names that lead home', () => {
+  it('are judged by their real numbers', async () => {
+    const numbers: Record<string, string[]> = { 'localtest.me': ['127.0.0.1'], 'router.example': ['192.168.1.1'], 'both.example': ['93.184.216.34', 'fe80::1'], 'cdn.example': ['93.184.216.34'] };
+    const asked: string[] = [];
+    const find = async (host: string): Promise<string[]> => { asked.push(host); const found = numbers[host]; if (!found) throw new Error('no such name'); return found; };
+    for (const host of ['localtest.me', 'router.example', 'both.example', 'nobody.example', 'printer.local', 'printer.local.', '10.0.0.7', '[fd00::1]', '169.254.169.254']) expect([host, await leadsNear(host, find)]).toEqual([host, true]);
+    for (const host of ['cdn.example', '93.184.216.34', '[2606:4700::1111]']) expect([host, await leadsNear(host, find)]).toEqual([host, false]);
+    expect(asked).not.toContain('printer.local');
+  });
+});
 
 let eyes = new FakeEyes();
 const servers: { close(): unknown }[] = [];

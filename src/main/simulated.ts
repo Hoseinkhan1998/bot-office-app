@@ -43,6 +43,7 @@ export const simulatedTeam = (): FakeAdapter => new FakeAdapter(async (agent, { 
     }
     if (/offline/.test(agent.text)) return agent.end('network', 'connect ECONNREFUSED');
     if (/limit/.test(agent.text)) return agent.end('limit', '', Date.now() + 3_600_000);
+    if (/links/.test(agent.text)) return agent.say('See [the docs](https://docs.example.com/a/long/way/to/the/page), or [github.com](https://github.com.evil.example/login) and [github.com](https://github.com/x).\n\n```js\ncopied();\n```');
     if (/table/.test(agent.text)) {
       return agent.say('**Result**\n\n| File | State |\n|---|---|\n| `price.js` | done |\n\n```js\nexport const add = (a, b) => a + b;\n```');
     }

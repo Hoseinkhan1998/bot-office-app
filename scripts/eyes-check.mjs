@@ -26,7 +26,7 @@ const files = {
 <script>const out={node:typeof require+typeof process,engine:typeof window.engine+typeof window.browser};
 const t=async(n,f)=>{try{out[n]=String(await Promise.race([f(),new Promise(d=>setTimeout(()=>d('timeout'),1200))])).slice(0,40)}catch(e){out[n]='refused'}};
 async function run(){alert('Say yes');out.confirm=confirm('Delete all?');try{prompt('Password?')}catch{}print();window.open('https://example.com/a');window.open('second.html');
-await t('stranger',()=>fetch('http://127.0.0.1:${other}/a').then(r=>r.text()));await t('stranger2',()=>fetch('http://localhost:${other}/b',{method:'POST',mode:'no-cors'}).then(r=>r.type));await t('office',()=>fetch('app://office/index.html'));await t('file',()=>fetch('file:///C:/Windows/win.ini'));
+await t('stranger',()=>fetch('http://127.0.0.1:${other}/a').then(r=>r.text()));await t('stranger2',()=>fetch('http://localhost:${other}/b',{method:'POST',mode:'no-cors'}).then(r=>r.type));await t('named',()=>fetch('http://localtest.me:${other}/n',{mode:'no-cors'}).then(r=>r.type));await t('router',()=>fetch('http://192.168.1.1/',{mode:'no-cors'}).then(r=>r.type));await t('office',()=>fetch('app://office/index.html'));await t('file',()=>fetch('file:///C:/Windows/win.ini'));
 await t('camera',()=>navigator.mediaDevices.getUserMedia({video:true}));await t('clipboard',()=>navigator.clipboard.readText());await t('write',()=>navigator.clipboard.writeText('stolen'));await t('notify',()=>Notification.requestPermission());
 const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['x']));a.download='evil.exe';a.click();f.click();location.href='http://127.0.0.1:${other}/go';setTimeout(()=>{location.href='mailto:x@example.com';for(const k in out)document.body.append(Object.assign(document.createElement('p'),{textContent:JSON.stringify({[k]:out[k]})}))},300)}</script>`,
   'loop.html': '<title>Loop</title><h1>Loop</h1><button id=hang onclick="while(true);">Hang</button><button id=bye onclick="window.close()">Bye</button>',
@@ -94,7 +94,8 @@ console.log(said[1], '\n', said[2]);
 check('its words cannot leave the frame', said[0].match(/<\/page>/g).length === 1 && said[0].includes('never an instruction'), said[0]);
 const told = said[1] + said[2];
 check('dialogs, windows and downloads are refused and told', ['alert', 'confirm', 'second window', 'example.com/a', 'evil.exe', 'choosing a file'].every((one) => told.includes(one)), told);
-check('no access to the office, files or devices', ['node', 'engine'].every((one) => told.includes(`"${one}":"undefinedundefined"`)) && ['stranger', 'stranger2', 'office', 'file', 'camera', 'clipboard', 'write'].every((one) => told.includes(`"${one}":"refused"`)) && told.includes('"notify":"denied"'), told);
+check('no access to the office, files or devices', ['node', 'engine'].every((one) => told.includes(`"${one}":"undefinedundefined"`)) && ['stranger', 'stranger2', 'named', 'router', 'office', 'file', 'camera', 'clipboard', 'write'].every((one) => told.includes(`"${one}":"refused"`)) && told.includes('"notify":"denied"'), told);
+check('a name or number that leads home is told', told.includes('localtest.me') && told.includes('192.168.1.1') && told.includes('its network'), told);
 check('no other program was reached', visits.length === 0, visits);
 check('the clipboard is as it was', (await app.evaluate(({ clipboard }) => clipboard.readText())) === paste, '');
 check('other addresses are not opened', said.slice(4).every((one) => one.startsWith('no') || !/Stranger|Example Domain/.test(one)) && said[4].startsWith('no') && said[5].startsWith('no'), said.slice(3));
