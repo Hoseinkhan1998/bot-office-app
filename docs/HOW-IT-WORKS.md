@@ -19,6 +19,7 @@ flowchart TB
       watch["Watch: what really changed, what really ran"]
     end
     browser[Browser and pages of employees]
+    updates["Updates: own signature"]
   end
   codex["codex app-server"]
   agy["agy acp"]
@@ -110,6 +111,17 @@ The wall has several layers, and none of them is perfect alone:
 An example of what a review of the finished code found: edits inside a project needed no question, and `.git` is inside a project. Git runs programs that its settings name, so an agent could have written a setting there and the office's own next Git command would have started it. The proof was a small test with a throwaway repository. Now such an edit always goes to the user, however the path is written (other case, short name, a link that leads there), the office starts no Git inside a copy an agent can write to, and a report says when Git's own files changed. In the same review, pages of employees lost their way into the home network: a name is judged by the address it really has.
 
 **What it cannot do:** the rules read commands, not intentions. An allowed `npm test` runs whatever the project's tests contain. An agent may look things up on the web, and an address can carry data out. Use it on projects under version control, and do not give "full access" to an agent that reads texts from strangers.
+
+## Updates
+
+The installer has no certificate yet, so the app cannot ask Windows whether a new version is ours. It decides that itself:
+
+- Every release carries `update.json`: version, file, size, SHA-512 and what is new, signed with an Ed25519 key that is never on GitHub. The app knows only the public half. Whoever could change a release still could not make the app install something.
+- The file is measured again right before it starts. Older versions are refused, and so is a `latest.yml` that says anything else than what was signed.
+- `electron-updater` only does the loading, and only the blocks that changed. Everything it asks goes through one session that reaches our releases and nothing else, without the id the library would send.
+- The app restarts only when nobody works, no question is open and no project runs, or when the user closes it. The new version opens the same conversation with the half written message in it.
+
+A release is built by GitHub Actions as a pre-release, tried by hand, signed on another computer than the one that built it, and only then offered.
 
 ## The office
 

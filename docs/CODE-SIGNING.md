@@ -1,8 +1,10 @@
 # Code signing policy
 
-**Now:** the installer is not signed, so Windows warns before it starts. Every release names the SHA-256 of its installer.
+**Now:** the installer is not signed, so Windows warns before it starts when it was downloaded with a browser. Every release has the SHA-256 of its installer, and proof of the source it was built from: `gh attestation verify <installer> --repo Hoseinkhan1998/bot-office-app`.
 
-**Planned:** releases are built by GitHub Actions from the source in this repository and signed with a certificate for open-source projects. We want to apply to SignPath Foundation for it. This page changes when that is in place, and not before.
+The app installs an update only when it is signed with our own Ed25519 key. Its public half is in [update-keys.mjs](../src/main/updates/update-keys.mjs); the private half is kept outside of GitHub.
+
+**Planned:** the installers, which GitHub Actions already builds from the source in this repository, are also signed with a certificate for open-source projects. We want to apply to SignPath Foundation for it. This page changes when that is in place, and not before.
 
 ## Who does what
 
@@ -19,6 +21,7 @@ Bot Office has no account, no telemetry and no server of its own. Your chats, ta
 
 Data leaves your computer in these cases:
 
+- **Updates of the app.** It asks GitHub a few times a day whether there is a newer version, and loads one when you say so. GitHub sees your IP address, as with every download; no id of you or your installation is sent. You can switch this off in the settings.
 - **The agents you connect.** Codex, Claude Code and Antigravity send your messages and what they read of your project to their makers, under your own account and their terms.
 - **The browser in the app** opens the pages you or your agents ask for.
 - **Looking for newer versions** of the connected tools asks the public package registry. Nothing about you is sent.
