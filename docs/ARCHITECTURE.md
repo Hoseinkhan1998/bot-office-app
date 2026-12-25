@@ -55,7 +55,7 @@ The picture is an offline-quality still, so the default view gets the most care,
 - Bake static light and ambient occlusion in Blender into lightmaps. Use real-time light and shadows only for robots and movable things.
 - Physically based materials, an environment map, ACES or AgX tone mapping, light bloom and ambient occlusion.
 - Instance repeated objects. Compress meshes and textures.
-- The camera stays inside the room and looks in from the open side: limited turn to both near corners, limited tilt, zoom and pan. No full turn, no top view, and walls never move (user's decision, 2026-12-23).
+- The camera stays inside the room and looks in from the open side: limited turn to both near corners, limited tilt, zoom and pan. No full turn, no top view, and walls never move.
 - Target: 60 fps at 1080p on the development laptop (RTX 4060 Laptop, Ryzen 7 7435HS, 32 GB). Quality presets for weaker machines. Minimum hardware is undecided.
 
 ## Agent CLIs
