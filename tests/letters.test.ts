@@ -1,6 +1,6 @@
 // Destroyed letters: worked out from the lost text, sent back once, and never passed on as finished work.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { brokenForms, damageIn } from '../src/engine/letters';
@@ -92,7 +92,7 @@ describe('files of a round', () => {
   it('says what was there before', () => {
     put('menu.js', FILE); put('old.js', "h = 'U.U+U^';\n");
     const before = snapshot(root), texts = readTexts(root, before);
-    put('menu.js', FILE.replace('منو', 'U.U+U^')); put('old.js', "h = 'U.U+U^'; let b;\n");
+    put('menu.js', FILE.replace('منو', 'U.U+U^')); put('old.js', "h = 'U.U+U^'; let b;\n"); utimesSync(join(root, 'menu.js'), new Date(), new Date(Date.now() + 1000)); // as many bytes as before, and a test is faster than the clock of the files
     const now = snapshot(root), after = readTexts(root, now, texts);
     const files = difference(before, now);
     const report = (text: string): Report => ({ status: 'done', summary: 'x', changes: [], checks: [], problems: [text], next: '' });
