@@ -64,6 +64,8 @@ export function tidySamples(): void {
 }
 
 let running = false;
+/** The user looks at a sample that ends with this office. */
+export const sampleOpen = (): boolean => running;
 /** Opens the sample and hides this office until it is left. Agents that work here go on. */
 export function openSample(chosen: Language, office: BrowserWindow, forTests: string[]): Promise<void> {
   if (running || SAMPLE) return Promise.resolve();

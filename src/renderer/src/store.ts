@@ -7,7 +7,7 @@ import type { Conversation, EngineEvent, EngineState, Attachment, Memory, ModelI
 export type Window =
   | { kind: 'person'; id?: string; desk?: string }
   | { kind: 'reports'; task?: string; person?: string }
-  | { kind: 'accounts' } | { kind: 'settings' } | { kind: 'welcome' }
+  | { kind: 'accounts' } | { kind: 'settings' } | { kind: 'update' } | { kind: 'welcome' }
   /** What the team knows about this project. */
   | { kind: 'notes'; project: string }
   | { kind: 'skills' }
@@ -61,7 +61,7 @@ export interface Office {
 
 const EMPTY: EngineState = {
   employees: [], routes: [], projects: [], conversations: [], works: [], queue: [], tasks: [], approvals: [], questions: [], former: [], providers: [], notes: [], undoable: [],
-  settings: { retryLimit: 3, maxAgents: 6, silenceMinutes: 10, approvalMinutes: 30, tokenLimit: 0, language: 'fa', theme: 'system', notifyDone: true, notifyNeeds: true, welcomed: true, places: [] },
+  settings: { retryLimit: 3, maxAgents: 6, silenceMinutes: 10, approvalMinutes: 30, tokenLimit: 0, language: 'fa', theme: 'system', notifyDone: true, notifyNeeds: true, lookForUpdates: true, welcomed: true, places: [] },
 };
 
 export const useOffice = create<Office>()(() => ({
@@ -308,8 +308,11 @@ export async function boot(): Promise<void> {
   useOffice.subscribe((now, old) => { if (now.chat !== old.chat) void watch().then(refresh); });
   const last = state.conversations.find((one) => one.id === conversationId)
     ?? newest(state.conversations.filter((one) => !one.archived && state.projects.some((project) => project.id === one.projectId)))[0];
-  if (last) await openConversation(last.id);
-  else set({ projectId: state.projects.at(-1)?.id ?? null });
+  if (last) {
+    await openConversation(last.id);
+    // opening a conversation brings its own draft, and this page has none yet
+    if (before.draft) set({ draft: before.draft });
+  } else set({ projectId: state.projects.at(-1)?.id ?? null });
   checkAccounts();
 }
 

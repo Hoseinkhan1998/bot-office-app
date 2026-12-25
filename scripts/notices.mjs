@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** Licences that allow selling an app with the package inside, when their text travels along. Read one before adding it. */
-const ALLOWED = ['MIT', 'ISC', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD', 'Apache-2.0', 'Zlib', 'CC0-1.0', 'OFL-1.1'];
+const ALLOWED = ['MIT', 'ISC', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD', 'Apache-2.0', 'Zlib', 'CC0-1.0', 'OFL-1.1', 'BlueOak-1.0.0'];
 /** Packages that do not name their licence in package.json, read by hand. See docs/ASSETS.md. */
 const BY_HAND = { 'webgl-constants': 'MIT' };
 

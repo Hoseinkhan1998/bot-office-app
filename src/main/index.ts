@@ -4,6 +4,8 @@ import { pathToFileURL } from 'node:url';
 import type { Engine } from '../engine/engine';
 import { startBrowser } from './browser';
 import type { Browser } from './browser/browser';
+import { startUpdates } from './updates';
+import type { Updates } from './updates/updater';
 import { PageEyes } from './browser/eyes';
 import { startEngine } from './engine';
 import { introduce } from './installed';
@@ -105,6 +107,7 @@ app.on('web-contents-created', (_event, contents) => {
 let office: BrowserWindow | null = null;
 let engine: Promise<Engine> | undefined;
 let browser: Browser | undefined;
+let updates: Updates | undefined;
 // Two engines must not share one office. The second copy only brings the first to the front.
 const alone = app.requestSingleInstanceLock();
 if (!alone) app.quit();
@@ -131,6 +134,8 @@ if (alone) void app.whenReady().then(() => {
   // hidden windows must not keep the app alive
   office.on('closed', () => { office = null; eyes.close(); });
   browser = startBrowser(office, engine, trusted);
+  updates = startUpdates(engine, browser, () => office, trusted);
+  office.on('session-end', () => updates?.forget());
 });
 
 // The baked light, the reflections and a half loaded office do not come back after a graphics crash, so the page
@@ -154,7 +159,7 @@ app.on('before-quit', (event) => {
   const closing = engine;
   engine = undefined;
   // neither waits for the other: a fault in one must not keep the other's programs alive
-  void Promise.allSettled([closing.then((it) => it.close()), browser?.close()]).then((all) => { for (const one of all) if (one.status === 'rejected') console.error(String(one.reason)); }).finally(() => {
+  void Promise.allSettled([closing.then((it) => it.close()), browser?.close()]).then((all) => { for (const one of all) if (one.status === 'rejected') console.error(String(one.reason)); }).then(() => updates?.leave()).finally(() => {
     ended = true;
     app.quit();
   });

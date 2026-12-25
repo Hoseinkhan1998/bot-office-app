@@ -47,14 +47,18 @@ jobs:
       - run: npm test
         env:
           BOT_OFFICE_SLOW_COMPUTER: '1'
+          # a release without the public key for updates is refused
+          BOT_OFFICE_RELEASE: '1'
       # also builds the app
       - run: npm run dist
+        env:
+          BOT_OFFICE_RELEASE: '1'
       - name: Put the installer and the notes together
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           mkdir out/upload
-          cp "release/Bot-Office-Setup-$VERSION.exe" out/upload/
+          cp "release/Bot-Office-Setup-$VERSION.exe" "release/Bot-Office-Setup-$VERSION.exe.blockmap" release/latest.yml out/upload/
           cp "docs/releases/$VERSION.md" out/upload/notes.md
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -68,6 +72,7 @@ jobs:
   # Not in place yet: the installer is NOT signed. SignPath takes the artifact "installer" of the job above, which was built on a
   # runner of GitHub, and gives back a signed one. That becomes a job of its own between "build" and "publish", and "publish"
   # then takes the signed artifact, because signing changes the file and so its hash.
+  # latest.yml and the .blockmap describe the installer too, so they must be made again from the signed one.
 
   # The only job that may write. It runs nothing from the repository and none of its packages.
   publish:
@@ -97,5 +102,5 @@ jobs:
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          gh release create "v$VERSION" "Bot-Office-Setup-$VERSION.exe" SHA256SUMS.txt \
+          gh release create "v$VERSION" "Bot-Office-Setup-$VERSION.exe" "Bot-Office-Setup-$VERSION.exe.blockmap" latest.yml SHA256SUMS.txt \
             --verify-tag --prerelease --latest=false --title "Bot Office $VERSION" --notes-file notes.md

@@ -1,6 +1,7 @@
 import '@fontsource-variable/vazirmatn';
 import { createRoot } from 'react-dom/client';
 import { boot } from './store';
+import { startUpdates } from './updates';
 import { startWeb } from './web';
 import './styles.css';
 import './ui/colors.css';
@@ -10,6 +11,7 @@ const root = document.getElementById('root');
 if (!root) throw new Error('Missing #root');
 const app = createRoot(root);
 try {
+  await startUpdates();
   await boot();
   await startWeb();
   // the office reads who works here as it is loaded

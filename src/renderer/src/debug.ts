@@ -6,6 +6,8 @@ import { flights, runtime, source, world } from './office';
 import { blindSpaces } from './scene/Blinds';
 import { pace } from './scene/Pace';
 import { pretend } from './now';
+import type { UpdateState } from '../../shared/update-types';
+import { useUpdates } from './updates';
 import { live, useView } from './view';
 
 type Point = [number, number, number];
@@ -34,6 +36,8 @@ export interface OfficeDebug {
   /** How often the office was drawn. */
   frames: () => number;
   stats: () => { calls: number; triangles: number; geometries: number; textures: number };
+  /** Shows any state of an update, for pictures. Nothing is loaded. */
+  update: (state: Partial<UpdateState>) => void;
   /** The source of the robots and the world, so that scripts can stage a scene. */
   office: { source: typeof source; world: typeof world; runtime: typeof runtime; flights: typeof flights };
 }
@@ -47,6 +51,7 @@ declare global {
 export function installDebug(get: () => RootState): void {
   window.officeDebug = {
     office: { source, world, runtime, flights },
+    update: (state) => useUpdates.setState(state),
     // Jumps there at once; unspecified values are those of the default view.
     setView: (view) => {
       useView.getState().change(() => ({ ...DEFAULT_VIEW, ...view }), 0.01);

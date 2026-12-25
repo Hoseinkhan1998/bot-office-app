@@ -2,6 +2,7 @@
 import type { FaultKind, NoticeKind } from '../../shared/browser-types';
 import type { Activity, CauseCode, HumanReason, Level, Route, SkillOrigin, TaskKind, TaskStatus, NoPlaces } from '../../shared/engine-types';
 import type { Drawing } from '../../shared/flow';
+import type { Hold, UpdateFault } from '../../shared/update-types';
 import type { Role } from '../../shared/office/types';
 import type { ProblemCode, Values } from '../../shared/problem';
 import { useOffice } from './store';
@@ -9,6 +10,17 @@ import { useOffice } from './store';
 export type Template = Exclude<Role, 'pm' | 'ceo'>;
 
 const en = {
+  update: {
+    fresh: 'New version', ready: 'Ready to update', loading: 'Loading…', updated: 'The app was updated to', failed: 'The update did not work', title: 'New version', now: 'you have', none: (version: string) => `You have version ${version}.`,
+    size: (size: string) => `At most ${size} to download, mostly much less.`, load: 'Update', restart: 'Restart now', whenFree: 'When the work is done', whenClosed: 'When I close the app', takeBack: 'Not yet', readyLong: 'Ready. The app closes, updates itself and opens again; this takes a moment.',
+    atClose: 'It updates itself when you close the app.', byItself: 'The app restarts by itself as soon as it is free.', leaving: 'Closing for the update…',
+    holds: { work: 'Someone is still working.', question: 'A question or a request still waits for an answer.', project: 'One of your projects is running.', sample: 'The sample day is open.' } as Record<Hold, string>,
+    auto: 'Look for new versions by itself', look: 'Look now', looking: 'Looking…', newest: 'This is the newest version.', page: 'Download page', oldStays: 'You keep the version you have.',
+    faults: {
+      offline: 'GitHub could not be reached.', server: 'The answer of GitHub could not be used.', refused: 'The new version is not signed by us, or it was changed on the way, so it was not installed.', space: 'There is not enough free space on the disk.',
+      stopped: 'The download broke off.', installer: 'The new version could not be installed.',
+    } as Record<UpdateFault, string>,
+  },
   flow: 'Workflow', toOffice: 'Office', undo: 'Undo', redo: 'Redo', tidy: 'Arrange again', pull: 'Drag to another person to draw a line', howTo: 'Drag the round arrow of a card to another person. Select a line to change it.', comma: ', ', and: 'and', asksYou: 'asks you', beside: 'side by side', choose: 'Choose…', drawTo: 'Draw a line to', lineKind: 'What this line does', kindAssign: 'May give work', kindPass: 'Finished work goes on by itself', lineSettings: 'Settings of this line', whenLabel: 'It goes on', needsYes: 'Ask me before anything moves', retryLabel: 'How often work may come back this way', removeLine: 'Delete this line', meansTitle: 'What this means', meansNothing: 'Nobody gets work yet. Draw a line from the PM to someone.', meansYes: 'You are asked first.', meansEnd: 'Whoever gave the work hears the result once, at the end.', oddTitle: 'Look at this', fixAlone: 'Let the PM give work', fixAsks: 'Change the permission', ready: 'Start from a ready-made drawing', needAnyone: 'Hire someone first.', needReview: 'Needs a developer and a reviewer.', needWrite: 'Needs a researcher, a writer and a reviewer.', needBeside: 'Needs at least two people.', replace: 'Replace', oldRules: 'Work that is already running keeps the lines it started with.', approverNobody: 'A colleague could answer too, once someone has a higher permission.', approverNote: 'If there is no answer in five minutes, you are asked.', alwaysYou: 'Deleting many files, publishing, pushing, paying, installing and changing the system always come to you.', asksHand: 'A hand-over waits for you', letGo: 'Let it go on',
   right: false, togetherLabel: 'Works side by side with others on parts of one request',
   when: { always: 'always', success: 'if good', failure: 'if not good' } as Record<Route['when'], string>, whenLong: { always: 'Always', success: 'Only after success', failure: 'Only after failure' } as Record<Route['when'], string>,
@@ -144,6 +156,17 @@ const en = {
 };
 
 const fa: typeof en = {
+  update: {
+    fresh: 'نسخهٔ تازه', ready: 'آمادهٔ به‌روزرسانی', loading: 'در حال دریافت…', updated: 'برنامه به‌روز شد. نسخهٔ', failed: 'به‌روزرسانی انجام نشد', title: 'نسخهٔ تازه', now: 'نسخهٔ شما', none: (version) => `نسخهٔ شما ${version} است.`,
+    size: (size) => `حداکثر ${size} دریافت می‌شود و معمولاً خیلی کمتر.`, load: 'به‌روزرسانی', restart: 'همین حالا دوباره باز شود', whenFree: 'وقتی کار تمام شد', whenClosed: 'وقتی برنامه را بستم', takeBack: 'فعلاً نه', readyLong: 'آماده است. برنامه بسته و به‌روز می‌شود و دوباره باز می‌شود؛ کمی طول می‌کشد.',
+    atClose: 'وقتی برنامه را ببندید، به‌روز می‌شود.', byItself: 'برنامه همین که آزاد شد، خودش دوباره باز می‌شود.', leaving: 'برنامه برای به‌روزرسانی بسته می‌شود…',
+    holds: { work: 'هنوز کسی کار می‌کند.', question: 'یک سؤال یا درخواست هنوز منتظر جواب است.', project: 'یکی از پروژه‌های شما در حال اجراست.', sample: 'روز نمونه باز است.' },
+    auto: 'خودش دنبال نسخهٔ تازه بگردد', look: 'الان بگرد', looking: 'در حال جست‌وجو…', newest: 'این تازه‌ترین نسخه است.', page: 'صفحهٔ دریافت', oldStays: 'نسخهٔ فعلی شما سر جایش می‌ماند.',
+    faults: {
+      offline: 'دسترسی به گیت‌هاب ممکن نشد.', server: 'جواب گیت‌هاب قابل استفاده نبود.', refused: 'نسخهٔ تازه امضای ما را ندارد یا در راه تغییر کرده است؛ برای همین نصب نشد.', space: 'فضای خالی دیسک کافی نیست.',
+      stopped: 'دریافت نیمه‌کاره ماند.', installer: 'نسخهٔ تازه نصب نشد.',
+    },
+  },
   flow: 'گردش کار', toOffice: 'دفتر', undo: 'برگرداندن', redo: 'انجام دوباره', tidy: 'چیدن دوباره', pull: 'برای کشیدن خط، تا کارت یک نفر دیگر بکشید', howTo: 'فلش گرد کارت را تا یک نفر دیگر بکشید. برای تغییر، روی خط بزنید.', comma: '، ', and: 'و', asksYou: 'با اجازهٔ شما', beside: 'هم‌زمان', choose: 'انتخاب کنید…', drawTo: 'کشیدن خط به', lineKind: 'این خط چه می‌کند', kindAssign: 'می‌تواند کار بدهد', kindPass: 'کار تمام‌شده خودش جلو می‌رود', lineSettings: 'تنظیم‌های این خط', whenLabel: 'چه وقتی جلو می‌رود', needsYes: 'قبل از هر تحویل از من بپرس', retryLabel: 'کار چند بار می‌تواند از این راه برگردد', removeLine: 'حذف این خط', meansTitle: 'معنی این طرح', meansNothing: 'هنوز به کسی کار نمی‌رسد. از مدیر پروژه یک خط به یک نفر بکشید.', meansYes: 'اول از شما پرسیده می‌شود.', meansEnd: 'کسی که کار را داده، نتیجه را یک بار و در پایان می‌شنود.', oddTitle: 'به این‌ها نگاه کنید', fixAlone: 'مدیر پروژه به او کار بدهد', fixAsks: 'تغییر دسترسی', ready: 'شروع از یک طرح آماده', needAnyone: 'اول یک نفر را استخدام کنید.', needReview: 'یک برنامه‌نویس و یک بازبین لازم دارد.', needWrite: 'یک پژوهشگر، یک نویسنده و یک بازبین لازم دارد.', needBeside: 'دست‌کم دو نفر لازم دارد.', replace: 'جایگزین کن', oldRules: 'کارهایی که در حال انجام‌اند با همان خط‌های زمان شروعشان تمام می‌شوند.', approverNobody: 'اگر کسی دسترسی بالاتری داشته باشد، او هم می‌تواند جواب بدهد.', approverNote: 'اگر تا پنج دقیقه جواب ندهد، از شما پرسیده می‌شود.', alwaysYou: 'حذف تعداد زیادی فایل، انتشار، push، پرداخت، نصب و تغییر سیستم همیشه به خود شما می‌رسد.', asksHand: 'یک تحویل منتظر شماست', letGo: 'تحویل بده',
   right: true, togetherLabel: 'هم‌زمان با بقیه روی بخشی از یک درخواست کار می‌کند',
   when: { always: 'همیشه', success: 'اگر خوب بود', failure: 'اگر ایراد داشت' }, whenLong: { always: 'همیشه', success: 'فقط بعد از موفقیت', failure: 'فقط بعد از شکست یا ایراد' },
