@@ -149,6 +149,11 @@ const rules = () => ours.evaluate(() => chrome.declarativeNetRequest.getSessionR
 const idOf = (part) => ours.evaluate(async (what) => (await chrome.tabs.query({})).find((one) => one.url?.includes(what))?.id, part);
 const minds = await idOf('/home');
 
+const list = await context.newPage();
+await list.goto('chrome://extensions');
+const listed = await list.evaluate((id) => new Promise((done) => chrome.developerPrivate.getExtensionInfo(id, (one) => done({ state: one.state, manifestErrors: one.manifestErrors.map((it) => it.message) }))), ID);
+await list.close();
+check('Chrome has nothing to complain about in the extension', listed.state === 'ENABLED' && listed.manifestErrors.length === 0, listed);
 console.log('--- only looking');
 let { said, cards, task } = await run([open(web.shop), act('click', '#about'), ['web_read', { from: 0 }], act('back'), act('click', '#more'), act('click', '#jump')], byKind('look', 'refuse'), undefined, 'use my Chrome: ');
 check('"my Chrome" in the words of the CEO sets the card, and the CEO still answers it', cards.length >= 1 && cards[0].web.chrome === 'wanted', cards.map((one) => one.web));
