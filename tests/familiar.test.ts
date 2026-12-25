@@ -327,7 +327,8 @@ describe('skills', () => {
     expect(task(o).status).toBeDefined();
   });
 
-  it('knows a thousand of them within a second without holding anything up', async () => {
+  // measures speed: left out where the computer is shared with others
+  it.skipIf(process.env['BOT_OFFICE_SLOW_COMPUTER'] === '1')('knows a thousand of them within a second without holding anything up', async () => {
     const o = await office({ PM: () => {} }, {}, undefined, { home: home() });
     for (let i = 0; i < 1000; i++) skill(join(home(), '.claude/skills'), `skill-${i}`, 'words '.repeat(60));
     let longest = 0, last = performance.now();

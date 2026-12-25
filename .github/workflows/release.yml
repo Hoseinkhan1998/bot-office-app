@@ -1,0 +1,101 @@
+# A tag like v1.2.0 builds the installer and publishes it as a pre-release. "Promote" makes it the latest one later, by hand.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Code of other people runs here (npm packages), so this job may only read.
+  build:
+    if: github.repository == 'Hoseinkhan1998/bot-office-app'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: The tag is the version of package.json, and there are notes for it
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "$TAG" != "v$version" ]; then echo "::error::The tag is $TAG, but package.json says $version."; exit 1; fi
+          if [ ! -s "docs/releases/$version.md" ]; then echo "::error::docs/releases/$version.md is missing."; exit 1; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - run: npm ci
+      - run: npm run typecheck
+      # the same two tests are left out as in check.yml
+      - run: npm test
+        env:
+          BOT_OFFICE_SLOW_COMPUTER: '1'
+      # also builds the app
+      - run: npm run dist
+      - name: Put the installer and the notes together
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir out/upload
+          cp "release/Bot-Office-Setup-$VERSION.exe" out/upload/
+          cp "docs/releases/$VERSION.md" out/upload/notes.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer
+          path: out/upload/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  # ===== SIGNING COMES HERE =====
+  # Not in place yet: the installer is NOT signed. SignPath takes the artifact "installer" of the job above, which was built on a
+  # runner of GitHub, and gives back a signed one. That becomes a job of its own between "build" and "publish", and "publish"
+  # then takes the signed artifact, because signing changes the file and so its hash.
+
+  # The only job that may write. It runs nothing from the repository and none of its packages.
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      # fails when the files are not the ones that were uploaded
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer
+          path: installer
+      - name: Write the hash
+        working-directory: installer
+        run: sha256sum Bot-Office-Setup-*.exe | tee SHA256SUMS.txt
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: installer/Bot-Office-Setup-*.exe
+      - name: Publish the pre-release
+        working-directory: installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          gh release create "v$VERSION" "Bot-Office-Setup-$VERSION.exe" SHA256SUMS.txt \
+            --verify-tag --prerelease --latest=false --title "Bot Office $VERSION" --notes-file notes.md

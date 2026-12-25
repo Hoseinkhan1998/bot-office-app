@@ -1,0 +1,36 @@
+# Runs on every push and pull request. A pull request from a stranger runs its own code here, so this job may only read,
+# keeps no login in the folder and knows no secret.
+name: Check
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run typecheck
+      # Two tests measure how quick the app is, which says nothing on a shared computer: BOT_OFFICE_SLOW_COMPUTER leaves them out.
+      # The checks in a real window (scripts/) need a graphics card or an account and are run by hand: docs/DEVELOPMENT.md.
+      - run: npm test
+        env:
+          BOT_OFFICE_SLOW_COMPUTER: '1'
+      - run: npm run build

@@ -52,7 +52,8 @@ describe('broken forms of lost letters', () => {
     expect(short(old, FILE)).toEqual([]);
     expect(short("t('؟')", "t('?')")).toEqual([]);
   });
-  it('are found in a large file in a short time', () => {
+  // measures speed: left out where the computer is shared with others
+  it.skipIf(process.env['BOT_OFFICE_SLOW_COMPUTER'] === '1')('are found in a large file in a short time', () => {
     const big = Array.from({ length: 40_000 }, (_, i) => `row ${i}: کالای شمارهٔ ${i} از انبار تهران`).join('\n');
     const start = Date.now();
     expect(damageIn('big.txt', big, big.replace('شمارهٔ 777 ', '?????? 777 '))).toMatchObject([{ line: 778, right: 'شمارهٔ' }]);
