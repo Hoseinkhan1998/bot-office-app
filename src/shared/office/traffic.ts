@@ -57,6 +57,8 @@ function held(c: Claim, time: number, into: Circle[]): void {
   if (c.walk && time >= c.walk.start && time <= endOfWalk(c.walk)) {
     const m = momentAt(c.walk, time);
     into.push({ x: m.x, z: m.z, r: c.room });
+    // at a run the back foot stays further behind than the body has room
+    if (m.speed > 1.2) into.push({ x: m.x - Math.sin(m.yaw) * 0.2, z: m.z - Math.cos(m.yaw) * 0.2, r: c.room - 0.04 });
   } else if (time >= c.until || (c.walk && time > endOfWalk(c.walk))) into.push(...c.rest);
   into.push(...c.leaves);
 }

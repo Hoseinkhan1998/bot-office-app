@@ -21,7 +21,11 @@ await Promise.all(Array.from({ length: workers }, async (_, w) => {
   while (seeds.length) {
     const mine = seeds.splice(0, Math.max(1, Math.ceil(seeds.length / workers / 2)));
     const child = spawn(process.execPath, ['out/motion/run.mjs', 'seeds', ...mine], { stdio: ['ignore', 'pipe', 'inherit'] });
-    for await (const line of createInterface({ input: child.stdout })) results.push(JSON.parse(line));
+    for await (const line of createInterface({ input: child.stdout })) {
+      results.push(JSON.parse(line));
+      // on its own channel, so that what is found stays easy to read
+      if (results.length % 10 === 0) console.error(`${results.length} of ${count}, ${results.reduce((sum, one) => sum + one.faults.length, 0)} faults, ${((Date.now() - started) / 60_000).toFixed(1)} min`);
+    }
     if (child.exitCode) process.exitCode = 1;
   }
 }));
