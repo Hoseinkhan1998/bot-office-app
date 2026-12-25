@@ -37,7 +37,7 @@ const state = () => page.evaluate(() => window.browser.state());
 const until = async (what, test, ms = 15000) => {
   const end = Date.now() + ms;
   let last;
-  while (Date.now() < end) { last = await test(); if (last) return last; await page.waitForTimeout(120); }
+  while (Date.now() < end) { try { last = await test(); } catch (error) { if (error.code !== 'EBUSY') throw error; last = null; } if (last) return last; await page.waitForTimeout(120); }
   check(what, false, await state());
   return null;
 };
@@ -293,7 +293,7 @@ await until('read again', async () => (await page.textContent('.runner .command'
 const runIt = async () => {
   await page.click('.runner .main');
   await until('the project opens by itself', async () => { const now = await state(); return now.runs[0]?.address && tabOf(now).url === now.runs[0].address && !tabOf(now).loading; }, 40000);
-  return page.evaluate(() => window.browser.output());
+  return page.evaluate(() => window.browser.output().then((all) => Object.values(all).join('\n')));
 };
 const said = await runIt();
 check('nothing of other tools in its environment', said.includes('clean'), said);

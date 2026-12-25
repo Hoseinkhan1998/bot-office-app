@@ -242,6 +242,9 @@ describe('several projects at once', () => {
     const o = await office({ PM: () => {}, Sara: async (agent) => { await agent.command('node a.mjs'); agent.say('ok'); } }, { Sara: 'full' });
     o.engine.send(o.chat, o.ids['Sara']!, 'run');
     await until(() => ends(o).length === 1);
+    // what has just ended stays for a moment
+    expect(o.engine.state().tasks).toHaveLength(1);
+    o.clock.now += 61_000;
     expect(o.engine.state().tasks).toEqual([]);
     expect(o.engine.tasks()).toHaveLength(1);
     o.engine.watching(o.chat);

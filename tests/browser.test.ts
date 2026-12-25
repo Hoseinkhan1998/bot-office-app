@@ -146,4 +146,18 @@ describe('the pages of a folder', () => {
     expect([await status(host), await status('evil.example'), await status(host, 'POST')]).toEqual([200, 403, 405]);
     await close();
   });
+
+  it('runs one script of each project beside the other', async () => {
+    const at = folder('ends', { 'package.json': JSON.stringify({ scripts: { dev: 'echo hello && exit 3' } }) });
+    const runner = new Runner(() => {}, () => {}, () => {});
+    const wait = 'node -e "setTimeout(() => {}, 60000)"';
+    writeFileSync(join(at, 'package.json'), JSON.stringify({ scripts: { dev: wait } }));
+    await runner.start('P1', at, 'dev', wait);
+    await runner.start('P2', at, 'dev', wait);
+    await expect(runner.start('P1', at, 'dev', wait)).rejects.toMatchObject({ code: 'run-busy' });
+    await runner.stop('P1');
+    expect(runner.runs.map((one) => [one.projectId, one.status])).toEqual([['P1', 'stopped'], ['P2', 'running']]);
+    await runner.stopAll();
+    expect(runner.runs.map((one) => one.status)).toEqual(['stopped', 'stopped']);
+  });
 });
