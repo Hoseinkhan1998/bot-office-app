@@ -29,7 +29,9 @@ describe('what flies', () => {
     expect(passed('return')?.kind).toBe('return');
     expect(passed('report', 'reported')?.kind).toBe('report');
     // work that did not get done never looks finished
-    for (const status of ['failed', 'blocked', 'stopped', undefined]) expect(passed('report', status)?.kind).toBe('failed');
+    for (const status of ['failed', 'blocked', undefined]) expect(passed('report', status)?.kind).toBe('failed');
+    // the user's own wish is no failure
+    expect(passed('report', 'stopped')?.kind).toBe('stopped');
   });
 
   it('includes the words between the CEO and the PM, and nobody else\'s', () => {

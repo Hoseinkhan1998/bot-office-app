@@ -126,7 +126,7 @@ order?.addEventListener('change', show);
 show();
 `;
 const price = ({ shop }: Words): string => `/** The price as customers read it. */
-export const priceText = (price) => \`\${price} ${shop.currency}\`;
+export const priceText = (price) => \`\${price${shop.currency === '€' ? '.toFixed(2)' : ''}} ${shop.currency}\`;
 `;
 const FIRST = `
 /** The teas by price: 'up', 'down', or as they stand. */

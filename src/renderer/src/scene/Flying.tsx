@@ -6,8 +6,8 @@ import { BufferAttribute, BufferGeometry, CanvasTexture, Color, DoubleSide, Grou
 import { KINDS, LANDS, LASTS, LEAVES, MOST, type Flight, type Kind } from '../../../shared/office/flight';
 import { flights } from '../office';
 
-/** The tones of the chat: teal for work under way, green for finished, amber for another round, red for failed; words are the CEO's blue. */
-const TONES: Record<Kind, string> = { task: '#0d8f88', report: '#4f9a2c', return: '#dc8a0c', failed: '#d2402c', message: '#3f74c9', answer: '#3f74c9' };
+/** The tones of the chat: teal for work under way, green for finished, amber for another round, red for failed, grey for what the user stopped; words are the CEO's blue. */
+const TONES: Record<Kind, string> = { task: '#0d8f88', report: '#4f9a2c', return: '#dc8a0c', failed: '#d2402c', stopped: '#7d7870', message: '#3f74c9', answer: '#3f74c9' };
 
 /** Signs on a field of 24 by 24. */
 const SIGNS: Record<Kind, string> = {
@@ -15,6 +15,7 @@ const SIGNS: Record<Kind, string> = {
   report: 'M5 12.800l4.700 4.700L19.500 7',
   return: 'M6.200 9.200A7 7 0 1 1 5 13M5.800 4.200v5.200H11',
   failed: 'M12 4.500v9.500M12 18.800v.1',
+  stopped: 'M8.500 6v12M15.500 6v12',
   message: 'M4 5h16v11h-8.500L7 19.800V16H4z',
   answer: 'M4 5h16v11h-3v3.800L12.500 16H4zM8 9h8M8 12h5',
 };

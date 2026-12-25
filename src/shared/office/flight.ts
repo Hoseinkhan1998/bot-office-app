@@ -5,7 +5,7 @@ import { DEFAULT_VIEW, project } from '../camera';
 import { DESKS, forward, type Desk } from './spots';
 import type { World } from './world';
 
-export const KINDS = ['task', 'report', 'return', 'failed', 'message', 'answer'] as const;
+export const KINDS = ['task', 'report', 'return', 'failed', 'stopped', 'message', 'answer'] as const;
 export type Kind = (typeof KINDS)[number];
 export interface Passed { kind: Kind; from: string; to: string }
 export type Spot = [number, number, number];
@@ -38,7 +38,7 @@ export function passedBy(event: EngineEvent): Passed | null {
   const { from, to, what, status } = event.data as { from?: string; to?: string; what?: string; status?: string };
   if (event.type === 'handover' && from && to) {
     // a report about work that did not get done must not look like a finished one
-    const kind = what === 'return' ? 'return' : what !== 'report' ? 'task' : status === 'reported' ? 'report' : 'failed';
+    const kind = what === 'return' ? 'return' : what !== 'report' ? 'task' : status === 'reported' ? 'report' : status === 'stopped' ? 'stopped' : 'failed';
     return { kind, from, to };
   }
   if (event.type !== 'message' || event.taskId !== null) return null;

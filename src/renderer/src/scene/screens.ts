@@ -314,14 +314,23 @@ const error: Draw = (c, t, seed, p) => {
   disc(c, 256, 234, 14, '#3a0d12');
 };
 
+/** A lock screen: switched on, and plainly not work. A quiet sky in the colours of the desk, the time and a small padlock. */
 const idle: Draw = (c, t, seed, p) => {
-  box(c, 0, 0, W, H, '#07090f');
-  c.globalAlpha = 0.42;
-  for (let i = 0; i < 5; i++) {
-    const x = 256 + Math.sin(t * (0.09 + i * 0.023) + seed * 2 + i * 2.1) * 200;
-    const y = 174 + Math.cos(t * (0.07 + i * 0.031) + seed + i) * 130;
-    disc(c, x, y, 16 + i * 7, i % 2 ? p.accent : p.head);
-  }
+  const sky = c.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, p.dark);
+  sky.addColorStop(1, p.head);
+  c.fillStyle = sky;
+  c.fillRect(0, 0, W, H);
+  c.globalAlpha = 0.16;
+  for (let i = 0; i < 3; i++) disc(c, 256 + Math.sin(t * (0.05 + i * 0.013) + seed * 2 + i * 2.1) * 210, 318 + i * 22, 150 - i * 26, p.accent);
+  c.globalAlpha = 0.9;
+  const now = new Date();
+  c.fillStyle = '#ffffff';
+  c.textAlign = 'center';
+  c.font = "600 92px 'Vazirmatn Variable', 'Segoe UI', sans-serif";
+  c.fillText(`${now.getHours()}:${String(now.getMinutes()).padStart(2, '0')}`, 256, 196);
+  stroke(c, '#ffffff', 7, [[244, 82], [244, 70], [250, 61], [262, 61], [268, 70], [268, 82]]);
+  box(c, 235, 80, 42, 32, '#ffffff', 7);
   c.globalAlpha = 1;
 };
 

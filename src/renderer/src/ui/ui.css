@@ -396,9 +396,14 @@ html, body, #root { font: 400 14px/1.75 'Vazirmatn Variable', 'Segoe UI', sans-s
 .page-card pre { max-height: 110px; margin: 2px 0 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; font-size: 12px; unicode-bidi: plaintext; }
 
 /* ---- the sample day */
-.simulated.sample { top: auto; bottom: 16px; inset-inline: 16px auto; display: flex; align-items: center; gap: 12px; padding: 5px 5px 5px 14px; box-shadow: 0 4px 16px rgb(45 28 12 / 18%); }
+.simulated.sample { top: 14px; display: flex; align-items: center; gap: 12px; padding: 5px 5px 5px 14px; box-shadow: 0 4px 16px rgb(45 28 12 / 18%); }
 [dir='rtl'] .simulated.sample { padding: 5px 14px 5px 5px; }
 .app .simulated.sample button { min-height: 30px; border-radius: 99px; border-color: #e9c47c; color: var(--ink); font-weight: 500; }
+/* no room beside the menu: below it */
+@media (max-width: 1400px) { [data-chat='beside'] .stage:not([data-browser='true']) > .simulated.sample { top: 70px; inset-inline: 14px auto; } }
+@media (max-width: 960px) { .app .stage:not([data-browser='true']) > .simulated.sample { top: 70px; inset-inline: 14px auto; } }
+.stage[data-browser='true'] > .simulated.sample { top: 3px; padding-block: 2px; }
+.stage:has(> .simulated.sample) .browser .tabs { padding-inline-end: 330px; }
 .chip.sampled { background: var(--amber-wash); color: var(--amber); }
 .goes-on { margin: 0; padding: 6px 12px; border-radius: 10px; background: var(--amber-wash); color: var(--amber); }
 .window .intro { margin: 18px 0 22px; font-size: 16px; line-height: 1.8; text-align: center; text-wrap: balance; }
