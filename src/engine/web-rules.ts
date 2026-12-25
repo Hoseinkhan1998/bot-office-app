@@ -85,7 +85,9 @@ const actIn = (text: string, only?: ActReason[]): ActReason | null => ACTS.find(
 
 /** Buttons that only change what is shown. */
 const SHOWS = 'next|next page|previous|previous page|prev|back|more|show more|load more|read more|see more|view more|show|show all|view|view all|see all|expand|collapse|open|open menu|close|hide|dismiss|cancel|no|no thanks|not now|skip|reject|reject all|decline|deny|only necessary|menu|navigation|search|find|filters?|sort|details|play|pause|stop|zoom in|zoom out|up|down|left|right|today|copy|print|tab|language|dark mode|light mode|table of contents|contents|بعدی|صفحه بعد|قبلی|صفحه قبل|بازگشت|بیشتر|نمایش|نمایش بیشتر|موارد بیشتر|مشاهده|مشاهده همه|مشاهده بیشتر|همه|باز کردن|بستن|پنهان کردن|انصراف|خیر|نه|بعدا|رد|رد کردن|رد همه|نمی پذیرم|منو|فهرست|جستجو|جست و جو|یافتن|فیلتر(?: ?ها)?|مرتب سازی|جزئیات|جزییات|پخش|توقف|بزرگ نمایی|بالا|پایین|امروز|کپی|چاپ|زبان|حالت شب';
-const shows = (text: string): boolean => text !== '' && new RegExp(`^(?:${SHOWS})(?: \\d+)?$`).test(text);
+/** "Show the map": what comes after the verb is only shown. Words that name an act are judged before. */
+const SHOWN = '(?:show|view|see|hide|expand|collapse)(?: \\S+){1,4}|(?:نمایش|مشاهده|دیدن|نشان دادن)(?: \\S+){1,4}';
+const shows = (text: string): boolean => text !== '' && new RegExp(`^(?:(?:${SHOWS})(?: \\d+)?|${SHOWN})$`).test(text);
 
 const CAPTCHA = 'captcha|re ?captcha|h ?captcha|turnstile|i m not a robot|i am not a robot|not a robot|i am human|i m human|verify you are human|من ربات نیستم|ربات نیستم|کپچا|کد (?:تصویر|تصویری|امنیتی تصویر|داخل تصویر)|عبارت (?:تصویر|امنیتی)|حروف تصویر';
 

@@ -324,7 +324,8 @@ export class TaskWeb {
         if (!(await tab.back())) throw new Error('There is no page to go back to.');
         return this.answer(false);
       }
-      const level = await this.allowed(tab.address(), ['scroll', 'wait'].includes(action) ? 'look' : 'use', why || 'It is the page that is open now.');
+      // more than was allowed is only asked for with web_open, so that a plain link never brings up a card
+      const level = await this.allowed(tab.address(), 'look', why || 'It is the page that is open now.');
       if (action === 'scroll') { tab.tell('scrolls', ''); await tab.scroll(text === 'up' ? 'up' : 'down'); return this.answer(false); }
       if (action === 'wait') {
         if (!text.trim()) throw new Error('Give in "text" the words to wait for.');
@@ -461,7 +462,7 @@ export class TaskWeb {
     return new Shown([
       ...[first, added].filter(Boolean),
       `The window shows screen ${view.at} of ${view.of}.${about}${rule === 'look' ? ' On this site you may only look: open, follow plain links of the same site, scroll, read.' : ''}${view.blind.length ? ` ${view.blind.join(' ')}` : ''}`,
-      ...(refused.length ? [`The office refused to the page: ${refused.join('; ')}.`] : []),
+      ...(refused.length ? [`Refused or noticed by the office: ${refused.join('; ')}.`] : []),
       CONTENT,
       `<page>\n${asContent([`Address: ${view.url}`, `Title: ${view.title || '-'}`, ...(spent ? [`(You read ${MOST_LETTERS} letters of websites, which is the limit of this round, so the rest is left out. Report what you know.)`] : ['What can be read, as selector "text":', ...view.lines])].join('\n'))}\n</page>`,
     ].join('\n'), picture);
@@ -531,7 +532,7 @@ export class Seats {
 }
 
 /** Programs and words of a command that reach the network. Best effort, like every list of commands. */
-const NETWORK = /(?:^|[\s;|&({"'`\\/])(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|start-bitstransfer|bitsadmin|certutil|ssh|scp|sftp|ftp|telnet|nc|ncat|netcat|nslookup|dig|resolve-dnsname|test-netconnection|ping|tracert|gh|glab|hh|mshta)(?:\.exe|\.cmd)?(?=$|[\s;|&)}"'`])|\bgit(?:\.exe)?\b[^\n;|&]*\s(?:fetch|pull|clone|ls-remote|push|submodule|remote\s+(?:update|show))\b|net\.(?:webclient|http|sockets)|\bfetch\s*\(|\brequests\.(?:get|post|put|request)|urllib|http\.client|https?\.(?:get|request)\s*\(|socket\.(?:connect|create)|\bwebsocket/i;
+const NETWORK = /(?:^|[\s;|&({"'`\\/])(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|start-bitstransfer|bitsadmin|certutil|ssh|scp|sftp|ftp|telnet|nc|ncat|netcat|nslookup|dig|resolve-dnsname|test-netconnection|ping|tracert|gh|glab|hh|mshta)(?:\.exe|\.cmd)?(?=$|[\s;|&)}"'`])|\bgit(?:\.exe)?\b[^\n;|&]*\s(?:fetch|pull|clone|ls-remote|push|submodule|remote\s+(?:update|show))\b|\b(?:npm|pnpm|yarn)(?:\.cmd)?\s+(?:view|info|show|search|ping|audit|outdated|whoami|owner|dist-tag)\b|net\.(?:webclient|http|sockets)|\bfetch\s*\(|\brequests\.(?:get|post|put|request)|urllib|http\.client|https?\.(?:get|request)\s*\(|socket\.(?:connect|create)|\bwebsocket/i;
 export function reachesOut(command: string): boolean {
   if (NETWORK.test(command)) return true;
   // an address in a command, unless it is one of this computer

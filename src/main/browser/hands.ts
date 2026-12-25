@@ -57,6 +57,8 @@ export class Hold implements WebTab {
   private sending = false;
   private moves = 0;
   private script: string | null = null;
+  /** Counts the processes this page had to be given. */
+  private life = 0;
   private wired: WebContents | null = null;
   /** The page, counted by `moves`, in which something was written last. */
   private written = -1;
@@ -83,13 +85,28 @@ export class Hold implements WebTab {
   /** A page that is caught in a loop of its own must not hold the employee: it is ended. */
   private within<T>(ms: number, work: Promise<T>): Promise<T> {
     let timer: NodeJS.Timeout;
+    let over = false;
+    const { life } = this;
+    // ending the page also breaks off the order, and then the reason is the better word
+    const answer = work.catch((error: Error) => { if (over) return new Promise<never>(() => {}); throw error; });
     const late = new Promise<never>((_done, fail) => { timer = setTimeout(() => {
+      over = true;
       const contents = this.lent.contents();
       // while the user has the page it is the user's to end
-      if (contents && !contents.isDestroyed() && this.grip.state === 'works') contents.forcefullyCrashRenderer();
-      fail(new Error(`The page did not answer within ${ms / 1000} seconds, so the office ended it. It may be caught in an endless loop. Open it again with web_open, or go on without it.`));
+      const ended = contents && !contents.isDestroyed() && this.grip.state === 'works' && life === this.life ? this.crash(contents) : Promise.resolve();
+      void ended.then(() => fail(new Error(`The page did not answer within ${ms / 1000} seconds, so the office ended it. It may be caught in an endless loop. Open it again with web_open, or go on without it.`)));
     }, ms); });
-    return Promise.race([work, late]).finally(() => clearTimeout(timer));
+    return Promise.race([answer, late]).finally(() => clearTimeout(timer));
+  }
+  /** Ends the page's process, and waits until it is really gone: a new page must not be taken for the dead one. */
+  private async crash(contents: WebContents): Promise<void> {
+    this.life++;
+    const gone = new Promise<void>((done) => contents.once('render-process-gone', () => done()));
+    contents.forcefullyCrashRenderer();
+    await Promise.race([gone, wait(3000)]);
+    if (!contents.isDestroyed() && contents.debugger.isAttached()) { contents.debugger.removeAllListeners('message'); try { contents.debugger.detach(); } catch { /* already gone */ } }
+    this.wired = null;
+    this.script = '';
   }
   private order(method: string, params: object = {}): Promise<Record<string, unknown>> { return this.within(8000, this.debugger.sendCommand(method, params)); }
 
@@ -128,7 +145,7 @@ export class Hold implements WebTab {
       void dialog.showMessageBox(this.lent.window, { title: siteOf(this.lent.address()), message: said, buttons: kind === 'alert' ? ['OK'] : ['OK', 'Cancel'], cancelId: 1, noLink: true }).then(({ response }) => answer(response === 0 && kind !== 'prompt'), () => answer(false));
       return;
     }
-    this.refuse(kind === 'alert' ? `nothing, but it showed a message: "${said}"` : `a question, answered with no: "${said}"`);
+    this.refuse(kind === 'alert' ? `a message the page showed: "${said}"` : `a question, answered with no: "${said}"`);
     answer(false);
   }
 
@@ -214,6 +231,8 @@ export class Hold implements WebTab {
     return false;
   }
   moved(): void { this.moves++; }
+  /** What the website said to the request for the page. */
+  answered(status: number): void { if (status >= 400) this.refuse(`the website itself answered with the error ${status}`); }
   /** Null: the user has the page, and the usual rules count. */
   popup(url: string): true | null {
     if (this.grip.state === 'taken') return null;
@@ -308,9 +327,13 @@ export class Hold implements WebTab {
     this.check();
     this.refused.clear();
     const contents = this.lent.contents();
-    // the guard has to be there before the first page is
-    if (!contents) this.lent.load('about:blank');
-    if (!contents) await wait(50);
+    // the guard has to be there before the first page is, and a page that crashed has nobody left to put it up
+    const empty = !contents || contents.isDestroyed() || contents.isCrashed();
+    if (empty) {
+      this.lent.load('about:blank');
+      await wait(50);
+      for (let i = 0; i < 50 && this.contents().isLoadingMainFrame(); i++) await wait(50);
+    }
     await this.ready();
     this.check();
     this.busy = Date.now();
@@ -320,7 +343,11 @@ export class Hold implements WebTab {
     while (Date.now() - start < 30_000 && this.over === null && this.contents().isLoadingMainFrame()) { this.check(); await wait(60); }
     await this.rest(8000);
     this.check();
-    if (/^https?:/.test(this.address()) && !this.lent.fault()) return;
+    if (/^https?:/.test(this.address()) && !this.lent.fault()) {
+      // the empty page from before is no place to go back to
+      if (empty) this.contents().navigationHistory.clear();
+      return;
+    }
     const { refused } = this.news();
     throw new Error(`The page was not opened.${refused.length ? ` The office refused: ${refused.join('; ')}.` : ''} ${this.lent.fault()}`.trim());
   }

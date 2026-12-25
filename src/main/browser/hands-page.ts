@@ -135,6 +135,8 @@ function office({ parent, root, tagOf, attribute, box, selectorOf, readable }: R
     const { target, keys } = state.armed;
     const path = event.composedPath();
     const at = path[0];
+    // Enter in a form presses its button by itself; the form was judged before
+    if (keys && event.type === 'click' && (event as MouseEvent).detail === 0 && at instanceof Element && sender(at) && (at as HTMLInputElement).form === (target as HTMLInputElement | null)?.form) return;
     const label = path.find((one) => one instanceof HTMLLabelElement) as HTMLLabelElement | undefined;
     if (!target || !at || !(path.includes(target) || label?.control === target)) return stop(event, target ? 'elsewhere' : 'changed');
     // a key goes to the same element while its own value changes

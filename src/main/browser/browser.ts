@@ -183,7 +183,7 @@ export class Browser {
     });
     contents.on('did-redirect-navigation', (event) => { if (event.isMainFrame) page.heading = event.url; });
     const moved = (url: string): void => { if (mine() && /^https?:/i.test(url)) { page.url = url; this.keep(); this.changed(); } };
-    contents.on('did-navigate', (_event, url) => moved(url));
+    contents.on('did-navigate', (_event, url, status) => { page.hold?.answered(status); moved(url); });
     contents.on('did-navigate-in-page', (_event, url, isMainFrame) => { if (isMainFrame) moved(url); });
     contents.on('page-title-updated', (_event, title) => { page.title = line(title, 120); this.keep(); this.changed(); });
     contents.on('did-start-loading', () => { page.loading = true; this.changed(); });
@@ -192,6 +192,8 @@ export class Browser {
       if (!isMainFrame || url !== page.heading) return;
       // -3: the server had no page for it, so the old one stays
       if (code === -3) { this.stayed(page, contents); return; }
+      // the office kept back a form the page sent by itself: the page before it comes back
+      if (code === -20 && page.hold && contents.navigationHistory.canGoBack()) { contents.navigationHistory.goBack(); return; }
       if (page.fault?.kind !== 'certificate') page.fault = { kind: code <= -200 && code > -300 ? 'certificate' : 'connect', detail, mayContinue: false };
       if (/^https?:/i.test(url)) page.url = url;
       page.loading = false;
@@ -586,7 +588,7 @@ export class Browser {
     // a small file is complete before anybody could answer; then it waits as well
     item.on('updated', () => { if (!one.answered && !item.isPaused() && item.getReceivedBytes() > MOST_UNASKED) item.pause(); });
     item.once('done', (_event, state) => { one.ended = state; one.size ||= item.getReceivedBytes(); this.changed(); if (one.answered || state !== 'completed') void this.finish(one); });
-    page?.hold?.refuse(`nothing yet, but a file wants to be saved ("${name}"). The CEO decides about it in the browser`);
+    page?.hold?.refuse(`a file wants to be saved ("${name}"); the CEO decides about it in the browser`);
     // the page before it is still there, and so is its address
     if (page && contents) this.stayed(page, contents);
     this.changed();

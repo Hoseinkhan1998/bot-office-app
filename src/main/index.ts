@@ -19,7 +19,11 @@ app.commandLine.appendSwitch('force_high_performance_gpu');
 app.disableDomainBlockingFor3DAPIs();
 // only checks have such names, and never the finished app
 const tests = testSites(app.isPackaged, process.env);
-if (tests.length) app.commandLine.appendSwitch('host-resolver-rules', tests.map((name) => `MAP ${name} 127.0.0.1`).join(','));
+if (tests.length) {
+  app.commandLine.appendSwitch('host-resolver-rules', tests.map((name) => `MAP ${name} 127.0.0.1`).join(','));
+  // a proxy of this computer would look for them elsewhere
+  app.commandLine.appendSwitch('no-proxy-server');
+}
 
 const RENDERER_DIR = join(__dirname, '../renderer');
 const DEV_URL = app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL'];
