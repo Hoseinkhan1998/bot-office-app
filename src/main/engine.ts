@@ -8,7 +8,7 @@ import { problemWith, type Schema } from '../engine/check';
 import { Engine } from '../engine/engine';
 import type { Eyes } from '../engine/pages';
 import { FACES, ROLES } from '../shared/office/types';
-import { LEVELS, MOST_ATTACHED, type ApprovalAnswer, type Attachment, type EngineEvent, type EmployeeInput, type NoteInput, type Provider, type Settings } from '../shared/engine-types';
+import { LEVELS, MOST_ATTACHED, type ApprovalAnswer, type Attachment, type EngineEvent, type EmployeeInput, type Extras, type NoteInput, type Provider, type Settings } from '../shared/engine-types';
 import type { RouteInput } from '../shared/flow';
 import { openSample, SAMPLE } from './sample';
 import { furnish, openShop, sampleTeam } from './sample-story';
@@ -23,6 +23,7 @@ const noticesFile = (): string => join(app.isPackaged ? process.resourcesPath : 
 const id: Schema = { type: 'string', minLength: 1, maxLength: 100 };
 const short: Schema = { type: 'string', maxLength: 200 };
 const long: Schema = { type: 'string', maxLength: 20_000 };
+const path: Schema = { type: 'string', minLength: 1, maxLength: 32_000 };
 const number: Schema = { type: 'number', minimum: 0 };
 const flag: Schema = { type: 'boolean' };
 /** The scripted team exists only behind a developer switch of an unpackaged app. */
@@ -30,7 +31,7 @@ export const SIMULATED = !SAMPLE && !app.isPackaged && process.env['BOT_OFFICE_D
 const provider: Schema = { type: 'string', enum: SIMULATED || SAMPLE ? ['fake'] : ['codex', 'antigravity', 'claude'] };
 const attachment: Schema = {
   type: 'object', required: ['name', 'mime', 'data'],
-  properties: { name: { ...short, minLength: 1 }, mime: { type: 'string', enum: ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'text/plain'] }, data: { type: 'string', maxLength: MOST_ATTACHED }, page: flag },
+  properties: { name: { ...short, minLength: 1 }, mime: { type: 'string', enum: ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'text/plain', 'application/octet-stream'] }, data: { type: 'string', maxLength: MOST_ATTACHED }, page: flag, kept: id, size: number },
 };
 const look: Schema = {
   type: 'object', required: ['color', 'antenna', 'headphones', 'face', 'glasses', 'star', 'bowtie'],
@@ -44,7 +45,7 @@ const employee: Schema = {
   required: ['name', 'title', 'job', 'provider', 'model', 'effort', 'level', 'approver', 'extra'],
   properties: {
     id, name: { ...short, minLength: 1 }, title: { ...short, minLength: 1 }, job: long, provider, model: short, effort: short, level: { type: 'string', enum: LEVELS }, approver: id, extra: long,
-    role: { type: 'string', enum: ROLES }, look, desk: short, projects: { type: 'array', items: id, maxItems: 1000 },
+    role: { type: 'string', enum: ROLES }, skills: { type: 'array', items: id, maxItems: 5000 }, look, desk: short, projects: { type: 'array', items: id, maxItems: 1000 },
   },
 };
 
@@ -54,11 +55,20 @@ export const INPUTS: Record<Method, Schema[]> = {
   events: [{ type: 'object', properties: { conversationId: id, taskId: id, types: { type: 'array', items: id, maxItems: 30 }, after: number, before: number, limit: number } }],
   newConversation: [id, short],
   sendToPm: [id, { type: 'string', maxLength: 100_000 }, { type: 'array', items: attachment, maxItems: 10 }],
-  send: [id, id, { type: 'string', maxLength: 100_000 }, { type: 'array', items: attachment, maxItems: 10 }],
+  send: [id, id, { type: 'string', maxLength: 100_000 }, { type: 'array', items: attachment, maxItems: 10 }, { type: 'object', properties: { skills: { type: 'array', items: id, maxItems: 10 }, plan: flag } }],
+  keepFile: [path],
+  pickFolder: [],
+  findFiles: [id, short],
+  backward: [id],
+  undoWork: [id],
+  compact: [id, id],
+  skills: [id],
+  skillText: [id, id],
+  switchSkill: [id, flag],
   sendNow: [id],
   takeBack: [id],
   watching: [id, flag],
-  changeConversation: [id, { type: 'object', properties: { title: { ...short, minLength: 1 }, to: id, archived: flag } }],
+  changeConversation: [id, { type: 'object', properties: { title: { ...short, minLength: 1 }, to: id, archived: flag, folders: { type: 'array', items: path, maxItems: 5 } } }],
   tasks: [],
   answerApproval: [id, { type: 'string', enum: ['once', 'task', 'project', 'refuse'] }],
   answerQuestion: [id, { ...long, minLength: 1 }],
@@ -98,6 +108,9 @@ export function inputProblem(method: Method, args: unknown[]): string | null {
   // messages without attachments are common
   if (method === 'sendToPm' && args.length === 2) args = [...args, []];
   if (method === 'send' && args.length === 3) args = [...args, []];
+  if (method === 'send' && args.length === 4) args = [...args, {}];
+  // skills of the user alone, without a project
+  if ((method === 'skills' && args[0] === null) || (method === 'skillText' && args[1] === null)) args = [...args.slice(0, -1), 'none'];
   // everywhere, when no conversation is named
   if ((method === 'stopAll' && !args.length) || (method === 'watching' && args[0] === null && args.length < 3)) return null;
   if (method === 'watching' && args.length === 1) args = [...args, true];
@@ -109,6 +122,7 @@ export function inputProblem(method: Method, args: unknown[]): string | null {
     if ((method === 'saveEmployee' || method === 'tryEmployee') && value && typeof value === 'object') {
       value = Object.fromEntries(Object.entries(value).filter(([key, one]) => !(one === null && ['effort', 'desk', 'projects'].includes(key))));
       if (!('effort' in (value as object))) value = { ...(value as object), effort: '' };
+      if ((value as { skills?: unknown }).skills === 'all') value = { ...(value as object), skills: [] };
     }
     // a line without a limit of its own
     if (method === 'setRoutes' && Array.isArray(value)) value = value.map((line: unknown) => (line && typeof line === 'object' ? Object.fromEntries(Object.entries(line).filter(([key, one]) => !(key === 'retry' && one === null))) : line));
@@ -149,6 +163,8 @@ export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, offic
     // only for measuring what the eyes are worth
     ...(!(!app.isPackaged && process.env['BOT_OFFICE_DEBUG'] === '1' && process.env['BOT_OFFICE_BLIND'] === '1') && { eyes }),
     file: join(data, SIMULATED ? 'simulated.sqlite' : 'office.sqlite'),
+    // tests bring skills of their own and never see those of the user
+    home: SIMULATED ? join(data, 'home') : app.getPath('home'),
     places: join(data, SIMULATED ? 'simulated-places' : 'places'),
     adapters: SIMULATED ? { fake: simulatedTeam() } : { codex: new CodexAdapter(), antigravity: new AntigravityAdapter(join(data, 'antigravity')), claude: new ClaudeAdapter() },
   }).then((engine) => { if (SAMPLE) furnish(engine, shop, SAMPLE.language); return engine; });
@@ -157,11 +173,24 @@ export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, offic
     events: (filter: { conversationId?: string }) => engine.events(filter),
     newConversation: (project: string, title: string) => engine.newConversation(project, title),
     sendToPm: (conversation: string, text: string, files?: Attachment[]) => engine.sendToPm(conversation, text, files),
-    send: (conversation: string, to: string, text: string, files?: Attachment[]) => engine.send(conversation, to, text, files),
+    send: (conversation: string, to: string, text: string, files?: Attachment[], extras?: Extras) => engine.send(conversation, to, text, files, extras),
+    keepFile: (source: string) => engine.keepFile(source),
+    pickFolder: async () => {
+      const window = office();
+      const picked = window && !SAMPLE ? await dialog.showOpenDialog(window, { properties: ['openDirectory'] }) : null;
+      return picked?.filePaths[0] ? engine.offerFolder(picked.filePaths[0]) : null;
+    },
+    findFiles: (project: string, words: string) => engine.findFiles(project, words),
+    backward: (task: string) => engine.backward(task),
+    undoWork: (task: string) => engine.undoWork(task),
+    compact: (conversation: string, to: string) => engine.compact(conversation, to),
+    skills: (project: string | null) => engine.skills(project),
+    skillText: (skill: string, project: string | null) => engine.skillText(skill, project),
+    switchSkill: (skill: string, on: boolean) => engine.switchSkill(skill, on),
     sendNow: (message: string) => engine.sendNow(message),
     takeBack: (message: string) => engine.takeBack(message),
     watching: (conversation: string | null, seen?: boolean) => engine.watching(conversation, seen),
-    changeConversation: (conversation: string, change: { title?: string; to?: string; archived?: boolean }) => engine.changeConversation(conversation, change),
+    changeConversation: (conversation: string, change: { title?: string; to?: string; archived?: boolean; folders?: string[] }) => engine.changeConversation(conversation, change),
     tasks: () => engine.tasks(),
     answerApproval: (approval: string, answer: ApprovalAnswer) => engine.answerApproval(approval, answer),
     answerQuestion: (question: string, answer: string) => engine.answerQuestion(question, answer),

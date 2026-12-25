@@ -29,6 +29,8 @@ export type AgentEvent =
   | { type: 'tools'; tools: string[] }
   | { type: 'settings'; model: string; effort: string | null }
   | { type: 'usage'; input: number; cached: number; output: number; total: number }
+  /** How full the session is, where the tool says it. */
+  | { type: 'memory'; used: number; size: number }
   | { type: 'quota'; quota: Quota[] }
   | { type: 'ended'; reason: EndReason; message: string; resetsAt: number | null };
 
@@ -57,6 +59,8 @@ export interface Session {
   send(text: string, images?: Attachment[]): void;
   /** Says something into the running turn. False when it came too late. Missing where the tool cannot do it. */
   steer?(text: string, images?: Attachment[]): Promise<boolean>;
+  /** Sums the session up to make room. Missing where the tool cannot be asked for it. */
+  compact?(): Promise<void>;
   /** Asks the tool to stop the running turn; an `ended` event follows. */
   stop(): Promise<void>;
   /** Ends the tool and everything it started. */

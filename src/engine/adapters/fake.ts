@@ -19,6 +19,8 @@ export interface FakeAgent {
   edit(path: string, write: () => void): Promise<boolean>;
   /** Reads a file with the tool's own reading tool, which nobody has to allow. */
   read(path: string, during?: () => void): void;
+  /** Asks whether it may read there, as tools do for places outside their folder. */
+  look(path: string): Promise<boolean>;
   say(text: string): void;
   end(reason: EndReason, message?: string, resetsAt?: number): void;
   /** What was said into this turn after it began. */
@@ -38,6 +40,8 @@ export class FakeAdapter implements Adapter {
   deaf = false;
   /** A tool that takes no words into a running turn. */
   stubborn = false;
+  /** A tool that says how full its session is and can sum it up. */
+  remembers = true;
   version = '0.0.0';
   /** A version that is out and not here yet. */
   latest: string | null = null;
@@ -123,6 +127,7 @@ export class FakeAdapter implements Adapter {
             during?.();
             emit({ ...tool, phase: 'end', ran: true });
           },
+          look: async (path) => (await options.onAsk({ kind: 'read', what: path, paths: [path], folder: options.folder, unsandboxed: false })) === true,
           heard,
           offline: (why) => emit({ type: 'offline', message: why }),
           say: (words) => { emit({ type: 'delta', text: words }); emit({ type: 'message', text: words }); },
@@ -131,11 +136,12 @@ export class FakeAdapter implements Adapter {
         };
         emit({ type: 'thinking' });
         this.script(agent, { model: options.model, folder: options.folder }).then(
-          () => { emit({ type: 'usage', input: 10, cached: 0, output: 5, total: 15 }); end(mine, 'completed'); },
+          () => { emit({ type: 'usage', input: 10, cached: 0, output: 5, total: 15 }); if (this.remembers) emit({ type: 'memory', used: Math.min(180_000, 24_000 * history.length), size: 200_000 }); end(mine, 'completed'); },
           (error: Error) => end(mine, 'failed', error.message),
         );
       },
       ...(!this.stubborn && { steer: async (text: string) => { if (!busy) return false; history.push(text); heard.push(text); return true; } }),
+      ...(this.remembers && { compact: async () => { emit({ type: 'memory', used: 9_000, size: 200_000 }); } }),
       stop: async () => { if (!this.deaf) { release(); end(turn, 'stopped'); } },
       close: async () => { if (busy || turn >= 0) { busy = false; turn = -1; release(); this.live--; } },
     };

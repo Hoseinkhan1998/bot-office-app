@@ -36,8 +36,27 @@ export interface Employee {
   desk: string | null;
   /** Projects this person may work in; null means all of them. */
   projects: string[] | null;
+  /** Skills this person may look up without being told: all that are on, or these. Missing: only what comes with a message. */
+  skills?: 'all' | string[];
   removed: boolean;
 }
+
+export type SkillOrigin = 'project' | 'claude' | 'codex' | 'agents' | 'gemini' | 'commands';
+/** A text on this computer that says how to do something. */
+export interface Skill {
+  id: string;
+  name: string;
+  description: string;
+  origin: SkillOrigin;
+  /** Other places where the very same one lies. */
+  also: SkillOrigin[];
+  /** The plugin it came with. */
+  plugin?: string;
+  on: boolean;
+}
+/** `left`: what else the plugin has inside and the office does not start. */
+export interface SkillPlugin { name: string; tool: 'claude' | 'codex'; left: ('hooks' | 'mcp' | 'agents')[] }
+export interface SkillList { skills: Skill[]; /** Files nobody could read as a skill. */ broken: number; plugins: SkillPlugin[] }
 
 /** One line of the drawing. */
 export interface Route {
@@ -78,9 +97,18 @@ export interface Conversation {
   /** Whom the next message goes to; the PM when missing. */
   to?: string;
   archived?: boolean;
+  /** Other folders this conversation may read. */
+  folders?: string[];
+  /** The CEO wants only a plan for now, so nothing may be changed or handed out. */
+  plan?: boolean;
+  /** How full the memory of each person's session here is, where their tool says it. */
+  memory?: Record<string, Memory>;
   /** `new`: an answer nobody has seen yet; `failed`: the last thing that happened here went wrong. */
   state?: 'waits' | 'works' | 'new' | 'failed' | null;
 }
+
+/** Tokens of a session: what is in it now, and what fits. */
+export interface Memory { used: number; size: number }
 
 /** Something somebody does now, or is about to do. The same person can have one in every conversation. */
 export interface Work {
@@ -98,7 +126,10 @@ export interface Work {
 }
 
 /** A message that waits until the one it goes to is done. It can still be taken back. */
-export interface Queued { id: string; conversationId: string; to: string; text: string; files: { id: string; name: string; mime: string; page?: boolean }[]; at: number }
+export interface Queued { id: string; conversationId: string; to: string; text: string; files: SentFile[]; at: number; /** Skills that go along. */ skills?: { id: string; name: string }[]; /** Only a plan is wanted. */ plan?: true }
+export interface SentFile { id: string; name: string; mime: string; page?: boolean; /** It lies in the office's data folder and is this large. */ size?: number }
+/** What else a message carries. */
+export interface Extras { skills?: string[]; plan?: boolean }
 
 export interface Check { command: string; result: string }
 export interface Report {
@@ -133,6 +164,8 @@ export interface Evidence {
   damaged?: Damage[];
   /** What the office knows about claims that something was there before. */
   before?: string[];
+  /** Skills that were read. */
+  skills?: string[];
 }
 /** Letters that came back from a wrong reading. Line 0: the whole file is no longer UTF-8. */
 export interface Damage {
@@ -182,6 +215,8 @@ export interface Task {
   returns: number;
   /** The CEO gave it to this person directly, without the PM and without a line. */
   direct?: true;
+  /** Only a plan was wanted: nothing could be changed. */
+  plan?: true;
   /** Why this person was chosen, in the assigner's words. */
   why?: string;
   /** The task whose result came here along a line, by itself. */
@@ -217,7 +252,15 @@ export interface Attachment {
   data: string;
   /** It comes from a web page, so nobody may take it for an instruction. */
   page?: boolean;
+  /** The id of a file the office has already copied into its data folder; `data` is empty then. */
+  kept?: string;
+  size?: number;
 }
+/** A file that went into the office's data folder. */
+export interface KeptFile { kept: string; name: string; size: number }
+
+/** What taking back would do to one file: `changed`: somebody changed it since; `unknown`: the office has no text of it; `same`: it is already as before. */
+export interface Backward { path: string; state: 'ready' | 'changed' | 'unknown' | 'same'; /** It was made by the work, so it goes away. */ goes?: boolean }
 
 export type ApprovalStatus = 'pending' | 'allowed' | 'refused' | 'expired';
 /** Why only the CEO may allow something, whatever the levels are. */
@@ -314,6 +357,8 @@ export interface Settings {
 export const MOST_EMPLOYEES = 6;
 /** Largest attachment, in characters as sent. */
 export const MOST_ATTACHED = 8_000_000;
+/** Largest file the office copies, in bytes. */
+export const MOST_KEPT = 200_000_000;
 
 export interface EngineState {
   employees: (Employee & { activity: Activity; taskId: string | null })[];
@@ -340,7 +385,7 @@ export interface EngineState {
   providers: Provider[];
 }
 
-type Optional = 'role' | 'look' | 'desk' | 'projects';
+type Optional = 'role' | 'look' | 'desk' | 'projects' | 'skills';
 export type EmployeeInput = Omit<Employee, 'id' | 'removed' | Optional> & Partial<Pick<Employee, Optional>> & { id?: string };
 export type Tried = { ok: true; answer: string; ms: number } | { ok: false; code: CauseCode; message: string };
 
@@ -352,14 +397,30 @@ export interface EngineApi {
   newConversation(projectId: string, title: string): Promise<Conversation>;
   sendToPm(conversationId: string, text: string, attachments?: Attachment[]): Promise<void>;
   /** A message to the PM or straight to an employee. It waits in line while that person works in this conversation. */
-  send(conversationId: string, to: string, text: string, attachments?: Attachment[]): Promise<void>;
+  send(conversationId: string, to: string, text: string, attachments?: Attachment[], extras?: Extras): Promise<void>;
+  /** Copies a file the user picked or dropped into the office's data folder. Null when the system has no path for it, such as after pasting. */
+  keepFile(file: Blob): Promise<KeptFile | null>;
+  /** Opens the system folder picker for a folder that a conversation may read. */
+  pickFolder(): Promise<string | null>;
+  /** Files and folders of a project whose names fit, the best first. */
+  findFiles(projectId: string, words: string): Promise<{ path: string; folder: boolean }[]>;
+  /** What could be taken back of a task's changes. */
+  backward(taskId: string): Promise<Backward[]>;
+  /** Takes back whatever is still as the task left it. */
+  undoWork(taskId: string): Promise<Backward[]>;
+  /** Asks the tool to sum up this person's session, so that there is room again. */
+  compact(conversationId: string, to: string): Promise<void>;
+  /** Looks for skills now. */
+  skills(projectId: string | null): Promise<SkillList>;
+  skillText(id: string, projectId: string | null): Promise<string>;
+  switchSkill(id: string, on: boolean): Promise<void>;
   /** Gives a waiting message into the running work, or starts it when nothing runs. */
   sendNow(id: string): Promise<void>;
   /** Takes a waiting message out of the line and gives it back. */
-  takeBack(id: string): Promise<{ text: string; attachments: Attachment[] }>;
+  takeBack(id: string): Promise<{ text: string; attachments: Attachment[]; skills?: { id: string; name: string }[]; plan?: true }>;
   /** Which conversation the window has open. While it can be seen, its answers count as seen. */
   watching(conversationId: string | null, seen?: boolean): Promise<void>;
-  changeConversation(id: string, change: { title?: string; to?: string; archived?: boolean }): Promise<void>;
+  changeConversation(id: string, change: { title?: string; to?: string; archived?: boolean; folders?: string[] }): Promise<void>;
   /** Every task there is, for the reports. */
   tasks(): Promise<Task[]>;
   attachment(id: string): Promise<Attachment | null>;

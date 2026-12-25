@@ -132,7 +132,11 @@ export class ClaudeAdapter implements Adapter {
     const id = options.resume ?? randomUUID();
     const tools: string[] = [];
     const reader = new ClaudeReader((event) => {
-      if (event.type === 'ended') busy = false;
+      if (event.type === 'ended') {
+        busy = false;
+        // asked before the engine hears of the end, because it may close the tool then
+        if (event.reason === 'completed') return void control({ subtype: 'get_context_usage' }, 3000).then((now) => { const full = memoryOf(now); if (full) options.onEvent(full); }, () => {}).finally(() => options.onEvent(event));
+      }
       options.onEvent(event);
     }, tools);
     let busy = false;
@@ -185,6 +189,12 @@ export class ClaudeAdapter implements Adapter {
 }
 
 const messageOf = (text: string, images: Attachment[]): object => ({ type: 'user', message: { role: 'user', content: images.length ? [{ type: 'text', text }, ...images.map((image) => ({ type: 'image', source: { type: 'base64', media_type: image.mime, data: image.data } }))] : text } });
+
+/** The answer to `get_context_usage`. */
+export function memoryOf(answer: Record<string, unknown>): Extract<AgentEvent, { type: 'memory' }> | null {
+  const used = Number(answer['totalTokens']), size = Number(answer['maxTokens'] ?? answer['rawMaxTokens']);
+  return used >= 0 && size > 0 ? { type: 'memory', used, size } : null;
+}
 
 /** The answer to `get_usage`; windows that do not count for this account are null. */
 export function usageOf(answer: Record<string, unknown>): Quota[] {

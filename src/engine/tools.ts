@@ -3,7 +3,8 @@ import { WIDTH } from './pages';
 import type { Schema } from './check';
 
 export interface Tool { name: string; description: string; inputSchema: Schema }
-export type ToolName = 'team_list' | 'assign_task' | 'submit_report' | 'review_result' | 'read_report' | 'ask_ceo' | 'save_note' | 'remove_note' | 'answer_approval' | 'page_open' | 'page_look' | 'page_act';
+export type ToolName = 'team_list' | 'assign_task' | 'submit_report' | 'review_result' | 'read_report' | 'ask_ceo' | 'save_note' | 'remove_note' | 'answer_approval' | 'page_open' | 'page_look' | 'page_act' | 'find_skill' | 'read_skill';
+export const SKILL_TOOLS = ['find_skill', 'read_skill'] as const satisfies ToolName[];
 export const PAGE_TOOLS = ['page_open', 'page_look', 'page_act'] as const satisfies ToolName[];
 
 const line: Schema = { type: 'string', minLength: 1, maxLength: 2000 };
@@ -30,6 +31,8 @@ export const TOOLS: Record<ToolName, Tool> = {
         acceptance_criteria: { ...lines, description: 'Facts that can be checked.' },
         after: { ...lines, description: 'Ids of tasks that must be reported as done before this one starts.' },
         why: { type: 'string', maxLength: 500, description: 'Why this person and not another, in one sentence in the language of the CEO. Needed when you could choose.' },
+        pictures: { ...lines, maxItems: 10, description: 'Ids of pictures the CEO showed in this conversation that the person should see too.' },
+        skills: { ...lines, maxItems: 5, description: 'Ids of skills the CEO chose in this conversation that this work should follow.' },
         for_next: { type: 'string', maxLength: 10_000, description: 'Only when team_list says that the result goes on to others by itself: what they should do with it.' },
         kind: { type: 'string', enum: TASK_KINDS, description: 'research and review only read; the others may change files.' },
       },
@@ -97,6 +100,16 @@ export const TOOLS: Record<ToolName, Tool> = {
     name: 'ask_ceo',
     description: 'Ask the CEO one question. It is shown in the chat and the answer reaches you as a message, so end your turn after asking.',
     inputSchema: { type: 'object', required: ['question'], properties: { question: { ...line, description: 'In the language of the CEO.' }, options: { ...lines, maxItems: 6 } } },
+  },
+  find_skill: {
+    name: 'find_skill',
+    description: 'Search the skills you may use: written ways of doing some kind of work well. Answers with ids, names and what they are for.',
+    inputSchema: { type: 'object', required: ['words'], properties: { words: { type: 'string', minLength: 1, maxLength: 200, description: 'A few words about the work, in English when unsure.' } } },
+  },
+  read_skill: {
+    name: 'read_skill',
+    description: 'Read a skill, or one file of its folder.',
+    inputSchema: { type: 'object', required: ['skill'], properties: { skill: { ...line, description: 'The id or the exact name.' }, file: { type: 'string', maxLength: 500, description: 'Such as "references/checks.md"; without it the text of the skill itself.' } } },
   },
   page_open: {
     name: 'page_open',

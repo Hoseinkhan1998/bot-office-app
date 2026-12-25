@@ -25,27 +25,43 @@ export type Decision = 'allow' | 'refuse' | 'ask';
 const READING: TaskKind[] = ['research', 'review'];
 export const isReading = (kind: TaskKind, level: Level): boolean => level === 'read' || READING.includes(kind);
 
+/** What the CEO opened outside the project for one conversation. */
+export interface Beyond {
+  /** Reading there is free, changing asks. */
+  folders?: string[];
+  /** Attached files and folders of chosen skills: only reading. */
+  files?: string[];
+  /** Only a plan is wanted: whatever is more than looking is refused, also at the highest level. */
+  plan?: boolean;
+}
+
 /** The table in docs/ENGINE.md. A reading task never edits, whoever does it. */
-export function decide(level: Level, reading: boolean, ask: Ask, project: string): { decision: Decision; outside: boolean; unsandboxed: boolean; looking?: boolean } {
+export function decide(level: Level, reading: boolean, ask: Ask, project: string, { folders = [], files = [], plan = false }: Beyond = {}): { decision: Decision; outside: boolean; unsandboxed: boolean; looking?: boolean } {
   // looking something up on the web changes nothing here; the log still shows it
   if (ask.kind === 'web') return { decision: 'allow', outside: false, unsandboxed: false };
   const outside = leavesProject(ask, project);
   const { unsandboxed } = ask;
   const say = (decision: Decision) => ({ decision, outside, unsandboxed });
   if (ask.kind === 'edit' && reading) return say('refuse');
+  const opened = [project, ...folders, ...files];
+  if (!unsandboxed && ((ask.kind === 'read' && !leaves(ask, opened)) || (ask.kind === 'command' && isLooking(ask.what, ask.folder, project, opened)))) return { ...say('allow'), ...(ask.kind === 'command' && { looking: true }) };
+  if (plan) return say('refuse');
   if (level === 'full') return say('allow');
-  if (!outside && !unsandboxed && ask.kind === 'command' && isLooking(ask.what, ask.folder, project)) return { ...say('allow'), looking: true };
-  if (outside) return say(level === 'trusted' ? 'ask' : 'refuse');
+  if (outside) return say(level === 'trusted' || (level === 'ask' && folders.length > 0 && !leaves(ask, [project, ...folders])) ? 'ask' : 'refuse');
   // the normal way to run tests on Codex; the engine takes this one to the CEO only
   if (unsandboxed) return say('ask');
   if (ask.kind === 'edit' || ask.kind === 'read') return say('allow');
   return say(level === 'trusted' ? 'allow' : 'ask');
 }
 
-export function leavesProject(ask: Ask, project: string): boolean {
-  if (!isInside(project, ask.folder)) return true;
-  if (ask.paths.some((path) => !isInside(project, isAbsolute(path) ? path : `${ask.folder}/${path}`))) return true;
-  return (ask.kind === 'command' || ask.kind === 'read') && pathsIn(ask.what).some((path) => !isInside(project, isAbsolute(path) ? path : `${ask.folder}/${path}`));
+export const leavesProject = (ask: Ask, project: string): boolean => leaves(ask, [project]);
+
+/** Something in it lies in none of these places. */
+export function leaves(ask: Ask, places: string[]): boolean {
+  const away = (path: string): boolean => { const full = isAbsolute(path) ? path : `${ask.folder}/${path}`; return !places.some((place) => isInside(place, full)); };
+  // where the tool names the path itself, the same words are no command, and a space in them ends nothing
+  const named = ask.kind === 'read' && ask.paths.length > 0 && ask.what === ask.paths.join('\n');
+  return away(ask.folder) || ask.paths.some(away) || (!named && (ask.kind === 'command' || ask.kind === 'read') && pathsIn(ask.what).some(away));
 }
 
 /**

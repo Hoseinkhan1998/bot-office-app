@@ -134,6 +134,8 @@ export class CodexAdapter implements Adapter {
     let turn: string | null = null;
     let busy = false;
     let message = '';
+    /** Set while the session is summed up; that is a turn of the tool and none of ours. */
+    let shrinking: ((why: string | null) => void) | null = null;
     const end = (reason: EndReason, why = '', resetsAt: number | null = null): void => {
       if (!busy) return;
       busy = false;
@@ -196,6 +198,9 @@ export class CodexAdapter implements Adapter {
         }
         case 'thread/tokenUsage/updated': {
           const last = record(record(params['tokenUsage'])['last']);
+          const size = Number(record(params['tokenUsage'])['modelContextWindow'] ?? 0);
+          if (size > 0) emit({ type: 'memory', used: Number(last['totalTokens'] ?? 0), size });
+          if (shrinking) break;
           emit({ type: 'usage', input: Number(last['inputTokens'] ?? 0), cached: Number(last['cachedInputTokens'] ?? 0), output: Number(last['outputTokens'] ?? 0), total: Number(last['totalTokens'] ?? 0) });
           break;
         }
@@ -211,6 +216,7 @@ export class CodexAdapter implements Adapter {
           break;
         }
         case 'turn/completed': {
+          if (shrinking) { const error = record(record(params['turn'])['error']); shrinking(record(params['turn'])['status'] === 'completed' ? null : text(error['message']) || 'It was not summed up.'); break; }
           const finished = record(params['turn']);
           const error = record(finished['error']);
           if (finished['status'] === 'completed') end('completed');
@@ -222,7 +228,7 @@ export class CodexAdapter implements Adapter {
     };
 
     let session: (Session & { tools: string[] }) | null = null;
-    const rpc = await this.start(options.folder, onRequest, onNote, (why) => end('crashed', why));
+    const rpc = await this.start(options.folder, onRequest, onNote, (why) => { shrinking?.(why); end('crashed', why); });
     try {
       const account = await rpc.call<Record<string, unknown>>('account/read', {}, 20_000);
       if (!account['account'] && account['requiresOpenaiAuth']) throw new AgentError('signed-out', 'Codex is not signed in.');
@@ -259,6 +265,13 @@ export class CodexAdapter implements Adapter {
         steer: async (input, images = []) => {
           if (!busy || !turn) return false;
           return rpc.call('turn/steer', { threadId: thread, expectedTurnId: turn, input: [{ type: 'text', text: input }, ...images.map((image) => ({ type: 'image', url: `data:${image.mime};base64,${image.data}` }))] }, 10_000).then(() => true, () => false);
+        },
+        compact: async () => {
+          await new Promise<void>((done, fail) => {
+            const timer = setTimeout(() => shrinking?.('Codex did not answer.'), 180_000);
+            shrinking = (why) => { clearTimeout(timer); shrinking = null; turn = null; if (why) fail(new Error(why)); else done(); };
+            rpc.call('thread/compact/start', { threadId: thread }, 30_000).catch((error: Error) => shrinking?.(error.message));
+          });
         },
         stop: async () => {
           for (let i = 0; i < 20 && busy && !turn; i++) await new Promise((done) => setTimeout(done, 100));

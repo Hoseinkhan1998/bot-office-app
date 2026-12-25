@@ -43,13 +43,14 @@ const EXTENSIONS = ['', '.com', '.exe', '.bat', '.cmd', '.ps1', '.vbs', '.js', '
 const replaced = (name: string, folder: string): boolean => EXTENSIONS.some((end) => existsSync(join(folder, name + end)));
 
 /** A path every shell reads as one inside the project. Bash drops a bare backslash, so the path is checked without them too. */
-function within(project: string, folder: string, path: string): boolean {
+function within(places: string[], folder: string, path: string): boolean {
   if (/^[\\/]/.test(path) || path.includes('*') || path.includes('..') || path.replaceAll('\\', '').includes('..')) return false;
   // Windows drops a dot or a space at the end of a name, so two spellings would mean one file
   if (/[^.\\/]\.(?=[\\/]|$)| (?=[\\/]|$)/.test(path)) return false;
   const colon = path.indexOf(':');
   if (colon >= 0 && !/^[a-z]:[\\/][^:]*$/i.test(path)) return false;
-  return isInside(project, isAbsolute(path) ? path : join(folder, path));
+  const full = isAbsolute(path) ? path : join(folder, path);
+  return places.some((place) => isInside(place, full));
 }
 
 /** Windows PowerShell follows links while it lists everything below a folder, so no link there may lead out of the project. */
@@ -72,7 +73,7 @@ function staysInside(project: string, folder: string): boolean {
  * One single command that only looks at places inside the project, so nobody has to be asked.
  * Strictly an allow-list: anything not understood here is no plain looking.
  */
-export function isLooking(command: string, folder: string, project: string): boolean {
+export function isLooking(command: string, folder: string, project: string, places: string[] = [project]): boolean {
   if (!isInside(project, folder)) return false;
   const line = inner(command.trim());
   if (line === null) return false;
@@ -93,7 +94,7 @@ export function isLooking(command: string, folder: string, project: string): boo
   for (let i = 0; i < rest.length; i++) {
     const { text, quoted } = rest[i]!;
     if (quoted || !text.startsWith('-')) {
-      if (!within(project, folder, text)) return false;
+      if (!within(places, folder, text)) return false;
       seen.push(text);
       continue;
     }
@@ -105,11 +106,11 @@ export function isLooking(command: string, folder: string, project: string): boo
     if (option === 'alone') continue;
     const value = rest[++i];
     if (!value || (!value.quoted && value.text.startsWith('-'))) return false;
-    if (option === 'path') { if (!within(project, folder, value.text)) return false; seen.push(value.text); }
+    if (option === 'path') { if (!within(places, folder, value.text)) return false; seen.push(value.text); }
     else if (option === 'number') { if (!/^\d{1,6}$/.test(value.text)) return false; }
     else if (option === 'pattern') { if (/[\\/:]|\.\./.test(value.text)) return false; }
     else if (!option.includes(value.text.toLowerCase())) return false;
   }
-  if (deep && !(seen.length ? seen : ['.']).every((path) => staysInside(project, isAbsolute(path) ? path : join(folder, path)))) return false;
+  if (deep && !(seen.length ? seen : ['.']).every((path) => { const full = isAbsolute(path) ? path : join(folder, path); return staysInside(places.find((place) => isInside(place, full)) ?? project, full); })) return false;
   return look.paths === 'any' || (look.paths === 'some' ? seen.length > 0 : rest.length === 0);
 }

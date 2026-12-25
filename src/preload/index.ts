@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import type { BrowserApi } from '../shared/browser-types';
 import type { EngineApi } from '../shared/engine-types';
 import { BROWSER_EVENTS, BROWSER_METHODS, browserChannel, channelOf, EVENTS_CHANNEL, METHODS } from '../shared/ipc';
@@ -14,5 +14,9 @@ const offer = (methods: readonly string[], channel: (method: string) => string, 
 });
 
 // the names come from the lists, which are checked against the two types
-contextBridge.exposeInMainWorld('engine', offer(METHODS, channelOf, EVENTS_CHANNEL) as EngineApi);
+contextBridge.exposeInMainWorld('engine', {
+  ...(offer(METHODS, channelOf, EVENTS_CHANNEL) as EngineApi),
+  // the window hands over a file the user picked or dropped and never the name of one
+  keepFile: async (file: Blob) => { const path = webUtils.getPathForFile(file as Parameters<typeof webUtils.getPathForFile>[0]); return path ? ipcRenderer.invoke(channelOf('keepFile'), path) : null; },
+});
 contextBridge.exposeInMainWorld('browser', offer(BROWSER_METHODS, browserChannel, BROWSER_EVENTS) as BrowserApi);

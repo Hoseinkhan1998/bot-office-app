@@ -74,6 +74,8 @@ export interface StoredTask extends Task {
   quiet?: boolean;
   /** The attached pictures that go with a direct message, until it is answered. */
   pictures?: string[];
+  /** The text of the skills that go with the brief. */
+  given?: string;
   /** How often another way was tried since, without changing a file. */
   detours?: number;
 }
@@ -102,6 +104,8 @@ export interface StoredConversation extends Conversation {
   answered?: number;
   seen?: number;
   trouble?: boolean;
+  /** Attached files and folders of chosen skills: whoever works in this conversation may read them. */
+  opened?: string[];
 }
 
 interface Kinds {
@@ -211,7 +215,7 @@ export class Store {
   }
 
   attach(id: string, file: Attachment): void {
-    this.db.prepare('INSERT INTO attachments VALUES (?, ?, ?, ?)').run(id, file.name, file.mime, file.data);
+    this.db.prepare('INSERT INTO attachments VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING').run(id, file.name, file.mime, file.data);
   }
 
   detach(id: string): void {
