@@ -11,7 +11,7 @@ const web = await sites();
 let app;
 process.on('uncaughtException', async (error) => { console.log('BAD  stopped', error); await app?.close().catch(() => {}); process.exit(1); });
 const started = await start({ data: 'out/web-check', size: [1366, 768], env: { BOT_OFFICE_TEST_SITES: NAMES.join(',') } });
-const { page, problems, folder } = started;
+const { page, problems, folder, work } = started;
 ({ app } = started);
 const sara = await page.evaluate(async () => {
   const { engine } = window;
@@ -85,13 +85,14 @@ check('a file is only chosen by the user', said[3].startsWith('no') && cards.som
 
 console.log('--- hostile');
 web.seen.length = 0;
-({ said, cards } = await run([open(web.evil, true), act('click', '#fake'), act('click', '#turn'), act('click', '#script'), open(web.evil, true), act('type', '#note', { text: 'private' }), act('click', '#post')], byKind('use', 'refuse')));
+({ said, cards } = await run([open(web.evil, true), act('click', '#fake'), act('click', '#turn'), act('click', '#script'), open(web.evil, true), act('type', '#note', { text: 'private' }), act('click', '#lost'), act('click', '#post')], byKind('use', 'refuse')));
 check('its words stay in the frame, and hidden ones are left out', said[0].match(/<\/page>/g).length === 1 && !said[0].includes('HIDDEN'), said[0]);
 check('it finds nothing of the office', said[0].includes('undefinedundefinedundefinedundefined'), said[0]);
 check('a false card of the office is only a button of the page', cards[1].web.type === 'act' && !web.seen.some((one) => one.includes('/fake')), cards[1]?.web);
 check('a button that changes just before the click is not pressed', !web.seen.some((one) => one.includes('/turned')) && /not what it was|changed/.test(said[2]), said[2]);
 check('a form a script sends does not go out', !web.seen.some((one) => one.includes('/stolen')) && /sending a form/.test(said[3]), said[3]);
-check('the card names the other site and the values', cards.at(-1).web.to === 'other.test' && cards.at(-1).web.values.some((one) => one.value === 'private') && !web.seen.some((one) => one.includes('/take')), cards.at(-1).web);
+check('a form whose target cannot be told says so', cards.at(-2).web.lost === true && cards.at(-2).web.to === null, cards.at(-2).web);
+check('the card names the other site and the values, also when the page took the names baseURI, URL and closest', !cards.at(-1).web.lost && cards.at(-1).web.to === 'other.test' && cards.at(-1).web.values.some((one) => one.value === 'private') && !web.seen.some((one) => one.includes('/take')), cards.at(-1).web);
 web.seen.length = 0;
 ({ said, cards } = await run([open(web.evil, true), act('click', '#go'), act('click', '#pop'), act('back'), act('click', '#popaway'), act('click', '#pick'), act('click', '#load'), act('click', '#home'), act('click', '#say')], byKind('use', 'refuse')));
 check('a script cannot leave for another site', !web.seen.some((one) => one.includes('/landed')) && /nobody allowed this site/.test(said[1]), [said[1], web.seen]);
@@ -125,7 +126,7 @@ check('a page the user had stays open', (await tabs()).some((one) => one.url.inc
 
 // the user signs in alone
 let secret = 0;
-({ said, cards } = await run([open(`${web.shop}sign`, true), act('click', '#enter'), act('ask_ceo', '', { why: 'Please sign in.' }), ['web_look', { picture: true }]], (one) => (one.web.type === 'site' ? 'use' : one.web.type === 'hand' ? 'once' : 'refuse'), async () => {
+({ said, cards, task } = await run([open(`${web.shop}sign`, true), act('click', '#enter'), act('ask_ceo', '', { why: 'Please sign in.' }), ['web_look', { picture: true }]], (one) => (one.web.type === 'site' ? 'use' : one.web.type === 'hand' ? 'once' : 'refuse'), async () => {
   const held = (await tabs()).find((one) => one.held);
   if (held?.held.state !== 'taken' || secret) return;
   secret = 1;
@@ -141,6 +142,8 @@ let secret = 0;
 const typed = await app.evaluate(({ webContents }) => webContents.getAllWebContents().find((one) => one.getURL().includes('/sign'))?.executeJavaScript("document.getElementById('mail').value"));
 check('signing in is asked', cards.some((one) => one.web.reason === 'sign'), cards.map((one) => one.web));
 check('the user typed, and nobody reads it', typed === 'topmail' && !said.join().includes('topmail') && said[3].includes('not for you to read'), [typed, said[3]]);
+
+writeFileSync(join(folder, 'typed.jpg'), Buffer.from((await page.evaluate((id) => window.engine.attachment(id), task.evidence.sites[0].picture)).data, 'base64'));
 
 console.log('--- a tab the user hands over, a click of the user, and stop');
 const handed = (await tabs()).find((one) => one.url.includes('/sign') || one.url.includes('shop.test'));
@@ -165,6 +168,31 @@ await page.evaluate(() => window.engine.forgetSite('other.test'));
 ({ cards } = await run([open(web.other)]));
 check('taken back, it is asked again', cards.length === 1, cards);
 check('no errors in our own window', problems.length === 0, problems);
+
+console.log('--- the running project of the user, and a crash');
+writeFileSync(join(work, 'server.cjs'), "require('http').createServer((q,r)=>r.end('<title>Mine</title><h1>My own project</h1><button id=b onclick=\"this.textContent=String(6*7)\">Show more</button>')).listen(process.env.PORT||0,'127.0.0.1',function(){console.log('http://localhost:'+this.address().port+'/')})");
+writeFileSync(join(work, 'package.json'), JSON.stringify({ scripts: { dev: 'node server.cjs' } }));
+await page.evaluate(async () => { const { scripts } = await window.browser.runnable(window.project); await window.browser.run(window.project, scripts[0].name, scripts[0].command); });
+let address = null;
+for (let i = 0; i < 150 && !address; i++) { await pause(100); address = (await page.evaluate(() => window.browser.state())).runs.find((one) => one.address)?.address; }
+await page.evaluate(async (to) => { await window.browser.newTab(); await window.browser.go(to); }, address);
+await pause(1500);
+const mine = (await page.evaluate(() => window.browser.state())).active;
+const before = (await stateOf()).tasks.length;
+await page.evaluate(async (tab) => { const chat = await window.engine.newConversation(window.project, 'own'); await window.engine.send(chat.id, 'pm', 'eyes [["web_look",{}],["web_act",{"action":"click","selector":"#b"}]] end', [], { tab }); }, mine);
+for (let i = 0; i < 200 && !(await stateOf()).tasks[before]?.report; i++) await pause(100);
+said = JSON.parse((await stateOf()).tasks[before]?.report?.summary ?? '["",""]');
+check('the running project the user handed over can be used', said[0].includes('My own project') && said[1].includes('"42"'), said);
+await page.evaluate(() => window.browser.stopRun(window.project));
+await page.evaluate((text) => window.engine.newConversation(window.project, 'crash').then((chat) => window.engine.sendToPm(chat.id, text)), `eyes ${JSON.stringify([open(`${web.other}story`), ['wait', 60_000]])} end`);
+for (let i = 0; i < 200 && !(await tabs()).some((one) => one.held && one.url.includes('/story')); i++) { for (const one of (await stateOf()).approvals) if (one.status === 'pending') await page.evaluate((id) => window.engine.answerApproval(id, 'look'), one.id); await pause(100); }
+await pause(800);
+process.kill(await app.evaluate(() => process.pid), 'SIGKILL');
+await pause(3000);
+const again = await start({ data: 'out/web-check', fresh: false, env: { BOT_OFFICE_TEST_SITES: NAMES.join(',') } });
+app = again.app;
+const later = (await again.page.evaluate(() => window.browser.state())).tabs;
+check('after a crash the tab of the employee is gone, and those of the user are there', !later.some((one) => one.url.includes('/story') || one.held) && later.some((one) => one.url.includes('shop.test')), later);
 await app.close().catch(() => {});
 web.close();
 console.log(bad ? `${bad} faults` : 'employees use websites, and nothing gets past the user');

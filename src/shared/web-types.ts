@@ -16,7 +16,7 @@ export interface SentField { name: string; value: string; hidden?: true }
 /** The question about a website, as the card shows it. Everything that comes from the page is only content. */
 export type WebAsk = { site: string; url: string } & (
   | { type: 'site'; wants: 'look' | 'use'; /** The site has cookies of the user. */ known: boolean }
-  | { type: 'act'; reason: ActReason; label: string; /** The site it goes to, when that is another one. */ to: string | null; values: SentField[]; more: number }
+  | { type: 'act'; reason: ActReason; label: string; /** The site it goes to, when that is another one. */ to: string | null; /** Where it goes cannot be told. */ lost?: true; values: SentField[]; more: number }
   | { type: 'hand'; reason: HandReason; label: string });
 
 /** The last picture of a site, and what was sent there with the CEO's yes. */

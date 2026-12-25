@@ -134,6 +134,26 @@ describe('who is asked about a website', () => {
     await until(() => pending(o).length === 1);
   });
 
+  it('a site taken back is asked for again at the next step of work under way, also one that was handed over', async () => {
+    let go!: () => void;
+    const wait = new Promise<void>((ok) => { go = ok; });
+    const said: string[] = [];
+    const o = await start({ PM: () => {}, Dev: async (agent) => { await agent.tool('web_look', {}); await agent.tool(...open('https://other.example/')); await wait; said.push(String((await agent.tool('web_read', {})).ok), String((await agent.tool(...open(SHOP))).ok)); agent.say('done'); } });
+    await o.engine.send(o.chat, o.ids['Dev']!, 'look here', [], { tab: 'tab1' });
+    await until(() => pending(o).length === 1);
+    o.engine.answerApproval(pending(o)[0]!.id, 'use-always');
+    await until(() => tabs.opened.length === 1);
+    o.engine.forgetSite('other.example');
+    o.engine.forgetSite('shop.example');
+    go();
+    for (const site of ['other.example', 'shop.example']) {
+      await until(() => pending(o)[0]?.web?.site === site);
+      o.engine.answerApproval(pending(o)[0]!.id, 'refuse');
+    }
+    await until(() => said.length === 2);
+    expect(said).toEqual(['false', 'false']);
+  });
+
   it('a late answer wakes the employee, and the same step is then done once', async () => {
     const heard: string[] = [];
     const o = await start({

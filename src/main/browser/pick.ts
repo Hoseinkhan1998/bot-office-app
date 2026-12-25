@@ -6,6 +6,15 @@ export interface Found { rect: { x: number; y: number; width: number; height: nu
 
 /** What every script here needs to know about elements. Like the scripts themselves it may use nothing from outside. */
 export function helpers() {
+  /** A page and its forms answer to names: <img name="URL"> or <input name="closest"> would take the place of the real thing. This asks the real one. */
+  const safe = <T extends object>(one: T): T => (!(one instanceof Document || one instanceof HTMLFormElement) ? one : new Proxy({} as T, { get: (_none, name) => {
+    for (let type = Object.getPrototypeOf(one) as object | null; type; type = Object.getPrototypeOf(type) as object | null) {
+      const found = Object.getOwnPropertyDescriptor(type, name);
+      if (found) return found.get ? found.get.call(one) as unknown : typeof found.value === 'function' ? (found.value as (...all: unknown[]) => unknown).bind(one) : found.value as unknown;
+    }
+    return undefined;
+  } }));
+  const document = safe(globalThis.document);
   // a form with a field named "parentElement" would answer with that field, so the real getters are asked
   const get = (type: { prototype: object }, name: string) => { const { get: read } = Object.getOwnPropertyDescriptor(type.prototype, name)!; return (one: unknown) => read!.call(one) as unknown; };
   const parent = get(Node, 'parentElement') as (one: Element) => Element | null;
@@ -69,7 +78,7 @@ export function helpers() {
     const ground = back ?? [255, 255, 255];
     return ground.length === 0 || Math.abs(ink[0]! - ground[0]!) + Math.abs(ink[1]! - ground[1]!) + Math.abs(ink[2]! - ground[2]!) > 24;
   };
-  return { parent, root, tagOf, attribute, box, selectorOf, readable };
+  return { safe, parent, root, tagOf, attribute, box, selectorOf, readable };
 }
 
 /** The body becomes the text of a script, so it may use nothing from outside. */

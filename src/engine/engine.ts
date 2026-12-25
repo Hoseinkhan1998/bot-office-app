@@ -791,6 +791,10 @@ export class Engine {
   /** What the CEO decided about websites for good. */
   private sites(): SiteChoice[] { return this.store.kept<SiteChoice[]>('sites') ?? []; }
   forgetSite(site: string): void {
+    // it counts at once: also for work under way, for tabs handed over, and for answers nobody has used yet
+    for (const rules of this.rules.values()) rules.delete(site);
+    for (const [chat, tabs] of this.given) this.given.set(chat, tabs.filter((one) => siteOf(one.url) !== site));
+    for (const run of this.runs.values()) for (const key of run.came.keys()) if (key.startsWith(`site ${site} `)) run.came.delete(key);
     this.store.keep('sites', this.sites().filter((one) => one.site !== site));
     this.live('sites', { conversationId: null, taskId: null }, {});
   }

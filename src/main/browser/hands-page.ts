@@ -5,7 +5,8 @@ import { SECRET, wording } from '../../engine/web-rules';
 import { helpers } from './pick';
 
 /** The body becomes the text of a script, so it may use nothing from outside. */
-function office({ parent, root, tagOf, attribute, box, selectorOf, readable }: ReturnType<typeof helpers>, { isSecret }: ReturnType<typeof wording>, user: boolean) {
+function office({ safe, parent, root, tagOf, attribute, box, selectorOf, readable }: ReturnType<typeof helpers>, { isSecret }: ReturnType<typeof wording>, user: boolean) {
+  const document = safe(globalThis.document);
   const kept = globalThis as unknown as { office?: unknown };
   if (kept.office) return;
   const clean = (text: unknown, most: number): string => String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, most);
@@ -13,10 +14,10 @@ function office({ parent, root, tagOf, attribute, box, selectorOf, readable }: R
   const own = new WeakSet<Element>();
   const state = { user, armed: null as null | { target: Element | null; print: string; keys: boolean }, sends: false, fault: '', arrived: 0 };
 
-  const above = (one: Element): Element | null => parent(one) ?? ((one.getRootNode() as ShadowRoot).host ?? null);
+  const above = (one: Element): Element | null => parent(one) ?? ((safe(one).getRootNode() as ShadowRoot).host ?? null);
   const kindOf = (one: Element): string => (one instanceof HTMLInputElement ? one.type : one instanceof HTMLButtonElement ? (one.form ? one.type : 'button') : '');
-  const isField = (one: Element): boolean => (one instanceof HTMLInputElement ? !/^(checkbox|radio|submit|button|reset|image|file|hidden)$/.test(one.type) : one instanceof HTMLTextAreaElement || one instanceof HTMLSelectElement || (one as HTMLElement).isContentEditable || /^(textbox|searchbox|combobox)$/.test(attribute(one, 'role')) && tagOf(one) !== 'button');
-  const isUse = (one: Element): boolean => /^(a|button|input|select|textarea|summary|label|area)$/.test(tagOf(one)) || /^(button|link|menuitem|menuitemcheckbox|menuitemradio|tab|switch|checkbox|radio|option|textbox|searchbox|combobox|treeitem)$/.test(attribute(one, 'role')) || one.hasAttribute('onclick') || ((one as HTMLElement).isContentEditable && !(parent(one) as HTMLElement | null)?.isContentEditable);
+  const isField = (one: Element): boolean => (one instanceof HTMLInputElement ? !/^(checkbox|radio|submit|button|reset|image|file|hidden)$/.test(one.type) : one instanceof HTMLTextAreaElement || one instanceof HTMLSelectElement || (safe(one) as HTMLElement).isContentEditable || /^(textbox|searchbox|combobox)$/.test(attribute(one, 'role')) && tagOf(one) !== 'button');
+  const isUse = (one: Element): boolean => /^(a|button|input|select|textarea|summary|label|area)$/.test(tagOf(one)) || /^(button|link|menuitem|menuitemcheckbox|menuitemradio|tab|switch|checkbox|radio|option|textbox|searchbox|combobox|treeitem)$/.test(attribute(one, 'role')) || safe(one).hasAttribute('onclick') || ((safe(one) as HTMLElement).isContentEditable && !(parent(one) && (safe(parent(one)!) as HTMLElement).isContentEditable));
   /** What really answers a click there: the button around a picture, the box a label belongs to. */
   const actor = (hit: Element): Element => {
     for (let one: Element | null = hit; one; one = above(one)) {
@@ -25,16 +26,16 @@ function office({ parent, root, tagOf, attribute, box, selectorOf, readable }: R
     }
     return hit;
   };
-  const labelled = (one: Element): string => attribute(one, 'aria-labelledby').split(/\s+/).filter(Boolean).slice(0, 5).map((id) => (one.getRootNode() as Document).getElementById?.(id)?.textContent ?? '').join(' ');
+  const labelled = (one: Element): string => attribute(one, 'aria-labelledby').split(/\s+/).filter(Boolean).slice(0, 5).map((id) => (safe(safe(one).getRootNode()) as Document).getElementById?.(id)?.textContent ?? '').join(' ');
   /** The words of its labels, without the choices of a list that stands inside one. */
   const labels = (one: Element): string => [...((one as HTMLInputElement).labels ?? [])].map((label) => {
     if (!label.querySelector('select,textarea,button')) return label.innerText;
     const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
     let said = '';
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) if (!node.parentElement!.closest('select,textarea,button')) said += ` ${(node as Text).data}`;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) if (!safe(node.parentElement!).closest('select,textarea,button')) said += ` ${(node as Text).data}`;
     return said;
   }).join(' ');
-  const namesOf = (one: Element): string => clean([attribute(one, 'aria-label'), labelled(one), labels(one), attribute(one, 'title'), attribute(one, 'placeholder'), attribute(one, 'alt'), ...[...one.querySelectorAll('img[alt],svg title,[aria-label]')].slice(0, 5).map((inner) => attribute(inner, 'alt') || attribute(inner, 'aria-label') || inner.textContent), attribute(one, 'name'), attribute(one, 'id')].filter(Boolean).join(' '), 400);
+  const namesOf = (one: Element): string => clean([attribute(one, 'aria-label'), labelled(one), labels(one), attribute(one, 'title'), attribute(one, 'placeholder'), attribute(one, 'alt'), ...[...safe(one).querySelectorAll('img[alt],svg title,[aria-label]')].slice(0, 5).map((inner) => attribute(inner, 'alt') || attribute(inner, 'aria-label') || inner.textContent), attribute(one, 'name'), attribute(one, 'id')].filter(Boolean).join(' '), 400);
   /** The name of a field as a person would say it. */
   const calledOf = (one: Element): string => clean(labels(one) || attribute(one, 'aria-label') || labelled(one) || attribute(one, 'placeholder') || attribute(one, 'title') || attribute(one, 'name') || attribute(one, 'id'), 80);
   const secret = (one: Element): boolean => isSecret({ type: kindOf(one) || (tagOf(one) === 'textarea' ? 'textarea' : 'text'), autocomplete: attribute(one, 'autocomplete'), names: namesOf(one), most: (one as HTMLInputElement).maxLength ?? -1 });
@@ -42,12 +43,12 @@ function office({ parent, root, tagOf, attribute, box, selectorOf, readable }: R
   const valueOf = (one: Element): string => {
     if (one instanceof HTMLSelectElement) return [...one.selectedOptions].map((option) => option.text).join(', ');
     if (one instanceof HTMLInputElement) return /^(checkbox|radio)$/.test(one.type) ? (one.checked ? one.value && one.value !== 'on' ? one.value : 'yes' : '') : one.type === 'file' ? [...(one.files ?? [])].map((file) => file.name).join(', ') : one.value;
-    return one instanceof HTMLTextAreaElement ? one.value : (one as HTMLElement).innerText ?? '';
+    return one instanceof HTMLTextAreaElement ? one.value : (safe(one) as HTMLElement).innerText ?? '';
   };
   const sender = (one: Element): boolean => /^(submit|image)$/.test(kindOf(one));
 
   const formOf = (one: Element): unknown => {
-    const form = (one as HTMLInputElement).form ?? one.closest('form');
+    const form = one instanceof HTMLFormElement ? one : (one as HTMLInputElement).form ?? one.closest('form');
     if (!form) return null;
     const all = [...(Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, 'elements')!.get!.call(form) as HTMLFormControlsCollection)];
     const button = sender(one) ? one : all.find((other) => sender(other) && !(other as HTMLButtonElement).disabled);
@@ -56,7 +57,7 @@ function office({ parent, root, tagOf, attribute, box, selectorOf, readable }: R
     let action = '';
     try { action = new URL(given('action') || document.URL, document.baseURI).href; } catch { /* leads nowhere */ }
     return {
-      action, method: (given('method') || 'get').toLowerCase(), role: own('role') || (form.closest('search,[role="search"]') ? 'search' : ''), button: button ? clean((button as HTMLElement).innerText || (button as HTMLInputElement).value || namesOf(button), 120) : '',
+      action, method: (given('method') || 'get').toLowerCase(), role: own('role') || (safe(form).closest('search,[role="search"]') ? 'search' : ''), button: button ? clean((button as HTMLElement).innerText || (button as HTMLInputElement).value || namesOf(button), 120) : '',
       fields: all.filter((other) => /^(input|select|textarea)$/.test(tagOf(other))).slice(0, 60).map((other) => {
         const hidden = closed(other);
         const value = valueOf(other);
@@ -65,7 +66,7 @@ function office({ parent, root, tagOf, attribute, box, selectorOf, readable }: R
     };
   };
   const hrefOf = (one: Element): string => {
-    const link = one.closest('a[href],area[href]') as HTMLAnchorElement | null;
+    const link = safe(one).closest('a[href],area[href]') as HTMLAnchorElement | null;
     if (!link) return '';
     try {
       const url = new URL(attribute(link, 'href'), document.baseURI);
@@ -78,9 +79,9 @@ function office({ parent, root, tagOf, attribute, box, selectorOf, readable }: R
   const describe = (one: Element): Record<string, unknown> => {
     const field = isField(one);
     const thing = {
-      tag: tagOf(one), type: kindOf(one), role: attribute(one, 'role'), text: field ? '' : clean((one as HTMLElement).innerText || (one instanceof HTMLInputElement && !/^(checkbox|radio|file|image)$/.test(one.type) ? one.value : ''), 500), names: namesOf(one),
-      href: hrefOf(one), download: one.closest('a')?.hasAttribute('download') ?? false, field, long: one instanceof HTMLTextAreaElement || (one as HTMLElement).isContentEditable, autocomplete: attribute(one, 'autocomplete'), most: (one as HTMLInputElement).maxLength ?? -1,
-      opens: tagOf(one) === 'summary' || attribute(one, 'role') === 'tab' || one.hasAttribute('aria-expanded') || one.hasAttribute('popovertarget') || (one.hasAttribute('aria-haspopup') && attribute(one, 'aria-haspopup') !== 'false'), form: formOf(one),
+      tag: tagOf(one), type: kindOf(one), role: attribute(one, 'role'), text: field ? '' : clean((safe(one) as HTMLElement).innerText || (one instanceof HTMLInputElement && !/^(checkbox|radio|file|image)$/.test(one.type) ? one.value : ''), 500), names: namesOf(one),
+      href: hrefOf(one), download: safe(one).closest('a')?.hasAttribute('download') ?? false, field, long: one instanceof HTMLTextAreaElement || (safe(one) as HTMLElement).isContentEditable, autocomplete: attribute(one, 'autocomplete'), most: (one as HTMLInputElement).maxLength ?? -1,
+      opens: tagOf(one) === 'summary' || attribute(one, 'role') === 'tab' || safe(one).hasAttribute('aria-expanded') || safe(one).hasAttribute('popovertarget') || (safe(one).hasAttribute('aria-haspopup') && attribute(one, 'aria-haspopup') !== 'false'), form: formOf(one),
     };
     return { ...thing, print: JSON.stringify(thing) };
   };
@@ -100,7 +101,7 @@ function office({ parent, root, tagOf, attribute, box, selectorOf, readable }: R
     return one!;
   };
   const named = (one: Element): string => {
-    const scope = one.getRootNode();
+    const scope = safe(one).getRootNode();
     return scope instanceof ShadowRoot ? `${named(scope.host)} >>> ${selectorOf(one, scope)}` : selectorOf(one);
   };
   const hitAt = (x: number, y: number): Element | null => {
@@ -112,7 +113,7 @@ function office({ parent, root, tagOf, attribute, box, selectorOf, readable }: R
   /** Where a mouse would hit it, and what would answer. */
   const spot = (selector: string, move: boolean): { target: Element; x: number; y: number } => {
     const one = parts(selector);
-    if (move) one.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+    if (move) safe(one).scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
     const rects = [...Element.prototype.getClientRects.call(one)].filter((rect) => rect.width >= 1 && rect.height >= 1);
     if (!rects.length || !Element.prototype.checkVisibility.call(one, { visibilityProperty: true, opacityProperty: true })) throw new Error('hidden');
     let covered: Element | null = null;
@@ -120,7 +121,7 @@ function office({ parent, root, tagOf, attribute, box, selectorOf, readable }: R
       const x = Math.min(innerWidth - 1, Math.max(0, rect.x + rect.width / 2)), y = Math.min(innerHeight - 1, Math.max(0, rect.y + rect.height / 2));
       const hit = hitAt(x, y);
       if (!hit) continue;
-      const label = hit.closest('label') as HTMLLabelElement | null;
+      const label = safe(hit).closest('label') as HTMLLabelElement | null;
       if (holds(one, hit) || holds(hit, one) || label?.control === one) return { target: isField(one) ? one : actor(holds(hit, one) ? one : hit), x, y };
       covered = hit;
     }
@@ -130,7 +131,7 @@ function office({ parent, root, tagOf, attribute, box, selectorOf, readable }: R
 
   // ------------------------------------------------------------- the guard at the moment of a click or a key
 
-  const same = (): boolean => { const { armed } = state; return Boolean(armed?.target?.isConnected) && describe(armed!.target!)['print'] === armed!.print; };
+  const same = (): boolean => { const { armed } = state; return Boolean(armed?.target && safe(armed.target).isConnected) && describe(armed!.target!)['print'] === armed!.print; };
   const stop = (event: Event, why: string): void => { event.stopImmediatePropagation(); event.preventDefault(); state.fault ||= why; };
   const watch = (event: Event): void => {
     if (state.user) {
@@ -187,11 +188,11 @@ function office({ parent, root, tagOf, attribute, box, selectorOf, readable }: R
       const rect = box(one);
       const inside = rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth;
       if (tag === 'canvas' && rect.width > 100 && rect.height > 60 && inside) canvas++;
-      if (tag.includes('-') && !root(one) && !one.childElementCount && !one.textContent?.trim() && rect.width > 30 && rect.height > 15 && inside) shut++;
+      if (tag.includes('-') && !root(one) && !safe(one).childElementCount && !safe(one).textContent?.trim() && rect.width > 30 && rect.height > 15 && inside) shut++;
       if (tag === 'iframe' && rect.width > 30 && rect.height > 30 && inside) { frames.push(clean((one as HTMLIFrameElement).src, 300)); continue; }
       const use = isUse(one) && tag !== 'label';
       let words = '';
-      if (!use) for (const child of one.childNodes) if (child.nodeType === 3) words += (child as Text).data;
+      if (!use) for (const child of safe(one).childNodes) if (child.nodeType === 3) words += (child as Text).data;
       if (!use && !words.trim() && !(tag === 'img' && attribute(one, 'alt'))) continue;
       if (inUse(one)) continue;
       // only an element with a place of its own can be outside of the window
@@ -204,7 +205,7 @@ function office({ parent, root, tagOf, attribute, box, selectorOf, readable }: R
       const href = hrefOf(one);
       const hidden = field && closed(one);
       lines.push({
-        selector: named(one), text: field ? calledOf(one) : clean(use ? (one as HTMLElement).innerText || input.value || namesOf(one) : tag === 'img' ? attribute(one, 'alt') : words, 300), field,
+        selector: named(one), text: field ? calledOf(one) : clean(use ? (safe(one) as HTMLElement).innerText || input.value || namesOf(one) : tag === 'img' ? attribute(one, 'alt') : words, 300), field,
         ...(field && { value: hidden ? '' : valueOf(one).slice(0, 200), hidden: hidden && valueOf(one) !== '' }), ...(/^(checkbox|radio)$/.test(kindOf(one)) && { text: calledOf(one), checked: input.checked }),
         ...(tag === 'select' && { options: [...(one as unknown as HTMLSelectElement).options].slice(0, 30).map((option) => clean(option.text, 60)) }), ...(href && { href }), ...(input.disabled === true && { disabled: true }),
       });
@@ -238,7 +239,7 @@ function office({ parent, root, tagOf, attribute, box, selectorOf, readable }: R
         if (node.nodeType === 1) { const inside = root(node as Element); if (inside) go(inside); continue; }
         const { data } = node as Text;
         const holder = parent(node as unknown as Element);
-        if (!data.trim() || !holder || /^(script|style|noscript|template|textarea|option)$/.test(tagOf(holder)) || holder.closest('nav,footer,[role="navigation"]')) continue;
+        if (!data.trim() || !holder || /^(script|style|noscript|template|textarea|option)$/.test(tagOf(holder)) || safe(holder).closest('nav,footer,[role="navigation"]')) continue;
         let good = fine.get(holder);
         if (good === undefined) { const range = document.createRange(); range.selectNodeContents(node); good = readable(holder, range.getBoundingClientRect()); fine.set(holder, good); }
         if (!good) continue;
@@ -269,7 +270,7 @@ function office({ parent, root, tagOf, attribute, box, selectorOf, readable }: R
       if (!target) throw new Error('changed');
       if (target.disabled || target.readOnly) throw new Error('closed');
       target.focus();
-      if ((target.getRootNode() as Document).activeElement !== target) throw new Error('changed');
+      if ((safe(target.getRootNode()) as Document).activeElement !== target) throw new Error('changed');
       if (all) { if (target.select) target.select(); else getSelection()?.selectAllChildren(target); }
       return { empty: valueOf(target) === '' };
     }),

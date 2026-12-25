@@ -377,9 +377,10 @@ export class TaskWeb {
     if (verdict.say === 'ask') {
       const values = (thing.form?.fields ?? []).filter((one) => one.type !== 'hidden' && !(/^(?:submit|button|reset|image)$/.test(one.type)) && (one.value !== '' || one.hidden));
       const here = siteOf(tab.address());
-      const to = thing.form && /^(?:submit|image)$/.test(thing.type) || act === 'enter' ? siteOf(thing.form?.action || tab.address()) : thing.href ? siteOf(thing.href) : here;
+      const sent = thing.form && (/^(?:submit|image)$/.test(thing.type) || act === 'enter') ? thing.form : null;
+      const to = sent ? siteOf(sent.action) : thing.href ? siteOf(thing.href) : here;
       const more = (thing.form?.fields ?? []).filter((one) => one.type === 'hidden').length + Math.max(0, values.length - MOST_FIELDS);
-      done = await this.yes({ type: 'act', site: here, url: short(tab.address(), 500), reason: verdict.reason, label, to: to && to !== here ? to : null, values: values.slice(0, MOST_FIELDS).map(({ name, value, hidden }) => ({ name: short(name, 80), value: hidden ? '' : seen(value, 1000), ...(hidden && { hidden }) })), more }, `${act} ${thing.print} ${step.kind === 'choose' ? step.text : ''}`, why);
+      done = await this.yes({ type: 'act', site: here, url: short(tab.address(), 500), reason: verdict.reason, label, to: to && to !== here ? to : null, ...(!to && { lost: true as const }), values: values.slice(0, MOST_FIELDS).map(({ name, value, hidden }) => ({ name: short(name, 80), value: hidden ? '' : seen(value, 1000), ...(hidden && { hidden }) })), more }, `${act} ${thing.print} ${step.kind === 'choose' ? step.text : ''}`, why);
       if (to && to !== here) this.once = to;
     }
     if (tab.held()) throw new Interrupted();

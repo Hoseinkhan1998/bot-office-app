@@ -7,7 +7,7 @@ import { faults } from './contrast.mjs';
 import { start } from './shell.mjs';
 import { NAMES, sites } from './web-pages.mjs';
 
-const out = resolve(process.argv[2] ?? 'docs/progress/21');
+const out = resolve(process.argv[2] ?? 'out/web-shots');
 mkdirSync(out, { recursive: true });
 let bad = 0;
 const check = (what, fine, seen = '') => { if (!fine) bad++; console.log(fine ? 'ok  ' : 'BAD ', what, fine ? '' : JSON.stringify(seen)); };
@@ -77,7 +77,11 @@ for (const [language, theme, size] of [['fa', 'light', [1366, 768]], ['en', 'dar
     await whole('06-yours');
     await page.locator('.strip.hold button.main').click();
     await until(async () => (await held())?.held.state === 'works');
+    await page.locator('.composer .plus').click();
+    await page.locator('.composer').getByText(language === 'fa' ? 'اجازهٔ کار با این صفحه' : 'Let them use this page').click();
+    check(`${name} the page is handed over from the plus menu`, (await page.locator('.composer .file[data-kind=tab]').count()) === 1);
     await whole('07-given-back');
+    await page.locator('.composer .file[data-kind=tab] button').click();
     await page.evaluate(() => [...document.querySelectorAll('.tabs .home')][0].click());
     await pause(900);
     await shot('08-office');
