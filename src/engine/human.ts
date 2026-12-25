@@ -49,6 +49,30 @@ const LISTS: [HumanReason, RegExp[]][] = [
   ]],
 ];
 
+/** Git's own folder as a part of a path, also by its short name; `.gitignore` and `.github` are others. */
+const OWN = String.raw`(?:^|[\s;|&({"'\x60\\/=,>])(?:\.git|git~\d+)[. ]*(?::[$\w:]*)?(?=$|[\s;|&)}"'\x60\\/,<>])`;
+const NAMED = String.raw`[^\s;|&<>]*`;
+const WRITER = `(?:${REMOVE}|cp|copy|xcopy|robocopy|mv|move|ren|rename|ln|mklink|tee|touch|mkdir|md|install|chmod|dd|truncate|patch|Set-Content|Add-Content|Clear-Content|Out-File|New-Item|ni|Copy-Item|cpi|Move-Item|mi|Rename-Item|rni|Tee-Object|sc|ac)`;
+/** Writing from inside another language or with an editor of lines. */
+const CODE = /\b(?:sed|perl)\b[^\n;|&]*\s-\w*i|\bwrite\w*\s*\(|\bappend\w*\s*\(|\b(?:copy|cp|rename|move|symlink|link|mkdir|create)\w*\s*\(|\bopen\s*\([^)]*,\s*["'][wax]|::(?:Write|Append|Create|Copy|Move|Open)\w*/i;
+/** Settings of Git that name a program or another file of settings. */
+const RUNS = program('git', `${WORD}config${END}(?!${SAME}\\s--(?:get|list|show))${SAME}[\\s"'](?:(?:filter|alias|include|includeIf|credential|difftool|mergetool|browser|man|pager|gpg|submodule|trailer)\\.|(?:diff|merge)\\.\\S*(?:command|textconv|driver|external|tool)|core\\.(?:hooksPath|fsmonitor|sshCommand|editor|pager|askPass|gitProxy|attributesFile|worktree)|sequence\\.editor|remote\\.\\S*(?:uploadpack|receivepack|vcs)|\\S*\\.(?:cmd|program|helper))`);
+const plainLine = new RegExp(`^\\s*(?:"[^"]*[\\\\/])?git(?:\\.exe)?"?\\s`, 'i');
+
+/** A command that writes into Git's own folder, or gives Git a program to run. Best effort like everything here. */
+function touchesGit(text: string): boolean {
+  if (RUNS.test(text)) return true;
+  const own = new RegExp(OWN, 'i');
+  if (!own.test(text)) return false;
+  if (new RegExp(`>{1,2}\\s*["']?(?:${NAMED}[\\\\/])?(?:\\.git|git~\\d+)[. ]*(?=$|[\\s"':\\\\/])`, 'i').test(text) || CODE.test(text)) return true;
+  const parts = text.split(/[\n;|&]+/);
+  const writes = new RegExp(`${AT}${WRITER}(?:\\.exe)?${END}`, 'i');
+  if (parts.some((part) => own.test(part) && !plainLine.test(part) && writes.test(part))) return true;
+  // the folder is entered or kept in a variable first, and written to by a shorter name
+  const held = parts.some((part) => own.test(part) && new RegExp(`${AT}(?:cd|chdir|pushd|sl|Set-Location|Push-Location)${END}|^\\s*(?:\\$|set\\s+|export\\s+)?\\w+\\s*=`, 'i').test(part));
+  return held && (writes.test(text) || />(?!\s*(?:&|\/dev\/null|\$null|nul\b))/i.test(text));
+}
+
 /** A shell started by its full path with one command, as Codex shows it. `cmd` is left out: it knows no single quotes. */
 const CALL = /^(?:"[a-z]:[\\/][^"|&;<>$`%]*[\\/](?:powershell|pwsh|bash)(?:\.exe)?"|(?:[a-z]:)?[\\/][^\s"'|&;<>$`%]*[\\/](?:powershell|pwsh|bash)(?:\.exe)?)(?: +-(?:nologo|noprofile|noninteractive))* +-(?:command|c|lc) +(["'])(.+)\1$/is;
 /** Outside quotes every shell gives these a meaning of its own. */
@@ -113,6 +137,7 @@ export function humanOnly(command: string): HumanReason | null {
   const plain = (text: string): string => text.replace(/[\^`]\r?\n/g, ' ').replace(/(\w)[\^`](?=\w)/g, '$1').replace(/\\\r?\n/g, ' ');
   for (const text of [plain(command), plain(unwrapShell(command))]) {
     for (const [reason, tests] of LISTS) if (tests.some((test) => test.test(text))) return reason;
+    if (touchesGit(text)) return 'git';
     for (const part of text.split(/[\n;|&]+/)) {
       if (new RegExp(`^\\s*(?:${REMOVE})${END}`, 'i').test(part) && part.split(/[\s,]+/).filter((word) => word && !/^[-/]\w+$/.test(word)).length - 1 > MANY) return 'delete';
     }

@@ -183,6 +183,7 @@ const Entry = memo(({ event, last }: { event: EngineEvent; last: boolean }) => {
   if (event.type === 'question') return question?.answer ? <div className="step"><p><bdi>{question.text}</bdi></p><p className="why">{text.answered}: <bdi>{question.answer}</bdi></p></div> : null;
   // the finished task beside it already says what happened to the letters
   if (event.type === 'needs-ceo' && event.data['why'] === 'damaged') return null;
+  if (event.type === 'needs-ceo' && event.data['why'] === 'git') return <p className="note">{text.gitOpened} <code dir="ltr">{String(event.data['reason'])}</code></p>;
   if (event.type === 'needs-ceo') return <p className="note">{text.needsCeo}</p>;
   if (event.type === 'note') return <NoteLine event={event} />;
   if (event.type === 'unguarded') return <p className="note">{text.unguarded}</p>;

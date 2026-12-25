@@ -4,12 +4,12 @@ import { basename, dirname, isAbsolute, join } from 'node:path';
 import {
   CEO, LEVELS, MOST_EMPLOYEES, MOST_NOTES, PM, type Activity, type Apart, type Approval, type Clash, type NoPlaces, type Note, type NoteInput, type ApprovalAnswer, type Attachment, type Cause, type CauseCode, type Conversation, type Employee, type EmployeeInput, type EngineEvent,
   type EngineState, type Damage, Evidence, type FileDiff, type ModelInfo, type Probe, type Project, type Provider, type Report, type Route, type SeenCommand, type SeenPage, type Tried,
-  type Settings, type Task, type TaskKind,
+  type HumanReason, type Level, type Settings, type Task, type TaskKind,
 } from '../shared/engine-types';
 import { AgentError, type Adapter, type AgentEvent, type EndReason, type Session } from './adapters/types';
 import { OfficeServer } from './mcp';
 import { TaskPages, type Eyes, type Shown } from './pages';
-import { isInside, projectProblem, realPath } from './paths';
+import { guarded, isInside, projectProblem, realPath } from './paths';
 import { checked, clean, full, looksSecret, notesText } from './memory';
 import { Places } from './places';
 import { ACCESS, employeeInstructions, readingRule } from './prompts/employee';
@@ -24,7 +24,7 @@ import { startsPages } from './scripts';
 import { decide, isReading, leavesProject, unwrapShell, type Ask } from './rules';
 import { Store, type Place, type StoredTask } from './store';
 import { PAGE_TOOLS, type ToolName } from './tools';
-import { brokenNow, damageOf, difference, guessed, diffOf, joinRounds, knownBefore, type Looked, markOf, readTexts, snapshot, unproven, type Snapshot, type Texts } from './watch';
+import { brokenNow, damageOf, difference, gitFiles, guessed, diffOf, joinRounds, knownBefore, type Looked, markOf, readTexts, snapshot, unproven, type Snapshot, type Texts } from './watch';
 
 const DEFAULTS: Settings = { retryLimit: 3, maxAgents: 3, silenceMinutes: 10, approvalMinutes: 30, tokenLimit: 0, language: 'fa', notifyDone: true, notifyNeeds: true, welcomed: false, places: [] };
 /** How long a tool may only try to connect before its turn ends. */
@@ -113,6 +113,8 @@ interface Run {
   commands: SeenCommand[];
   edits: Evidence['files'];
   allowedEdits: Set<string>;
+  /** The files of the project's own Git that can start programs, as they were when this round began. */
+  gitFiles: Snapshot | null;
   /** Commands that were allowed to run without the tool's sandbox. */
   unsandboxed: Set<string>;
   /** Commands that were not allowed, and who did not allow them. */
@@ -1105,7 +1107,7 @@ export class Engine {
     if (!project) throw new Problem('no-project', 'This project was removed.');
     const run: Run = {
       key, role, employee, conversationId, project, folder: project.folder, taskId, inbox: [], images: [], session: null, token: null, turn: null, closing: null, reminded: false, mended: false, broken: [], looked: new Map(), pointed: new Map(),
-      idleSince: this.now(), before: null, texts: new Map(), commands: [], edits: [], allowedEdits: new Set(), unsandboxed: new Set(), denied: new Map(), walls: new Set(), read: new Map(), opening: new Map(), walled: null, shared: false, ms: 0, tokens: 0, report: null, pages: null, held: null, granted: new Set(),
+      idleSince: this.now(), before: null, texts: new Map(), commands: [], edits: [], allowedEdits: new Set(), gitFiles: null, unsandboxed: new Set(), denied: new Map(), walls: new Set(), read: new Map(), opening: new Map(), walled: null, shared: false, ms: 0, tokens: 0, report: null, pages: null, held: null, granted: new Set(),
     };
     this.runs.set(key, run);
     return run;
@@ -1308,6 +1310,7 @@ export class Engine {
       else this.store.put('tasks', task);
       if (!run.before) {
         run.before = snapshot(run.folder);
+        run.gitFiles = gitFiles(run.project.folder);
         run.texts = readTexts(run.folder, run.before, this.texts.get(run.folder));
         this.texts.set(run.folder, run.texts);
       }
@@ -1626,8 +1629,15 @@ export class Engine {
     const walls = [...run.walls].map((one) => this.asProject(run.taskId, one));
     if (run.report?.status === 'done') Object.assign(task, { walls, detours: 0 });
     else Object.assign(task, { walls: [...new Set([...(task.walls ?? []), ...walls])], detours: round.length ? 0 : task.detours });
+    const opened = difference(run.gitFiles ?? new Map(), gitFiles(run.project.folder)).map((one) => one.path);
+    const inGit = [...new Set([...opened, ...run.edits.map((one) => one.path).filter((path) => guarded(run.folder, path) === 'git')])];
+    const inPackages = run.edits.map((one) => one.path).filter((path) => guarded(run.folder, path) === 'packages');
+    const names = (paths: string[]): string => `${paths.slice(0, 10).join(', ')}${paths.length > 10 ? ` and ${paths.length - 10} more` : ''}`;
+    if (inGit.length) this.log('needs-ceo', run, { why: 'git', reason: names(inGit) });
     const warnings = [...new Set([
       ...(task.evidence?.warnings ?? []),
+      ...(inGit.length ? [`Git's own files changed during this work, and Git runs what they say: ${names(inGit)}`] : []),
+      ...(inPackages.length ? [`Files in folders that are not compared were edited: ${names(inPackages)}`] : []),
       ...(reading && round.length ? [`Files changed during a task that may only read${run.shared ? ' (someone else also worked in the project)' : ''}: ${round.slice(0, 10).map((file) => file.path).join(', ')}${round.length > 10 ? ` and ${round.length - 10} more` : ''}`] : []),
     ])];
     const known = task.evidence?.pages ?? [];
@@ -1716,7 +1726,7 @@ export class Engine {
     const task = this.store.get('tasks', run.taskId!)!;
     const judged = decide(run.employee.level, isReading(task.kind, run.employee.level), ask, run.folder);
     const { outside, unsandboxed, looking } = judged;
-    const human = ask.kind === 'command' && !looking && judged.decision !== 'refuse' ? humanOnly(ask.what) : null;
+    const human = judged.decision === 'refuse' || looking ? null : ask.kind === 'command' ? humanOnly(ask.what) : ask.kind === 'edit' ? this.guardedEdit(ask, run.employee.level) : null;
     // a click can make the server of a script write, so whoever may only read needs somebody's yes for it
     const decision = human || (ask.page && judged.decision === 'allow' && run.employee.level !== 'full' && isReading(task.kind, run.employee.level)) ? 'ask' : judged.decision;
     if (decision !== 'ask') {
@@ -1755,6 +1765,12 @@ export class Engine {
     turn.lastSign = this.now();
     if (allowed) this.remember(run, ask);
     return allowed && (ask.page !== undefined || (run.turn === turn && !turn.cut));
+  }
+
+  /** Git's own files decide what the next Git command runs, so only the CEO opens them; nothing the office compares sees installed packages. */
+  private guardedEdit(ask: Ask, level: Level): HumanReason | null {
+    const found = ask.paths.map((path) => guarded(ask.folder, path));
+    return found.includes('git') ? 'git' : level !== 'full' && found.includes('packages') ? 'packages' : null;
   }
 
   private remember(run: Run, ask: Ask): void {

@@ -4,7 +4,7 @@
 // so nothing an agent does with Git in its copy (stash, branch, commit) can reach the user's repository.
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { NoPlaces } from '../shared/engine-types';
 import { findExe } from './adapters/common';
@@ -44,9 +44,10 @@ export class Places {
     if (!this.git) throw new Error('Git is not installed.');
     const env = Object.fromEntries(Object.entries(cleanEnv()).filter(([key]) => !/^GIT_/i.test(key)));
     return new Promise((done, fail) => {
-      // reading must not refresh the user's index, and no program of the user's settings may start
-      const child = spawn(this.git!, ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', ...args], {
-        cwd, windowsHide: true, env: { ...env, ...WHO, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C', ...(index && { GIT_INDEX_FILE: index }) },
+      // Reading must not refresh the user's index, and no program of any settings may start: an agent may have written them.
+      // So nothing is ever fetched, and a folder that only looks like a repository is not taken for one.
+      const child = spawn(this.git!, ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'safe.bareRepository=explicit', ...args], {
+        cwd, windowsHide: true, env: { ...env, ...WHO, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none', LC_ALL: 'C', ...(index && { GIT_INDEX_FILE: index }) },
       });
       const out: Buffer[] = [];
       const err: Buffer[] = [];
@@ -210,10 +211,26 @@ export class Places {
     return [...inner, ...links, ...ignored.filter((path) => !(shared && path === 'node_modules/'))].slice(0, 25);
   }
 
-  /** From now on the copy counts as made from this state. Only what Git shows in it depends on that. */
+  /**
+   * From now on the copy counts as made from this state. Only what Git shows in it depends on that.
+   * An agent can write to the `.git` of its copy, and `reset` there would run what its settings name. So no Git is started
+   * in the copy: the list of files is made in our own store and put there.
+   */
   async rebase(project: string, name: string, commit: string): Promise<void> {
     await this.keep(project, `base/${name}`, commit);
-    await this.run(['reset', '-q', '--mixed', commit], { cwd: this.folderOf(project, name) }).catch(() => {});
+    const place = this.folderOf(project, name), own = join(place, '.git');
+    const made = this.index(project, `show-${name}`);
+    try {
+      await this.run(this.in(project, 'read-tree', commit), { index: made });
+      // a file or a link in its place leads somewhere that is not ours
+      if (isLink(own) || !statSync(own).isDirectory() || realpathSync.native(own).toLowerCase() !== join(realpathSync.native(place), '.git').toLowerCase()) return;
+      copyFileSync(made, `${made}${NEW}`);
+      renameSync(`${made}${NEW}`, join(own, 'index'));
+      writeFileSync(`${made}${NEW}`, `${commit}\n`);
+      renameSync(`${made}${NEW}`, join(own, 'HEAD'));
+    } catch { /* Git in the copy shows more than is new; nothing of the office depends on it */ } finally {
+      for (const one of [made, `${made}${NEW}`]) if (existsSync(one)) unlinkSync(one);
+    }
   }
 
   /** Removes a copy, and never anything a link in it leads to. */

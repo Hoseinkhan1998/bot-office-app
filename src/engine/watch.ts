@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import type { Damage, Evidence, FileDiff, Report, SeenCommand } from '../shared/engine-types';
 import { damageIn, goneFrom, looksBroken, readLetters } from './letters';
 import { unwrapShell } from './rules';
@@ -26,6 +27,25 @@ export function snapshot(folder: string): Snapshot {
       } catch { /* gone in the meantime */ }
     }
   }
+  return files;
+}
+
+/** Git's files that can make it run a program, by their content: whoever writes them decides what the user's next command does. */
+export function gitFiles(folder: string): Snapshot {
+  const files: Snapshot = new Map();
+  try {
+    const at = join(folder, '.git');
+    // in a second working folder `.git` is a file that says where the real one is
+    const linked = statSync(at).isFile() ? resolve(folder, readFileSync(at, 'utf8').replace(/^gitdir:\s*/, '').trim()) : at;
+    let common = linked;
+    try { common = resolve(linked, readFileSync(join(linked, 'commondir'), 'utf8').trim()); } catch { /* the usual case */ }
+    let hooks: string[] = [];
+    try { hooks = readdirSync(join(common, 'hooks')).map((name) => `hooks/${name}`); } catch { /* has none */ }
+    if (linked !== at) files.set('.git', readFileSync(at, 'utf8'));
+    for (const [root, name] of [[linked, 'commondir'], [linked, 'config.worktree'], ...['config', 'info/attributes', ...hooks].map((one) => [common, one])] as [string, string][]) {
+      try { files.set(`.git/${name}`, createHash('sha1').update(readFileSync(join(root, name))).digest('hex')); } catch { /* not there, or a folder */ }
+    }
+  } catch { /* no Git here */ }
   return files;
 }
 

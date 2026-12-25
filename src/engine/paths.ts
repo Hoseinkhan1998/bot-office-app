@@ -22,6 +22,19 @@ export function isInside(folder: string, path: string): boolean {
   return between === '' || (!/^\.\.([\\/]|$)/.test(between) && !isAbsolute(between));
 }
 
+/**
+ * Why a change at this path needs a yes of its own: Git runs what stands in its own folder, and nothing the office
+ * compares looks into the folders of installed packages. Checked as written and as Windows really opens it.
+ */
+export function guarded(folder: string, path: string): 'git' | 'packages' | null {
+  const full = isAbsolute(path) ? path : join(folder, path);
+  const inside = (one: string): string => (isInside(folder, one) ? relative(realPath(folder), realPath(one)) : realPath(one));
+  // a stream, dots and spaces at the end, and the short name all open the same folder
+  const parts = [isAbsolute(path) ? '' : path, inside(full)].flatMap((one) => one.split(/[\\/]+/)).map((one) => one.replace(/^([a-z]):/i, '$1').replace(/:.*$/, '').replace(/[. ]+$/, '').toLowerCase());
+  if (parts.some((one) => one === '.git' || /^git~\d+$/.test(one))) return 'git';
+  return parts.some((one) => ['node_modules', '.venv', '__pycache__'].includes(one)) ? 'packages' : null;
+}
+
 /** Folders that may never be a project, with the reason; null when the folder is fine. */
 export function projectProblem(folder: string): Problem | null {
   if (!isAbsolute(folder) || folder.startsWith('\\\\')) return new Problem('folder-remote', 'A project must be a folder on this computer.');

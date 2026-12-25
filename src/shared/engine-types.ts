@@ -192,7 +192,7 @@ export interface Attachment {
 
 export type ApprovalStatus = 'pending' | 'allowed' | 'refused' | 'expired';
 /** Why only the CEO may allow something, whatever the levels are. */
-export type HumanReason = 'delete' | 'publish' | 'push' | 'pay' | 'install' | 'system' | 'hidden';
+export type HumanReason = 'delete' | 'publish' | 'push' | 'pay' | 'install' | 'system' | 'hidden' | 'git' | 'packages';
 
 export interface Approval {
   id: string;
