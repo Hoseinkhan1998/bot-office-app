@@ -210,6 +210,9 @@ html, body, #root { font: 400 14px/1.75 'Vazirmatn Variable', 'Segoe UI', sans-s
 .app .swatches button { width: 26px; min-height: 26px; padding: 0; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #d9ccb8; }
 .app .swatches button[aria-pressed='true'] { box-shadow: 0 0 0 2.5px var(--ink); }
 .account { display: grid; gap: 8px; padding: 14px 0; border-top: 1px solid var(--line); }
+.whose { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; }
+.newer { padding: 6px 10px; border-radius: 10px; background: var(--wash); font-size: 13px; }
+.newer p { margin: 0; }
 .quota { display: grid; grid-template-columns: 70px 1fr 250px; align-items: center; gap: 10px; font-size: 13px; }
 .quota meter { width: 100%; height: 10px; }
 .steps { display: flex; justify-content: center; gap: 14px; margin: 0 0 18px; padding: 0; list-style: none; }

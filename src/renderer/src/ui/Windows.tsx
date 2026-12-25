@@ -1,14 +1,72 @@
 // Accounts, settings and the first start.
 import { useEffect, useState } from 'react';
-import { MOST_EMPLOYEES, type EmployeeInput, type Provider, type Settings } from '../../../shared/engine-types';
+import { MOST_EMPLOYEES, type EmployeeInput, type Identity, type Newest, type Provider, type Settings } from '../../../shared/engine-types';
 import { sample } from '../sample';
 import { act, addProject, checkAccounts, engine, fail, forgetModels, refresh, useOffice } from '../store';
 import { clock, number, percent, TOOLS, useText, type Template } from '../text';
+import { isNewer } from '../../../shared/version';
 import { draftOf, hire, ModelFields, usableTools } from './People';
 import { NoteList } from './Notes';
 import { Dialog, Face, Icon, IconButton, Trouble, usePerson } from './parts';
 
 const connecting = new Set<Provider>();
+const updating = new Set<Provider>();
+/** Whether the address may be seen is a wish of this window; the address itself is kept nowhere. */
+const VEILED = 'address-hidden';
+
+/** Whose account it is, read while the window is open and forgotten with it. */
+function Whose({ provider }: { provider: Provider }) {
+  const text = useText();
+  const [who, setWho] = useState<Identity | null>(null);
+  const [veiled, setVeiled] = useState(sample || localStorage.getItem(VEILED) === '1');
+  useEffect(() => {
+    let here = true;
+    void engine.identity(provider).then((found) => { if (here) setWho(found); }, () => {});
+    return () => { here = false; };
+  }, [provider]);
+  if (!who?.address && !who?.plan) return null;
+  const turn = (): void => { localStorage.setItem(VEILED, veiled ? '0' : '1'); setVeiled(!veiled); };
+  return (
+    <p className="whose">
+      {who.plan && <span className="chip" dir="ltr">{who.plan.slice(0, 1).toUpperCase() + who.plan.slice(1)}</span>}
+      {who.address && <>{veiled ? <span className="soft">{text.account.hidden}</span> : <bdi dir="ltr">{who.address}</bdi>}{!sample && <button type="button" className="text" onClick={turn}>{veiled ? text.account.show : text.account.hide}</button>}</>}
+    </p>
+  );
+}
+
+/** A quiet line when the maker has something newer. Nothing is started before the exact command was seen. */
+function Newer({ provider, version }: { provider: Provider; version: string | null }) {
+  const text = useText();
+  const [found, setFound] = useState<Newest | null>(null);
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState(updating.has(provider));
+  useEffect(() => {
+    let here = true;
+    void engine.newest(provider).then((one) => { if (here) setFound(one); }, () => {});
+    return () => { here = false; };
+  }, [provider]);
+  if (busy) return <p className="soft" role="status"><i className="pulse" /> {text.account.running}</p>;
+  if (!found || !version || !isNewer(found.version, version)) return null;
+  const run = async (): Promise<void> => {
+    updating.add(provider);
+    setBusy(true);
+    setSure(false);
+    await act(async () => {
+      const probe = await engine.update(provider);
+      forgetModels(provider);
+      useOffice.setState((old) => ({ accounts: { ...old.accounts, [provider]: probe } }));
+    });
+    updating.delete(provider);
+    setBusy(false);
+  };
+  return (
+    <div className="newer">
+      <p className="row"><span className="grow">{text.account.newer(`\u2068${found.version}\u2069`)}</span>{!sure && <button type="button" onClick={() => setSure(true)}>{text.account.update}</button>}</p>
+      {sure && <><p className="soft">{found.byHand ? text.account.byHand : text.account.sure}</p><pre className="command" dir="ltr">{found.command}</pre>
+        <div className="buttons">{!found.byHand && <button type="button" className="main" onClick={() => void run()}>{text.account.run}</button>}<button type="button" onClick={() => setSure(false)}>{found.byHand ? text.close : text.cancel}</button></div></>}
+    </div>
+  );
+}
 
 function Account({ provider }: { provider: Provider }) {
   const text = useText();
@@ -34,13 +92,15 @@ function Account({ provider }: { provider: Provider }) {
         {probe?.installed && <span className="chip" data-status={probe.signedIn ? 'accepted' : 'returned'}>{probe.signedIn ? text.signedIn : text.signedOut}</span>}
         {probe?.installed && !probe.signedIn && <button type="button" className="main" disabled={busy} onClick={() => void connect()}>{text.connect}</button>}
       </div>
+      {probe?.signedIn && <Whose provider={provider} />}
       {busy && <p className="soft" role="status"><i className="pulse" /> {text.connecting}</p>}
       {probe && !probe.installed && <div className="row"><p className="soft grow">{text.installHelp}</p><button type="button" onClick={() => void act(() => engine.openLink(SITES[provider]))}>{text.officialSite}</button></div>}
       {probe?.problem && probe.installed && <div className="warn"><Trouble told={{ code: null, values: {}, text: probe.problem }} say={text.toolProblem} /></div>}
       {probe?.signedIn && probe.quota.map((quota) => (
-        <div key={quota.name} className="quota"><span title={quota.name}><bdi>{/week/i.test(quota.name) ? text.weekly : /\b(5|five).?hour/i.test(quota.name) ? text.fiveHours : quota.name}</bdi></span><meter min={0} max={100} high={80} value={quota.usedPercent} aria-label={quota.name} /><small>{percent(quota.usedPercent)} {text.used}{quota.resetsAt && <> · {text.opensAgain} {clock(quota.resetsAt)}</>}</small></div>
+        <div key={quota.name} className="quota"><span title={quota.name}><bdi>{/week/i.test(quota.name) ? `${text.weekly}${/\((?:opus|sonnet)\)/i.exec(quota.name)?.[0].replace(/^/, ' ') ?? ''}` : /\b(5|five).?hour/i.test(quota.name) ? text.fiveHours : quota.name}</bdi></span><meter min={0} max={100} high={80} value={quota.usedPercent} aria-label={quota.name} /><small>{percent(quota.usedPercent)} {text.used}{quota.resetsAt && <> · {text.opensAgain} {clock(quota.resetsAt)}</>}</small></div>
       ))}
       {probe?.signedIn && !probe.quota.length && <p className="soft">{text.unknownQuota}</p>}
+      {probe?.installed && <Newer provider={provider} version={probe.version} />}
       {probe?.personalFile && <p className="soft">{text.personalFile[0]} <code dir="ltr">{probe.personalFile}</code> {text.personalFile[1]}</p>}
     </section>
   );
@@ -100,7 +160,7 @@ export function SettingsWindow({ onClose }: { onClose: () => void }) {
     <Dialog title={text.settings} onClose={() => { saveLimit(); onClose(); }}>
       <div className="fields settings">
         <div className="row"><span className="grow">{text.language}</span><Languages /></div>
-        <label className="row"><span className="grow">{text.maxAgents}</span>{pick('maxAgents', 6)}</label>
+        <label className="row"><span className="grow">{text.maxAgents}</span>{pick('maxAgents', 12)}</label>
         <label className="row"><span className="grow">{text.retryLimit}</span>{pick('retryLimit', 6)}</label>
         <label className="row"><span className="grow">{text.tokenLimit}<small>{text.tokenLimitNote}</small></span><input type="number" min={0} step={10000} dir="ltr" value={limit} onChange={(event) => setLimit(event.target.value)} onBlur={saveLimit} onKeyDown={(event) => { if (event.key === 'Enter') saveLimit(); }} /></label>
         <fieldset><legend>{text.notify}</legend>

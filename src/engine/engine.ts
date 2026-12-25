@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import {
   CEO, LEVELS, MOST_EMPLOYEES, MOST_NOTES, PM, type Activity, type Apart, type Approval, type Clash, type NoPlaces, type Note, type NoteInput, type ApprovalAnswer, type Attachment, type Cause, type CauseCode, type Conversation, type Employee, type EmployeeInput, type EngineEvent,
-  type EngineState, type Damage, Evidence, type FileDiff, type ModelInfo, type Probe, type Project, type Provider, type Report, type Route, type SeenCommand, type SeenPage, type Tried,
+  type EngineState, type Damage, Evidence, type FileDiff, type Identity, type ModelInfo, type Newest, type Probe, type Project, type Provider, type Report, type Route, type SeenCommand, type SeenPage, type Tried,
   type HumanReason, type Level, type Settings, type Task, type TaskKind,
 } from '../shared/engine-types';
 import { AgentError, type Adapter, type AgentEvent, type EndReason, type Session } from './adapters/types';
@@ -26,13 +26,14 @@ import { Store, type Place, type StoredTask } from './store';
 import { PAGE_TOOLS, type ToolName } from './tools';
 import { brokenNow, damageOf, difference, gitFiles, guessed, diffOf, joinRounds, knownBefore, type Looked, markOf, readTexts, snapshot, unproven, type Snapshot, type Texts } from './watch';
 
-const DEFAULTS: Settings = { retryLimit: 3, maxAgents: 3, silenceMinutes: 10, approvalMinutes: 30, tokenLimit: 0, language: 'fa', notifyDone: true, notifyNeeds: true, welcomed: false, places: [] };
+const DEFAULTS: Settings = { retryLimit: 3, maxAgents: 6, silenceMinutes: 10, approvalMinutes: 30, tokenLimit: 0, language: 'fa', notifyDone: true, notifyNeeds: true, welcomed: false, places: [] };
 /** How long a tool may only try to connect before its turn ends. */
 const OFFLINE = 45_000;
 /** Whole numbers with their smallest and largest value; other settings are only checked for their type. */
-const RANGES: Partial<Record<keyof Settings, [number, number]>> = { retryLimit: [1, 10], maxAgents: [1, 6], silenceMinutes: [1, 1000], approvalMinutes: [1, 1000], tokenLimit: [0, 100_000_000] };
+const RANGES: Partial<Record<keyof Settings, [number, number]>> = { retryLimit: [1, 10], maxAgents: [1, 12], silenceMinutes: [1, 1000], approvalMinutes: [1, 1000], tokenLimit: [0, 100_000_000] };
 const PLAIN: Look = { color: '#19b3a3', antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false };
 const TICK = 5000;
+const DAY = 86_400_000;
 /** How long a tool that shows a page waits for a yes before the person ends the turn; some tools pay a model step for every half minute of waiting. */
 const PATIENCE = 20_000;
 /** How long a colleague may take over an approval before the CEO is asked. */
@@ -165,6 +166,8 @@ export class Engine {
   private readonly activities = new Map<string, Activity>();
   /** Accounts whose limit is reached, and until when. */
   private readonly paused = new Map<Provider, number>();
+  /** Tools whose own updater runs now. */
+  private readonly updating = new Set<Provider>();
   private readonly places: Places;
   private readonly stage: string | null;
   private readonly eyes: Eyes | null;
@@ -495,6 +498,39 @@ export class Engine {
     await this.adapter(provider).connect();
     this.paused.delete(provider);
     return this.adapter(provider).probe();
+  }
+
+  /** Goes straight to the window that asked. */
+  identity(provider: Provider): Promise<Identity> {
+    return this.adapter(provider).identity();
+  }
+
+  async newest(provider: Provider): Promise<Newest | null> {
+    const adapter = this.adapter(provider);
+    let known = this.store.kept<{ at: number; version: string | null }>(`newest:${provider}`);
+    if (!known || this.now() - known.at >= DAY) {
+      known = { at: this.now(), version: (await adapter.newest()) ?? known?.version ?? null };
+      if (this.closed) return null;
+      this.store.keep(`newest:${provider}`, known);
+    }
+    const updater = known.version ? adapter.updater() : null;
+    return updater && { version: known.version!, ...updater };
+  }
+
+  async update(provider: Provider): Promise<Probe> {
+    const adapter = this.adapter(provider);
+    const mine = [...this.runs.values()].filter((run) => run.employee.provider === provider);
+    if (this.updating.has(provider) || adapter.updater()?.byHand !== false || mine.some((run) => run.turn || run.held)) throw new Problem('tool-busy', 'Somebody works with this tool now.');
+    this.updating.add(provider);
+    try {
+      // a tool that only waits for the next message holds its files open too
+      await Promise.all(mine.map((run) => this.closeSession(run)));
+      await adapter.update();
+    } finally {
+      this.updating.delete(provider);
+      this.pump();
+    }
+    return adapter.probe();
   }
 
   attachment(id: string): Attachment | null {
@@ -1135,7 +1171,7 @@ export class Engine {
       const runs = [...this.runs.values()];
       this.startJoins();
       const order = { pm: 0, approver: 1, task: 2 };
-      const ready = runs.filter((run) => run.inbox.length > 0 && !run.turn && !run.closing).sort((a, b) => order[a.role] - order[b.role]);
+      const ready = runs.filter((run) => run.inbox.length > 0 && !run.turn && !run.closing && !this.updating.has(run.employee.provider)).sort((a, b) => order[a.role] - order[b.role]);
       for (const run of ready) {
         const working = runs.filter((other) => other.turn || other.held);
         if (working.filter((other) => other.turn && !other.turn.asking).length >= maxAgents) break;

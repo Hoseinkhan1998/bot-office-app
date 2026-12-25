@@ -32,6 +32,9 @@ const MIGRATIONS = [
   `ALTER TABLE routes ADD COLUMN data TEXT NOT NULL DEFAULT '{}';`,
   `CREATE TABLE places (id TEXT PRIMARY KEY, data TEXT NOT NULL);`,
   `CREATE TABLE memory (id TEXT PRIMARY KEY, data TEXT NOT NULL);`,
+  // three was the old default, and too few once people work in several projects
+  `CREATE TABLE kept (key TEXT PRIMARY KEY, data TEXT NOT NULL);
+   UPDATE settings SET data = json_set(data, '$.maxAgents', 6) WHERE json_extract(data, '$.maxAgents') = 3;`,
 ];
 
 /** What the engine also remembers about a task and does not show. */
@@ -219,6 +222,16 @@ export class Store {
 
   setSettings(settings: Settings): void {
     this.db.prepare('INSERT INTO settings VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET data = excluded.data').run(JSON.stringify(settings));
+  }
+
+  /** Small things of the office itself that need no table of their own. */
+  kept<T>(key: string): T | undefined {
+    const row = this.db.prepare('SELECT data FROM kept WHERE key = ?').get(key);
+    return row && (JSON.parse(row['data'] as string) as T);
+  }
+
+  keep(key: string, value: unknown): void {
+    this.db.prepare('INSERT INTO kept VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET data = excluded.data').run(key, JSON.stringify(value));
   }
 
   log(event: EngineEvent): number {

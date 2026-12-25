@@ -239,6 +239,11 @@ export interface Probe {
   personalFile?: string;
 }
 
+/** Whose account a tool uses. Read while the window shows it; never stored, logged, exported or given to an agent. */
+export interface Identity { address: string | null; plan: string | null }
+/** The newest version of a tool and the maker's own way to get it. `byHand`: this way of installing it cannot update itself from here. */
+export interface Newest { version: string; command: string; byHand: boolean }
+
 export type Activity =
   | 'idle' | 'thinking' | 'coding' | 'designing' | 'data' | 'writing'
   | 'researching' | 'reviewing' | 'waiting' | 'done' | 'error';
@@ -349,4 +354,9 @@ export interface EngineApi {
   models(provider: Provider): Promise<ModelInfo[]>;
   /** Starts the tool's own official sign-in and resolves when it ends. */
   connect(provider: Provider): Promise<Probe>;
+  identity(provider: Provider): Promise<Identity>;
+  /** Asked at the official source once a day at most; null when it cannot be told. */
+  newest(provider: Provider): Promise<Newest | null>;
+  /** Runs the tool's own official updater. Not while somebody works with this tool. */
+  update(provider: Provider): Promise<Probe>;
 }

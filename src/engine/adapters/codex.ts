@@ -1,9 +1,9 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { ModelInfo, Probe, Quota } from '../../shared/engine-types';
+import type { Identity, ModelInfo, Probe, Quota } from '../../shared/engine-types';
 import { RpcProcess, runOnce } from '../process';
-import { findExe, list, reasonOf, record, remember, text, version } from './common';
+import { askVersion, findExe, list, reasonOf, record, remember, runUpdater, text, version } from './common';
 import { AgentError, type Adapter, type AgentEvent, type EndReason, type OpenOptions, type Session } from './types';
 
 const VENDOR = 'npm/node_modules/@openai/codex/node_modules/@openai/codex-win32-*/vendor/*/bin/codex.exe';
@@ -96,6 +96,35 @@ export class CodexAdapter implements Adapter {
 
   async connect(): Promise<void> {
     await runOnce(this.exe(), ['login'], 600_000);
+  }
+
+  async identity(): Promise<Identity> {
+    const account = record((await this.ask((rpc) => rpc.call<Record<string, unknown>>('account/read', {}, 20_000)))['account']);
+    return { address: text(account['email']) || null, plan: text(account['planType']) || null };
+  }
+
+  newest(): Promise<string | null> {
+    return askVersion('https://registry.npmjs.org/-/package/@openai/codex/dist-tags', (tags) => tags['latest']);
+  }
+
+  /** Only the starter that npm installs tells the program how it came here, so an update goes through it. */
+  private starter(): { exe: string; args: string[] } | null {
+    const exe = this.exe();
+    if (!/[\\/]node_modules[\\/]/.test(exe)) return { exe, args: ['update'] };
+    const script = exe.replace(/([\\/]node_modules[\\/]@openai[\\/]codex)[\\/].*$/, '$1/bin/codex.js');
+    const node = findExe('node', []);
+    return node && existsSync(script) ? { exe: node, args: [script, 'update'] } : null;
+  }
+
+  updater(): { command: string; byHand: boolean } {
+    return this.starter() ? { command: 'codex update', byHand: false } : { command: 'npm install -g @openai/codex@latest', byHand: true };
+  }
+
+  async update(): Promise<void> {
+    const starter = this.starter();
+    if (starter) await runUpdater(starter.exe, starter.args);
+    this.models.forget();
+    this.flags.forget();
   }
 
   async open(options: OpenOptions): Promise<Session> {

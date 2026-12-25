@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
-import type { ModelInfo, Probe } from '../../shared/engine-types';
+import type { Identity, ModelInfo, Probe, Quota } from '../../shared/engine-types';
 import { LineProcess, runOnce } from '../process';
 import type { Ask } from '../rules';
-import { findExe, list, reasonOf, record, remember, text, version } from './common';
+import { askVersion, findExe, list, reasonOf, record, remember, runUpdater, text, version } from './common';
 import { AgentError, type Adapter, type AgentEvent, type EndReason, type OpenOptions, type Session } from './types';
 
 const PACKAGE = 'npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe';
@@ -30,25 +30,51 @@ export class ClaudeAdapter implements Adapter {
       const exe = this.exe();
       probe.installed = true;
       probe.version = version((await runOnce(exe, ['--version'])).out);
-      probe.signedIn = /"loggedIn":\s*true/.test((await runOnce(exe, ['auth', 'status'])).out);
+      probe.signedIn = (await this.status())['loggedIn'] === true;
+      if (probe.signedIn) probe.quota = await this.asked(async (control) => { await control({ subtype: 'initialize' }); return usageOf(await control({ subtype: 'get_usage' })); });
     } catch (error) {
       probe.problem = (error as Error).message;
     }
     return probe;
   }
 
-  readonly models = remember(600_000, async () => {
+  private async status(): Promise<Record<string, unknown>> {
+    const { out } = await runOnce(this.exe(), ['auth', 'status']);
+    try { return record(JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1))); } catch { return {}; }
+  }
+
+  /** A short talk with the tool itself; no message goes to a model. */
+  private async asked<T>(use: (control: (request: object) => Promise<Record<string, unknown>>) => Promise<T>): Promise<T> {
     const link = this.link(['--tools', '', '--no-session-persistence'], homedir(), {}, () => {}, async () => ({}), () => {});
-    try {
-      const { models } = await link.control({ subtype: 'initialize' });
-      return list(models).map((model): ModelInfo => {
-        const efforts = (model['supportedEffortLevels'] ?? []) as string[];
-        return { id: text(model['value']), name: text(model['displayName']), efforts, defaultEffort: null, isDefault: model['value'] === 'default', images: true };
-      });
-    } finally {
-      await link.lines.close();
-    }
-  });
+    try { return await use(link.control); } finally { await link.lines.close(); }
+  }
+
+  readonly models = remember(600_000, () => this.asked(async (control) => {
+    const { models } = await control({ subtype: 'initialize' });
+    return list(models).map((model): ModelInfo => {
+      const efforts = (model['supportedEffortLevels'] ?? []) as string[];
+      return { id: text(model['value']), name: text(model['displayName']), efforts, defaultEffort: null, isDefault: model['value'] === 'default', images: true };
+    });
+  }));
+
+  async identity(): Promise<Identity> {
+    const status = await this.status();
+    return { address: text(status['email']) || null, plan: text(status['subscriptionType']) || null };
+  }
+
+  newest(): Promise<string | null> {
+    return askVersion('https://registry.npmjs.org/-/package/@anthropic-ai/claude-code/dist-tags', (tags) => tags['latest']);
+  }
+
+  // it knows itself how it was installed and also updates through npm
+  updater(): { command: string; byHand: boolean } {
+    return { command: 'claude update', byHand: false };
+  }
+
+  async update(): Promise<void> {
+    await runUpdater(this.exe(), ['update']);
+    this.models.forget();
+  }
 
   async connect(): Promise<void> {
     await runOnce(this.exe(), ['auth', 'login'], 600_000);
@@ -95,7 +121,7 @@ export class ClaudeAdapter implements Adapter {
   }
 
   async open(options: OpenOptions): Promise<Session> {
-    if (!(await this.probe()).signedIn) throw new AgentError('signed-out', 'Claude Code is not signed in.');
+    if ((await this.status())['loggedIn'] !== true) throw new AgentError('signed-out', 'Claude Code is not signed in.');
     return this.openUnchecked(options);
   }
 
@@ -147,6 +173,17 @@ export class ClaudeAdapter implements Adapter {
       close: () => { busy = false; return lines.close(); },
     };
   }
+}
+
+/** The answer to `get_usage`; windows that do not count for this account are null. */
+export function usageOf(answer: Record<string, unknown>): Quota[] {
+  if (answer['rate_limits_available'] === false) return [];
+  const limits = record(answer['rate_limits']);
+  return ([['five_hour', '5 hours'], ['seven_day', 'Weekly'], ['seven_day_opus', 'Weekly (Opus)'], ['seven_day_sonnet', 'Weekly (Sonnet)']] as const).flatMap(([key, name]) => {
+    const { utilization, resets_at: resets } = record(limits[key]);
+    const at = Date.parse(text(resets));
+    return typeof utilization === 'number' ? [{ name, usedPercent: Math.round(utilization), resetsAt: Number.isNaN(at) ? null : at }] : [];
+  });
 }
 
 export function claudeAsk(request: Record<string, unknown>, folder: string): Ask {

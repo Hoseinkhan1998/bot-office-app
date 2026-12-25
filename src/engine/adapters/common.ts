@@ -1,5 +1,7 @@
 import { existsSync, globSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
+import { Problem } from '../../shared/problem';
+import { runOnce } from '../process';
 import type { EndReason } from './types';
 
 /** The first existing file among the patterns, then the same file name on PATH. Never a shell shim. */
@@ -30,15 +32,31 @@ export const record = (value: unknown): Record<string, unknown> => (value && typ
 export const list = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.map(record) : []);
 export const version = (out: string): string | null => /\d+\.\d+\.\d+/.exec(out)?.[0] ?? null;
 
-/** Keeps a slow answer for a while, but never a failure. */
-export function remember<T>(ms: number, load: () => Promise<T>): () => Promise<T> {
+/** Keeps a slow answer for a while, but never a failure. `forget` asks anew, for example after an update. */
+export function remember<T>(ms: number, load: () => Promise<T>): (() => Promise<T>) & { forget(): void } {
   let kept: { at: number; value: Promise<T> } | null = null;
-  return () => {
+  return Object.assign(() => {
     if (!kept || Date.now() - kept.at > ms) {
       const value = load();
       kept = { at: Date.now(), value };
       value.catch(() => { kept = null; });
     }
     return kept.value;
-  };
+  }, { forget: () => { kept = null; } });
+}
+
+/** Asks an official source for the newest version. Whatever goes wrong there is no news. */
+export async function askVersion(url: string, read: (answer: Record<string, unknown>) => unknown): Promise<string | null> {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(10_000), redirect: 'error', credentials: 'omit' });
+    return response.ok ? version(text(read(record(await response.json())))) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Runs a tool's own updater to its end. What it says is only for the window, and an address in it is taken out. */
+export async function runUpdater(exe: string, args: string[]): Promise<void> {
+  const { code, out } = await runOnce(exe, args, 900_000);
+  if (code !== 0) throw new Problem('update-failed', out.replace(/[^\s"'<>]+@[^\s"'<>]+/g, '…').slice(-2000) || `code ${code}`);
 }

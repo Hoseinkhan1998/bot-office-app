@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Attachment, ModelInfo, Probe } from '../../shared/engine-types';
+import type { Attachment, Identity, ModelInfo, Probe } from '../../shared/engine-types';
 import type { Adapter, EndReason, OpenOptions, Session } from './types';
 
 /** What a script can do. Office tools go through the real local server, with the real token. */
@@ -34,12 +34,16 @@ export class FakeAdapter implements Adapter {
   live = 0;
   /** A tool that ignores a polite stop. */
   deaf = false;
+  version = '0.0.0';
+  /** A version that is out and not here yet. */
+  latest: string | null = null;
+  account: Identity = { address: null, plan: null };
   private readonly histories = new Map<string, string[]>();
 
   constructor(private readonly script: FakeScript) {}
 
   async probe(): Promise<Probe> {
-    return { provider: 'fake', installed: true, version: '0.0.0', signedIn: true, quota: [], problem: null };
+    return { provider: 'fake', installed: true, version: this.version, signedIn: true, quota: [], problem: null };
   }
 
   async models(): Promise<ModelInfo[]> {
@@ -47,6 +51,10 @@ export class FakeAdapter implements Adapter {
   }
 
   async connect(): Promise<void> {}
+  async identity(): Promise<Identity> { return this.account; }
+  async newest(): Promise<string | null> { return this.latest; }
+  updater(): { command: string; byHand: boolean } { return { command: 'fake update', byHand: false }; }
+  async update(): Promise<void> { this.version = this.latest ?? this.version; }
 
   async open(options: OpenOptions): Promise<Session> {
     this.opened.push(options);

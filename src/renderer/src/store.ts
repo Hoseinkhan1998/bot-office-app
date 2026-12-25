@@ -47,7 +47,7 @@ export interface Office {
 
 const EMPTY: EngineState = {
   employees: [], routes: [], projects: [], conversations: [], tasks: [], approvals: [], questions: [], former: [], providers: [], notes: [], undoable: [],
-  settings: { retryLimit: 3, maxAgents: 3, silenceMinutes: 10, approvalMinutes: 30, tokenLimit: 0, language: 'fa', notifyDone: true, notifyNeeds: true, welcomed: true, places: [] },
+  settings: { retryLimit: 3, maxAgents: 6, silenceMinutes: 10, approvalMinutes: 30, tokenLimit: 0, language: 'fa', notifyDone: true, notifyNeeds: true, welcomed: true, places: [] },
 };
 
 export const useOffice = create<Office>()(() => ({

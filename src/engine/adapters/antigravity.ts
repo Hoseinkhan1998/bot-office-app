@@ -1,13 +1,15 @@
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, normalize } from 'node:path';
-import type { ModelInfo, Probe, Quota } from '../../shared/engine-types';
+import type { Identity, ModelInfo, Probe, Quota } from '../../shared/engine-types';
 import { RpcProcess, runOnce } from '../process';
 import type { Ask } from '../rules';
-import { findExe, list, reasonOf, record, remember, text, version } from './common';
+import { askVersion, findExe, list, reasonOf, record, remember, runUpdater, text, version } from './common';
 import { AgentError, type Adapter, type EndReason, type OpenOptions, type Session } from './types';
 
 const PACKAGE = 'Microsoft/WinGet/Packages/Google.AntigravityCLI_*/agy.exe';
+/** Where the maker's own installer looks for the newest version. */
+const RELEASES = 'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests';
 
 export class AntigravityAdapter implements Adapter {
   readonly provider = 'antigravity';
@@ -24,7 +26,7 @@ export class AntigravityAdapter implements Adapter {
 
   private exe(): string {
     const local = process.env['LOCALAPPDATA'];
-    const exe = findExe('agy', [local && `${local}/${PACKAGE}`.replaceAll('\\', '/')]);
+    const exe = findExe('agy', [local && `${local}/${PACKAGE}`.replaceAll('\\', '/'), local && `${local}/agy/bin/agy.exe`]);
     if (!exe) throw new AgentError('not-installed', 'Antigravity is not installed.');
     return exe;
   }
@@ -82,6 +84,24 @@ export class AntigravityAdapter implements Adapter {
 
   async connect(): Promise<void> {
     await runOnce(this.exe(), ['login'], 600_000);
+  }
+
+  async identity(): Promise<Identity> {
+    return { address: /Signed in as (\S+@\S+)/.exec((await runOnce(this.exe(), ['login', '--status'])).out)?.[1] ?? null, plan: null };
+  }
+
+  newest(): Promise<string | null> {
+    return askVersion(`${RELEASES}/windows_${process.arch === 'arm64' ? 'arm64' : 'amd64'}.json`, (release) => release['version']);
+  }
+
+  // what WinGet put there belongs to WinGet, which would not know of a file that changed by itself
+  updater(): { command: string; byHand: boolean } {
+    return /[\\/]WinGet[\\/]/i.test(this.exe()) ? { command: 'winget upgrade --id Google.AntigravityCLI --exact', byHand: true } : { command: 'agy update', byHand: false };
+  }
+
+  async update(): Promise<void> {
+    await runUpdater(this.exe(), ['update']);
+    this.models.forget();
   }
 
   async open(options: OpenOptions): Promise<Session> {
