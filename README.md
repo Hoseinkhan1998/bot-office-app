@@ -4,11 +4,11 @@
 
 **You are the boss. Your AI agents have an office, and you can watch them work.**
 
-[![Download for Windows](media/download.svg)](https://github.com/Hoseinkhan1998/bot-office-app/releases/latest/download/Bot-Office-Setup-1.1.0.exe)
+[![Download for Windows](docs/media/download.svg)](https://github.com/Hoseinkhan1998/bot-office-app/releases/latest/download/Bot-Office-Setup-1.1.0.exe)
 
-[فارسی](README.fa.md) · [Film (61 s)](media/film.mp4) · [All versions](https://github.com/Hoseinkhan1998/bot-office-app/releases)
+[فارسی](README.fa.md) · [How it works](docs/HOW-IT-WORKS.md) · [Film (61 s)](docs/media/film.mp4) · [All versions](https://github.com/Hoseinkhan1998/bot-office-app/releases)
 
-![A real-time 3D office where small robots work at their desks](media/work.gif)
+![A real-time 3D office where small robots work at their desks](docs/media/work.gif)
 
 </div>
 
@@ -19,45 +19,71 @@ The 3D office is not a decoration on top. Every robot shows what its agent is re
 ## Install
 
 1. [Download the installer](https://github.com/Hoseinkhan1998/bot-office-app/releases/latest/download/Bot-Office-Setup-1.1.0.exe) (113 MB) and run it. It needs 64-bit Windows 10 or 11.
-2. The app is not digitally signed, so Windows will probably say "Windows protected your PC". Choose **More info**, then **Run anyway**. If Smart App Control is on in Windows 11, it may block the app completely.
+2. The installer is [not signed yet](docs/CODE-SIGNING.md), so Windows will probably say "Windows protected your PC". Choose **More info**, then **Run anyway**. If Smart App Control is on in Windows 11, it may block the app completely.
 3. The app opens by itself when it is ready.
 
-To compare your download with the published one, the SHA-256 of the installer is in the [release notes](https://github.com/Hoseinkhan1998/bot-office-app/releases/latest).
+For real work you need at least one of these tools with your own account: [Codex](https://learn.chatgpt.com/docs/codex/cli), [Claude Code](https://code.claude.com/docs/en/setup) or [Google Antigravity](https://antigravity.google/docs/cli). Install it from its official page, then press **Connect** under **Accounts**. The tool's own sign-in opens; Bot Office never sees your password.
 
 ## Try it without an account
 
-Choose **"Watch a sample day"** in the first window. A prepared team goes through one small job, from your message to the accepted report, in about a minute. Nothing real happens, and the window says "Sample" the whole time.
+Choose **"Watch a sample day"** in the first window. A prepared team goes through one small job, from your message to the accepted report. Nothing real happens, no account is needed, and the window says "Sample" the whole time.
 
-## Work with a real team
-
-You need at least one of these tools with your own account:
-
-- [Codex](https://learn.chatgpt.com/docs/codex/cli)
-- [Claude Code](https://code.claude.com/docs/en/setup)
-- [Google Antigravity](https://antigravity.google/docs/cli)
-
-Install it from its official page, then press **Connect** under **Accounts** in Bot Office. The tool's own sign-in opens; Bot Office never sees your password.
+The [film](docs/media/film.mp4) (61 s) shows a real team instead: the manager and the developer on Codex, the reviewer on Antigravity. Waiting runs at ten times the speed and says so. The reviewer was given one house rule the developer did not know, so that you see work being sent back. Pictures with the badge "Sample" or "Simulated" show the scripted team.
 
 ## What it does
 
 | | |
 |---|---|
-| ![Chat beside the office](media/chat.jpg) | **One conversation.** You write what you want, in Persian or English. The manager turns it into tasks with clear criteria, and you get one answer with proof. |
-| ![The workflow drawing](media/workflow.jpg) | **You draw who may give work to whom.** Lines with conditions, retry limits and approvals. Work never takes a way you did not draw. |
-| ![A report](media/report.jpg) | **Reports are checked, not believed.** The office compares what an agent says with what really happened: changed files, commands and their results. A claim without proof is marked. |
-| ![The browser](media/browser.jpg) | **A browser inside.** Start your project, point at an element or draw on the page, and send it with a word beside each mark. Employees can look at the pages they build, too. |
+| ![Chat beside the office](docs/media/chat.jpg) | **One conversation.** You write what you want, in Persian or English. The manager turns it into tasks with clear criteria, and you get one answer with proof. |
+| ![The workflow drawing](docs/media/workflow.jpg) | **You draw who may give work to whom.** Lines with conditions, retry limits and approvals. Work never takes a way you did not draw. |
+| ![A report](docs/media/report.jpg) | **Reports are checked, not believed.** The office compares what an agent says with what really happened: changed files, commands and their results. A claim without proof is marked. |
+| ![The browser](docs/media/browser.jpg) | **A browser inside.** Start your project, point at an element or draw on the page, and send it with a word beside each mark. Employees can look at the pages they build, too. |
 
-Also inside: several chats and projects at the same time, a dark theme with a real night in the office, files, folders and `@` names in a message, a plan before any change, your own **skills** from Codex, Claude Code and Antigravity with `/` for the whole team, changes taken back with one button, several people writing at once in separate copies that are joined afterwards, notes the team remembers, approval by a colleague, stop and continue, recovery after a crash.
+Also inside: several chats and projects at the same time, a dark theme with a real night in the office, files, folders and `@` names in a message, a plan before any change, your own **skills** from Codex, Claude Code and Antigravity with `/` for the whole team, changes of a person taken back with one button, several people writing at once in separate copies that are joined afterwards, notes the team remembers, approval by a colleague, stop and continue, recovery after a crash.
 
-The [film](media/film.mp4) shows a real team. Waiting runs at ten times the speed and says so. The reviewer was given one house rule the developer did not know, so that you see work being sent back. Pictures with the badge "Sample" or "Simulated" show the scripted team.
+## What makes it interesting to read
+
+- **Three different agent protocols behind one interface**: JSON-RPC (`codex app-server`), the Agent Client Protocol (`agy acp`) and Claude Code's stream-json, all with long-lived connections so that every action can be approved or refused.
+- **An engine that knows no window.** Tasks, routes, approvals and recovery are plain TypeScript with an event log in SQLite, tested with scripted agents.
+- **Evidence instead of trust.** Models say "all tests pass" when they do not. Snapshots before and after each round, seen commands and damage checks for non-Latin text make the difference visible.
+- **Security as a design input**: sandboxed renderer, one typed and validated bridge, a strict allow-list for commands that need no question, agents that end with the app even if it is killed.
+- **A modelled and baked scene**: everything is made by Blender scripts in this repository; light is baked, robots are lit live, and a body check looks for a robot passing through a chair in every movement.
+
+The long version, with diagrams, is in [How it works](docs/HOW-IT-WORKS.md).
 
 ## Honest limits
 
-- The team uses the quota of your own account, and more of it than one agent does. The terms of each tool apply.
-- **A team does not write better code than a single agent.** In two measured tasks it was slower once, quicker once, and one hidden test behind both times. The worth lies in seeing, steering and checking the work.
-- Approval rules read commands; they cannot see what a program does by itself. Use it for projects you have under version control.
-- There are no automatic updates. New versions appear on this page; install them over the old one, your office stays.
+- Windows 10 and 11 only.
+- There are no automatic updates yet. Install a new version over the old one; your office stays.
+- The terms and limits of the tools you connect apply, and a team uses more of your quota than one agent.
+- **A team does not write better code than a single agent.** In two measured tasks it was slower once, quicker once, and one hidden test behind both times. The worth lies in seeing, steering and checking the work. Measured numbers are in [How it works](docs/HOW-IT-WORKS.md#what-was-measured).
+- Approval rules read commands; they cannot see what a program does by itself. The tool's own sandbox is the second wall. Use it for projects you have under version control.
 
-## About
+## Run it from the source
 
-Built with Electron, React, TypeScript and Three.js. The source code is not public. The app comes as it is, without any warranty. The licences of the open-source parts are in the app under "About". Bot Office is not connected to OpenAI, Anthropic or Google; their names belong to them.
+Needs Node.js 22.12 or newer.
+
+```powershell
+npm install
+npm run dev
+```
+
+| Command | |
+|---|---|
+| `npm run build`, then `npm start` | the built app |
+| `npm run typecheck`, `npm test` | types and tests |
+| `npm run e2e` | the whole app with a scripted team, both languages |
+| `npm run dist` | the installer, into `release/` |
+| `npm run assets` | models and baked light again, needs Blender (about seven minutes on an RTX 4060) |
+
+More checks and the switches for development are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+
+## How it was made
+
+One person decided what to build and judged every result. The planning, the code and the reviews were done with AI agents in two roles: one wrote the prompts and reviewed, the other implemented one prompt at a time.
+
+## Licence
+
+The source code, the models and the pictures are under the [MIT licence](LICENSE). See also [Contributing](CONTRIBUTING.md), [Security](SECURITY.md), and [Code signing policy and privacy](docs/CODE-SIGNING.md).
+
+Fonts, packages and textures with their licences are listed in [docs/ASSETS.md](docs/ASSETS.md) and in "About" in the app. Bot Office is not connected to OpenAI, Anthropic or Google; their names belong to them.

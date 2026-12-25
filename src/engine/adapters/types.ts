@@ -1,0 +1,92 @@
+import type { Attachment, CauseCode, Identity, ModelInfo, Probe, Provider, Quota } from '../../shared/engine-types';
+import type { Ask } from '../rules';
+
+export type EndReason = 'completed' | Exclude<CauseCode, 'interrupted' | 'no-report' | 'waited-for' | 'retry-limit' | 'removed' | 'no-project' | 'not-allowed' | 'clash' | 'join' | 'damaged'>;
+
+/** The one stream every tool is translated into. Nothing above an adapter knows a tool's own names. */
+export type AgentEvent =
+  | { type: 'delta'; text: string }
+  | { type: 'message'; text: string }
+  | { type: 'thinking' }
+  /** The tool cannot reach its service and tries again by itself. */
+  | { type: 'offline'; message: string }
+  | {
+      type: 'tool';
+      phase: 'start' | 'end';
+      id: string;
+      kind: 'command' | 'edit' | 'read' | 'web' | 'office' | 'other';
+      title: string;
+      paths: string[];
+      exitCode: number | null;
+      /** False when the tool was refused or failed before running. */
+      ran: boolean;
+      /** It ran, but the tool's own sandbox kept it from working. */
+      sandboxed?: boolean;
+      /** It only searched in the path; that is no reading of the file. */
+      searched?: boolean;
+    }
+  /** Sent when a tool only says after the first message what the agent can reach. */
+  | { type: 'tools'; tools: string[] }
+  | { type: 'settings'; model: string; effort: string | null }
+  | { type: 'usage'; input: number; cached: number; output: number; total: number }
+  /** How full the session is, where the tool says it. */
+  | { type: 'memory'; used: number; size: number }
+  | { type: 'quota'; quota: Quota[] }
+  | { type: 'ended'; reason: EndReason; message: string; resetsAt: number | null };
+
+export interface OpenOptions {
+  folder: string;
+  model: string;
+  effort: string | null;
+  instructions: string;
+  /** May edit files and run commands at all, once approved. The PM may not. */
+  hands: boolean;
+  /** The tool's own sandbox, where it has one. */
+  sandbox: 'read-only' | 'project';
+  /** Continue this conversation instead of starting a new one. */
+  resume: string | null;
+  office: { url: string; token: string };
+  onEvent(event: AgentEvent): void;
+  /** Resolves true when the engine allows the action. Words mean no, and say what to do instead. */
+  onAsk(ask: Ask): Promise<boolean | string>;
+}
+
+export interface Session {
+  /** The tool's own id of the conversation, for `resume`. */
+  readonly id: string;
+  /** What the agent can reach, as reported by the tool at start. */
+  readonly tools: string[];
+  send(text: string, images?: Attachment[]): void;
+  /** Says something into the running turn. False when it came too late. Missing where the tool cannot do it. */
+  steer?(text: string, images?: Attachment[]): Promise<boolean>;
+  /** Sums the session up to make room. Missing where the tool cannot be asked for it. */
+  compact?(): Promise<void>;
+  /** Asks the tool to stop the running turn; an `ended` event follows. */
+  stop(): Promise<void>;
+  /** Ends the tool and everything it started. */
+  close(): Promise<void>;
+}
+
+export interface Adapter {
+  readonly provider: Provider;
+  probe(): Promise<Probe>;
+  models(): Promise<ModelInfo[]>;
+  open(options: OpenOptions): Promise<Session>;
+  /** Runs the tool's own official sign-in until it ends. */
+  connect(): Promise<void>;
+  /** Whose account this is. Only for the window: nobody may store, log or pass it on. */
+  identity(): Promise<Identity>;
+  /** The newest version, from the maker's own source; null when it cannot be told. */
+  newest(): Promise<string | null>;
+  /** The tool's own updater, or the command for people whose way of installing it does not let the tool update itself. */
+  updater(): { command: string; byHand: boolean } | null;
+  /** Runs that updater until it ends. */
+  update(): Promise<void>;
+}
+
+/** An error with a reason the engine can show and act on. */
+export class AgentError extends Error {
+  constructor(readonly reason: EndReason, message: string, readonly resetsAt: number | null = null) {
+    super(message);
+  }
+}

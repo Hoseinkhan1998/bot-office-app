@@ -1,0 +1,17 @@
+node_modules/
+out/
+dist/
+release/
+.vitest/
+test-results/
+playwright-report/
+*.log
+*.blend1
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+.claude/worktrees/
+__pycache__/
+release-check/

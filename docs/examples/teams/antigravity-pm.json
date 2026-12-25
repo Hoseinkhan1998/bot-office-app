@@ -1,0 +1,9 @@
+{
+  "pm": { "provider": "antigravity", "model": "gemini-4-hydrogen", "effort": "low" },
+  "employees": [
+    { "name": "Sara", "title": "Developer", "job": "Writes and changes code and its tests.", "provider": "codex", "model": "gpt-6-luna", "effort": "low", "level": "ask" },
+    { "name": "Omid", "title": "Reviewer", "job": "Reads and tests the work of others.", "provider": "antigravity", "model": "gemini-4-hydrogen", "effort": "low", "level": "read" },
+    { "name": "Reza", "title": "Designer", "provider": "codex", "model": "gpt-6-luna", "effort": "low", "level": "ask" }
+  ],
+  "routes": [["PM", "Sara"], ["PM", "Omid"]]
+}

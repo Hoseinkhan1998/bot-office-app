@@ -1,0 +1,44 @@
+# Makes a tested pre-release the latest release. Started by hand; it builds nothing and changes no file.
+name: Promote
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version of the pre-release, such as 1.2.0
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: promote
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    if: github.repository == 'Hoseinkhan1998/bot-office-app' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      attestations: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: It is a pre-release
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::This is no version."; exit 1; fi
+          state="$(gh release view "v$VERSION" --json isDraft,isPrerelease --jq '"\(.isDraft) \(.isPrerelease)"')"
+          if [ "$state" != "false true" ]; then echo "::error::v$VERSION is not a published pre-release."; exit 1; fi
+      - name: The installer is the one that was built
+        run: |
+          file="Bot-Office-Setup-$VERSION.exe"
+          gh release download "v$VERSION" --pattern "$file" --pattern SHA256SUMS.txt
+          if [ "$(cat SHA256SUMS.txt)" != "$(sha256sum "$file")" ]; then echo "::error::The hash is not the one of SHA256SUMS.txt."; exit 1; fi
+          gh attestation verify "$file" --repo "$GH_REPO" \
+            --signer-workflow "$GH_REPO/.github/workflows/release.yml" --source-ref "refs/tags/v$VERSION"
+      - name: Make it the latest
+        run: gh release edit "v$VERSION" --prerelease=false --latest

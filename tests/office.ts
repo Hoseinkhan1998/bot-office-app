@@ -1,0 +1,76 @@
+// A small office with scripted people, shared by the engine's tests.
+import { mkdirSync, rmSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { afterEach, beforeEach } from 'vitest';
+import { FakeAdapter, type FakeAgent } from '../src/engine/adapters/fake';
+import { Engine, type EngineOptions } from '../src/engine/engine';
+import type { Approval, EmployeeInput, EngineEvent, Level, Task, TaskKind } from '../src/shared/engine-types';
+
+export type Role = (agent: FakeAgent) => Promise<void> | void;
+export interface Office {
+  engine: Engine; adapter: FakeAdapter; folder: string; file: string; chat: string; log: EngineEvent[]; clock: { now: number };
+  roles: Record<string, Role>; ids: Record<string, string>; extra: Partial<EngineOptions>;
+}
+
+export let root = '';
+const open: Office[] = [];
+beforeEach(() => {
+  // not under Temp: the engine refuses projects there
+  root = resolve('out/tests', `${process.pid}-${Math.random().toString(36).slice(2)}`);
+  mkdirSync(join(root, 'project'), { recursive: true });
+});
+afterEach(async () => {
+  for (const office of open.splice(0)) await office.engine.close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+export const person = (name: string, level: Level = 'ask', extra: Partial<EmployeeInput> = {}): EmployeeInput =>
+  ({ name, title: name, job: '', provider: 'fake', model: name === 'PM' ? 'pm' : 'fake', effort: null, level, approver: 'ceo', extra: name, ...extra });
+
+export async function office(roles: Record<string, Role>, levels: Record<string, Level> = {}, old?: Office, extra: Partial<EngineOptions> = old?.extra ?? {}): Promise<Office> {
+  const adapter = old?.adapter ?? new FakeAdapter(async (agent) => {
+    const name = /You are (\w+),/.exec(agent.instructions)?.[1] ?? 'Approver';
+    await current.roles[name]?.(agent);
+  });
+  const clock = old?.clock ?? { now: 1_000_000 };
+  const file = join(root, 'office.sqlite');
+  const engine = await Engine.start({ file, adapters: { fake: adapter }, now: () => clock.now, tick: 20, ...extra });
+  const current: Office = { engine, adapter, folder: join(root, 'project'), file, chat: old?.chat ?? '', log: [], clock, roles, ids: old?.ids ?? {}, extra };
+  engine.subscribe((event) => current.log.push(event));
+  if (!old) {
+    engine.saveEmployee({ ...person('PM', 'read'), id: 'pm' });
+    for (const name of Object.keys(roles)) {
+      if (name !== 'PM' && name !== 'Approver') current.ids[name] = engine.saveEmployee(person(name, levels[name])).id;
+    }
+    engine.setRoutes(Object.values(current.ids).map((to) => ({ from: 'pm', to })));
+    current.chat = engine.newConversation(engine.addProject(current.folder).id, '').id;
+  }
+  open.push(current);
+  return current;
+}
+
+export async function until(what: () => boolean, ms = 4000): Promise<void> {
+  const start = Date.now();
+  while (!what()) {
+    if (Date.now() - start > ms) throw new Error(`Timed out waiting for: ${what.toString()}`);
+    await new Promise((done) => setTimeout(done, 5));
+  }
+}
+export const quiet = (o: Office) => until(() => o.engine.state().employees.every((employee) => employee.activity !== 'thinking' && !employee.taskId) && o.adapter.live <= 1);
+export const task = (o: Office, id = 'T1'): Task => o.engine.tasks().find((item) => item.id === id)!;
+export const give = (agent: FakeAgent, to: string, kind: TaskKind = 'code', extra: object = {}) =>
+  agent.tool('assign_task', { to, title: 'work', brief: 'do it', acceptance_criteria: ['works'], why: 'fits', kind, ...extra });
+export const done = (agent: FakeAgent, extra: object = {}) => agent.tool('submit_report', { status: 'done', verdict: 'pass', summary: 'finished', ...extra });
+/** A PM that hands out work on the first message and accepts whatever comes back. */
+export const simplePm = (first: Role): Role => async (agent) => {
+  if (agent.history.length === 1) return first(agent);
+  for (const [, id] of agent.text.matchAll(/^(T\d+) ".*: reported/gm)) await agent.tool('review_result', { task_id: id, decision: 'accept' });
+  agent.say('final answer');
+};
+export const pending = (o: Office) => o.engine.state().approvals.filter((approval) => approval.status === 'pending');
+/** Every request there ever was, also answered ones; the window gets only those that wait. */
+export const asked = (file: string): Approval[] => {
+  const db = new DatabaseSync(file, { readOnly: true });
+  try { return db.prepare('SELECT data FROM approvals ORDER BY rowid').all().map((row) => JSON.parse(row['data'] as string) as Approval); } finally { db.close(); }
+};

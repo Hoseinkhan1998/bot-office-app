@@ -1,0 +1,40 @@
+/* Every colour of the interface, by its job. Nothing below or in a component names a colour itself (tests/theme.test.ts).
+   Which of the two is shown follows the window: the main process gives it the user's choice or that of Windows. */
+:root {
+  /* the pen for pages: the same in light and dark, because the page decides what lies under it */
+  --pen: #d93a0b; --pen-rim: #ffffff;
+  --paper: #fffaf2; --raised: #ffffff; --line: #eadfce; --edge: #a08c70; --ink: #2f2a25; --soft: #756a5e; --accent: #0d7570; --accent-dark: #095a56; --fill: #0d7570;
+  --fill-dark: #095a56; --on-fill: #ffffff; --wash: #e3f1ee; --wash-soft: #4b6b67; --amber: #8a5200; --amber-wash: #fff0d2; --amber-card: #fffaf0; --amber-line: #e9c47c;
+  --red: #a93224; --red-fill: #a93224; --red-wash: #fde9e4; --red-card: #fff6f3; --red-line: #efc6bc; --good: #33611f; --good-wash: #e4f2dc; --hover: #fbf3e6;
+  --touch: rgb(80 55 25 / 9%); --touch-soft: rgb(80 55 25 / 7%); --chip: #f0e7d9; --chip-ink: #5d5145; --mark: #b87300; --mark-still: #978873; --faint: #c5b299;
+  --label: rgb(255 250 242 / 94%); --page: #ffffff; --command: #f4ecdf; --word: #f3eadc; --head: #f7efe3; --code: #fbf5eb; --elsewhere: #fbeadf; --console: #2b2520;
+  --on-console: #f3e9da; --tell: #2b211a; --on-tell: #ffffff; --on-dark: #fff7ea; --syntax-key: #94358a; --syntax-text: #3a6f1c; --syntax-number: #a34a00;
+  --syntax-name: #14609c; --syntax-comment: #756a5c; --plus: #2c5d17; --plus-wash: #e9f5e1; --minus: #8c2a1e; --minus-wash: #fdebe6; --ground: #f3e7d6;
+  --edge-warm: #cdb994; --tone-plain: #6d6154; --tone-always: #2a69b8; --tone-success: #2f7d2c; --tone-failure: #b84d0e; --tone-back: #978873; --on-tone: #ffffff;
+  --folder: #f6c24a; --folder-edge: #a36c00; --folder-front: #e3a526; --tab: #f3e9da; --room: #e9ddcb; --behind: rgb(38 24 12 / 34%);
+  --shadow: 0 10px 34px rgb(45 28 12 / 24%); --shadow-low: 0 4px 16px rgb(45 28 12 / 18%); --shadow-label: 0 1px 5px rgb(45 28 12 / 26%);
+  --shadow-chat: 0 0 24px rgb(45 28 12 / 22%); --shadow-node: 0 5px 18px rgb(45 28 12 / 20%); --shadow-window: 0 24px 80px rgb(30 18 8 / 40%);
+  --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23756a5e' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='m5.500 8 4.500 4.500L14.500 8'/%3E%3C/svg%3E");
+  --unlit: #1b1410;
+  --bar: auto;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --pen: #d93a0b; --pen-rim: #ffffff;
+    --paper: #211914; --raised: #2c221b; --line: #46382d; --edge: #8b7762; --ink: #f3e9dc; --soft: #bbab99; --accent: #62c8be; --accent-dark: #93ddd5; --fill: #167a74;
+    --fill-dark: #116660; --on-fill: #ffffff; --wash: #1b3a37; --wash-soft: #9fc4bf; --amber: #f2bd66; --amber-wash: #43311a; --amber-card: #32261a;
+    --amber-line: #7c5c2b; --red: #f59a87; --red-fill: #ae3a2b; --red-wash: #48241d; --red-card: #35201a; --red-line: #7d4236; --good: #a5d68d; --good-wash: #263a1e;
+    --hover: #392d24; --touch: rgb(255 226 188 / 11%); --touch-soft: rgb(255 226 188 / 8%); --chip: #3b2f26; --chip-ink: #d9cab8; --mark: #eda93a; --mark-still: #8f7e6c;
+    --faint: #77654f; --label: rgb(37 28 22 / 92%); --page: #ffffff; --command: #19130f; --word: #3a2e25; --head: #33281f; --code: #1b1410; --elsewhere: #3f2a1e;
+    --console: #140f0c; --on-console: #eadfce; --tell: #0f0b08; --on-tell: #f3e9dc; --on-dark: #fff7ea; --syntax-key: #e29ad8; --syntax-text: #a9d389;
+    --syntax-number: #f3ab6b; --syntax-name: #86c1f0; --syntax-comment: #a6967f; --plus: #b4dd9b; --plus-wash: #23351b; --minus: #f7ab9b; --minus-wash: #44231c;
+    --ground: #1a130f; --edge-warm: #8b7762; --tone-plain: #b9aa98; --tone-always: #83b6f0; --tone-success: #8ecb82; --tone-failure: #f2a068; --tone-back: #8f7e6c;
+    --on-tone: #1a130f; --folder: #f6c24a; --folder-edge: #a36c00; --folder-front: #e3a526; --tab: #2a201a; --room: #15100c; --behind: rgb(10 6 3 / 58%);
+    --shadow: 0 10px 34px rgb(0 0 0 / 48%); --shadow-low: 0 4px 16px rgb(0 0 0 / 40%); --shadow-label: 0 1px 5px rgb(0 0 0 / 45%);
+    --shadow-chat: 0 0 24px rgb(0 0 0 / 45%); --shadow-node: 0 5px 18px rgb(0 0 0 / 42%); --shadow-window: 0 24px 80px rgb(0 0 0 / 62%);
+    --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23bbab99' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='m5.500 8 4.500 4.500L14.500 8'/%3E%3C/svg%3E");
+    --bar: #6b5847 transparent;
+    color-scheme: dark;
+  }
+}

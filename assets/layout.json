@@ -1,0 +1,55 @@
+{
+  "comment": "Shared by the Blender scripts and the app. Metres, three.js axes (y up, -z away from the default camera). Pixel values refer to the drawing the office was built from (1536x1024).",
+  "camera": { "width": 1536, "height": 1024, "focal": 1450, "centerX": 768, "horizonY": 165, "eyeHeight": 2.4 },
+  "light": { "toSun": [-0.780, 0.515, -0.356], "sunStrength": 22.0, "sunColor": [1.0, 0.78, 0.52], "lightmapRange": 4.0 },
+  "walls": [
+    { "id": "right", "from": [6.45, -1.0], "to": [6.45, -17.6], "inward": [-1, 0], "height": 5.5, "gap": [-13.25, -12.05] },
+    { "id": "left", "from": [-6.9, -1.0], "to": [-3.3, -14.4], "inward": [0.966, 0.26], "height": 5.5 },
+    { "id": "backCoffee", "from": [-3.45, -14.55], "to": [-0.5, -14.55], "inward": [0, 1], "height": 5.5 },
+    { "id": "backRooms", "from": [-0.5, -17.6], "to": [6.45, -17.6], "inward": [0, 1], "height": 3.4 },
+    { "id": "pmSide", "from": [-0.5, -14.4], "to": [-0.5, -17.6], "inward": [1, 0], "height": 3.4 },
+    { "id": "divider", "from": [3.08, -14.4], "to": [3.08, -17.6], "inward": [1, 0], "height": 3.4 }
+  ],
+  "footprint": [[-7.05, -0.85], [6.62, -0.85], [6.62, -17.75], [-0.62, -17.75], [-0.62, -14.7], [-3.47, -14.7]],
+  "robotScale": { "employee": 1.04, "boss": 1.2 },
+  "stations": [
+    {
+      "id": "green", "at": [-1.06, -3.3], "yaw": -110, "size": "employee", "color": "#8fd12b",
+      "monitor": { "v": 762, "widthPx": 176, "yaw": 32, "screen": "charts" },
+      "antenna": "sprout", "headphones": "cups", "face": "wink"
+    },
+    {
+      "id": "blue", "at": [-2.17, -5.6], "yaw": -114, "size": "employee", "color": "#2f7fe0",
+      "monitor": { "v": 492, "widthPx": 132, "yaw": 28, "screen": "code" },
+      "antenna": "ball", "headphones": "band", "face": "smile", "star": true
+    },
+    {
+      "id": "pink", "at": [-2.76, -8.4], "yaw": -104, "size": "employee", "color": "#f45c95",
+      "monitor": { "v": 374, "widthPx": 132, "yaw": 24, "screen": "art" },
+      "antenna": "ball", "headphones": "cups", "face": "happy"
+    },
+    {
+      "id": "purple", "at": [3.44, -8.0], "yaw": 73, "size": "employee", "color": "#8b52d9",
+      "monitor": { "v": 388, "widthPx": 100, "yaw": -30, "screen": "cube" },
+      "antenna": "ball", "headphones": "band", "face": "smile"
+    },
+    {
+      "id": "orange", "at": [2.31, -5.9], "yaw": 78, "size": "employee", "color": "#f5871f",
+      "monitor": { "v": 474, "widthPx": 116, "yaw": -30, "screen": "ui" },
+      "antenna": "ball", "headphones": "cups", "face": "happy"
+    },
+    {
+      "id": "red", "at": [1.06, -3.3], "yaw": 97, "size": "employee", "color": "#e6402f",
+      "monitor": { "v": 734, "widthPx": 196, "yaw": -32, "screen": "brain" },
+      "antenna": "ball", "headphones": "band", "face": "laugh"
+    },
+    {
+      "id": "pm", "at": [1.27, -15.65], "yaw": 12, "size": "boss", "color": "#f7bd1c",
+      "antenna": "ball", "headphones": "cups", "face": "happy", "glasses": true
+    },
+    {
+      "id": "ceo", "at": [5.52, -15.65], "yaw": -12, "size": "boss", "color": "#3c74e8",
+      "antenna": "ball", "headphones": "cups", "face": "smile", "bowtie": true
+    }
+  ]
+}

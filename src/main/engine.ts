@@ -1,0 +1,262 @@
+import { app, BrowserWindow, dialog, Notification, shell } from 'electron';
+import { existsSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { AntigravityAdapter } from '../engine/adapters/antigravity';
+import { ClaudeAdapter } from '../engine/adapters/claude';
+import { CodexAdapter } from '../engine/adapters/codex';
+import { problemWith, type Schema } from '../engine/check';
+import { Engine } from '../engine/engine';
+import type { Eyes } from '../engine/pages';
+import { FACES, ROLES } from '../shared/office/types';
+import { LEVELS, MOST_ATTACHED, type ApprovalAnswer, type Attachment, type EngineEvent, type EmployeeInput, type Extras, type NoteInput, type Provider, type Settings } from '../shared/engine-types';
+import type { RouteInput } from '../shared/flow';
+import { openSample, SAMPLE } from './sample';
+import { furnish, openShop, sampleTeam } from './sample-story';
+import { simulatedTeam } from './simulated';
+import { channelOf, EVENTS_CHANNEL, METHODS, type Method } from '../shared/ipc';
+import { answer } from './answers';
+import { INSTALLED } from './installed';
+import { wear, wearing } from './theme';
+
+/** Written by `npm run dist`; an app that was not built that way has none. */
+const noticesFile = (): string => join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'out'), 'NOTICES.txt');
+
+const id: Schema = { type: 'string', minLength: 1, maxLength: 100 };
+const short: Schema = { type: 'string', maxLength: 200 };
+const long: Schema = { type: 'string', maxLength: 20_000 };
+const path: Schema = { type: 'string', minLength: 1, maxLength: 32_000 };
+const number: Schema = { type: 'number', minimum: 0 };
+const flag: Schema = { type: 'boolean' };
+/** The scripted team exists only behind a developer switch of an unpackaged app. */
+export const SIMULATED = !SAMPLE && !app.isPackaged && process.env['BOT_OFFICE_DEBUG'] === '1' && process.env['BOT_OFFICE_SIMULATED'] === '1';
+const provider: Schema = { type: 'string', enum: SIMULATED || SAMPLE ? ['fake'] : ['codex', 'antigravity', 'claude'] };
+const attachment: Schema = {
+  type: 'object', required: ['name', 'mime', 'data'],
+  properties: { name: { ...short, minLength: 1 }, mime: { type: 'string', enum: ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'text/plain', 'application/octet-stream'] }, data: { type: 'string', maxLength: MOST_ATTACHED }, page: flag, kept: id, size: number },
+};
+const look: Schema = {
+  type: 'object', required: ['color', 'antenna', 'headphones', 'face', 'glasses', 'star', 'bowtie'],
+  properties: {
+    color: { type: 'string', maxLength: 7, minLength: 7 }, antenna: { type: 'string', enum: ['ball', 'sprout'] }, headphones: { type: 'string', enum: ['cups', 'band'] },
+    face: { type: 'string', enum: FACES }, glasses: flag, star: flag, bowtie: flag, mug: { type: 'string', maxLength: 7 },
+  },
+};
+const employee: Schema = {
+  type: 'object',
+  required: ['name', 'title', 'job', 'provider', 'model', 'effort', 'level', 'approver', 'extra'],
+  properties: {
+    id, name: { ...short, minLength: 1 }, title: { ...short, minLength: 1 }, job: long, provider, model: short, effort: short, level: { type: 'string', enum: LEVELS }, approver: id, extra: long,
+    role: { type: 'string', enum: ROLES }, skills: { type: 'array', items: id, maxItems: 5000 }, look, desk: short, projects: { type: 'array', items: id, maxItems: 1000 },
+  },
+};
+
+/** What each call must look like. The window is treated as untrusted. */
+export const INPUTS: Record<Method, Schema[]> = {
+  state: [],
+  events: [{ type: 'object', properties: { conversationId: id, taskId: id, types: { type: 'array', items: id, maxItems: 30 }, after: number, before: number, limit: number } }],
+  newConversation: [id, short],
+  sendToPm: [id, { type: 'string', maxLength: 100_000 }, { type: 'array', items: attachment, maxItems: 10 }],
+  send: [id, id, { type: 'string', maxLength: 100_000 }, { type: 'array', items: attachment, maxItems: 10 }, { type: 'object', properties: { skills: { type: 'array', items: id, maxItems: 10 }, plan: flag } }],
+  keepFile: [path],
+  pickFolder: [],
+  findFiles: [id, short],
+  backward: [id],
+  undoWork: [id],
+  compact: [id, id],
+  skills: [id],
+  skillText: [id, id],
+  switchSkill: [id, flag],
+  sendNow: [id],
+  takeBack: [id],
+  watching: [id, flag],
+  changeConversation: [id, { type: 'object', properties: { title: { ...short, minLength: 1 }, to: id, archived: flag, folders: { type: 'array', items: path, maxItems: 5 } } }],
+  tasks: [],
+  answerApproval: [id, { type: 'string', enum: ['once', 'task', 'project', 'refuse'] }],
+  answerQuestion: [id, { ...long, minLength: 1 }],
+  stopEmployee: [id, id],
+  stopAll: [id],
+  continueTask: [id],
+  dropWork: [id],
+  apart: [id],
+  saveEmployee: [employee],
+  removeEmployee: [id],
+  setRoutes: [{ type: 'array', maxItems: 1000, items: { type: 'object', required: ['from', 'to'], properties: { from: id, to: id, kind: { type: 'string', enum: ['assign', 'pass'] }, when: { type: 'string', enum: ['always', 'success', 'failure'] }, approval: flag, retry: number, together: flag } } }],
+  addProject: [],
+  removeProject: [id],
+  setSettings: [{ type: 'object', properties: { retryLimit: number, maxAgents: number, silenceMinutes: number, approvalMinutes: number, tokenLimit: number, language: { type: 'string', enum: ['fa', 'en'] }, theme: { type: 'string', enum: ['light', 'dark', 'system'] }, notifyDone: flag, notifyNeeds: flag, welcomed: flag, places: { type: 'array', maxItems: 100, items: { type: 'object', required: ['id', 'x', 'y'], properties: { id, x: { type: 'number' }, y: { type: 'number' } } } } } }],
+  probe: [provider],
+  models: [provider],
+  connect: [provider],
+  identity: [provider],
+  newest: [provider],
+  update: [provider],
+  attachment: [id],
+  search: [short],
+  saveNote: [{ type: 'object', required: ['text'], properties: { id, projectId: id, text: { type: 'string', maxLength: 2000 } } }],
+  removeNote: [id],
+  undoNote: [id],
+  diff: [id],
+  tryEmployee: [employee],
+  openLink: [{ type: 'string', maxLength: 2000 }],
+  about: [],
+  openNotices: [],
+  sample: [{ type: 'string', enum: ['fa', 'en'] }],
+  leaveSample: [],
+};
+
+export function inputProblem(method: Method, args: unknown[]): string | null {
+  const schemas = INPUTS[method];
+  // messages without attachments are common
+  if (method === 'sendToPm' && args.length === 2) args = [...args, []];
+  if (method === 'send' && args.length === 3) args = [...args, []];
+  if (method === 'send' && args.length === 4) args = [...args, {}];
+  // skills of the user alone, without a project
+  if ((method === 'skills' && args[0] === null) || (method === 'skillText' && args[1] === null)) args = [...args.slice(0, -1), 'none'];
+  // everywhere, when no conversation is named
+  if ((method === 'stopAll' && !args.length) || (method === 'watching' && args[0] === null && args.length < 3)) return null;
+  if (method === 'watching' && args.length === 1) args = [...args, true];
+  if (method === 'stopEmployee' && args.length === 1) args = [...args, 'all'];
+  if (args.length !== schemas.length) return `${method} needs ${schemas.length} values`;
+  for (const [i, schema] of schemas.entries()) {
+    let value = args[i];
+    // values that may be null: a model without efforts, any desk, all projects
+    if ((method === 'saveEmployee' || method === 'tryEmployee') && value && typeof value === 'object') {
+      value = Object.fromEntries(Object.entries(value).filter(([key, one]) => !(one === null && ['effort', 'desk', 'projects'].includes(key))));
+      if (!('effort' in (value as object))) value = { ...(value as object), effort: '' };
+      if ((value as { skills?: unknown }).skills === 'all') value = { ...(value as object), skills: [] };
+    }
+    // a line without a limit of its own
+    if (method === 'setRoutes' && Array.isArray(value)) value = value.map((line: unknown) => (line && typeof line === 'object' ? Object.fromEntries(Object.entries(line).filter(([key, one]) => !(key === 'retry' && one === null))) : line));
+    const problem = problemWith(schema, value, `${method}[${i}]`);
+    if (problem) return problem;
+  }
+  return null;
+}
+
+/** A Windows notification when something ends or needs the user, and only while the window is not in front. */
+function notify(engine: Engine, event: EngineEvent, office: () => BrowserWindow | null): void {
+  // even the question whether Windows can show them writes a shortcut into the Start menu
+  if (!INSTALLED || !Notification.isSupported()) return;
+  // with the window in front only the end of work in another conversation is worth it; what waits stands in the office
+  const front = BrowserWindow.getFocusedWindow() !== null;
+  if (front && engine.isSeen(event.conversationId)) return;
+  const { language, notifyDone, notifyNeeds } = engine.settings();
+  const fa = language === 'fa';
+  const direct = event.type === 'direct-ended';
+  if (!direct && !['approval', 'question', 'needs-ceo', 'problem', 'message'].includes(event.type)) return;
+  const { employees, conversations, projects } = engine.state();
+  const project = projects.find((one) => one.id === conversations.find((chat) => chat.id === event.conversationId)?.projectId)?.name;
+  const who = employees.find((one) => one.id === event.employeeId)?.name ?? '';
+  const needs = (event.type === 'approval' && event.data['approver'] === 'ceo') || event.type === 'question' || event.type === 'needs-ceo' || event.type === 'problem';
+  const ended = direct ? event.data['status'] === 'accepted' : event.type === 'message' && event.data['from'] === 'pm' && !employees.some((one) => one.id !== 'pm' && engine.busy(one.id, event.conversationId ?? undefined));
+  if (!(needs && notifyNeeds && !front) && !(ended && notifyDone)) return;
+  const title = needs ? (fa ? `${who} منتظر شماست` : `${who} needs you`) : direct ? (fa ? `${who} جواب داد` : `${who} answered`) : fa ? 'مدیر پروژه جواب داد' : 'Your PM answered';
+  const note = new Notification({ title: project ? `${title} · ${project}` : title, body: String(event.data['what'] ?? event.data['said'] ?? event.data['text'] ?? event.data['message'] ?? '').slice(0, 140) });
+  note.on('click', () => { const window = office(); if (window?.isMinimized()) window.restore(); window?.show(); window?.focus(); });
+  note.show();
+}
+
+/** Starts the engine and answers the window. `trusted` says whether a page is really ours. Calls that come early wait for the start. */
+export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, office: () => BrowserWindow | null): Promise<Engine> {
+  const data = app.getPath('userData');
+  const shop = join(data, 'tea-shop');
+  if (SAMPLE) openShop(shop, SAMPLE.language);
+  const starting = Engine.start(SAMPLE ? { file: join(data, 'sample.sqlite'), places: join(data, 'places'), stage: shop, adapters: { fake: sampleTeam(SAMPLE.language) } } : {
+    // only for measuring what the eyes are worth
+    ...(!(!app.isPackaged && process.env['BOT_OFFICE_DEBUG'] === '1' && process.env['BOT_OFFICE_BLIND'] === '1') && { eyes }),
+    file: join(data, SIMULATED ? 'simulated.sqlite' : 'office.sqlite'),
+    // tests bring skills of their own and never see those of the user
+    home: SIMULATED ? join(data, 'home') : app.getPath('home'),
+    places: join(data, SIMULATED ? 'simulated-places' : 'places'),
+    adapters: SIMULATED ? { fake: simulatedTeam() } : { codex: new CodexAdapter(), antigravity: new AntigravityAdapter(join(data, 'antigravity')), claude: new ClaudeAdapter() },
+  }).then((engine) => { if (SAMPLE) furnish(engine, shop, SAMPLE.language); return engine; });
+  const answersOf = (engine: Engine): Record<Method, (...args: never[]) => unknown> => ({
+    state: () => engine.state(),
+    events: (filter: { conversationId?: string }) => engine.events(filter),
+    newConversation: (project: string, title: string) => engine.newConversation(project, title),
+    sendToPm: (conversation: string, text: string, files?: Attachment[]) => engine.sendToPm(conversation, text, files),
+    send: (conversation: string, to: string, text: string, files?: Attachment[], extras?: Extras) => engine.send(conversation, to, text, files, extras),
+    keepFile: (source: string) => engine.keepFile(source),
+    pickFolder: async () => {
+      const window = office();
+      const picked = window && !SAMPLE ? await dialog.showOpenDialog(window, { properties: ['openDirectory'] }) : null;
+      return picked?.filePaths[0] ? engine.offerFolder(picked.filePaths[0]) : null;
+    },
+    findFiles: (project: string, words: string) => engine.findFiles(project, words),
+    backward: (task: string) => engine.backward(task),
+    undoWork: (task: string) => engine.undoWork(task),
+    compact: (conversation: string, to: string) => engine.compact(conversation, to),
+    skills: (project: string | null) => engine.skills(project),
+    skillText: (skill: string, project: string | null) => engine.skillText(skill, project),
+    switchSkill: (skill: string, on: boolean) => engine.switchSkill(skill, on),
+    sendNow: (message: string) => engine.sendNow(message),
+    takeBack: (message: string) => engine.takeBack(message),
+    watching: (conversation: string | null, seen?: boolean) => engine.watching(conversation, seen),
+    changeConversation: (conversation: string, change: { title?: string; to?: string; archived?: boolean; folders?: string[] }) => engine.changeConversation(conversation, change),
+    tasks: () => engine.tasks(),
+    answerApproval: (approval: string, answer: ApprovalAnswer) => engine.answerApproval(approval, answer),
+    answerQuestion: (question: string, answer: string) => engine.answerQuestion(question, answer),
+    stopEmployee: (employee: string, conversation?: string) => engine.stopEmployee(employee, conversation),
+    stopAll: (conversation?: string) => engine.stopAll(conversation),
+    continueTask: (task: string) => engine.continueTask(task),
+    dropWork: (task: string) => engine.dropWork(task),
+    apart: (project: string) => engine.apart(project),
+    saveEmployee: (employee: EmployeeInput) => engine.saveEmployee(employee),
+    removeEmployee: (employee: string) => engine.removeEmployee(employee),
+    setRoutes: (routes: RouteInput[]) => engine.setRoutes(routes),
+    // the window never names a folder itself; the person picks it in the system dialog
+    addProject: async () => {
+      if (SAMPLE) return null;
+      const window = office();
+      const picked = window ? await dialog.showOpenDialog(window, { properties: ['openDirectory', 'createDirectory'] }) : null;
+      return picked?.filePaths[0] ? engine.addProject(picked.filePaths[0]) : null;
+    },
+    removeProject: (project: string) => engine.removeProject(project),
+    setSettings: (change: Partial<Settings>) => {
+      const settings = engine.setSettings(change);
+      if (change.theme) wear(settings.theme);
+      return settings;
+    },
+    probe: (name: Provider) => engine.probe(name),
+    models: (name: Provider) => engine.models(name),
+    connect: (name: Provider) => engine.connect(name),
+    identity: (name: Provider) => engine.identity(name),
+    newest: (name: Provider) => engine.newest(name),
+    update: (name: Provider) => engine.update(name),
+    attachment: (file: string) => engine.attachment(file),
+    search: (text: string) => engine.search(text),
+    saveNote: (note: NoteInput) => engine.saveNote(note),
+    removeNote: (note: string) => engine.removeNote(note),
+    undoNote: (undo: string) => engine.undoNote(undo),
+    diff: (task: string) => engine.diff(task),
+    tryEmployee: (input: EmployeeInput) => {
+      const folder = join(data, 'try');
+      mkdirSync(folder, { recursive: true });
+      return engine.tryEmployee(input, folder);
+    },
+    openLink: (url: string) => {
+      if (!/^https?:$/.test(new URL(url).protocol)) throw new Error('Only web pages can be opened.');
+      return shell.openExternal(url);
+    },
+    sample: (language: Settings['language']) => {
+      const window = office();
+      // a check script needs a way into the window of the sample
+      const port = !app.isPackaged && process.env['BOT_OFFICE_DEBUG'] === '1' ? process.env['BOT_OFFICE_SAMPLE_PORT'] : undefined;
+      return window ? openSample(language, window, port ? [`--remote-debugging-port=${port}`] : []) : undefined;
+    },
+    leaveSample: () => { if (SAMPLE) setImmediate(() => app.quit()); },
+    about: () => ({ version: app.getVersion(), notices: existsSync(noticesFile()) }),
+    openNotices: async () => { const fault = await shell.openPath(noticesFile()); if (fault) throw new Error(fault); },
+  });
+  answer(METHODS, channelOf, inputProblem, trusted, starting.then(answersOf));
+  return starting.then((engine) => {
+    if (SAMPLE) engine.setSettings({ theme: wearing() });
+    else wearing(engine.settings().theme);
+    engine.subscribe((event) => {
+      notify(engine, event, office);
+      // only to the office itself: windows with pages of employees are windows too
+      office()?.webContents.send(EVENTS_CHANNEL, event);
+    });
+    return engine;
+  });
+}

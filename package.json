@@ -1,0 +1,69 @@
+{
+  "name": "bot-office",
+  "productName": "Bot Office",
+  "version": "1.1.0",
+  "private": true,
+  "description": "A desktop app where you give work to a project manager, a team of AI agents does it, and a live 3D office shows what is really happening.",
+  "author": "Hoseinkhan1998 (https://github.com/Hoseinkhan1998)",
+  "license": "MIT",
+  "homepage": "https://github.com/Hoseinkhan1998/bot-office-app#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Hoseinkhan1998/bot-office-app.git"
+  },
+  "bugs": "https://github.com/Hoseinkhan1998/bot-office-app/issues",
+  "main": "./out/main/index.js",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "dist": "node scripts/dist.mjs",
+    "start": "electron-vite preview",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --testTimeout=20000",
+    "team": "vite build --config vite.cli.config.ts --logLevel error && node --disable-warning=ExperimentalWarning out/cli/team.mjs",
+    "engine-check": "vite build --config vite.cli.config.ts --logLevel error && node --disable-warning=ExperimentalWarning out/cli/check.mjs",
+    "assets": "node scripts/assets.mjs",
+    "screenshots": "node scripts/screenshots.mjs",
+    "perf": "node scripts/perf.mjs",
+    "e2e": "node scripts/e2e.mjs",
+    "size-check": "node scripts/size-check.mjs",
+    "ui-shots": "node scripts/ui-shots.mjs",
+    "chat-perf": "node scripts/chat-perf.mjs",
+    "flow-shots": "node scripts/flow-shots.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/vazirmatn": "^5.3.1",
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
+    "@react-three/postprocessing": "^3.2.2",
+    "@xyflow/react": "^13.1.0",
+    "diff": "^9.0.0",
+    "postprocessing": "^6.39.6",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "rehype-highlight": "^7.0.2",
+    "remark-gfm": "^4.0.1",
+    "three": "^0.187.0",
+    "zustand": "^5.1.1"
+  },
+  "devDependencies": {
+    "@electron/asar": "3.4.1",
+    "@electron/fuses": "1.8.0",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.187.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "electron": "^45.8.2",
+    "electron-builder": "26.18.0",
+    "electron-vite": "^6.0.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,340 @@
+import { randomUUID } from 'node:crypto';
+import { homedir } from 'node:os';
+import type { Attachment, Identity, ModelInfo, Probe, Quota } from '../../shared/engine-types';
+import { LineProcess, runOnce } from '../process';
+import type { Ask } from '../rules';
+import { askVersion, findExe, list, reasonOf, record, remember, runUpdater, text, version } from './common';
+import { AgentError, type Adapter, type AgentEvent, type EndReason, type OpenOptions, type Session } from './types';
+
+const PACKAGE = 'npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe';
+const LOOK = ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch'];
+/** How long after a result the answer to something said into the turn may take to begin. */
+const LATE = 4000;
+const HANDS = ['Bash', 'PowerShell', 'Edit', 'Write', 'NotebookEdit'];
+
+/**
+ * Speaks Claude Code's own line protocol instead of using the Agent SDK. The message shapes come from the SDK's published types.
+ * Without a login only starting, models, isolation and the office connection could be run for real.
+ */
+export class ClaudeAdapter implements Adapter {
+  readonly provider = 'claude';
+
+  private exe(): string {
+    const appData = process.env['APPDATA'];
+    const exe = findExe('claude', [appData && `${appData}/${PACKAGE}`, `${homedir()}/.local/bin/claude.exe`]);
+    if (!exe) throw new AgentError('not-installed', 'Claude Code is not installed.');
+    return exe;
+  }
+
+  async probe(): Promise<Probe> {
+    const probe: Probe = { provider: 'claude', installed: false, version: null, signedIn: false, quota: [], problem: null };
+    try {
+      const exe = this.exe();
+      probe.installed = true;
+      probe.version = version((await runOnce(exe, ['--version'])).out);
+      probe.signedIn = (await this.status())['loggedIn'] === true;
+      if (probe.signedIn) probe.quota = await this.asked(async (control) => { await control({ subtype: 'initialize' }); return usageOf(await control({ subtype: 'get_usage' })); });
+    } catch (error) {
+      probe.problem = (error as Error).message;
+    }
+    return probe;
+  }
+
+  private async status(): Promise<Record<string, unknown>> {
+    const { out } = await runOnce(this.exe(), ['auth', 'status']);
+    try { return record(JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1))); } catch { return {}; }
+  }
+
+  /** A short talk with the tool itself; no message goes to a model. */
+  private async asked<T>(use: (control: (request: object) => Promise<Record<string, unknown>>) => Promise<T>): Promise<T> {
+    const link = this.link(['--tools', '', '--no-session-persistence'], homedir(), {}, () => {}, async () => ({}), () => {});
+    try { return await use(link.control); } finally { await link.lines.close(); }
+  }
+
+  readonly models = remember(600_000, () => this.asked(async (control) => {
+    const { models } = await control({ subtype: 'initialize' });
+    return list(models).map((model): ModelInfo => {
+      const efforts = (model['supportedEffortLevels'] ?? []) as string[];
+      return { id: text(model['value']), name: text(model['displayName']), efforts, defaultEffort: null, isDefault: model['value'] === 'default', images: true };
+    });
+  }));
+
+  async identity(): Promise<Identity> {
+    const status = await this.status();
+    return { address: text(status['email']) || null, plan: text(status['subscriptionType']) || null };
+  }
+
+  newest(): Promise<string | null> {
+    return askVersion('https://registry.npmjs.org/-/package/@anthropic-ai/claude-code/dist-tags', (tags) => tags['latest']);
+  }
+
+  // it knows itself how it was installed and also updates through npm
+  updater(): { command: string; byHand: boolean } {
+    return { command: 'claude update', byHand: false };
+  }
+
+  async update(): Promise<void> {
+    await runUpdater(this.exe(), ['update']);
+    this.models.forget();
+  }
+
+  async connect(): Promise<void> {
+    await runOnce(this.exe(), ['auth', 'login'], 600_000);
+  }
+
+  private link(
+    args: string[], folder: string, env: Record<string, string>,
+    onMessage: (message: Record<string, unknown>) => void,
+    onRequest: (request: Record<string, unknown>) => Promise<Record<string, unknown>>,
+    onCrash: (message: string) => void,
+  ) {
+    const waiting = new Map<string, { done: (value: Record<string, unknown>) => void; fail: (error: Error) => void }>();
+    const lines: LineProcess = new LineProcess(this.exe(), [
+      '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
+      '--permission-prompt-tool', 'stdio', '--permission-mode', 'manual',
+      // nothing of the user's own setup: no settings, servers, skills or browser
+      '--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands', '--no-chrome', ...args,
+    ], folder, env, (message) => {
+      if (message['type'] === 'control_response') {
+        const response = record(message['response']);
+        const caller = waiting.get(text(response['request_id']));
+        waiting.delete(text(response['request_id']));
+        if (response['subtype'] === 'error') caller?.fail(new Error(text(response['error'])));
+        else caller?.done(record(response['response']));
+      } else if (message['type'] === 'control_request') {
+        const reply = (response: object): void => lines.write({ type: 'control_response', response: { request_id: message['request_id'], ...response } });
+        onRequest(record(message['request'])).then(
+          (response) => reply({ subtype: 'success', response }),
+          (error: Error) => reply({ subtype: 'error', error: error.message }),
+        );
+      } else onMessage(message);
+    }, (why) => {
+      for (const caller of waiting.values()) caller.fail(new Error(why));
+      waiting.clear();
+      onCrash(why);
+    });
+    const control = (request: object, ms = 30_000): Promise<Record<string, unknown>> => new Promise((done, fail) => {
+      const id = randomUUID();
+      const timer = setTimeout(() => { waiting.delete(id); fail(new Error('Claude Code did not answer.')); }, ms);
+      waiting.set(id, { done: (value) => { clearTimeout(timer); done(value); }, fail: (error) => { clearTimeout(timer); fail(error); } });
+      lines.write({ type: 'control_request', request_id: id, request });
+    });
+    return { lines, control };
+  }
+
+  async open(options: OpenOptions): Promise<Session> {
+    if ((await this.status())['loggedIn'] !== true) throw new AgentError('signed-out', 'Claude Code is not signed in.');
+    return this.openUnchecked(options);
+  }
+
+  /** Separate from `open` so that isolation can be checked while signed out. */
+  async openUnchecked(options: OpenOptions): Promise<Session> {
+    const id = options.resume ?? randomUUID();
+    const tools: string[] = [];
+    const reader = new ClaudeReader((event) => {
+      if (event.type === 'ended') {
+        busy = false;
+        // asked before the engine hears of the end, because it may close the tool then
+        if (event.reason === 'completed') return void control({ subtype: 'get_context_usage' }, 3000).then((now) => { const full = memoryOf(now); if (full) options.onEvent(full); }, () => {}).finally(() => options.onEvent(event));
+      }
+      options.onEvent(event);
+    }, tools);
+    let busy = false;
+    const allowed = options.hands ? [...LOOK, ...HANDS] : LOOK;
+    const { lines, control } = this.link([
+      '--tools', allowed.join(','),
+      ...(options.model ? ['--model', options.model] : []),
+      ...(options.effort ? ['--effort', options.effort] : []),
+      ...(options.resume ? ['--resume', id] : ['--session-id', id]),
+      // the token travels in the environment, so it does not show in the process list
+      '--mcp-config', JSON.stringify({ mcpServers: { office: { type: 'http', url: options.office.url, headers: { Authorization: 'Bearer ${BOT_OFFICE_TOKEN}' } } } }),
+    ], options.folder, { BOT_OFFICE_TOKEN: options.office.token }, (message) => {
+      if (busy) reader.read(message);
+    }, async (request) => {
+      if (request['subtype'] !== 'can_use_tool') throw new Error(`${text(request['subtype'])} is not supported`);
+      const input = record(request['input']);
+      const answer = text(request['tool_name']).startsWith('mcp__office__') || (await options.onAsk(claudeAsk(request, options.folder)));
+      return answer === true
+        ? { behavior: 'allow', updatedInput: input, toolUseID: request['tool_use_id'] }
+        : { behavior: 'deny', message: answer || 'The office refused this. Do not look for another way. Mention it in your report.', toolUseID: request['tool_use_id'] };
+    }, (why) => { if (busy) reader.end('crashed', why); });
+    try {
+      await control({ subtype: 'initialize', appendSystemPrompt: options.instructions, settings: { autoMemoryEnabled: false } });
+      // what will really be sent, after limits of the account and the model
+      const applied = record((await control({ subtype: 'get_settings' }))['applied']);
+      if (options.effort && applied['effort'] !== options.effort) throw new Error(`Claude Code did not accept effort "${options.effort}".`);
+      reader.effort = text(applied['effort']) || null;
+    } catch (error) {
+      await lines.close();
+      throw new AgentError(reasonOf((error as Error).message), (error as Error).message);
+    }
+    return {
+      id,
+      tools,
+      send: (input, images = []) => {
+        busy = true;
+        lines.write(messageOf(input, images));
+      },
+      // read between two steps of the running turn, or as a turn of its own when the last step was already done
+      steer: async (input, images = []) => {
+        if (!busy) return false;
+        reader.steered();
+        lines.write(messageOf(input, images));
+        return true;
+      },
+      stop: async () => { reader.stopping = true; await control({ subtype: 'interrupt' }, 5000); },
+      close: () => { busy = false; return lines.close(); },
+    };
+  }
+}
+
+const messageOf = (text: string, images: Attachment[]): object => ({ type: 'user', message: { role: 'user', content: images.length ? [{ type: 'text', text }, ...images.map((image) => ({ type: 'image', source: { type: 'base64', media_type: image.mime, data: image.data } }))] : text } });
+
+/** The answer to `get_context_usage`. */
+export function memoryOf(answer: Record<string, unknown>): Extract<AgentEvent, { type: 'memory' }> | null {
+  const used = Number(answer['totalTokens']), size = Number(answer['maxTokens'] ?? answer['rawMaxTokens']);
+  return used >= 0 && size > 0 ? { type: 'memory', used, size } : null;
+}
+
+/** The answer to `get_usage`; windows that do not count for this account are null. */
+export function usageOf(answer: Record<string, unknown>): Quota[] {
+  if (answer['rate_limits_available'] === false) return [];
+  const limits = record(answer['rate_limits']);
+  return ([['five_hour', '5 hours'], ['seven_day', 'Weekly'], ['seven_day_opus', 'Weekly (Opus)'], ['seven_day_sonnet', 'Weekly (Sonnet)']] as const).flatMap(([key, name]) => {
+    const { utilization, resets_at: resets } = record(limits[key]);
+    const at = Date.parse(text(resets));
+    return typeof utilization === 'number' ? [{ name, usedPercent: Math.round(utilization), resetsAt: Number.isNaN(at) ? null : at }] : [];
+  });
+}
+
+export function claudeAsk(request: Record<string, unknown>, folder: string): Ask {
+  const name = text(request['tool_name']);
+  const input = record(request['input']);
+  const blocked = text(request['blocked_path']);
+  if (name === 'Bash' || name === 'PowerShell') return { kind: 'command', what: text(input['command']), paths: blocked ? [blocked] : [], folder, unsandboxed: input['dangerouslyDisableSandbox'] === true, ...(input['description'] ? { why: text(input['description']) } : {}) };
+  if (name === 'WebSearch' || name === 'WebFetch') return { kind: 'web', what: text(input['url']) || text(input['query']), paths: [], folder, unsandboxed: false };
+  const path = text(input['file_path']) || text(input['notebook_path']) || text(input['path']) || blocked;
+  return { kind: ['Edit', 'Write', 'NotebookEdit'].includes(name) ? 'edit' : LOOK.includes(name) ? 'read' : 'other', what: path || name, paths: path ? [path] : [], folder, unsandboxed: false };
+}
+
+/** Turns Claude Code's messages into our events. Apart from the process so that recorded messages can test it. */
+export class ClaudeReader {
+  stopping = false;
+  /** Asked for at start, because the first message does not carry it. */
+  effort: string | null = null;
+  private readonly running = new Map<string, Extract<AgentEvent, { type: 'tool' }>>();
+  private limit: { resetsAt: number | null } | null = null;
+  private problem = '';
+  private told = '';
+  /** Something was said into this turn, so after its result another one may follow. */
+  private more = false;
+  private waiting: NodeJS.Timeout | null = null;
+
+  constructor(private readonly emit: (event: AgentEvent) => void, private readonly tools: string[]) {}
+
+  steered(): void { this.more = true; }
+
+  /** The turn is over, unless the tool now begins to answer what was said into it. */
+  private settle(): void {
+    if (!this.more) return this.end('completed', '');
+    this.more = false;
+    this.waiting = setTimeout(() => this.end('completed', ''), LATE);
+  }
+
+  end(reason: EndReason, message: string): void {
+    if (this.waiting) clearTimeout(this.waiting);
+    this.waiting = null;
+    this.more = false;
+    this.emit({ type: 'ended', reason, message, resetsAt: reason === 'limit' ? (this.limit?.resetsAt ?? null) : null });
+    this.stopping = false;
+    this.problem = '';
+    this.limit = null;
+    this.running.clear();
+  }
+
+  read(message: Record<string, unknown>): void {
+    if (this.waiting && ['system', 'stream_event', 'assistant'].includes(text(message['type']))) { clearTimeout(this.waiting); this.waiting = null; }
+    switch (message['type']) {
+      case 'system':
+        if (message['subtype'] === 'init') this.init(message);
+        // without a status there was no answer at all, so it is the way there that fails
+        else if (message['subtype'] === 'api_retry' && message['error_status'] === null) this.emit({ type: 'offline', message: `Attempt ${Number(message['attempt'])} of ${Number(message['max_retries'])} got no answer.` });
+        break;
+      case 'stream_event': {
+        const delta = record(record(message['event'])['delta']);
+        if (message['parent_tool_use_id']) break;
+        if (delta['type'] === 'text_delta') this.emit({ type: 'delta', text: text(delta['text']) });
+        else if (delta['type'] === 'thinking_delta') this.emit({ type: 'thinking' });
+        break;
+      }
+      case 'assistant': {
+        if (message['error']) this.problem = text(message['error']);
+        for (const block of list(record(message['message'])['content'])) {
+          if (block['type'] !== 'tool_use') continue;
+          const name = text(block['name']);
+          const ask = claudeAsk({ tool_name: name, input: block['input'] }, '');
+          const event: Extract<AgentEvent, { type: 'tool' }> = {
+            type: 'tool', phase: 'start', id: text(block['id']), paths: ask.paths, exitCode: null, ran: false, ...(['Grep', 'Glob'].includes(name) && { searched: true }),
+            kind: name.startsWith('mcp__office__') ? 'office' : ask.kind,
+            title: name.startsWith('mcp__office__') ? name.slice('mcp__office__'.length) : ask.what,
+          };
+          this.running.set(event.id, event);
+          this.emit(event);
+        }
+        break;
+      }
+      case 'user': {
+        const content = record(message['message'])['content'];
+        for (const block of list(content)) {
+          const event = block['type'] === 'tool_result' ? this.running.get(text(block['tool_use_id'])) : undefined;
+          if (!event) continue;
+          this.running.delete(event.id);
+          const out = typeof block['content'] === 'string' ? block['content'] : list(block['content']).map((part) => text(part['text'])).join('\n');
+          const code = /Exit code:? (\d+)/i.exec(out)?.[1];
+          const failed = block['is_error'] === true;
+          const ran = !failed || (event.kind === 'command' && code !== undefined);
+          this.emit({ ...event, phase: 'end', ran, exitCode: event.kind === 'command' && ran ? Number(code ?? 0) : null });
+        }
+        break;
+      }
+      case 'rate_limit_event': {
+        const info = record(message['rate_limit_info']);
+        const resetsAt = info['resetsAt'] ? Number(info['resetsAt']) * 1000 : null;
+        if (info['status'] === 'rejected') this.limit = { resetsAt };
+        if (typeof info['utilization'] === 'number') this.emit({ type: 'quota', quota: [{ name: text(info['rateLimitType']) || 'limit', usedPercent: Math.round(info['utilization'] * 100), resetsAt }] });
+        break;
+      }
+      case 'result': {
+        const usage = record(message['usage']);
+        const n = (key: string): number => Number(usage[key] ?? 0);
+        const input = n('input_tokens') + n('cache_read_input_tokens') + n('cache_creation_input_tokens');
+        this.emit({ type: 'usage', input, cached: n('cache_read_input_tokens'), output: n('output_tokens'), total: input + n('output_tokens') });
+        const out = text(message['result']) || ((message['errors'] ?? []) as string[]).join('; ');
+        // "success" alone proves nothing: a signed-out Claude also ends with it
+        if (this.stopping) this.end('stopped', '');
+        else if (message['subtype'] === 'success' && message['is_error'] !== true) {
+          if (out) this.emit({ type: 'message', text: out });
+          this.settle();
+        } else this.end(this.limit || this.problem === 'rate_limit' || this.problem === 'billing_error' ? 'limit' : this.problem === 'authentication_failed' ? 'signed-out' : reasonOf(out), out);
+        break;
+      }
+    }
+  }
+
+  private init(message: Record<string, unknown>): void {
+    const names = (message['tools'] ?? []) as string[];
+    const strange = [
+      ...list(message['mcp_servers']).map((server) => text(server['name'])).filter((name) => name !== 'office'),
+      ...names.filter((name) => name.startsWith('mcp__') && !name.startsWith('mcp__office__')),
+      ...((message['skills'] ?? []) as string[]),
+      ...list(message['plugins']).filter((plugin) => plugin['path'] !== 'builtin').map((plugin) => text(plugin['name'])),
+    ];
+    this.tools.splice(0, this.tools.length, ...names);
+    if (strange.length) return this.end('failed', `Claude Code still had personal tools (${strange.join(', ')}), so it was not used.`);
+    if (!names.some((name) => name.startsWith('mcp__office__'))) return this.end('failed', 'Claude Code did not connect to the office tools.');
+    const known = this.tools.join();
+    if (known !== this.told) this.emit({ type: 'tools', tools: names });
+    this.told = known;
+    this.emit({ type: 'settings', model: text(message['model']), effort: this.effort });
+  }
+}
