@@ -6,5 +6,6 @@
  * An app knows only the keys it was built with, so a key that is taken out too early locks everybody out who skipped a version.
  */
 export const UPDATE_KEYS = [
-  // PUT THE PUBLIC KEY HERE. Without one the app never looks for updates, and a release is not built.
+  // since 1.2.0
+  'MCowBQYDK2VwAyEA1XRtDYGk2tkfH3m/Qix6yxYQH0YZ4aovmFMevCYdaqE=',
 ];

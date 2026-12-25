@@ -4,7 +4,7 @@
 
 **You are the boss. Your AI agents have an office, and you can watch them work.**
 
-[![Download for Windows](docs/media/download.svg)](https://github.com/Hoseinkhan1998/bot-office-app/releases/latest/download/Bot-Office-Setup-1.1.0.exe)
+[![Download for Windows](docs/media/download.svg)](https://github.com/Hoseinkhan1998/bot-office-app/releases/download/v1.2.0/Bot-Office-Setup-1.2.0.exe)
 
 [فارسی](README.fa.md) · [How it works](docs/HOW-IT-WORKS.md) · [Film (61 s)](docs/media/film.mp4) · [All versions](https://github.com/Hoseinkhan1998/bot-office-app/releases)
 
@@ -18,9 +18,19 @@ The 3D office is not a decoration on top. Every robot shows what its agent is re
 
 ## Install
 
-1. [Download the installer](https://github.com/Hoseinkhan1998/bot-office-app/releases/latest/download/Bot-Office-Setup-1.1.0.exe) (113 MB) and run it. It needs 64-bit Windows 10 or 11.
-2. The installer is [not signed yet](docs/CODE-SIGNING.md), so Windows will probably say "Windows protected your PC". Choose **More info**, then **Run anyway**. If Smart App Control is on in Windows 11, it may block the app completely.
-3. The app opens by itself when it is ready.
+Bot Office needs 64-bit Windows 10 or 11 and no administrator rights. There are two ways; the app opens by itself when it is ready.
+
+**With one line.** Open **PowerShell** from the Start menu, paste this and press Enter:
+
+```powershell
+irm https://raw.githubusercontent.com/Hoseinkhan1998/bot-office-app/main/install.ps1 | iex
+```
+
+[The script](install.ps1) loads the newest installer from this repository's releases, compares its SHA-256 with the published one, and starts it. Windows normally shows no warning this way.
+
+**With the installer.** [Download it](https://github.com/Hoseinkhan1998/bot-office-app/releases/download/v1.2.0/Bot-Office-Setup-1.2.0.exe) (123 MB) and run it. It is [not signed yet](docs/CODE-SIGNING.md), so Windows will probably say "Windows protected your PC". Choose **More info**, then **Run anyway**.
+
+If Smart App Control is on in Windows 11, it may block the app either way until it is signed.
 
 For real work you need at least one of these tools with your own account: [Codex](https://learn.chatgpt.com/docs/codex/cli), [Claude Code](https://code.claude.com/docs/en/setup) or [Google Antigravity](https://antigravity.google/docs/cli). Install it from its official page, then press **Connect** under **Accounts**. The tool's own sign-in opens; Bot Office never sees your password.
 
@@ -39,7 +49,7 @@ The [film](docs/media/film.mp4) (61 s) shows a real team instead: the manager an
 | ![A report](docs/media/report.jpg) | **Reports are checked, not believed.** The office compares what an agent says with what really happened: changed files, commands and their results. A claim without proof is marked. |
 | ![The browser](docs/media/browser.jpg) | **A browser inside.** Start your project, point at an element or draw on the page, and send it with a word beside each mark. Employees can look at the pages they build, too. |
 
-Also inside: several chats and projects at the same time, a dark theme with a real night in the office, files, folders and `@` names in a message, a plan before any change, your own **skills** from Codex, Claude Code and Antigravity with `/` for the whole team, changes of a person taken back with one button, several people writing at once in separate copies that are joined afterwards, notes the team remembers, approval by a colleague, stop and continue, recovery after a crash.
+Also inside: several chats and projects at the same time, a dark theme with a real night in the office, files, folders and `@` names in a message, a plan before any change, your own **skills** from Codex, Claude Code and Antigravity with `/` for the whole team, changes of a person taken back with one button, several people writing at once in separate copies that are joined afterwards, notes the team remembers, approval by a colleague, stop and continue, recovery after a crash, and updates with one click that wait until nobody works.
 
 ## What makes it interesting to read
 
@@ -54,7 +64,7 @@ The long version, with diagrams, is in [How it works](docs/HOW-IT-WORKS.md).
 ## Honest limits
 
 - Windows 10 and 11 only.
-- There are no automatic updates yet. Install a new version over the old one; your office stays.
+- The installer has no certificate yet. Updates are checked with [a signature of our own](docs/HOW-IT-WORKS.md#updates) instead.
 - The terms and limits of the tools you connect apply, and a team uses more of your quota than one agent.
 - **A team does not write better code than a single agent.** In two measured tasks it was slower once, quicker once, and one hidden test behind both times. The worth lies in seeing, steering and checking the work. Measured numbers are in [How it works](docs/HOW-IT-WORKS.md#what-was-measured).
 - Approval rules read commands; they cannot see what a program does by itself. The tool's own sandbox is the second wall. Use it for projects you have under version control.
