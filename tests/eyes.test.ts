@@ -10,7 +10,7 @@ import { startsPages } from '../src/engine/scripts';
 import { snapshot } from '../src/engine/watch';
 import { lineOf } from '../src/shared/flow';
 import type { Level } from '../src/shared/engine-types';
-import { done, give, office, pending, person, quiet, root, simplePm, task, until, type Office, type Role } from './office';
+import { asked, done, give, office, pending, person, quiet, root, simplePm, task, until, type Office, type Role } from './office';
 
 const LONG = 60_000;
 const fetched = (url: string): Promise<string> => new Promise((ok, fail) => { get(url, (response) => { let all = ''; response.setEncoding('utf8').on('data', (part: string) => { all += part; }).on('end', () => ok(all)); }).on('error', fail); });
@@ -233,7 +233,7 @@ describe('starting a script for a page', () => {
     }
     await until(() => task(o)?.status === 'accepted', 30_000);
     expect(said[0]).toMatch(/^true .*served x/s);
-    expect(o.engine.state().approvals).toHaveLength(asks ? 1 : 0);
+    expect(asked(o.file)).toHaveLength(asks ? 1 : 0);
     expect(task(o).evidence!.commands).toMatchObject([{ command: 'node server.cjs', approved: 'allowed', serves: 'dev' }]);
   }, LONG);
 
@@ -278,7 +278,7 @@ describe('starting a script for a page', () => {
     o.engine.answerApproval(pending(o)[0]!.id, answer);
     await until(() => task(o).status === 'accepted', 30_000);
     expect(said.at(-1)).toMatch(hears);
-    expect(o.engine.state().approvals).toHaveLength(1);
+    expect(asked(o.file)).toHaveLength(1);
   }, LONG);
 
   it('forgets the question when the work is stopped', async () => {

@@ -55,6 +55,8 @@ export interface Session {
   /** What the agent can reach, as reported by the tool at start. */
   readonly tools: string[];
   send(text: string, images?: Attachment[]): void;
+  /** Says something into the running turn. False when it came too late. Missing where the tool cannot do it. */
+  steer?(text: string, images?: Attachment[]): Promise<boolean>;
   /** Asks the tool to stop the running turn; an `ended` event follows. */
   stop(): Promise<void>;
   /** Ends the tool and everything it started. */

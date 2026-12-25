@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
-import type { Identity, ModelInfo, Probe, Quota } from '../../shared/engine-types';
+import type { Attachment, Identity, ModelInfo, Probe, Quota } from '../../shared/engine-types';
 import { LineProcess, runOnce } from '../process';
 import type { Ask } from '../rules';
 import { askVersion, findExe, list, reasonOf, record, remember, runUpdater, text, version } from './common';
@@ -8,6 +8,8 @@ import { AgentError, type Adapter, type AgentEvent, type EndReason, type OpenOpt
 
 const PACKAGE = 'npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe';
 const LOOK = ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch'];
+/** How long after a result the answer to something said into the turn may take to begin. */
+const LATE = 4000;
 const HANDS = ['Bash', 'PowerShell', 'Edit', 'Write', 'NotebookEdit'];
 
 /**
@@ -167,13 +169,22 @@ export class ClaudeAdapter implements Adapter {
       tools,
       send: (input, images = []) => {
         busy = true;
-        lines.write({ type: 'user', message: { role: 'user', content: images.length ? [{ type: 'text', text: input }, ...images.map((image) => ({ type: 'image', source: { type: 'base64', media_type: image.mime, data: image.data } }))] : input } });
+        lines.write(messageOf(input, images));
+      },
+      // read between two steps of the running turn, or as a turn of its own when the last step was already done
+      steer: async (input, images = []) => {
+        if (!busy) return false;
+        reader.steered();
+        lines.write(messageOf(input, images));
+        return true;
       },
       stop: async () => { reader.stopping = true; await control({ subtype: 'interrupt' }, 5000); },
       close: () => { busy = false; return lines.close(); },
     };
   }
 }
+
+const messageOf = (text: string, images: Attachment[]): object => ({ type: 'user', message: { role: 'user', content: images.length ? [{ type: 'text', text }, ...images.map((image) => ({ type: 'image', source: { type: 'base64', media_type: image.mime, data: image.data } }))] : text } });
 
 /** The answer to `get_usage`; windows that do not count for this account are null. */
 export function usageOf(answer: Record<string, unknown>): Quota[] {
@@ -205,10 +216,25 @@ export class ClaudeReader {
   private limit: { resetsAt: number | null } | null = null;
   private problem = '';
   private told = '';
+  /** Something was said into this turn, so after its result another one may follow. */
+  private more = false;
+  private waiting: NodeJS.Timeout | null = null;
 
   constructor(private readonly emit: (event: AgentEvent) => void, private readonly tools: string[]) {}
 
+  steered(): void { this.more = true; }
+
+  /** The turn is over, unless the tool now begins to answer what was said into it. */
+  private settle(): void {
+    if (!this.more) return this.end('completed', '');
+    this.more = false;
+    this.waiting = setTimeout(() => this.end('completed', ''), LATE);
+  }
+
   end(reason: EndReason, message: string): void {
+    if (this.waiting) clearTimeout(this.waiting);
+    this.waiting = null;
+    this.more = false;
     this.emit({ type: 'ended', reason, message, resetsAt: reason === 'limit' ? (this.limit?.resetsAt ?? null) : null });
     this.stopping = false;
     this.problem = '';
@@ -217,6 +243,7 @@ export class ClaudeReader {
   }
 
   read(message: Record<string, unknown>): void {
+    if (this.waiting && ['system', 'stream_event', 'assistant'].includes(text(message['type']))) { clearTimeout(this.waiting); this.waiting = null; }
     switch (message['type']) {
       case 'system':
         if (message['subtype'] === 'init') this.init(message);
@@ -277,7 +304,7 @@ export class ClaudeReader {
         if (this.stopping) this.end('stopped', '');
         else if (message['subtype'] === 'success' && message['is_error'] !== true) {
           if (out) this.emit({ type: 'message', text: out });
-          this.end('completed', '');
+          this.settle();
         } else this.end(this.limit || this.problem === 'rate_limit' || this.problem === 'billing_error' ? 'limit' : this.problem === 'authentication_failed' ? 'signed-out' : reasonOf(out), out);
         break;
       }

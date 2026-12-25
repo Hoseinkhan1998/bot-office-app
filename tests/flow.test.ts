@@ -61,7 +61,7 @@ describe('work that moves along the drawing', () => {
     expect(heard[1]).toContain('the answer is wrong');
     expect(seen).toHaveLength(3);
     expect(task(o).returns).toBe(2);
-    expect(o.engine.state().tasks).toHaveLength(2);
+    expect(o.engine.tasks()).toHaveLength(2);
     expect(handovers(o)).toEqual(['PM>Sara task', 'Sara>Omid task', 'Omid>Sara return', 'Sara>Omid task', 'Omid>Sara return', 'Sara>Omid task', 'Omid>PM report']);
   });
 
@@ -98,7 +98,7 @@ describe('work that moves along the drawing', () => {
       const follows = when === 'always' || (when === 'success') === good;
       await until(() => ['accepted', 'failed'].includes(task(o)?.status) && (!follows || task(o, 'T2')?.status === 'accepted'));
       await quiet(o);
-      expect(o.engine.state().tasks).toHaveLength(follows ? 2 : 1);
+      expect(o.engine.tasks()).toHaveLength(follows ? 2 : 1);
   });
 
   it('chooses between a good and a bad way', async () => {
@@ -107,7 +107,7 @@ describe('work that moves along the drawing', () => {
     o.engine.sendToPm(o.chat, 'go');
     await until(() => task(o, 'T3')?.status === 'accepted');
     expect(task(o, 'T3').to).toBe(o.ids['Reza']);
-    expect(o.engine.state().tasks).toHaveLength(3);
+    expect(o.engine.tasks()).toHaveLength(3);
   });
 
   it('starts later work only after the whole chain, and only once', async () => {
@@ -213,7 +213,7 @@ describe('stops for the CEO', () => {
     expect(pending(o)).toHaveLength(0);
     expect(task(o).status).toBe('stopped');
     o.engine.continueTask('T1');
-    await until(() => o.engine.state().tasks[0]!.status === 'accepted');
+    await until(() => o.engine.tasks()[0]!.status === 'accepted');
   });
 });
 

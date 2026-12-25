@@ -71,7 +71,34 @@ export const MOST_NOTES = 40;
 export const NOTE_LENGTH = 300;
 export interface NoteInput { id?: string; projectId?: string; text: string }
 
-export interface Conversation { id: string; projectId: string; title: string; createdAt: number }
+export interface Conversation {
+  id: string; projectId: string; title: string; createdAt: number;
+  /** When something was last said here. */
+  lastAt?: number;
+  /** Whom the next message goes to; the PM when missing. */
+  to?: string;
+  archived?: boolean;
+  /** `new`: an answer nobody has seen yet; `failed`: the last thing that happened here went wrong. */
+  state?: 'waits' | 'works' | 'new' | 'failed' | null;
+}
+
+/** Something somebody does now, or is about to do. The same person can have one in every conversation. */
+export interface Work {
+  employeeId: string; conversationId: string; projectId: string;
+  taskId: string | null;
+  /** Of the task, or how the message began. */
+  title: string | null;
+  activity: Activity;
+  /** Since when this turn runs, or the work waits. */
+  since: number;
+  /** The CEO gave it to this person directly. */
+  direct: boolean;
+  /** Not started yet: `place` for one of the places for working people, `project` for others who write there, `turn` for the person's own work in this chat. */
+  waits: 'place' | 'project' | 'turn' | null;
+}
+
+/** A message that waits until the one it goes to is done. It can still be taken back. */
+export interface Queued { id: string; conversationId: string; to: string; text: string; files: { id: string; name: string; mime: string; page?: boolean }[]; at: number }
 
 export interface Check { command: string; result: string }
 export interface Report {
@@ -153,6 +180,8 @@ export interface Task {
   kind: TaskKind;
   status: TaskStatus;
   returns: number;
+  /** The CEO gave it to this person directly, without the PM and without a line. */
+  direct?: true;
   /** Why this person was chosen, in the assigner's words. */
   why?: string;
   /** The task whose result came here along a line, by itself. */
@@ -199,6 +228,8 @@ export interface Approval {
   employeeId: string;
   taskId: string | null;
   approver: string;
+  /** Where it was asked. Older requests do not have it. */
+  conversationId?: string;
   /** `handover`: a task is about to move along a line; `what` is its title and `taskId` the task. */
   kind: 'command' | 'edit' | 'other' | 'handover';
   /** The exact command, or the exact paths. */
@@ -287,8 +318,15 @@ export interface EngineState {
   routes: Route[];
   projects: Project[];
   conversations: Conversation[];
+  /** Everything under way or in line, the oldest first. */
+  works: Work[];
+  /** Messages that still wait for the one they go to. */
+  queue: Queued[];
+  /** Work that is not finished, and all of the conversation the window shows. The rest is asked for with `tasks`. */
   tasks: Task[];
+  /** Requests that wait for an answer. */
   approvals: Approval[];
+  /** Open ones, and all of the conversation the window shows. */
   questions: Question[];
   settings: Settings;
   notes: Note[];
@@ -311,6 +349,17 @@ export interface EngineApi {
   subscribe(listener: (event: EngineEvent) => void): () => void;
   newConversation(projectId: string, title: string): Promise<Conversation>;
   sendToPm(conversationId: string, text: string, attachments?: Attachment[]): Promise<void>;
+  /** A message to the PM or straight to an employee. It waits in line while that person works in this conversation. */
+  send(conversationId: string, to: string, text: string, attachments?: Attachment[]): Promise<void>;
+  /** Gives a waiting message into the running work, or starts it when nothing runs. */
+  sendNow(id: string): Promise<void>;
+  /** Takes a waiting message out of the line and gives it back. */
+  takeBack(id: string): Promise<{ text: string; attachments: Attachment[] }>;
+  /** Which conversation the window shows; its answers count as seen. */
+  watching(conversationId: string | null): Promise<void>;
+  changeConversation(id: string, change: { title?: string; to?: string; archived?: boolean }): Promise<void>;
+  /** Every task there is, for the reports. */
+  tasks(): Promise<Task[]>;
   attachment(id: string): Promise<Attachment | null>;
   /** Conversations with a message that contains this text. */
   search(text: string): Promise<string[]>;
@@ -336,8 +385,9 @@ export interface EngineApi {
   openNotices(): Promise<void>;
   answerApproval(approvalId: string, answer: ApprovalAnswer): Promise<void>;
   answerQuestion(questionId: string, answer: string): Promise<void>;
-  stopEmployee(employeeId: string): Promise<void>;
-  stopAll(): Promise<void>;
+  /** Stops what this person does, everywhere or only in one conversation. */
+  stopEmployee(employeeId: string, conversationId?: string): Promise<void>;
+  stopAll(conversationId?: string): Promise<void>;
   continueTask(taskId: string): Promise<void>;
   /** Throws away the separate copy of a task that nobody works on. What it changed there is gone. */
   dropWork(taskId: string): Promise<void>;

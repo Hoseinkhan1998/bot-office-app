@@ -1,10 +1,11 @@
 // A small office with scripted people, shared by the engine's tests.
 import { mkdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach } from 'vitest';
 import { FakeAdapter, type FakeAgent } from '../src/engine/adapters/fake';
 import { Engine, type EngineOptions } from '../src/engine/engine';
-import type { EmployeeInput, EngineEvent, Level, Task, TaskKind } from '../src/shared/engine-types';
+import type { Approval, EmployeeInput, EngineEvent, Level, Task, TaskKind } from '../src/shared/engine-types';
 
 export type Role = (agent: FakeAgent) => Promise<void> | void;
 export interface Office {
@@ -57,7 +58,7 @@ export async function until(what: () => boolean, ms = 4000): Promise<void> {
   }
 }
 export const quiet = (o: Office) => until(() => o.engine.state().employees.every((employee) => employee.activity !== 'thinking' && !employee.taskId) && o.adapter.live <= 1);
-export const task = (o: Office, id = 'T1'): Task => o.engine.state().tasks.find((item) => item.id === id)!;
+export const task = (o: Office, id = 'T1'): Task => o.engine.tasks().find((item) => item.id === id)!;
 export const give = (agent: FakeAgent, to: string, kind: TaskKind = 'code', extra: object = {}) =>
   agent.tool('assign_task', { to, title: 'work', brief: 'do it', acceptance_criteria: ['works'], why: 'fits', kind, ...extra });
 export const done = (agent: FakeAgent, extra: object = {}) => agent.tool('submit_report', { status: 'done', verdict: 'pass', summary: 'finished', ...extra });
@@ -68,3 +69,8 @@ export const simplePm = (first: Role): Role => async (agent) => {
   agent.say('final answer');
 };
 export const pending = (o: Office) => o.engine.state().approvals.filter((approval) => approval.status === 'pending');
+/** Every request there ever was, also answered ones; the window gets only those that wait. */
+export const asked = (file: string): Approval[] => {
+  const db = new DatabaseSync(file, { readOnly: true });
+  try { return db.prepare('SELECT data FROM approvals ORDER BY rowid').all().map((row) => JSON.parse(row['data'] as string) as Approval); } finally { db.close(); }
+};

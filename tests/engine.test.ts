@@ -6,7 +6,7 @@ import { FakeAdapter, type FakeAgent } from '../src/engine/adapters/fake';
 import { employeeInstructions } from '../src/engine/prompts/employee';
 import { Store } from '../src/engine/store';
 import type { Level, TaskKind } from '../src/shared/engine-types';
-import { done, give, office, pending, person, quiet, root, simplePm, task, until, type Office, type Role } from './office';
+import { asked, done, give, office, pending, person, quiet, root, simplePm, task, until, type Office, type Role } from './office';
 
 describe('routes and order', () => {
   it('runs a request from the chat to an accepted report and one final answer', async () => {
@@ -26,7 +26,7 @@ describe('routes and order', () => {
     await until(() => refused !== '');
     expect(refused).toMatch(/has not drawn a route/);
     expect(JSON.parse(team).people.map((one: { name: string }) => one.name)).toEqual(['Sara']);
-    expect(o.engine.state().tasks).toEqual([]);
+    expect(o.engine.tasks()).toEqual([]);
     expect(o.log.some((event) => event.type === 'route-refused')).toBe(true);
     expect(() => o.engine.setRoutes([{ from: o.ids['Sara']!, to: 'pm' }])).toThrow();
   });
@@ -60,7 +60,7 @@ describe('routes and order', () => {
     await until(() => task(o, 'T2')?.status === 'accepted');
     expect(news).toContain('T2 still waits for T1');
     expect(o.log.some((event) => event.taskId === 'T2' && event.data['status'] === 'blocked')).toBe(false);
-    expect(o.engine.state().tasks).toHaveLength(2);
+    expect(o.engine.tasks()).toHaveLength(2);
   });
 
   it('reminds the assigner once, then closes the whole chain that waits', async () => {
@@ -92,7 +92,7 @@ describe('routes and order', () => {
       Lena: async (agent) => { await new Promise((r) => setTimeout(r, 150)); await done(agent); },
     });
     o.engine.sendToPm(o.chat, 'go');
-    await until(() => o.engine.state().tasks.length === 3 && o.engine.state().tasks.every((one) => one.status === 'accepted'));
+    await until(() => o.engine.tasks().length === 3 && o.engine.tasks().every((one) => one.status === 'accepted'));
   });
 
   it('lets an employee who hands on work give up on a blocked part', async () => {
@@ -316,7 +316,7 @@ describe('permission', () => {
     for (let i = 0; i < 35; i++) { o.clock.now += 55_000; await new Promise((r) => setTimeout(r, 30)); }
     await until(() => task(o).status === 'reported');
     expect(ran).toBe(false);
-    expect(o.engine.state().approvals[0]?.status).toBe('expired');
+    expect(asked(o.file)[0]?.status).toBe('expired');
   });
 
   it('allows for one task only the exact same command in the same folder', async () => {
@@ -340,7 +340,7 @@ describe('permission', () => {
     o.engine.sendToPm(o.chat, 'go');
     for (let i = 0; i < 2; i++) { await until(() => pending(o).length === 1); o.engine.answerApproval(pending(o)[0]!.id, 'once'); }
     await until(() => task(o).status === 'reported');
-    expect(o.engine.state().approvals).toHaveLength(2);
+    expect(asked(o.file)).toHaveLength(2);
   });
 
   const table: [Level, TaskKind, (string | boolean)[]][] = [
@@ -356,9 +356,9 @@ describe('permission', () => {
     const o = await asking(async (agent) => {
       const outside = join(root, 'elsewhere.txt');
       for (const act of [() => agent.edit(join(o.folder, 'in.txt'), () => {}), () => agent.command('node a.mjs'), () => agent.edit(outside, () => {}), () => agent.command('type ..\\elsewhere.txt')]) {
-        const before = o.engine.state().approvals.length;
+        const before = asked(o.file).length;
         const allowed = await act();
-        got.push(o.engine.state().approvals.length > before ? 'ask' : allowed);
+        got.push(asked(o.file).length > before ? 'ask' : allowed);
       }
     }, level, kind);
     o.engine.subscribe((event) => { if (event.type === 'approval') queueMicrotask(() => o.engine.answerApproval(String(event.data['id']), 'once')); });
@@ -469,7 +469,7 @@ describe('permission', () => {
     o.engine.sendToPm(o.chat, 'go');
     await until(() => got.length === 2);
     expect(got).toEqual([false, false]);
-    expect(o.engine.state().approvals).toEqual([]);
+    expect(asked(o.file)).toEqual([]);
   });
 
   it('lets a colleague with a higher level approve, never oneself or an equal', async () => {
@@ -563,7 +563,7 @@ describe('endings', () => {
     first.roles = roles;
     first.adapter = new FakeAdapter(async (agent) => { await (roles as Record<string, Role>)[/You are (\w+),/.exec(agent.instructions)![1]!]!(agent); });
     const second = await office(roles, {}, first);
-    expect(second.engine.state().tasks.map((item) => item.status)).toEqual(['interrupted', 'waiting']);
+    expect(second.engine.tasks().map((item) => item.status)).toEqual(['interrupted', 'waiting']);
     await new Promise((r) => setTimeout(r, 80));
     expect(seen).toEqual([]);
     second.engine.sendToPm(second.chat, 'which word?');
@@ -580,7 +580,7 @@ describe('endings', () => {
     await until(() => pending(first).length === 1);
     await first.engine.close();
     const second = await office({}, {}, first);
-    expect(second.engine.state().approvals[0]?.status).toBe('expired');
+    expect(asked(second.file)[0]?.status).toBe('expired');
     expect(task(second).status).toBe('interrupted');
   });
 
@@ -594,7 +594,7 @@ describe('endings', () => {
     o.engine.sendToPm(o.chat, 'go');
     await until(() => task(o, 'T2') !== undefined && (stage === 'waiting' ? task(o).status === 'waiting' : stage === 'approval' ? pending(o).length === 1 : existsSync(join(o.folder, 'started'))));
     await o.engine.stopAll();
-    expect(o.engine.state().tasks.map((item) => item.status)).toEqual(['stopped', 'waiting']);
+    expect(o.engine.tasks().map((item) => item.status)).toEqual(['stopped', 'waiting']);
     expect(pending(o)).toEqual([]);
     expect(o.adapter.live).toBe(0);
     const turns = o.log.filter((event) => event.type === 'turn-started').length;
@@ -649,7 +649,7 @@ describe('endings', () => {
     await until(() => task(o, 'T2').status === 'accepted');
     expect(heard).toHaveLength(2);
     expect(heard[1]).toContain("The CEO let go on: Sara's task T1");
-    expect(o.engine.state().tasks).toHaveLength(2);
+    expect(o.engine.tasks()).toHaveLength(2);
   });
 
   it('brings back what was closed only because it waited for a task the CEO lets go on', async () => {

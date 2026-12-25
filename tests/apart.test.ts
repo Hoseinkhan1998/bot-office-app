@@ -173,7 +173,7 @@ describe('several writers', () => {
     expect(pending(o)[0]!.what).toBe(`node "check.mjs" ${o.folder}`);
     o.engine.answerApproval(pending(o)[0]!.id, 'once');
     await until(() => task(o)?.apart?.state === 'joined', LONG);
-    const all = JSON.stringify([o.engine.state(), o.engine.events({ taskId: 'T1', limit: 2000 })]);
+    const all = JSON.stringify([o.engine.state(), o.engine.tasks(), o.engine.events({ taskId: 'T1', limit: 2000 })]);
     expect(all).not.toMatch(/places[\\/]+[^"]*T1/);
     expect(task(o).report).toMatchObject({ summary: `Changed one.txt in ${o.folder}.`, changes: ['one.txt'] });
     expect(task(o).evidence?.warnings ?? []).toEqual([]);

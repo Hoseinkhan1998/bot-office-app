@@ -5,7 +5,7 @@ import { Engine } from '../src/engine/engine';
 import { furnish, openShop, sampleTeam } from '../src/main/sample-story';
 import { SAMPLE_MESSAGE, type Language } from '../src/shared/sample';
 import type { EngineEvent } from '../src/shared/engine-types';
-import { root, until } from './office';
+import { asked, root, until } from './office';
 
 const PERSIAN = /[\u0600-\u06ff]/;
 const open: Engine[] = [];
@@ -22,7 +22,8 @@ async function day(language: Language, patience = 5): Promise<{ engine: Engine; 
   return { engine, log, shop, chat: engine.state().conversations[0]!.id };
 }
 const over = (engine: Engine): boolean => {
-  const { tasks, employees } = engine.state();
+  const { employees } = engine.state();
+  const tasks = engine.tasks();
   return tasks.length === 3 && tasks.every((task) => ['accepted', 'stopped', 'blocked', 'failed'].includes(task.status)) && employees.every((one) => !one.taskId && one.activity !== 'thinking');
 };
 const said = (log: EngineEvent[]): string[] => log.filter((event) => event.type === 'message' && event.data['from'] === 'pm').map((event) => String(event.data['text']));
@@ -33,7 +34,9 @@ describe('the sample day', () => {
       const { engine, log, shop, chat } = await day(language);
       engine.sendToPm(chat, SAMPLE_MESSAGE[language]);
       await until(() => over(engine), 15_000);
-      const { tasks, approvals, employees } = engine.state();
+      const { employees } = engine.state();
+      const approvals = asked(join(root, 'sample', 'sample.sqlite'));
+      const tasks = engine.tasks();
       expect(tasks.map((task) => task.status)).toEqual(['accepted', 'accepted', 'accepted']);
       expect(tasks.filter((task) => task.returns === 1)).toHaveLength(1);
       expect(approvals).toHaveLength(1);
@@ -61,12 +64,12 @@ describe('the sample day', () => {
     await until(() => engine.state().approvals.length > 0, 15_000);
     engine.answerApproval(engine.state().approvals[0]!.id, 'refuse');
     await until(() => over(engine), 15_000);
-    expect(JSON.stringify(engine.state().tasks)).not.toContain('"approved":"allowed","result":"passed"');
+    expect(JSON.stringify(engine.tasks())).not.toContain('"approved":"allowed","result":"passed"');
     engine.sendToPm(chat, 'Build me a website');
     await until(() => said(log).at(-1)!.includes('sample office'), 5000);
     engine.sendToPm(chat, SAMPLE_MESSAGE.en);
     await new Promise((done) => setTimeout(done, 300));
-    expect(engine.state().tasks).toHaveLength(3);
+    expect(engine.tasks()).toHaveLength(3);
   });
 
   it('touches nothing outside its own folder and takes no other project', async () => {

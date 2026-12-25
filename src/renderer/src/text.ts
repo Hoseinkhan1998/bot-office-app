@@ -92,6 +92,7 @@ const en = {
     notices: { permission: (what) => `Refused: ${what}.`, protocol: (what) => `Refused: an address of the kind ${what}. Only web pages open here.`, popup: (what) => `A page wanted to open a tab by itself: ${what}`, saved: (what) => `Saved: ${what}`, 'not-saved': (what) => `Not saved: ${what}`, cleared: () => 'The browser data is gone.' } as Record<NoticeKind, (what: string) => string>,
   },
   troubles: {
+    'not-here': () => 'This person may not work in this project. You can change that in their settings.', 'message-gone': () => 'This message is already on its way.',
     'tool-busy': () => 'Someone works with this tool now. Update it when they are done.', 'update-failed': () => 'The updater of the tool did not succeed. The version you have still works.',
     'bad-address': () => 'This is no web address. Only http and https open here.', 'tabs-full': (v) => `There can be ${v['most']} tabs. Close one first.`, 'no-picture': () => 'No picture of this page could be made.', 'script-gone': () => 'This is not in the project any more.', 'script-changed': () => 'The command has changed since you saw it. Nothing was started. Look at the new one.', 'run-busy': () => 'Something is already running. Stop it first.', 'no-powershell': () => 'Windows does not let Bot Office use PowerShell here, and without it nothing would end this program together with the app. So it was not started.', 'run-failed': () => 'It could not be started.',
     'setting-range': (v) => `Choose a whole number from ${v['least']} to ${v['most']}.`,
@@ -204,6 +205,7 @@ const fa: typeof en = {
     notices: { permission: (what) => `رد شد: ${what}.`, protocol: (what) => `رد شد: نشانی از نوع ${what}. اینجا فقط صفحهٔ وب باز می‌شود.`, popup: (what) => `صفحه‌ای می‌خواست خودش برگه باز کند: ${what}`, saved: (what) => `ذخیره شد: ${what}`, 'not-saved': (what) => `ذخیره نشد: ${what}`, cleared: () => 'داده‌های مرورگر پاک شد.' },
   },
   troubles: {
+    'not-here': () => 'این شخص اجازهٔ کار در این پروژه را ندارد. در تنظیمات خودش می‌توانید عوضش کنید.', 'message-gone': () => 'این پیام دیگر در صف نیست.',
     'tool-busy': () => 'الان کسی با این ابزار کار می‌کند. وقتی کارش تمام شد به‌روزش کنید.', 'update-failed': () => 'به‌روزرسانی ابزار انجام نشد. نسخه‌ای که دارید هنوز کار می‌کند.',
     'bad-address': () => 'این نشانی وب نیست. اینجا فقط http و https باز می‌شود.', 'tabs-full': (v) => `حداکثر ${number(Number(v['most']))} برگه جا می‌شود. اول یکی را ببندید.`, 'no-picture': () => 'نشد از این صفحه عکس گرفت.', 'script-gone': () => 'این دیگر در پروژه نیست.', 'script-changed': () => 'فرمان از وقتی دیدید عوض شده است. چیزی اجرا نشد. فرمان تازه را ببینید.', 'run-busy': () => 'چیزی در حال اجراست. اول متوقفش کنید.', 'no-powershell': () => 'ویندوز اینجا اجازهٔ استفاده از PowerShell را به Bot Office نمی‌دهد و بدون آن، این برنامه همراه دفتر بسته نمی‌شود. برای همین اجرا نشد.', 'run-failed': () => 'اجرا شروع نشد.',
     'setting-range': (v) => `یک عدد درست از ${number(Number(v['least']))} تا ${number(Number(v['most']))} انتخاب کنید.`,

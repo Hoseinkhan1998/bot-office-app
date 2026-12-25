@@ -256,6 +256,10 @@ export class CodexAdapter implements Adapter {
           rpc.call<Record<string, unknown>>('turn/start', { threadId: thread, input: [{ type: 'text', text: input }, ...images.map((image) => ({ type: 'image', url: `data:${image.mime};base64,${image.data}` }))], ...(options.effort && { effort: options.effort }) }, 60_000)
             .catch((error: Error) => end(reasonOf(error.message), error.message));
         },
+        steer: async (input, images = []) => {
+          if (!busy || !turn) return false;
+          return rpc.call('turn/steer', { threadId: thread, expectedTurnId: turn, input: [{ type: 'text', text: input }, ...images.map((image) => ({ type: 'image', url: `data:${image.mime};base64,${image.data}` }))] }, 10_000).then(() => true, () => false);
+        },
         stop: async () => {
           for (let i = 0; i < 20 && busy && !turn; i++) await new Promise((done) => setTimeout(done, 100));
           if (busy && turn) await rpc.call('turn/interrupt', { threadId: thread, turnId: turn }, 5000);

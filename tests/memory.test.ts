@@ -64,7 +64,7 @@ describe('who gets which notes', () => {
     const o = await office({ PM: simplePm(async (agent) => { for (let i = 0; i < 6; i++) await give(agent, 'Sara', 'code', { title: `job ${i}` }); }), Sara: (agent) => done(agent, { summary: 'a long report' }) as Promise<never> });
     for (const chat of [o.chat, o.engine.newConversation(project(o), '').id]) {
       o.engine.sendToPm(chat, 'go');
-      await until(() => o.engine.state().tasks.filter((one) => one.conversationId === chat && one.status === 'accepted').length === 6, 15_000);
+      await until(() => o.engine.tasks().filter((one) => one.conversationId === chat && one.status === 'accepted').length === 6, 15_000);
       await until(() => !o.engine.busy('pm'));
     }
     let told = '';

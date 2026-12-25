@@ -21,6 +21,8 @@ export interface FakeAgent {
   read(path: string, during?: () => void): void;
   say(text: string): void;
   end(reason: EndReason, message?: string, resetsAt?: number): void;
+  /** What was said into this turn after it began. */
+  heard: string[];
   /** Resolves when the turn is stopped. */
   stopped: Promise<void>;
 }
@@ -34,6 +36,8 @@ export class FakeAdapter implements Adapter {
   live = 0;
   /** A tool that ignores a polite stop. */
   deaf = false;
+  /** A tool that takes no words into a running turn. */
+  stubborn = false;
   version = '0.0.0';
   /** A version that is out and not here yet. */
   latest: string | null = null;
@@ -66,6 +70,7 @@ export class FakeAdapter implements Adapter {
     let busy = false;
     let release = (): void => {};
     let calls = 0;
+    let heard: string[] = [];
     const emit = options.onEvent;
     const rpc = async (method: string, params: object): Promise<Record<string, unknown>> => {
       const response = await fetch(options.office.url, {
@@ -88,6 +93,7 @@ export class FakeAdapter implements Adapter {
       send: (text, images = []) => {
         const mine = ++turn;
         busy = true;
+        heard = [];
         history.push(text);
         const act = async (kind: 'command' | 'edit', what: string, paths: string[], exitCode: number | null, folder: string, unsandboxed: boolean, run: () => void, sandboxed = false, why = ''): Promise<boolean> => {
           const tool = { type: 'tool', id: `${mine}-${++calls}`, kind, title: what, paths } as const;
@@ -117,6 +123,7 @@ export class FakeAdapter implements Adapter {
             during?.();
             emit({ ...tool, phase: 'end', ran: true });
           },
+          heard,
           offline: (why) => emit({ type: 'offline', message: why }),
           say: (words) => { emit({ type: 'delta', text: words }); emit({ type: 'message', text: words }); },
           end: (reason, message, resetsAt) => end(mine, reason, message, resetsAt ?? null),
@@ -128,6 +135,7 @@ export class FakeAdapter implements Adapter {
           (error: Error) => end(mine, 'failed', error.message),
         );
       },
+      ...(!this.stubborn && { steer: async (text: string) => { if (!busy) return false; history.push(text); heard.push(text); return true; } }),
       stop: async () => { if (!this.deaf) { release(); end(turn, 'stopped'); } },
       close: async () => { if (busy || turn >= 0) { busy = false; turn = -1; release(); this.live--; } },
     };

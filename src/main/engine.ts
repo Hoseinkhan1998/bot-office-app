@@ -53,10 +53,16 @@ export const INPUTS: Record<Method, Schema[]> = {
   events: [{ type: 'object', properties: { conversationId: id, taskId: id, types: { type: 'array', items: id, maxItems: 30 }, after: number, before: number, limit: number } }],
   newConversation: [id, short],
   sendToPm: [id, { type: 'string', maxLength: 100_000 }, { type: 'array', items: attachment, maxItems: 10 }],
+  send: [id, id, { type: 'string', maxLength: 100_000 }, { type: 'array', items: attachment, maxItems: 10 }],
+  sendNow: [id],
+  takeBack: [id],
+  watching: [id],
+  changeConversation: [id, { type: 'object', properties: { title: { ...short, minLength: 1 }, to: id, archived: flag } }],
+  tasks: [],
   answerApproval: [id, { type: 'string', enum: ['once', 'task', 'project', 'refuse'] }],
   answerQuestion: [id, { ...long, minLength: 1 }],
-  stopEmployee: [id],
-  stopAll: [],
+  stopEmployee: [id, id],
+  stopAll: [id],
   continueTask: [id],
   dropWork: [id],
   apart: [id],
@@ -90,6 +96,10 @@ export function inputProblem(method: Method, args: unknown[]): string | null {
   const schemas = INPUTS[method];
   // messages without attachments are common
   if (method === 'sendToPm' && args.length === 2) args = [...args, []];
+  if (method === 'send' && args.length === 3) args = [...args, []];
+  // everywhere, when no conversation is named
+  if ((method === 'stopAll' && !args.length) || (method === 'watching' && args[0] === null && args.length === 1)) return null;
+  if (method === 'stopEmployee' && args.length === 1) args = [...args, 'all'];
   if (args.length !== schemas.length) return `${method} needs ${schemas.length} values`;
   for (const [i, schema] of schemas.entries()) {
     let value = args[i];
@@ -138,10 +148,16 @@ export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, offic
     events: (filter: { conversationId?: string }) => engine.events(filter),
     newConversation: (project: string, title: string) => engine.newConversation(project, title),
     sendToPm: (conversation: string, text: string, files?: Attachment[]) => engine.sendToPm(conversation, text, files),
+    send: (conversation: string, to: string, text: string, files?: Attachment[]) => engine.send(conversation, to, text, files),
+    sendNow: (message: string) => engine.sendNow(message),
+    takeBack: (message: string) => engine.takeBack(message),
+    watching: (conversation: string | null) => engine.watching(conversation),
+    changeConversation: (conversation: string, change: { title?: string; to?: string; archived?: boolean }) => engine.changeConversation(conversation, change),
+    tasks: () => engine.tasks(),
     answerApproval: (approval: string, answer: ApprovalAnswer) => engine.answerApproval(approval, answer),
     answerQuestion: (question: string, answer: string) => engine.answerQuestion(question, answer),
-    stopEmployee: (employee: string) => engine.stopEmployee(employee),
-    stopAll: () => engine.stopAll(),
+    stopEmployee: (employee: string, conversation?: string) => engine.stopEmployee(employee, conversation),
+    stopAll: (conversation?: string) => engine.stopAll(conversation),
     continueTask: (task: string) => engine.continueTask(task),
     dropWork: (task: string) => engine.dropWork(task),
     apart: (project: string) => engine.apart(project),

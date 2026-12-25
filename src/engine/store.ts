@@ -34,7 +34,8 @@ const MIGRATIONS = [
   `CREATE TABLE memory (id TEXT PRIMARY KEY, data TEXT NOT NULL);`,
   // three was the old default, and too few once people work in several projects
   `CREATE TABLE kept (key TEXT PRIMARY KEY, data TEXT NOT NULL);
-   UPDATE settings SET data = json_set(data, '$.maxAgents', 6) WHERE json_extract(data, '$.maxAgents') = 3;`,
+   UPDATE settings SET data = json_set(data, '$.maxAgents', 6) WHERE json_extract(data, '$.maxAgents') = 3;
+   UPDATE conversations SET data = json_set(data, '$.lastAt', coalesce((SELECT max(at) FROM events WHERE conversation = conversations.id AND type = 'message'), json_extract(data, '$.createdAt')));`,
 ];
 
 /** What the engine also remembers about a task and does not show. */
@@ -69,6 +70,8 @@ export interface StoredTask extends Task {
   separate?: boolean;
   /** What was refused and still stands in the way. */
   walls?: string[];
+  /** Only a talk: nothing was changed and nothing ran, so it is no report. */
+  quiet?: boolean;
   /** How often another way was tried since, without changing a file. */
   detours?: number;
 }
@@ -90,8 +93,14 @@ export interface Place {
   tries: number;
 }
 
-/** `known`: a mark of the notes the PM of this conversation has read. */
-export interface StoredConversation extends Conversation { known?: string }
+export interface StoredConversation extends Conversation {
+  /** A mark of the notes the PM of this conversation has read. */
+  known?: string;
+  /** When the last answer came, and until when the CEO has seen everything. */
+  answered?: number;
+  seen?: number;
+  trouble?: boolean;
+}
 
 interface Kinds {
   employees: Employee;
@@ -119,6 +128,20 @@ export class Store {
 
   all<K extends keyof Kinds>(kind: K): Kinds[K][] {
     return this.db.prepare(`SELECT data FROM ${kind} ORDER BY rowid`).all().map((row) => JSON.parse(row['data'] as string) as Kinds[K]);
+  }
+
+  /** Tasks in one of these states, and all of one conversation. */
+  tasksIn(states: Task['status'][], conversation: string | null = null): StoredTask[] {
+    return this.db.prepare(`SELECT data FROM tasks WHERE json_extract(data, '$.status') IN (SELECT value FROM json_each(?)) OR json_extract(data, '$.conversationId') = ? ORDER BY rowid`)
+      .all(JSON.stringify(states), conversation).map((row) => JSON.parse(row['data'] as string) as StoredTask);
+  }
+
+  pendingApprovals(): Approval[] {
+    return this.db.prepare(`SELECT data FROM approvals WHERE json_extract(data, '$.status') = 'pending' ORDER BY rowid`).all().map((row) => JSON.parse(row['data'] as string) as Approval);
+  }
+
+  count(kind: keyof Kinds): number {
+    return this.db.prepare(`SELECT count(*) AS n FROM ${kind}`).get()!['n'] as number;
   }
 
   get<K extends keyof Kinds>(kind: K, id: string): Kinds[K] | undefined {
