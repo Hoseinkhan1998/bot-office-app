@@ -14,6 +14,7 @@ import { Problem } from '../../shared/problem';
 import { guard, hostOf as host } from './guard';
 import { foundOf, lookScript, scrollOf, scrollScript, type Found } from './pick';
 import type { Hold, Lent } from './hands';
+import { lineOf } from './line';
 import { Runner } from './runner';
 
 const MOST_TABS = 20;
@@ -394,8 +395,9 @@ export class Browser {
     if (!id && this.pages.length >= MOST_TABS) throw new Error(`The browser has ${MOST_TABS} tabs, and more do not fit. The CEO has to close one first.`);
     const page = id ? this.pages.find((one) => one.id === id)! : this.add('', '', false);
     const hold = make({
-      id: page.id, window: this.window,
-      contents: () => page.view?.webContents ?? null,
+      id: page.id, hidden: () => this.window.isMinimized(),
+      line: () => (page.view ? lineOf(page.view.webContents) : null),
+      question: (kind, said) => (kind === 'beforeunload' ? Promise.resolve(true) : dialog.showMessageBox(this.window, { title: host(page.url), message: said, buttons: kind === 'alert' ? ['OK'] : ['OK', 'Cancel'], cancelId: 1, noLink: true }).then(({ response }) => response === 0 && kind !== 'prompt')),
       address: () => { const url = page.view && !page.view.webContents.isDestroyed() ? page.view.webContents.getURL() : ''; return /^https?:/i.test(url) ? url : ''; },
       title: () => page.title,
       fault: () => (!page.fault ? '' : page.fault.kind === 'crashed' ? 'The page crashed. Open it again with web_open.' : page.fault.kind === 'certificate' ? 'The certificate of this website is not in order. Only the CEO could go on there, so go on without it and say so.' : `The page could not be opened: ${page.fault.detail}.`),

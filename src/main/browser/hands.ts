@@ -1,6 +1,6 @@
 // A tab of the office's browser in the hands of an employee. What may be done is decided in the engine; here it is done,
 // and only to the element that was meant, with nothing in between. The user can take the page at any moment.
-import { app, dialog, nativeImage, type BrowserWindow, type Debugger, type Session, type WebContents } from 'electron';
+import { app, nativeImage, type Session } from 'electron';
 import type { Thing } from '../../engine/web-rules';
 import { siteOf } from '../../engine/sites';
 import { Interrupted, type Holder, type Step, type WebTab, type WebTabs, type WebView } from '../../engine/web';
@@ -9,6 +9,7 @@ import { Problem } from '../../shared/problem';
 import type { Grip, WebDoing } from '../../shared/web-types';
 import type { Browser } from './browser';
 import { call, officeScript } from './hands-page';
+import type { Line } from './line';
 
 const WORLD = 'bot-office';
 /** The window of a page nobody looks at. */
@@ -30,14 +31,19 @@ const list = (value: unknown): Record<string, unknown>[] => (Array.isArray(value
 /** What the browser lends to a held tab. */
 export interface Lent {
   id: string;
-  contents(): WebContents | null;
+  line(): Line | null;
   address(): string;
   title(): string;
   /** Why the page cannot be shown now, in plain words. */
   fault(): string;
   load(url: string): void;
   changed(): void;
-  window: BrowserWindow;
+  /** Nothing of the window is on the screen now. */
+  hidden(): boolean;
+  /** The page asks something while the user has it. Null when the browser shows such questions itself. */
+  question(kind: string, said: string): Promise<boolean> | null;
+  /** The user has the page now, or the employee has it again. */
+  turned?(user: boolean): Promise<void>;
   /** The grip is over. */
   end(keep: boolean): void;
 }
@@ -59,7 +65,7 @@ export class Hold implements WebTab {
   private script: string | null = null;
   /** Counts the processes this page had to be given. */
   private life = 0;
-  private wired: WebContents | null = null;
+  private wired: Line | null = null;
   /** The page, counted by `moves`, in which something was written last. */
   private written = -1;
   private readonly refused = new Set<string>();
@@ -74,13 +80,12 @@ export class Hold implements WebTab {
 
   // ------------------------------------------------------------- talking to the page
 
-  private contents(): WebContents {
+  private line(): Line {
     if (this.over !== null) throw new Error(this.over);
-    const contents = this.lent.contents();
-    if (!contents || contents.isDestroyed()) throw new Error(this.lent.fault() || 'No website is open. Call web_open first.');
-    return contents;
+    const line = this.lent.line();
+    if (!line?.alive()) throw new Error(this.lent.fault() || 'No website is open. Call web_open first.');
+    return line;
   }
-  private get debugger(): Debugger { return this.contents().debugger; }
 
   /** A page that is caught in a loop of its own must not hold the employee: it is ended. */
   private within<T>(ms: number, work: Promise<T>): Promise<T> {
@@ -91,34 +96,28 @@ export class Hold implements WebTab {
     const answer = work.catch((error: Error) => { if (over) return new Promise<never>(() => {}); throw error; });
     const late = new Promise<never>((_done, fail) => { timer = setTimeout(() => {
       over = true;
-      const contents = this.lent.contents();
+      const line = this.lent.line();
       // while the user has the page it is the user's to end
-      const ended = contents && !contents.isDestroyed() && this.grip.state === 'works' && life === this.life ? this.crash(contents) : Promise.resolve();
+      const ended = line?.alive() && this.grip.state === 'works' && life === this.life ? this.crash(line) : Promise.resolve();
       void ended.then(() => fail(new Error(`The page did not answer within ${ms / 1000} seconds, so the office ended it. It may be caught in an endless loop. Open it again with web_open, or go on without it.`)));
     }, ms); });
     return Promise.race([answer, late]).finally(() => clearTimeout(timer));
   }
   /** Ends the page's process, and waits until it is really gone: a new page must not be taken for the dead one. */
-  private async crash(contents: WebContents): Promise<void> {
+  private async crash(line: Line): Promise<void> {
     this.life++;
-    const gone = new Promise<void>((done) => contents.once('render-process-gone', () => done()));
-    contents.forcefullyCrashRenderer();
-    await Promise.race([gone, wait(3000)]);
-    if (!contents.isDestroyed() && contents.debugger.isAttached()) { contents.debugger.removeAllListeners('message'); try { contents.debugger.detach(); } catch { /* already gone */ } }
+    await line.kill();
     this.wired = null;
     this.script = '';
   }
-  private order(method: string, params: object = {}): Promise<Record<string, unknown>> { return this.within(8000, this.debugger.sendCommand(method, params)); }
+  private order(method: string, params: object = {}): Promise<Record<string, unknown>> { return this.within(8000, this.line().send(method, params)); }
 
   /** The page or its process may be a new one; then everything is put in place again. */
   private async ready(): Promise<void> {
-    const contents = this.contents();
-    if (this.wired === contents && contents.debugger.isAttached()) return;
-    this.wired = contents;
-    contents.setBackgroundThrottling(false);
-    if (!contents.debugger.isAttached()) contents.debugger.attach('1.3');
-    contents.debugger.removeAllListeners('message');
-    contents.debugger.on('message', (_event, method, params) => this.heard(method, record(params)));
+    const line = this.line();
+    if (this.wired === line && line.open()) return;
+    await line.begin((method, params) => this.heard(method, record(params)));
+    this.wired = line;
     await this.order('Page.enable');
     await this.order('DOM.enable');
     await this.order('Overlay.enable');
@@ -139,12 +138,9 @@ export class Hold implements WebTab {
     if (method === 'Page.fileChooserOpened') this.refuse('choosing a file; only the CEO does that, with web_act {"action": "ask_ceo"}');
     if (method !== 'Page.javascriptDialogOpening') return;
     const kind = one(params['type'], 20), said = one(params['message'], 300);
-    const answer = (accept: boolean): void => { const contents = this.lent.contents(); if (contents && !contents.isDestroyed() && contents.debugger.isAttached()) void contents.debugger.sendCommand('Page.handleJavaScriptDialog', { accept }).catch(() => {}); };
+    const answer = (accept: boolean): void => { const line = this.lent.line(); if (line?.open()) void line.send('Page.handleJavaScriptDialog', { accept }).catch(() => {}); };
+    if (this.grip.state === 'taken') return void this.lent.question(kind, said)?.then(answer, () => answer(false));
     if (kind === 'beforeunload') return answer(true);
-    if (this.grip.state === 'taken') {
-      void dialog.showMessageBox(this.lent.window, { title: siteOf(this.lent.address()), message: said, buttons: kind === 'alert' ? ['OK'] : ['OK', 'Cancel'], cancelId: 1, noLink: true }).then(({ response }) => answer(response === 0 && kind !== 'prompt'), () => answer(false));
-      return;
-    }
     this.refuse(kind === 'alert' ? `a message the page showed: "${said}"` : `a question, answered with no: "${said}"`);
     answer(false);
   }
@@ -177,11 +173,11 @@ export class Hold implements WebTab {
   }
 
   private async measure(): Promise<void> {
-    if (!this.wired || this.wired.isDestroyed() || !this.wired.debugger.isAttached()) return;
-    const seen = this.shown && !this.lent.window.isMinimized();
+    if (!this.wired?.open()) return;
+    const seen = this.shown && !this.lent.hidden();
     // a page nobody sees has no size of its own and would not be drawn
-    await this.wired.debugger.sendCommand(seen ? 'Emulation.clearDeviceMetricsOverride' : 'Emulation.setDeviceMetricsOverride', seen ? {} : { ...UNSEEN, deviceScaleFactor: 1, mobile: false }).catch(() => {});
-    this.wired.setAudioMuted(!seen);
+    await this.wired.send(seen ? 'Emulation.clearDeviceMetricsOverride' : 'Emulation.setDeviceMetricsOverride', seen ? {} : { ...UNSEEN, deviceScaleFactor: 1, mobile: false }).catch(() => {});
+    this.wired.mute(!seen);
   }
 
   /** The user looked at it, or it was the user's own: then it is a tab of the user too. */
@@ -202,9 +198,9 @@ export class Hold implements WebTab {
     const start = Date.now();
     await wait(150);
     while (Date.now() - start < most && this.over === null) {
-      const contents = this.lent.contents();
-      if (!contents || contents.isDestroyed() || this.grip.state === 'taken') return;
-      if (!contents.isLoadingMainFrame() && Date.now() - this.busy > 400 && Date.now() - start > 450) return;
+      const line = this.lent.line();
+      if (!line?.alive() || this.grip.state === 'taken') return;
+      if (!line.loading() && Date.now() - this.busy > 400 && Date.now() - start > 450) return;
       await wait(60);
     }
   }
@@ -308,12 +304,7 @@ export class Hold implements WebTab {
     if (this.over !== null) return;
     this.over = 'Your task is over.';
     this.waiting?.done('changed');
-    const contents = this.lent.contents();
-    if (contents && !contents.isDestroyed()) {
-      if (contents.debugger.isAttached()) { contents.debugger.removeAllListeners('message'); try { contents.debugger.detach(); } catch { /* already gone */ } }
-      contents.setBackgroundThrottling(true);
-      contents.setAudioMuted(false);
-    }
+    this.lent.line()?.release();
     // what was written there and never sent may be worth something to the user
     this.lent.end(this.keep || this.written === this.moves);
   }
@@ -326,13 +317,13 @@ export class Hold implements WebTab {
   async open(url: string): Promise<void> {
     this.check();
     this.refused.clear();
-    const contents = this.lent.contents();
+    const before = this.lent.line();
     // the guard has to be there before the first page is, and a page that crashed has nobody left to put it up
-    const empty = !contents || contents.isDestroyed() || contents.isCrashed();
+    const empty = !before?.alive() || before.crashed();
     if (empty) {
       this.lent.load('about:blank');
       await wait(50);
-      for (let i = 0; i < 50 && this.contents().isLoadingMainFrame(); i++) await wait(50);
+      for (let i = 0; i < 50 && this.line().loading(); i++) await wait(50);
     }
     await this.ready();
     this.check();
@@ -340,12 +331,12 @@ export class Hold implements WebTab {
     this.lent.load(url);
     const start = Date.now();
     await wait(100);
-    while (Date.now() - start < 30_000 && this.over === null && this.contents().isLoadingMainFrame()) { this.check(); await wait(60); }
+    while (Date.now() - start < 30_000 && this.over === null && this.line().loading()) { this.check(); await wait(60); }
     await this.rest(8000);
     this.check();
     if (/^https?:/.test(this.address()) && !this.lent.fault()) {
       // the empty page from before is no place to go back to
-      if (empty) this.contents().navigationHistory.clear();
+      if (empty) this.line().forget();
       return;
     }
     const { refused } = this.news();
@@ -354,9 +345,7 @@ export class Hold implements WebTab {
 
   async back(): Promise<boolean> {
     this.check();
-    const { navigationHistory } = this.contents();
-    if (!navigationHistory.canGoBack()) return false;
-    navigationHistory.goBack();
+    if (!(await this.line().back())) return false;
     await this.rest(8000);
     return true;
   }
@@ -464,14 +453,14 @@ export class Hold implements WebTab {
     await this.fine();
     await this.order('Overlay.hideHighlight').catch(() => {});
     // a page nobody sees is drawn only while somebody films it, above all when the office is minimised
-    const film = !this.shown || this.lent.window.isMinimized();
+    const film = !this.shown || this.lent.hidden();
     if (film) await this.order('Page.startScreencast', { format: 'jpeg', quality: 1, maxWidth: 10, maxHeight: 10 });
     try { return await this.take(); } finally { if (film) await this.order('Page.stopScreencast').catch(() => {}); }
   }
   private async take(): Promise<string | null> {
     for (let i = 0; i < 3; i++) {
       const before = await this.dark();
-      const taken = await Promise.race([this.debugger.sendCommand('Page.captureScreenshot', { format: 'jpeg', quality: 75 }) as Promise<{ data?: string }>, wait(8000).then(() => null)]);
+      const taken = await Promise.race([this.line().send('Page.captureScreenshot', { format: 'jpeg', quality: 75 }) as Promise<{ data?: string }>, wait(8000).then(() => null)]);
       this.check();
       if (!taken?.data) return null;
       const after = await this.dark();
@@ -575,8 +564,8 @@ export class Hold implements WebTab {
   private async mark(rect: Record<string, unknown>, corner: (x: number, y: number) => { x: number; y: number }): Promise<void> {
     const a = corner(number(rect['x']), number(rect['y'])), b = corner(number(rect['x']) + number(rect['width']), number(rect['y']) + number(rect['height']));
     const { wired } = this;
-    if (!wired || wired.isDestroyed()) return;
-    const tell = (method: string, params: object = {}): Promise<unknown> => (wired.isDestroyed() || !wired.debugger.isAttached() ? Promise.resolve() : wired.debugger.sendCommand(method, params).catch(() => {}));
+    if (!wired?.open()) return;
+    const tell = (method: string, params: object = {}): Promise<unknown> => (!wired.open() ? Promise.resolve() : wired.send(method, params).catch(() => {}));
     await tell('Overlay.highlightRect', { x: Math.round(a.x), y: Math.round(a.y), width: Math.max(1, Math.round(b.x - a.x)), height: Math.max(1, Math.round(b.y - a.y)), color: { ...COLOUR, a: 0.16 }, outlineColor: { ...COLOUR, a: 0.9 } });
     await wait(900);
     await tell('Overlay.hideHighlight');
