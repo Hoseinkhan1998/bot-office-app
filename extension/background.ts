@@ -87,6 +87,8 @@ function join(it: WebSocket): void {
   line = it;
   state = 'on';
   note = '';
+  // an app that started again counts from one again
+  done = 0;
   const beat = setInterval(() => say({ tell: 'alive' }), 20_000);
   let last = Date.now();
   const watch = setInterval(() => { if (Date.now() - last > 60_000) it.close(); }, 10_000);
@@ -96,7 +98,7 @@ function join(it: WebSocket): void {
     let said: FromApp;
     try { if (typeof data !== 'string' || data.length > MOST_BYTES) throw new Error('strange'); said = JSON.parse(data) as FromApp; } catch { it.close(); return; }
     if ('may' in said) tabs.answered(said.may, said.yes === true);
-    else if ('do' in said) void answer(said);
+    else if ('do' in said) void answer(said, it);
     else if (said.tell === 'people') { people = said.people; language = said.language; changed(); }
     else if (said.tell === 'reload') { if (!tabs.list.length) chrome.runtime.reload(); }
     else if (said.tell === 'bye') void forget();
@@ -115,13 +117,14 @@ function join(it: WebSocket): void {
   changed();
 }
 
-/** Each question is done once and answered once. */
+/** Each question of a line is done once, and answered only there: on a new line the same number is another question. */
 let done = 0;
-async function answer(ask: Ask): Promise<void> {
+async function answer(ask: Ask, from: WebSocket): Promise<void> {
+  const tell = (message: FromChrome): void => { if (line === from) say(message); };
   if (!Number.isInteger(ask.n) || typeof ask.tab !== 'string') return;
-  if (ask.n <= done) return say({ n: ask.n, no: 'This was asked before.' });
+  if (ask.n <= done) return tell({ n: ask.n, no: 'This was asked before.' });
   done = ask.n;
-  try { say({ n: ask.n, fine: await tabs.do(ask) ?? null }); } catch (error) { say({ n: ask.n, no: plain(error) }); }
+  try { tell({ n: ask.n, fine: await tabs.do(ask) ?? null }); } catch (error) { tell({ n: ask.n, no: plain(error) }); }
 }
 /** Chrome wraps what the protocol says into JSON. */
 function plain(error: unknown): string {

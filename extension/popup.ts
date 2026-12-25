@@ -38,7 +38,7 @@ function draw(now: Shown): void {
   const parts: Node[] = [make('header', '', face, make('h1', '', 'Bot Office'), make('small', '', text.states[now.state]))];
   const add = (...more: Node[]): void => { parts.push(...more); };
   if (now.state === 'number') {
-    const digits = make('p', 'number', now.number);
+    const digits = make('p', 'number', make('span', '', now.number.slice(0, 3)), make('span', '', now.number.slice(3)));
     digits.dir = 'ltr';
     add(make('p', '', text.same), digits, make('div', 'row', button('main', text.yes, press('same')), button('', text.no, press('other'))));
   } else if (now.state === 'said') add(make('p', '', text.said));

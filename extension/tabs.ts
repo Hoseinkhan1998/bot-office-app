@@ -26,7 +26,9 @@ interface Held {
   /** It was the user's, or the user looked at it. */
   keep: boolean; given: boolean; muted: boolean; ready: boolean; over: boolean;
   url: string; title: string; loading: boolean; shown: boolean; fault: string;
-  rules: number[]; worlds: Set<number>; children: Set<string>; hosts: Set<string>;
+  rules: number[]; 
+  /** The places of the office in this page, by number, with the name Chrome gives to no other place ever again. */
+  worlds: Map<number, string>; children: Set<string>; hosts: Set<string>;
 }
 
 const wait = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
@@ -87,11 +89,14 @@ export class Tabs {
     if (!(ORDERS as readonly string[]).includes(method)) throw new Error('The extension does not do this.');
     if (tab.user && /^Input\.|Screen|Screenshot/i.test(method)) throw new Error('The user has this page.');
     // nothing of the office ever runs beside the scripts of the page
-    if (method === 'Runtime.evaluate' && !tab.worlds.has(Number(params['contextId']))) throw new Error('This is no place of the office.');
+    if (method === 'Runtime.evaluate') {
+      // the numbers begin again in every process, so after a move the same one may be the page itself
+      const { contextId, ...rest } = params, uniqueContextId = tab.worlds.get(Number(contextId));
+      if (!uniqueContextId) throw new Error('This is no place of the office.');
+      params = { ...rest, uniqueContextId };
+    }
     if ((method === 'Page.addScriptToEvaluateOnNewDocument' || method === 'Page.createIsolatedWorld') && params['worldName'] !== WORLD) throw new Error('This is no place of the office.');
-    const answer = await send({ tabId: tab.id }, method, params);
-    if (method === 'Page.createIsolatedWorld') { if (tab.worlds.size > 500) tab.worlds.clear(); tab.worlds.add(Number(answer['executionContextId'])); }
-    return answer;
+    return send({ tabId: tab.id }, method, params);
   }
 
   // ------------------------------------------------------------- the guard
@@ -119,7 +124,7 @@ export class Tabs {
   private async hold(name: string, id: number, group: string, colour: string, given: boolean): Promise<Held> {
     const now = await chrome.tabs.get(id);
     if (now.incognito) throw new Error('The office uses no incognito windows.');
-    const tab: Held = { name, id, main: '', group, user: false, loose: false, keep: given, given, muted: false, ready: false, over: false, url: '', title: now.title ?? '', loading: false, shown: now.active, fault: '', rules: [], worlds: new Set(), children: new Set(), hosts: new Set() };
+    const tab: Held = { name, id, main: '', group, user: false, loose: false, keep: given, given, muted: false, ready: false, over: false, url: '', title: now.title ?? '', loading: false, shown: now.active, fault: '', rules: [], worlds: new Map(), children: new Set(), hosts: new Set() };
     this.all.set(name, tab);
     this.remember();
     try {
@@ -199,7 +204,6 @@ export class Tabs {
         const { parentId, id, url, unreachableUrl } = params['frame'] as { parentId?: string; id: string; url: string; unreachableUrl?: string };
         if (at.sessionId || parentId) return;
         tab.main = id;
-        tab.worlds.clear();
         if (unreachableUrl) tab.fault ||= 'the site cannot be reached'; else { tab.fault = ''; tab.url = url; }
         if (tab.user) tab.loose = true;
         // Chrome keeps pages it left; one from before the guard is not taken as it is
@@ -207,6 +211,13 @@ export class Tabs {
         this.tell({ tab: name, news: 'moved' });
         return this.page(tab);
       }
+      case 'Runtime.executionContextCreated': {
+        const { id, uniqueId, name: called, auxData } = params['context'] as { id: number; uniqueId: string; name: string; auxData?: { isDefault?: boolean } };
+        if (!at.sessionId && called === WORLD && auxData?.isDefault === false) tab.worlds.set(id, uniqueId);
+        return;
+      }
+      case 'Runtime.executionContextDestroyed': if (!at.sessionId && tab.worlds.get(Number(params['executionContextId'])) === params['executionContextUniqueId']) tab.worlds.delete(Number(params['executionContextId'])); return;
+      case 'Runtime.executionContextsCleared': if (!at.sessionId) tab.worlds.clear(); return;
       case 'Page.navigatedWithinDocument': if (!at.sessionId && params['frameId'] === tab.main) { tab.url = String(params['url']); this.page(tab); } return;
       case 'Page.windowOpen': if (!tab.user) this.tell({ tab: name, news: 'popup', url: String(params['url']).slice(0, 4000) }); return;
       case 'Page.downloadWillBegin': if (!tab.user) this.tell({ tab: name, news: 'refused', what: 'saving a file; that does not work in Chrome, only the CEO can do it there' }); return;

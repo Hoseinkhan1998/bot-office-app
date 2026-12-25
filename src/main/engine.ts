@@ -120,6 +120,7 @@ export function inputProblem(method: Method, args: unknown[]): string | null {
   if ((method === 'stopAll' && !args.length) || (method === 'watching' && args[0] === null && args.length < 3)) return null;
   if (method === 'watching' && args.length === 1) args = [...args, true];
   if (method === 'stopEmployee' && args.length === 1) args = [...args, 'all'];
+  if (method === 'answerApproval' && args.length === 2) args = [...args, 'office'];
   if (args.length !== schemas.length) return `${method} needs ${schemas.length} values`;
   for (const [i, schema] of schemas.entries()) {
     let value = args[i];
@@ -198,7 +199,7 @@ export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, web: 
     watching: (conversation: string | null, seen?: boolean) => engine.watching(conversation, seen),
     changeConversation: (conversation: string, change: { title?: string; to?: string; archived?: boolean; folders?: string[] }) => engine.changeConversation(conversation, change),
     tasks: () => engine.tasks(),
-    answerApproval: (approval: string, answer: ApprovalAnswer, where: Where) => engine.answerApproval(approval, answer, where),
+    answerApproval: (approval: string, answer: ApprovalAnswer, where?: Where) => engine.answerApproval(approval, answer, where),
     forgetSite: (site: string) => engine.forgetSite(site),
     answerQuestion: (question: string, answer: string) => engine.answerQuestion(question, answer),
     stopEmployee: (employee: string, conversation?: string) => engine.stopEmployee(employee, conversation),
