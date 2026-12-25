@@ -65,7 +65,7 @@ function Languages() {
 }
 
 /** The second way in: a prepared day, for people without an account and for everybody who wants to look first. */
-function SampleDay({ lead }: { lead?: string }) {
+function SampleDay({ lead, main = false }: { lead?: string; main?: boolean }) {
   const text = useText();
   const { language } = useOffice((office) => office.state.settings);
   const [busy, setBusy] = useState(false);
@@ -73,7 +73,7 @@ function SampleDay({ lead }: { lead?: string }) {
   return (
     <section className="sample-day">
       <div className="grow">{lead && <h3>{lead}</h3>}<p className="soft">{text.sample.note}</p></div>
-      <button type="button" disabled={busy} onClick={open}><Icon name="play" />{busy ? text.sample.opening : text.sample.watch}</button>
+      <button type="button" className={main ? 'main' : ''} disabled={busy} onClick={open}><Icon name="play" />{busy ? text.sample.opening : text.sample.watch}</button>
     </section>
   );
 }
@@ -152,7 +152,7 @@ export function Welcome({ onClose }: { onClose: () => void }) {
     setBusy(false);
   };
   const steps = [
-    { title: text.stepAccounts, done: tools.length > 0, body: <><p className="soft">{text.accountsNote}</p><AccountList />{!tools.length && Object.keys(accounts).length > 0 && <p className="soft">{text.noConnected}</p>}<SampleDay lead={text.sample.or} /></> },
+    { title: text.stepAccounts, done: tools.length > 0, body: <><p className="soft">{text.accountsNote}</p><AccountList />{!tools.length && Object.keys(accounts).length > 0 && <p className="soft">{text.noConnected}</p>}<SampleDay lead={text.sample.or} main={!tools.length && Object.keys(accounts).length > 0} /></> },
     { title: text.stepProject, done: projects.length > 0, body: <><p className="soft">{text.stepProjectNote}</p>{projects.map((one) => <p key={one.id}><b><bdi>{one.name}</bdi></b> <code dir="ltr">{one.folder}</code></p>)}<button type="button" className={projects.length ? '' : 'main'} onClick={() => void addProject()}>{projects.length ? text.addProject : text.pickProject}</button></> },
     { title: text.stepTeam, done: employees.length > 1, body: <>
       <p className="soft">{text.stepTeamNote}</p>

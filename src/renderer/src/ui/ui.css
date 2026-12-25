@@ -408,5 +408,8 @@ html, body, #root { font: 400 14px/1.75 'Vazirmatn Variable', 'Segoe UI', sans-s
 .goes-on { margin: 0; padding: 6px 12px; border-radius: 10px; background: var(--amber-wash); color: var(--amber); }
 .window .intro { margin: 18px 0 22px; font-size: 16px; line-height: 1.8; text-align: center; text-wrap: balance; }
 .sample-day { display: flex; align-items: center; gap: 18px; margin-top: 6px; padding: 14px 18px; border-radius: 14px; background: var(--wash); }
+/* the second way in is seen without scrolling, however many tools are listed */
+dialog .sample-day:last-child { position: sticky; bottom: 0; box-shadow: 0 0 0 20px var(--paper); }
 .sample-day h3, .sample-day p { margin: 0; }
-.app .sample-day button { flex: none; min-height: 40px; border-color: var(--accent); color: var(--accent-dark); font-weight: 600; }
+.app .sample-day button.main { flex: none; min-height: 40px; font-weight: 600; }
+.app .sample-day button:not(.main) { flex: none; min-height: 40px; border-color: var(--accent); color: var(--accent-dark); font-weight: 600; }
