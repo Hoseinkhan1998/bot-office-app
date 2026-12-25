@@ -39,6 +39,13 @@ export function ChromeWindow({ onClose }: { onClose: () => void }) {
       <li><Shot label={text.steps[2]!.title}><span className="press">Load unpacked</span><span className="fold"><Icon name="folder" />Bot Office for Chrome</span></Shot><div><b>{text.steps[2]!.title}</b><p className="soft">{text.steps[2]!.note}</p><div className="buttons">{button('folder')}<button type="button" onClick={() => void act(() => ownChrome.openFolder())}><Icon name="folder" />{text.openFolder}</button></div></div></li>
     </ol>
   );
+  const truth = (
+    <div className="chrome-truth">
+      <p><b>{text.writes}</b> <q lang="en" dir="ltr">Read and change all your data on all websites</q></p>
+      <p>{text.why}</p>
+      <ul>{text.does.map((one) => <li key={one}>{one}</li>)}</ul>
+    </div>
+  );
   return (
     <Dialog title={text.title} onClose={onClose} wide>
       {state === 'asks' ? (
@@ -61,13 +68,7 @@ export function ChromeWindow({ onClose }: { onClose: () => void }) {
         </section>
       ) : (
         <section className="chrome-begin">
-          <p>{text.intro}</p>
-          <div className="chrome-truth">
-            <p><b>{text.writes}</b> <q lang="en" dir="ltr">Read and change all your data on all websites</q></p>
-            <p>{text.why}</p>
-            <ul>{text.does.map((one) => <li key={one}>{one}</li>)}</ul>
-          </div>
-          {state === 'off' ? <button type="button" className="main" onClick={() => void act(() => ownChrome.setUp())}>{text.begin}</button> : <>{steps}<p className="chrome-wait" role="status"><i className="pulse" /> {text.waits}</p><details><summary>{text.where}</summary><code dir="ltr">{folder}</code></details></>}
+          {state === 'off' ? <><p>{text.intro}</p>{truth}<button type="button" className="main" onClick={() => void act(() => ownChrome.setUp())}>{text.begin}</button></> : <>{steps}<p className="chrome-wait" role="status"><i className="pulse" /> {text.waits}</p><details><summary>{text.where}</summary><code dir="ltr">{folder}</code></details><details><summary>{text.may}</summary>{truth}</details></>}
         </section>
       )}
       <details className="chrome-limits"><summary>{text.limitsTitle}</summary><ul>{text.limits.map((one) => <li key={one}>{one}</li>)}</ul></details>

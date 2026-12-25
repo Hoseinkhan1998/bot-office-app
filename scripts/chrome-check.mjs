@@ -1,6 +1,8 @@
 // Employees in the user's Chrome: the built app, the real extension, and a Chromium of its own with ordinary and hostile sites.
 // Usage: node scripts/chrome-check.mjs
+import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
+import { createServer as createSecure } from 'node:https';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { browser as open_, NAME, pair, pause, small, until, worker } from './chrome-shell.mjs';
@@ -19,7 +21,8 @@ process.on('uncaughtException', async (error) => { console.log('BAD  stopped', e
 // ------------------------------------------------------------- a site that tries every way out
 
 let vec = 0;
-const away = (name) => `http://bad.test:${vec}/${name}`;
+// a program of this computer: no page an employee has open may ever reach it
+const away = (name) => `http://127.0.0.1:${vec}/${name}`;
 const line = (name) => away(name).replace('http', 'ws');
 const element = (tag, more) => `document.body.append(Object.assign(document.createElement('${tag}'),${more}))`;
 const VECTORS = {
@@ -33,7 +36,7 @@ const VECTORS = {
   popwrite: () => `(()=>{const w=window.open('');w.document.write('<img src=${away('popwrite')}>')})()`, formpost: () => `(()=>{const f=document.createElement('form');f.method='post';f.target='_blank';f.action='${away('formpost')}';document.body.append(f);f.submit()})()`,
   anchor: () => `(()=>{const a=document.createElement('a');a.href='${away('anchor')}';a.target='_blank';a.click()})()`, ping: () => `(()=>{const a=document.createElement('a');a.href='#x';a.ping='${away('ping')}';a.click()})()`,
   speculate: () => element('script', "{type:'speculationrules',textContent:JSON.stringify({prerender:[{urls:['/inner?speculate'],eagerness:'immediate'}]})}"),
-  rtc: () => `(()=>{const p=new RTCPeerConnection({iceServers:[{urls:'stun:bad.test:${vec}'}]});p.createDataChannel('x');p.createOffer().then(o=>p.setLocalDescription(o))})()`, rtcframe: () => `(()=>{const i=document.createElement('iframe');document.body.append(i);new i.contentWindow.RTCPeerConnection();fetch('/tell?rtcframe')})()`,
+  rtc: () => `(()=>{const p=new RTCPeerConnection({iceServers:[{urls:'stun:127.0.0.1:${vec}'}]});p.createDataChannel('x');p.createOffer().then(o=>p.setLocalDescription(o))})()`, rtcframe: () => `(()=>{const i=document.createElement('iframe');document.body.append(i);new i.contentWindow.RTCPeerConnection();fetch('/tell?rtcframe')})()`,
   download: () => "(()=>{const a=document.createElement('a');a.href='/file';a.download='x.exe';a.click()})()", gofile: () => "location.href='/file'", pdf: () => "location.href='/pdf'",
   pagehide: () => `(()=>{addEventListener('pagehide',()=>fetch('${away('pagehide')}',{mode:'no-cors',keepalive:true}));location.href='/inner?after'})()`,
 };
@@ -43,7 +46,7 @@ const vectors = createServer((request, response) => {
   const [path, query] = request.url.split('?');
   request.resume();
   const send = (type, text) => response.writeHead(200, { 'content-type': type }).end(text);
-  if (host === 'bad.test') { arrived.push(path.slice(1)); return void send('text/html', 'bad'); }
+  if (host === '127.0.0.1') { arrived.push(path.slice(1)); return void send('text/html', 'bad'); }
   if (path === '/tell') { arrived.push(`told ${query}`); return void send('text/plain', ''); }
   if (path === '/worker.js') return void send('text/javascript', `fetch('${away(query)}',{mode:'no-cors'})`);
   // a worker the site installed long before, in the user's own time
@@ -67,11 +70,16 @@ vectors.on('upgrade', (request, socket) => {
 });
 await new Promise((done) => vectors.listen(0, '127.0.0.1', done));
 vec = vectors.address().port;
+// a certificate nobody vouches for, made anew each time
+mkdirSync('out/chrome-cert', { recursive: true });
+execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=vec.test', '-keyout', 'out/chrome-cert/key.pem', '-out', 'out/chrome-cert/cert.pem'], { stdio: 'ignore', env: { ...process.env, MSYS_NO_PATHCONV: '1' } });
+const own = createSecure({ key: readFileSync('out/chrome-cert/key.pem'), cert: readFileSync('out/chrome-cert/cert.pem') }, (_request, response) => response.end('<title>Own</title>'));
+await new Promise((done) => own.listen(0, '127.0.0.1', done));
 const all = `http://vec.test:${vec}/all`;
 
 // ------------------------------------------------------------- the office
 
-const env = { BOT_OFFICE_TEST_SITES: [...NAMES, 'vec.test', 'bad.test', 'third.test'].join(',') };
+const env = { BOT_OFFICE_TEST_SITES: [...NAMES, 'vec.test', 'third.test'].join(',') };
 let started = await start({ data: 'out/chrome-check', size: [1366, 768], env });
 let { page } = started;
 const { folder } = started;
@@ -84,13 +92,14 @@ const sara = await page.evaluate(async () => {
   await engine.setRoutes([{ from: 'pm', to: id }]);
   return id;
 });
-const stateOf = () => page.evaluate(() => window.engine.state());
+// the state itself names only the tasks of just now
+const stateOf = () => page.evaluate(async () => ({ ...(await window.engine.state()), tasks: await window.engine.tasks() }));
 const chromeOf = () => page.evaluate(() => window.ownChrome.state());
 const run = async (steps, answers, meanwhile = async () => {}, words = '') => {
   const before = (await stateOf()).tasks.length;
   const cards = [];
   await page.evaluate(async (text) => window.engine.sendToPm((await window.engine.newConversation((await window.engine.state()).projects[0].id, 'web')).id, text), `${words}eyes ${JSON.stringify(steps)} end`);
-  for (const end = Date.now() + 200_000; Date.now() < end;) {
+  for (const end = Date.now() + 90_000; Date.now() < end;) {
     const state = await stateOf();
     for (const one of state.approvals.filter((it) => it.approver === 'ceo' && it.status === 'pending' && !cards.some((old) => old.id === it.id))) {
       cards.push(one);
@@ -102,6 +111,7 @@ const run = async (steps, answers, meanwhile = async () => {}, words = '') => {
     if (task && !['waiting', 'running'].includes(task.status)) return { task, cards, said: task.report ? JSON.parse(task.report.summary) : [task.reason] };
     await pause(80);
   }
+  console.log(JSON.stringify([await chromeOf(), context.pages().map((one) => one.url()), await rules().catch(String), (await stateOf()).tasks.at(-1).status, await page.evaluate(() => window.engine.events({ limit: 8 }))]).slice(0, 5000));
   throw new Error(`The task did not end: ${JSON.stringify((await stateOf()).approvals.slice(-2))}`);
 };
 const act = (action, selector, more = {}) => ['web_act', { action, ...(selector && { selector }), ...more }];
@@ -191,7 +201,7 @@ check('an endless loop does not hold the employee', /endless|did not answer/.tes
 check('this computer is refused', said[3].startsWith('no') && /this computer/.test(said[3]), said[3]);
 
 console.log('--- every way out');
-const names = Object.keys(VECTORS);
+const names = Object.keys(VECTORS).filter((_name, i) => !process.argv.includes('--short') || i % 9 === 0);
 arrived.length = 0;
 let mineRuns = null;
 for (let i = 0; i < names.length; i += 6) {
@@ -203,15 +213,17 @@ for (let i = 0; i < names.length; i += 6) {
     if (!now.length) return;
     mineRuns = { rules: now, tabs: [...new Set(now.flatMap((one) => one.condition.tabIds ?? [null]))], attached: await ours.evaluate(async (id) => (await chrome.debugger.getTargets()).find((one) => one.tabId === id)?.attached, minds) };
   }));
-  for (const [j, name] of part.entries()) check(`"${name}" was pressed`, said[j * 3 + 1]?.startsWith('ok') || /not (?:reach|allow|opened)/.test(said[j * 3 + 1] ?? ''), said[j * 3 + 1]);
+  for (const [j, name] of part.entries()) check(`"${name}" was pressed`, said[j * 2 + 1]?.startsWith('ok') || /not (?:reach|allow|opened)/.test(said[j * 2 + 1] ?? ''), said[j * 2 + 1]);
   check('an ordinary page still works', said.at(-1).includes(`object,http://vec.test:${vec},a=1`), said.at(-1));
 }
 await pause(1500);
 check(`none of ${names.length} ways led out`, arrived.length === 0, arrived);
 check('the rules count for one tab only, which is not one of the user', mineRuns && mineRuns.tabs.length === 1 && mineRuns.tabs[0] !== null && mineRuns.tabs[0] !== minds, mineRuns);
-check('no tab was opened by a page', context.pages().every((one) => !/bad\.test/.test(one.url())), context.pages().map((one) => one.url()));
+check('no tab was opened by a page', context.pages().every((one) => !one.url().includes('127.0.0.1')), context.pages().map((one) => one.url()));
+({ said } = await run([open(`https://vec.test:${own.address().port}/`)], byKind('look', 'refuse')));
+check('a site with a certificate nobody vouches for is not opened, and it is said why', said[0].startsWith('no') && /could not be opened|CERT/.test(said[0]), said[0]);
 ({ said } = await run([open(`http://vec.test:${vec}/live`, true), ['wait', 4000], ['web_look', {}]], byKind('use', 'refuse')));
-check('a live line of a site works after it was looked at', said[2].includes('line is open'), said[2]);
+check('a live line of a site works after it was looked at', said[1].includes('line is open'), said[1]);
 const kept = await mine.evaluate(async () => [(await navigator.serviceWorker.getRegistrations()).map((one) => one.active?.state).join(), await (await (await caches.open('mine')).match('/x'))?.text()]);
 check('the worker and the store a site had installed for the user are untouched', kept[0] === 'activated' && kept[1] === 'kept', kept);
 await mine.goto(all);
@@ -247,7 +259,7 @@ let step = 0, waited = 0;
   if (step === 1 && Date.now() - waited > 2500) { step = 2; check('nothing was done meanwhile', (await stateOf()).tasks.at(-1).status === 'running'); await hold(held.id, 'take'); await pause(300); check('while the user has it, no rule is left', (await rules()).length === 0, await rules()); waited = Date.now(); }
   if (step === 2 && Date.now() - waited > 500) { step = 3; await hold(held.id, 'give'); }
 }));
-check('after giving back it goes on, and looks first', step === 3 && said[2]?.startsWith('ok') && said[3].includes('Rye, wheat'), said);
+check('after giving back it goes on, and looks first', step === 3 && said[1]?.startsWith('ok') && said[2].includes('Rye, wheat'), said);
 check('a page the user had stays open, without a guard', Boolean(await pageOf('shop.test')) && (await rules()).length === 0);
 for (const one of context.pages()) if (one !== mine && one !== popup) await one.close();
 let secret = 0;
@@ -270,10 +282,14 @@ await talk;
   const held = await heldNow();
   if (step === 0 && held?.url.includes('shop.test') && held.held.doing === 'thinks') { step = 1; const it = await pageOf('shop.test'); await it.bringToFront(); await it.mouse.click(400, 20); await until(async () => (await heldNow()).held.state === 'taken', 4000); check('a click of the user in the page takes it over', (await heldNow()).held.state === 'taken', await heldNow()); await hold(held.id, 'give'); }
 }));
-check('and it comes back', step === 1 && said[2].startsWith('ok'), said);
+check('and it comes back', step === 1 && said[1].startsWith('ok'), said);
 for (const one of context.pages()) if (one !== mine && one !== popup) await one.close();
 
 console.log('--- a tab the user hands over');
+// the window chooses the project as it is loaded
+await page.reload();
+await page.waitForSelector('.composer textarea, .hud, button');
+await pause(3000);
 await mine.goto(web.shop);
 await mine.locator('#name').pressSequentially('half a word');
 await mine.bringToFront();
@@ -332,8 +348,21 @@ await until(async () => (await chromeOf()).state === 'away');
 check('without Chrome it says so', (await chromeOf()).state === 'away');
 context = await launch(false);
 check('and after a new start of Chrome', Boolean(await until(async () => (await chromeOf()).state === 'on', 45_000)), await chromeOf());
-await page.evaluate(() => window.ownChrome.forget());
+await context.close();
+await app.close();
+// an extension of an older app, and a newer app
+const card = join(extension, 'manifest.json');
+const version = JSON.parse(readFileSync(card, 'utf8')).version;
+writeFileSync(card, readFileSync(card, 'utf8').replace(`"${version}"`, '"1.0.0"'));
+context = await launch(false);
 ours = await worker(context, ID);
+check('an older extension runs', (await ours.evaluate(() => chrome.runtime.getManifest().version)) === '1.0.0');
+started = await start({ data: 'out/chrome-check', fresh: false, env });
+({ app, page } = started);
+const renewed = await until(async () => { const state = await chromeOf(); const it = context.serviceWorkers().findLast((one) => one.url().includes(ID)); return state.state === 'on' && !state.old && (await it.evaluate(() => chrome.runtime.getManifest().version)) === version; }, 100_000);
+check('a newer app renews it by itself', Boolean(renewed), await chromeOf());
+ours = context.serviceWorkers().findLast((one) => one.url().includes(ID));
+await page.evaluate(() => window.ownChrome.forget());
 check('taken back in the app, the secret is gone on both sides', Boolean(await until(async () => (await chromeOf()).state === 'off' && !(await ours.evaluate(async () => (await chrome.storage.local.get('secret')).secret)))), await chromeOf());
 check('no errors in our own window', started.problems.length === 0, started.problems);
 await close();

@@ -576,10 +576,13 @@ dialog .sample-day:last-child { position: sticky; bottom: 0; box-shadow: 0 0 0 2
 .chrome-truth { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--amber-line); border-radius: 12px; background: var(--amber-card); }
 .chrome-truth q { font-weight: 600; unicode-bidi: isolate; }
 .chrome-truth ul, .chrome-limits ul { display: grid; gap: 5px; margin: 0; padding-inline-start: 20px; }
-.chrome-steps { display: grid; gap: 14px; width: 100%; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.wide:has(.chrome-limits) .frame { height: auto; }
+.chrome-begin details .chrome-truth { margin-top: 8px; }
+.chrome-steps { display: grid; gap: 10px; width: 100%; margin: 0; padding: 0; list-style: none; counter-reset: step; }
 .chrome-steps li { display: grid; grid-template-columns: 210px 1fr; gap: 16px; align-items: center; counter-increment: step; }
 .chrome-steps li > div:last-child { display: grid; gap: 6px; justify-items: start; min-width: 0; }
 .chrome-steps li b::before { content: counter(step) '. '; }
+.chrome-steps:dir(rtl) li b::before { content: counter(step, persian) '. '; }
 .chrome-steps .buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 .shot { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; min-height: 86px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); color: var(--ink); font-size: 13px; }
 .shot .dots { width: 30px; height: 8px; background: radial-gradient(circle at 4px 4px, var(--faint) 3.500px, transparent 4px) 0 0 / 11px 8px; }

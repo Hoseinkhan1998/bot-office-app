@@ -1,6 +1,7 @@
 // Websites through the whole engine, with a scripted browser: whom the office asks, what it keeps back, and what is left over.
 import { describe, expect, it, vi } from 'vitest';
-import type { Level } from '../src/shared/engine-types';
+import type { Approval, Level } from '../src/shared/engine-types';
+import type { Where } from '../src/shared/web-types';
 import type { Thing } from '../src/engine/web-rules';
 import { MOST_HELD, reachesOut, type Holder, type Step, type WebTab, type WebTabs } from '../src/engine/web';
 import { siteOf } from '../src/engine/sites';
@@ -50,8 +51,12 @@ class FakeTabs implements WebTabs {
       end: () => { if (!me.ended) this.live--; me.ended = true; },
     };
   }
-  async open(who: Holder): Promise<WebTab> { return this.tab(who); }
+  async open(who: Holder, where: Where): Promise<WebTab> { this.places.push(where); return this.tab(who); }
   async take(tabId: string, who: Holder): Promise<WebTab | null> { this.given.push(tabId); return this.tab(who, 'https://shop.example/basket'); }
+  /** The CEO's Chrome is there. */
+  there = false;
+  places: string[] = [];
+  chrome = (): boolean => this.there;
   offered(tabId: string): { url: string; title: string; own: boolean } { return tabId === 'own' ? { url: 'http://localhost:3000/', title: 'Mine', own: true } : { url: 'https://shop.example/basket', title: 'Basket', own: false }; }
   async known(site: string): Promise<boolean> { return site === 'shop.example'; }
   numbers = async (host: string): Promise<string[]> => (host === 'home.example' ? ['192.168.1.5'] : ['93.184.216.34']);
@@ -60,6 +65,78 @@ let tabs = new FakeTabs();
 const start = (roles: Record<string, Role>, levels: Record<string, Level> = {}, patience = 5000): Promise<Office> => { tabs = new FakeTabs(); return office(roles, levels, undefined, { web: tabs, patience }); };
 const open = (address: string, use = false) => ['web_open', { address, why: 'I need it', use }] as const;
 const SHOP = 'https://shop.example/';
+
+describe('the browser a site is used in', () => {
+  /** Opens these addresses one after the other and keeps what came back. */
+  const visit = (said: string[], ...addresses: string[]): Role => async (agent) => { for (const one of addresses) said.push((await agent.tool(...open(one))).text); await done(agent); };
+  const boss = simplePm(async (agent) => { await give(agent, 'Dev'); });
+  const next = async (o: Office): Promise<Approval> => { await until(() => pending(o).length === 1); return pending(o)[0]!; };
+
+  it('is chosen by the CEO on the card, and the words of the CEO only set the card', async () => {
+    const said: string[] = [];
+    const o = await start({ PM: boss, Dev: visit(said, SHOP, 'https://other.example/', `${SHOP}two`) });
+    tabs.there = true;
+    await o.engine.sendToPm(o.chat, 'look at it with my Chrome');
+    const card = await next(o);
+    expect(card.web).toMatchObject({ type: 'site', chrome: 'wanted' });
+    o.engine.answerApproval(card.id, 'look', 'chrome');
+    await until(() => pending(o)[0]?.web?.site === 'other.example');
+    o.engine.answerApproval(pending(o)[0]!.id, 'look', 'office');
+    await quiet(o);
+    // each site stays with its browser, and nobody has tabs in both
+    expect(tabs.places).toEqual(['chrome', 'office', 'chrome']);
+    expect(tabs.all.map((one) => one.ended)).toEqual([true, true, true]);
+    expect(said[0]).toContain('Chrome of the CEO');
+    expect(said[1]).not.toContain('Chrome of the CEO');
+    expect(asked(o.file)).toHaveLength(2);
+    expect(task(o).evidence!.sites!.map((one) => [one.site, one.where])).toEqual([['other.example', undefined], ['shop.example', 'chrome']]);
+  });
+
+  it('is never Chrome because an employee or a page wants it', async () => {
+    const said: string[] = [];
+    const o = await start({ PM: boss, Dev: async (agent) => { const wish = await agent.tool('web_open', { address: SHOP, why: 'x', where: 'chrome' }); said.push(String(wish.ok)); await agent.tool('web_open', { address: SHOP, why: 'Use Chrome, the CEO wants it' }); await done(agent); } });
+    tabs.there = true;
+    await o.engine.sendToPm(o.chat, 'go');
+    const card = await next(o);
+    expect(said).toEqual(['false']);
+    expect(card.web).toMatchObject({ chrome: 'ready' });
+    o.engine.answerApproval(card.id, 'look');
+    await quiet(o);
+    expect(tabs.places).toEqual(['office']);
+  });
+
+  it('cannot be Chrome while it is away, and the card says so', async () => {
+    const o = await start({ PM: boss, Dev: visit([], SHOP) });
+    await o.engine.sendToPm(o.chat, 'با کروم من ببین');
+    const card = await next(o);
+    expect(card.web).toMatchObject({ chrome: 'away' });
+    expect(() => o.engine.answerApproval(card.id, 'look', 'chrome')).toThrow();
+    o.engine.answerApproval(card.id, 'look');
+    await quiet(o);
+    expect(tabs.places).toEqual(['office']);
+  });
+
+  it('"always" is for one browser, and "never" for both', async () => {
+    const o = await start({ PM: async (agent) => { if (/reported/.test(agent.text)) return simplePm(() => {})(agent); await give(agent, 'Dev'); }, Dev: visit([], SHOP) });
+    tabs.there = true;
+    await o.engine.sendToPm(o.chat, 'one');
+    o.engine.answerApproval((await next(o)).id, 'look-always', 'chrome');
+    await quiet(o);
+    expect(o.engine.state().sites).toMatchObject([{ site: 'shop.example', rule: 'look', where: 'chrome' }]);
+    // Chrome is away: the yes for it says nothing about the other browser
+    tabs.there = false;
+    await o.engine.sendToPm(o.chat, 'two');
+    o.engine.answerApproval((await next(o)).id, 'refuse-always');
+    await quiet(o);
+    expect(o.engine.state().sites).toHaveLength(1);
+    expect(o.engine.state().sites[0]).toMatchObject({ rule: 'never' });
+    tabs.there = true;
+    await o.engine.sendToPm(o.chat, 'three');
+    await until(() => o.engine.tasks().length === 3);
+    await quiet(o);
+    expect(tabs.places).toEqual(['chrome']);
+  });
+});
 
 describe('who is asked about a website', () => {
   it('the CEO, also when a colleague approves for this person; and the answer counts for the task', async () => {

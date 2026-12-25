@@ -13,7 +13,7 @@ afterEach(() => { for (const one of links.splice(0)) one.close(); });
 
 function office(secret: string | null = fresh()) {
   const box = { secret, joined: 0, left: 0, said: [] as FromChrome[], now: Date.now() };
-  const link = new Link({ read: () => box.secret, write: (value) => { box.secret = value; } }, { changed: () => {}, joined: () => { box.joined++; }, left: () => { box.left++; }, says: (one) => box.said.push(one) }, [0], () => box.now);
+  const link = new Link({ read: () => box.secret, write: (value) => { box.secret = value; } }, { changed: () => {}, language: () => 'en', joined: () => { box.joined++; }, left: () => { box.left++; }, says: (one) => box.said.push(one) }, [0], () => box.now);
   links.push(link);
   return { link, box };
 }

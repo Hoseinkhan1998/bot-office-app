@@ -777,7 +777,7 @@ export class Engine {
       const rule: SiteRule | null = no ? 'never' : answer.startsWith('look') ? 'look' : answer.startsWith('use') ? 'use' : null;
       if (!rule) throw new Problem('request-closed', 'A website needs another answer.');
       // for a page that is open already there is nothing to choose
-      const where: Where = ask.chrome ? chosen : ask.where ?? 'office';
+      const where: Where = ask.chrome ? (chosen === 'chrome' ? 'chrome' : 'office') : ask.where ?? 'office';
       if (where === 'chrome' && !no && !this.web?.chrome?.()) throw new Problem('no-chrome', 'Chrome is not connected to the office now.');
       const run = approval.taskId ? this.runOf(approval.taskId) : undefined;
       if (run) this.rulesOf(run).set(ask.site, { rule, where });

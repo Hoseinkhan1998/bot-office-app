@@ -29,6 +29,8 @@ export interface Heard {
   changed(): void;
   joined(version: string, talk: number): void;
   left(): void;
+  /** That of the user, so that the first question over there is in it too. */
+  language(): string;
   says(message: FromChrome): void;
 }
 type Wish = Ask extends infer One ? One extends { n: number } ? Omit<One, 'n'> : never : never;
@@ -167,7 +169,7 @@ export class Link {
         both();
       });
     });
-    say({ open: mine.open, salt: mine.salt });
+    say({ open: mine.open, salt: mine.salt, language: this.heard.language() });
   }
   /** The user compared the two numbers. */
   answer(same: boolean): void { if (same) this.asking?.yes(); else this.asking?.no(); }
@@ -186,7 +188,7 @@ export class Link {
       if (this.friend !== it) return;
       let said: Record<string, unknown>;
       try { if (binary) throw new Error('binary'); said = record(JSON.parse(data.toString('utf8'))); } catch { it.terminate(); return; }
-      if (said['tell'] === 'alive') return this.send({ tell: 'alive' });
+      if (said['tell'] === 'alive') this.send({ tell: 'alive' });
       if (typeof said['n'] !== 'number') return this.heard.says(said as unknown as FromChrome);
       const waits = this.open.get(said['n']);
       // an answer nobody waits for is dropped

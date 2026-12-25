@@ -153,6 +153,7 @@ async function meetAt(it: WebSocket): Promise<boolean> {
   const met = await meet(mine, theirs, false);
   it.send(JSON.stringify({ open: mine.open, salt: mine.salt }));
   number = met.number;
+  language = first['language'] === 'fa' ? 'fa' : 'en';
   state = 'number';
   const answer = next();
   answer.catch(() => {});
@@ -198,6 +199,8 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onDisconnect.addListener(() => { windows.delete(port); note = ''; });
   port.onMessage.addListener((what: Press) => void press(what).finally(changed));
   void ready.then(() => { port.postMessage(shown()); void seek(); });
+  // the answer brings who works now, and the language of the office
+  say({ tell: 'alive' });
 });
 
 const ready = chrome.storage.local.get('secret').then(({ secret: kept }) => { if (typeof kept === 'string') secret = kept; void seek(); });

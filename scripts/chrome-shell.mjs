@@ -16,6 +16,13 @@ export async function browser({ profile, extensions, fresh = true, size = [1280,
     executablePath, headless: false, viewport: null, colorScheme: null, ignoreDefaultArgs: ['--disable-extensions'],
     args: [...(shown ? [] : ['--headless=new']), `--window-size=${size}`, `--load-extension=${extensions.map((one) => resolve(one)).join(',')}`, '--no-proxy-server', '--host-resolver-rules=MAP *.test 127.0.0.1', ...(secure.length ? [`--unsafely-treat-insecure-origin-as-secure=${secure}`] : [])],
   });
+  // as the user does in the second step: without it Chrome switches such an extension off sooner or later
+  if (fresh) {
+    const page = await context.newPage();
+    await page.goto('chrome://extensions');
+    await page.evaluate(() => new Promise((done) => chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true }, done)));
+    await page.close();
+  }
   return context;
 }
 export const pause = (ms) => new Promise((done) => setTimeout(done, ms));

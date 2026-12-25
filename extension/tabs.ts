@@ -390,8 +390,9 @@ export class Tabs {
   private lost(tab: Held): void {
     // a tab that is being replaced has not got its new guard yet
     if (tab.over || !tab.ready) return;
-    void this.let(tab);
     this.tell({ tab: tab.name, news: 'gone' });
+    // without its guard only a tab the user has looked at stays
+    void this.end(tab, false);
   }
   /** Everything at once: the user wants it, or nobody is there any more who decides. */
   async stop(): Promise<void> {

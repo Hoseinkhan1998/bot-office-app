@@ -55,7 +55,7 @@ export class Chrome {
     this.link = new Link(around.keeper, {
       changed: () => this.changed(),
       joined: (version, talk) => { this.version = version; this.talk = talk; this.offers.clear(); this.renew(); },
-      left: () => this.left(),
+      left: () => this.left(), language: () => around.language(),
       says: (message) => this.says(message),
     }, ports);
   }
@@ -91,9 +91,10 @@ export class Chrome {
       this.timer = null;
       const state = this.state();
       this.around.tell({ type: 'state', state });
-      if (this.link.connected) this.link.send({ tell: 'people', language: this.around.language(), people: state.tabs.map((one) => ({ tab: one.id.slice(CHROME_TAB.length), name: this.around.nameOf(one.held.employeeId), state: one.held.state, doing: one.held.doing })) });
+      this.people();
     }, 60);
   }
+  private people(): void { if (this.link.connected) this.link.send({ tell: 'people', language: this.around.language(), people: this.state().tabs.map((one) => ({ tab: one.id.slice(CHROME_TAB.length), name: this.around.nameOf(one.held.employeeId), state: one.held.state, doing: one.held.doing })) }); }
 
   async setUp(): Promise<void> {
     if (!this.link.connected) this.lay();
@@ -120,7 +121,7 @@ export class Chrome {
     if ('stop' in message) return this.around.stop([...this.pages.values()].flatMap((one) => (one.hold ? [{ employeeId: one.hold.grip.employeeId, conversationId: one.hold.grip.conversationId }] : [])));
     if ('hold' in message) { const { hold } = message; if (hold === 'pause' || hold === 'take' || hold === 'give') this.holdTab(CHROME_TAB + String(message.tab), hold); return; }
     if ('offer' in message) return this.offer(message);
-    if ('tell' in message) { if (message.tell === 'bye') { this.link.forget(); } return; }
+    if ('tell' in message) { if (message.tell === 'bye') this.link.forget(); else this.people(); return; }
     if (!('news' in message)) return;
     const page = this.pages.get(message.tab);
     if (!page) return;
