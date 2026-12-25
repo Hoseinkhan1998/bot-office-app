@@ -77,8 +77,11 @@ const seat = (place, turn, far = 2.4) => async (name) => {
   await act(id, 'idle');
   await ask(id, 'sofa');
   begin(name);
-  await until(async () => { const a = await robot(id); return a.where === 'floor' && Math.hypot(a.x - s.at[0], a.z - s.at[1]) < 1.6; });
-  await film(6, async () => (await robot(id)).where === 'seat');
+  // near its front: the way there may pass behind the back
+  const front = beside(s.at[0], s.at[1], s.yaw, 0, 0.7, 0);
+  await until(async () => { const a = await robot(id); return a.where === 'floor' && Math.hypot(a.x - front[0], a.z - front[2]) < 1; });
+  await film(9, async () => (await robot(id)).where === 'seat');
+  if ((await robot(id)).where !== 'seat') throw new Error('never sat');
   await film(2);
   await act(id, 'coding');
   await film(4, async () => { const a = await robot(id); return a.where === 'floor' && Math.hypot(a.x - s.at[0], a.z - s.at[1]) > 1.4; });
