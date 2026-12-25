@@ -3,11 +3,13 @@
 // Usage: node scripts/real-pair.mjs <new project folder> <data folder> <folder for pictures> <together|turns> [clean]
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { start } from './shell.mjs';
+import { playground } from './playground.mjs';
 
-const [folder, data, out, how, clean] = process.argv.slice(2);
+const [work, office, out, how, clean] = process.argv.slice(2);
 if (!how) throw new Error('Usage: node scripts/real-pair.mjs <new project folder> <data folder> <output folder> <together|turns>');
+const folder = playground(work), data = playground(office);
 if (existsSync(folder) || existsSync(data)) throw new Error('Both folders must be new.');
 mkdirSync(out, { recursive: true });
 const put = (path, text) => { mkdirSync(dirname(join(folder, path)), { recursive: true }); writeFileSync(join(folder, path), text); };
@@ -90,7 +92,7 @@ try {
   note('index.js:', JSON.stringify(readFileSync(join(folder, 'index.js'), 'utf8')));
   note('the user\'s Git is unchanged:', mine() === before, '| status:', git('status', '--short').trim().replaceAll('\n', ', '));
   note('packages complete:', readdirSync(join(folder, 'node_modules'), { recursive: true }).length === packages);
-  const left = join(resolve(data), 'places');
+  const left = join(data, 'places');
   note('copies left:', existsSync(left) ? readdirSync(left).flatMap((one) => readdirSync(join(left, one))).join() : 'none');
   note('errors in the window:', problems.length, problems.join(' | ').slice(0, 300));
 } catch (error) {

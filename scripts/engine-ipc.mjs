@@ -2,9 +2,9 @@
 // and looks for processes left behind. Usage: npm run build, then node scripts/engine-ipc.mjs <project folder>
 import { _electron as electron } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { resolve } from 'node:path';
+import { playground } from './playground.mjs';
 
-const folder = resolve(process.argv[2] ?? '');
+const folder = playground(process.argv[2]);
 const app = await electron.launch({ args: ['.'], env: { ...process.env, BOT_OFFICE_DEBUG: '1', BOT_OFFICE_DATA: `${folder}-app-data` } });
 const page = await app.firstWindow();
 // Playwright's own process is only a starter; the app itself is another one

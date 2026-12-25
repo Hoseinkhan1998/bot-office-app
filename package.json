@@ -4,8 +4,14 @@
   "version": "1.1.0",
   "private": true,
   "description": "A desktop app where you give work to a project manager, a team of AI agents does it, and a live 3D office shows what is really happening.",
-  "author": "Bot Office",
-  "license": "UNLICENSED",
+  "author": "Hoseinkhan1998 (https://github.com/Hoseinkhan1998)",
+  "license": "MIT",
+  "homepage": "https://github.com/Hoseinkhan1998/bot-office-app#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Hoseinkhan1998/bot-office-app.git"
+  },
+  "bugs": "https://github.com/Hoseinkhan1998/bot-office-app/issues",
   "main": "./out/main/index.js",
   "engines": {
     "node": ">=22.12"

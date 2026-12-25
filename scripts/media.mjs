@@ -8,11 +8,12 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { screencast } from './media-frames.mjs';
 import { dayIsOver, until } from './sample-check.mjs';
 import { start } from './shell.mjs';
+import { playground } from './playground.mjs';
 
 const OUT = resolve('docs/media');
 const WORK = resolve('out/media');
 /** Neutral, and a place where a real team may work. */
-const PROJECT = 'D:/Projects/BotOffice-playground/demo/tea-shop';
+const PROJECT = playground('demo/tea-shop');
 mkdirSync(OUT, { recursive: true });
 mkdirSync(WORK, { recursive: true });
 const parts = process.argv.slice(2);

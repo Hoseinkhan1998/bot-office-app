@@ -132,7 +132,7 @@ describe('wheel', () => {
     }
   });
 
-  it('keeps the point the commander lost: zooming 1 to 2 at (1229, 870)', () => {
+  it('keeps the point that once got lost: zooming 1 to 2 at (1229, 870)', () => {
     const point = unproject(1229, 870, 3);
     const next = zoomAt(DEFAULT_VIEW, W, H, 1229 / W, 870 / H, Math.log(2));
     expect(next.zoom).toBeCloseTo(2, 1);

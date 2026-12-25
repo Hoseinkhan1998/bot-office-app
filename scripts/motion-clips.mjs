@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-const out = process.argv[2] ?? join('docs', 'progress', '13b');
+const out = process.argv[2] ?? 'out/motion-clips';
 const only = process.argv.slice(3);
 mkdirSync(out, { recursive: true });
 const FPS = 24;

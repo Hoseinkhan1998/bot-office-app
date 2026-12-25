@@ -1,13 +1,12 @@
-// Pictures of the built app at the ends of the camera's range, compare.jpg (the prompt 03
-// default view left, this one right) and clips of the three mouse actions, played with
-// real mouse events. Usage: node scripts/screenshots.mjs [outDir]
+// Pictures of the built app at the ends of the camera's range, and clips of the three mouse
+// actions, played with real mouse events. Usage: node scripts/screenshots.mjs [outDir]
 import { _electron as electron } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const out = process.argv[2] ?? join('docs', 'progress', '03b');
+const out = process.argv[2] ?? 'out/screenshots';
 mkdirSync(out, { recursive: true });
 
 const rad = (degrees) => (degrees * Math.PI) / 180;
@@ -46,7 +45,7 @@ const set = async (view) => {
 console.log('viewport', await page.evaluate(() => [innerWidth, innerHeight]));
 for (const [name, view] of Object.entries(SHOTS)) {
   await set(view);
-  // JPEG keeps the repository small; the default view stays lossless for later comparison.
+  // the default view stays lossless, so that two of them can be compared
   await page.screenshot(name === 'default' ? { path: join(out, 'default.png') } : { path: join(out, `${name}.jpg`), quality: 90 });
 }
 
@@ -112,6 +111,5 @@ await clip('wheel-zoom', {}, async (shoot) => {
   }
 });
 
-ffmpeg('-i', join('docs', 'progress', '03', 'default.png'), '-i', join(out, 'default.png'), '-filter_complex', 'hstack', join(out, 'compare.jpg'));
 console.log(errors.length ? errors.join('\n') : 'no console errors or warnings');
 await app.close();

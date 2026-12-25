@@ -4,10 +4,10 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { start } from './shell.mjs';
+import { playground } from './playground.mjs';
 
-const project = resolve(process.argv[2]), out = resolve(process.argv[3]);
+const project = playground(process.argv[2]), out = resolve(process.argv[3]);
 const parts = (process.argv[4] ?? 'codex,claude,antigravity,mark').split(',');
-if (!project.includes('BotOffice-playground')) throw new Error('Only in the playground.');
 if (existsSync(project)) throw new Error('The folder must be new.');
 const put = (path, text) => { mkdirSync(dirname(join(project, path)), { recursive: true }); writeFileSync(join(project, path), text); };
 mkdirSync(out, { recursive: true });

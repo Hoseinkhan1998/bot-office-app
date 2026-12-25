@@ -18,7 +18,7 @@ export interface View {
   azimuth: number;
   /** Angle of the camera above the middle of the room, radians. */
   elevation: number;
-  /** 1 is the framing of the reference picture; larger narrows the lens. */
+  /** 1 is the framing of the reference picture (the drawing the office was built from, 1536x1024); larger narrows the lens. */
   zoom: number;
   /** How far the lens has moved right and down from the middle, in reference pixels. */
   u: number;

@@ -150,13 +150,16 @@ function SampleDay({ lead, main = false }: { lead?: string; main?: boolean }) {
   );
 }
 
+const SOURCE = 'https://github.com/Hoseinkhan1998/bot-office-app';
+
 function About() {
   const text = useText();
   const [app, setApp] = useState<{ version: string; notices: boolean } | null>(null);
   useEffect(() => { void act(async () => setApp(await engine.about())); }, []);
   return (
     <fieldset className="about"><legend>{text.about}</legend>
-      <div className="row"><span className="grow"><b>Bot Office</b> {app && <bdi dir="ltr">{app.version}</bdi>}</span>{app?.notices && <button type="button" onClick={() => void act(() => engine.openNotices())}>{text.notices}</button>}</div>
+      <div className="row"><span className="grow"><b>Bot Office</b> {app && <bdi dir="ltr">{app.version}</bdi>}</span><button type="button" onClick={() => void act(() => engine.openLink(SOURCE))}>{text.source}</button>{app?.notices && <button type="button" onClick={() => void act(() => engine.openNotices())}>{text.notices}</button>}</div>
+      <p className="soft">{text.openSource}</p>
       <p className="soft">{text.independent}</p>
     </fieldset>
   );

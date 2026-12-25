@@ -1,5 +1,5 @@
 {
-  "comment": "Shared by the Blender scripts and the app. Metres, three.js axes (y up, -z away from the default camera). Pixel values refer to docs/reference/office-reference.png (1536x1024).",
+  "comment": "Shared by the Blender scripts and the app. Metres, three.js axes (y up, -z away from the default camera). Pixel values refer to the drawing the office was built from (1536x1024).",
   "camera": { "width": 1536, "height": 1024, "focal": 1450, "centerX": 768, "horizonY": 165, "eyeHeight": 2.4 },
   "light": { "toSun": [-0.780, 0.515, -0.356], "sunStrength": 22.0, "sunColor": [1.0, 0.78, 0.52], "lightmapRange": 4.0 },
   "walls": [

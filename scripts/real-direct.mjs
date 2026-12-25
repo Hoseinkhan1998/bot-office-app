@@ -2,14 +2,16 @@
 // Claude's running work, and a question about the talk after a restart of the app. Three or four short turns of Claude.
 // Usage: node scripts/real-direct.mjs <new folder for the projects> <new data folder> <folder for pictures>
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { start } from './shell.mjs';
+import { playground } from './playground.mjs';
 
-const [root, data, out] = process.argv.slice(2);
+const [folder, office, out] = process.argv.slice(2);
 if (!out) throw new Error('Usage: node scripts/real-direct.mjs <new project folder> <data folder> <output folder>');
+const root = playground(folder), data = playground(office);
 if (existsSync(root) || existsSync(data)) throw new Error('Both folders must be new.');
 mkdirSync(out, { recursive: true });
-const made = ['tea-shop', 'garden'].map((name) => { const at = join(resolve(root), name); mkdirSync(at, { recursive: true }); writeFileSync(join(at, 'title.txt'), `${name}\n`); return at; });
+const made = ['tea-shop', 'garden'].map((name) => { const at = join(root, name); mkdirSync(at, { recursive: true }); writeFileSync(join(at, 'title.txt'), `${name}\n`); return at; });
 const began = Date.now();
 const note = (...what) => console.log(`${((Date.now() - began) / 1000).toFixed(1)}s`, ...what);
 let { app, page, problems } = await start({ data, fresh: false, simulated: false, project: made[0], size: [1366, 768] });

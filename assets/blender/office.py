@@ -1,4 +1,4 @@
-"""The static office set. Positions are taken from the reference picture."""
+"""The static office set. Positions are taken from the drawing the office was built from, 1536x1024 pixels."""
 import math
 import random
 

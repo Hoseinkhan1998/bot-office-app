@@ -3,12 +3,13 @@
 // Usage: node scripts/real-notes.mjs <new folder> [how often each]
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { start } from './shell.mjs';
+import { playground } from './playground.mjs';
 
-const root = resolve(process.argv[2] ?? '');
+const root = playground(process.argv[2]);
 const times = Number(process.argv[3] ?? 2);
-if (!process.argv[2] || existsSync(root)) throw new Error('Usage: node scripts/real-notes.mjs <new folder> [how often each]');
+if (existsSync(root)) throw new Error('Usage: node scripts/real-notes.mjs <new folder> [how often each]');
 const folder = join(root, 'shop');
 const put = (path, text) => { mkdirSync(dirname(join(folder, path)), { recursive: true }); writeFileSync(join(folder, path), text); };
 put('package.json', '{\n  "name": "shop",\n  "type": "module"\n}\n');

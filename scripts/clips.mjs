@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const out = process.argv[2] ?? join('docs', 'progress', '04');
+const out = process.argv[2] ?? 'out/clips';
 const only = process.argv.slice(3);
 mkdirSync(out, { recursive: true });
 

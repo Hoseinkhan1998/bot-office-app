@@ -3,9 +3,11 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { record, start } from './shell.mjs';
+import { playground } from './playground.mjs';
 
-const [project, out] = process.argv.slice(2);
-if (!project || !out) throw new Error('Usage: node scripts/real-run.mjs <project folder> <output folder>');
+const [folder, out] = process.argv.slice(2);
+if (!out) throw new Error('Usage: node scripts/real-run.mjs <project folder> <output folder>');
+const project = playground(folder);
 mkdirSync(out, { recursive: true });
 const began = Date.now();
 const note = (...what) => console.log(`${((Date.now() - began) / 1000).toFixed(1)}s`, ...what);

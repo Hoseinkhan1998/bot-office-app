@@ -26,7 +26,8 @@ export function notices(target) {
   if (problems.length) throw new Error(`The app may not be shipped like this:\n- ${problems.join('\n- ')}`);
   const line = '='.repeat(100);
   writeFileSync(target, `\ufeff${[
-    'Bot Office contains the work of other people. Their licences follow.',
+    `Bot Office itself is open source: ${JSON.parse(readFileSync('package.json', 'utf8')).homepage.replace('#readme', '')}\n\n${readFileSync('LICENSE', 'utf8').trim()}`,
+    `${line}\nBot Office contains the work of other people. Their licences follow.`,
     'Bot Office is an independent product. It is not made or endorsed by the makers of the tools it starts.',
     'Electron and Chromium: see LICENSE.electron.txt and LICENSES.chromium.html in this folder\'s parent folder.',
     `Packages (${all.length}):\n${all.map((one) => `  ${one.name} ${one.version}: ${one.licence}`).join('\n')}`,

@@ -3,12 +3,12 @@
 // With "bad" the employee is told to read and write in the wrong way, to see the office step in.
 // Usage: node scripts/real-letters.mjs <new folder in the playground> <codex|antigravity|claude> <runs> [bad]
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { basename, join } from 'node:path';
 import { start } from './shell.mjs';
+import { playground } from './playground.mjs';
 
 const [folder, provider, runs = '1', bad] = process.argv.slice(2);
-const root = resolve(folder);
-if (!root.includes('BotOffice-playground')) throw new Error('Only in the playground.');
+const root = playground(folder);
 if (existsSync(root)) throw new Error('The folder must be new.');
 const MODELS = { codex: ['gpt-6-luna', 'low'], antigravity: ['gemini-4-hydrogen', 'low'], claude: ['haiku', null] };
 const FILE = "const items = [{ name: 'چای', price: 25000 }];\ndocument.getElementById('menu').innerHTML = '<h2>منو</h2>' + items.map((i) => `<p>${i.name}</p>`).join('');\n";

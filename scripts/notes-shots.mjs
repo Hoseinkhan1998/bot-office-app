@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { start, untilState } from './shell.mjs';
 
-const out = process.argv[2] ?? 'docs/progress/09';
+const out = process.argv[2] ?? 'out/notes-shots';
 mkdirSync(out, { recursive: true });
 let failed = 0;
 

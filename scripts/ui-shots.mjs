@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { faults } from './contrast.mjs';
 import { start, untilState } from './shell.mjs';
 
-const out = process.argv[2] ?? 'docs/progress/06/windows';
+const out = process.argv[2] ?? 'out/ui-shots';
 const theme = process.argv[3] ?? 'light';
 const SIZES = [[1920, 1080], [1366, 768]];
 mkdirSync(out, { recursive: true });
