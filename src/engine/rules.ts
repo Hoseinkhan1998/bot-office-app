@@ -47,7 +47,9 @@ export function decide(level: Level, reading: boolean, ask: Ask, project: string
   if (!unsandboxed && ((ask.kind === 'read' && !leaves(ask, opened)) || (ask.kind === 'command' && isLooking(ask.what, ask.folder, project, opened)))) return { ...say('allow'), ...(ask.kind === 'command' && { looking: true }) };
   if (plan) return say('refuse');
   if (level === 'full') return say('allow');
-  if (outside) return say(level === 'trusted' || (level === 'ask' && folders.length > 0 && !leaves(ask, [project, ...folders])) ? 'ask' : 'refuse');
+  // what the CEO opened is no strange place: a command that only names such places asks, and so does a change in an opened folder
+  const near = !leaves(ask, ask.kind === 'edit' ? [project, ...folders] : opened);
+  if (outside) return say(level === 'trusted' || (near && (level === 'ask' || ask.kind === 'command')) ? 'ask' : 'refuse');
   // the normal way to run tests on Codex; the engine takes this one to the CEO only
   if (unsandboxed) return say('ask');
   if (ask.kind === 'edit' || ask.kind === 'read') return say('allow');
@@ -66,12 +68,13 @@ export function leaves(ask: Ask, places: string[]): boolean {
 
 /**
  * Paths written in a command that could point outside: absolute ones and ones with `..`.
+ * Two backslashes begin a computer's name, but not before a dot and a letter: no name begins so, and patterns for searching do.
  * Best effort. A program can still build a path itself; only the tool's sandbox stops that.
  */
 export function pathsIn(command: string): string[] {
   const body = unwrapShell(command);
   const found: string[] = [];
-  for (const match of body.matchAll(/(["'`]?)((?:[a-z]:[\\/]|\\\\|~[\\/]|\$(?:env:|HOME)|%\w+%|(?:[\w.-]+[\\/])*\.\.(?:[\\/]|(?=["'`\s;|&)]|$)))[^"'`;|&<>\r\n]*)/gi)) {
+  for (const match of body.matchAll(/(["'`]?)((?:[a-z]:[\\/]|\\\\(?!\.\w)|~[\\/]|\$(?:env:|HOME)|%\w+%|(?:[\w.-]+[\\/])*\.\.(?:[\\/]|(?=["'`\s;|&)]|$)))[^"'`;|&<>\r\n]*)/gi)) {
     const quoted = match[1] !== '';
     const path = (quoted ? match[2]! : match[2]!.split(/\s/)[0]!).trim();
     // the program itself may live anywhere: "C:\Program Files\nodejs\node.exe" test.mjs

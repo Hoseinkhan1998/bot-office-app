@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { FakeAgent } from '../src/engine/adapters/fake';
-import { decide, type Ask } from '../src/engine/rules';
+import { decide, pathsIn, type Ask } from '../src/engine/rules';
 import { codexPlugins, headOf } from '../src/engine/skills';
 import { give, office, pending, root, done, task, until, type Office } from './office';
 
@@ -16,7 +16,7 @@ describe('files and folders of a message', () => {
     const seen: Record<string, boolean> = {};
     let text = '';
     const o = await office({ PM: () => {}, Sara: async (agent) => {
-      if (/other/.test(agent.text)) { seen['elsewhere'] = await agent.look(seen['path'] as unknown as string); return agent.say('x'); }
+      if (/^elsewhere/.test(agent.text)) { seen['elsewhere'] = await agent.look(seen['path'] as unknown as string); return agent.say('x'); }
       text = agent.text;
       const path = /copy of it here:\n(.+)\n/.exec(agent.text)![1]!;
       (seen as Record<string, unknown>)['path'] = path;
@@ -27,15 +27,16 @@ describe('files and folders of a message', () => {
       seen['write'] = await agent.edit(path, () => {});
       agent.say('read');
     } });
-    const kept = o.engine.keepFile(put(join(root, 'mine', 'plan of 1405.pdf'), '%PDF'));
-    expect(kept).toMatchObject({ name: 'plan of 1405.pdf', size: 4 });
+    const kept = o.engine.keepFile(put(join(root, 'mine', "plan's (of) 1405.pdf"), '%PDF'));
+    expect(kept).toMatchObject({ name: "plan's (of) 1405.pdf", size: 4 });
     o.engine.send(o.chat, o.ids['Sara']!, 'look at it', [{ name: kept.name, mime: 'application/octet-stream', data: '', kept: kept.kept }]);
     await until(() => ends(o).length === 1);
-    expect(text).toContain('plan of 1405.pdf');
+    expect(text).toContain("plan's (of) 1405.pdf");
     expect(text).not.toContain(join(root, 'mine'));
+    expect(text).toContain('plan_s _of_ 1405.pdf');
     expect(seen).toMatchObject({ file: true, folder: false, neighbour: false, around: false, write: false });
     const chat = o.engine.newConversation(o.engine.state().projects[0]!.id, 'two').id;
-    o.engine.send(chat, o.ids['Sara']!, 'other');
+    o.engine.send(chat, o.ids['Sara']!, 'elsewhere');
     await until(() => ends(o).length === 2);
     expect(seen['elsewhere']).toBe(false);
     // it can be sent once more, and a made-up one cannot
@@ -64,6 +65,24 @@ describe('files and folders of a message', () => {
     o.engine.answerApproval(pending(o)[0]!.id, 'refuse');
     await until(() => ends(o).length === 1);
     expect(seen).toEqual({ read: true, beside: false, write: false });
+  });
+
+  it('asks for a command that names only opened places, and refuses one that goes further', () => {
+    const ask = (what: string): Ask => ({ kind: 'command', what, paths: [], folder: 'D:\\p', unsandboxed: false });
+    const files = ['D:\\data\\F1\\note.dat'];
+    const rule = (what: string, level: 'read' | 'ask' | 'trusted') => decide(level, level === 'read', ask(what), 'D:\\p', { files }).decision;
+    for (const level of ['read', 'ask', 'trusted'] as const) {
+      expect(rule("Get-Content -LiteralPath 'D:\\data\\F1\\note.dat'", level)).toBe('allow');
+      expect(rule("rg -n x 'D:\\data\\F1\\note.dat'", level)).toBe('ask');
+    }
+    expect(rule("Get-Content -LiteralPath 'D:\\data\\F1\\other.dat'", 'ask')).toBe('refuse');
+    expect(rule("rg -n x 'D:\\data\\F1\\note.dat' 'D:\\data\\F2'", 'ask')).toBe('refuse');
+    expect(decide('ask', false, { kind: 'edit', what: files[0]!, paths: files, folder: 'D:\\p', unsandboxed: false }, 'D:\\p', { files }).decision).toBe('refuse');
+  });
+
+  it('takes a pattern for searching for no computer in the network', () => {
+    expect(pathsIn(String.raw`rg -n 'Buy|button\\.buy' .`)).toEqual([]);
+    for (const one of [String.raw`type \\server\share\a`, String.raw`type \\.\C:\a`, String.raw`rg x '\\\\server\\share'`]) expect(pathsIn(one).length, one).toBeGreaterThan(0);
   });
 
   it('finds files and folders of the project by name', async () => {

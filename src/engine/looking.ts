@@ -21,6 +21,9 @@ const LOOKS: Record<string, Look> = {
   'test-path': { paths: 'some', options: { path: 'path', literalpath: 'path', pathtype: ['leaf', 'container', 'any'] } },
   pwd: { paths: 'none', options: {} },
 };
+/** The one way in which Codex sees the real letters of a file on Windows (see `readingRule`). Any other search asks. */
+const WHOLE = /^rg -n (?:'\^'|"\^") /;
+const WHOLE_LOOK: Look = { paths: 'some', options: {} };
 
 /** Windows' own PowerShell or an installed PowerShell 7, given one command and nothing that changes how it runs. */
 const SHELL = /^(?:"[a-z]:\\+(?:windows\\+system32\\+windowspowershell\\+v1\.0\\+powershell|program files\\+powershell\\+7\\+pwsh)\.exe"|[a-z]:\\+windows\\+system32\\+windowspowershell\\+v1\.0\\+powershell\.exe)(?: -(?:nologo|noprofile|noninteractive))* -command (.+)$/i;
@@ -70,13 +73,20 @@ function staysInside(project: string, folder: string): boolean {
 }
 
 /**
- * One single command that only looks at places inside the project, so nobody has to be asked.
+ * Commands that only look at places inside the project, so nobody has to be asked: one, or several with `;` between them.
  * Strictly an allow-list: anything not understood here is no plain looking.
  */
 export function isLooking(command: string, folder: string, project: string, places: string[] = [project]): boolean {
   if (!isInside(project, folder)) return false;
-  const line = inner(command.trim());
-  if (line === null) return false;
+  // Codex shows the sign ^ inside a quoted command as "'^'"
+  const line = inner(command.trim().replaceAll(`"'^'"`, '^'));
+  // a `;` inside quotes would leave half a quote behind, and that is not understood either
+  return line !== null && line.split(';').every((one) => looks(one.trim(), folder, project, places));
+}
+
+function looks(command: string, folder: string, project: string, places: string[]): boolean {
+  const whole = WHOLE.test(command);
+  const line = whole ? command.replace(WHOLE, 'rg ') : command;
   const words: { text: string; quoted: boolean }[] = [];
   WORD.lastIndex = 0;
   while (WORD.lastIndex < line.length) {
@@ -87,7 +97,7 @@ export function isLooking(command: string, folder: string, project: string, plac
   const [first, ...rest] = words;
   if (!first || first.quoted) return false;
   const name = first.text.toLowerCase();
-  const look = Object.hasOwn(LOOKS, name) ? LOOKS[name]! : undefined;
+  const look = whole ? WHOLE_LOOK : Object.hasOwn(LOOKS, name) ? LOOKS[name]! : undefined;
   if (!look || replaced(name, folder) || replaced(name, project)) return false;
   const seen: string[] = [];
   let deep = false;

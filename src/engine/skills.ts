@@ -117,8 +117,10 @@ export class Skills {
     const wishes: Wish[] = [];
     const folders = async (root: string, origin: SkillOrigin, own: { plugin?: string; project?: string } = {}): Promise<void> => {
       const entries = await list(root);
+      const real = entries.length ? await realpath(root).catch(() => root) : root;
       wishes.push(...(await many(entries.filter((one) => !one.isFile() && !one.name.startsWith('.')), async (one): Promise<Wish | null> => {
-        const folder = await realpath(join(root, one.name)).catch(() => null);
+        // only a link has to be followed
+        const folder = one.isDirectory() ? join(real, one.name) : await realpath(join(root, one.name)).catch(() => null);
         // a folder of the project that leads out of it is not the project's
         if (!folder || (own.project && !isInside(own.project, folder))) return null;
         return { file: join(folder, 'SKILL.md'), folder, origin, fallback: one.name, project: own.project !== undefined, ...(own.plugin && { plugin: own.plugin }) };

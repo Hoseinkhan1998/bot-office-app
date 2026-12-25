@@ -24,6 +24,16 @@ describe('plain looking', () => {
     'Test-Path package.json', 'Test-Path -PathType Leaf یادداشت.md', 'pwd', `${PS} 'Get-ChildItem -Force'`, `${PS} "Get-Content 'src/a b.txt'"`, `${PS} ls`, `  cat a.txt  `,
   ])('needs nobody: %s', (command) => { expect(looks(command)).toBe(true); });
 
+  it('takes several looks in one line, and nothing else among them', () => {
+    expect(looks(`${PS} "Get-Content 'a.txt'; Get-Content -Encoding utf8 'src/a.ts'"`)).toBe(true);
+    for (const one of ['cat a.txt; cat ../x', 'cat a.txt;', 'cat a.txt;; ls', "cat 'a;b.txt'", 'cat a.txt; rm a.txt', 'cat a.txt; cd ..; ls', 'ls;ls|rm']) expect(looks(one), one).toBe(false);
+  });
+
+  it('takes the one way in which Codex reads a file, and no other search', () => {
+    for (const one of ["rg -n '^' a.txt", `${PS} "rg -n '"'^'"' 'src/a b.txt'"`, `${PS} "rg -n '"'^'"' a.txt; rg -n '"'^'"' src/a.ts"`]) expect(looks(one), one).toBe(true);
+    for (const one of ["rg -n '^'", "rg -n '^' --pre x a.txt", "rg -n '^' -f a.txt", "rg --pre x '^' a.txt", "rg -n '^' ../a.txt", "rg -n 'a' a.txt", 'rg a.txt', "rg -n '^' a.txt | x", "rg -n '^' $x"]) expect(looks(one), one).toBe(false);
+  });
+
   it('takes a full path inside the project', () => { expect(looks(`Get-Content ${join(project, 'src', 'a.ts')}`)).toBe(true); });
 
   it.each([

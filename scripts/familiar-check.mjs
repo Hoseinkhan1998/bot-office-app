@@ -180,6 +180,23 @@ for (const [language, theme] of [['fa', 'light'], ['en', 'dark']]) {
     await page.keyboard.press('Escape');
     check('the attached file is still where it was', existsSync(big));
 
+    // ---- which of them a person may look up
+    await page.evaluate(() => { document.querySelector('.chat header .quiet:last-of-type').click(); });
+    await page.locator('.label, .tag', { hasText: fa ? 'برنامه‌نویس' : 'Developer' }).first().click({ force: true }).catch(() => {});
+    if (!(await page.locator('.person').count())) { const at = await page.evaluate((id) => { const actor = window.officeDebug.office.world.actors.get(id); return window.officeDebug.screenOf([actor.x, 0.9, actor.z]); }, sara.id); await page.mouse.click(...at); }
+    await page.locator('.person .buttons button', { hasText: fa ? 'ویرایش' : 'Edit' }).click();
+    await page.waitForFunction(() => !document.querySelector('dialog button[form=person]')?.disabled);
+    await page.locator('dialog details summary').last().click();
+    await page.locator('.skill-choice input[type=radio]').nth(1).click();
+    await page.locator('.skill-choice .picks input').first().click();
+    await page.locator('.skill-choice').scrollIntoViewIfNeeded();
+    await shot('may');
+    check('contrast of the form', !(await faults(page)).length, await faults(page));
+    await page.locator('dialog button[form=person]').click();
+    await untilState(page, (s) => s.employees.some((one) => one.skills?.length === 1));
+    check('a person may look up the chosen one', true);
+    await page.evaluate(() => { if (!document.querySelector('.composer')) document.querySelector('.enter').click(); });
+
     // ---- the smallest window
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(880, 600));
     await page.waitForTimeout(500);
