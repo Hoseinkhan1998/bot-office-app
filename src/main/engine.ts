@@ -15,6 +15,7 @@ import { furnish, openShop, sampleTeam } from './sample-story';
 import { simulatedTeam } from './simulated';
 import { channelOf, EVENTS_CHANNEL, METHODS, type Method } from '../shared/ipc';
 import { answer } from './answers';
+import { wear, wearing } from './theme';
 
 /** Written by `npm run dist`; an app that was not built that way has none. */
 const noticesFile = (): string => join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'out'), 'NOTICES.txt');
@@ -71,7 +72,7 @@ export const INPUTS: Record<Method, Schema[]> = {
   setRoutes: [{ type: 'array', maxItems: 1000, items: { type: 'object', required: ['from', 'to'], properties: { from: id, to: id, kind: { type: 'string', enum: ['assign', 'pass'] }, when: { type: 'string', enum: ['always', 'success', 'failure'] }, approval: flag, retry: number, together: flag } } }],
   addProject: [],
   removeProject: [id],
-  setSettings: [{ type: 'object', properties: { retryLimit: number, maxAgents: number, silenceMinutes: number, approvalMinutes: number, tokenLimit: number, language: { type: 'string', enum: ['fa', 'en'] }, notifyDone: flag, notifyNeeds: flag, welcomed: flag, places: { type: 'array', maxItems: 100, items: { type: 'object', required: ['id', 'x', 'y'], properties: { id, x: { type: 'number' }, y: { type: 'number' } } } } } }],
+  setSettings: [{ type: 'object', properties: { retryLimit: number, maxAgents: number, silenceMinutes: number, approvalMinutes: number, tokenLimit: number, language: { type: 'string', enum: ['fa', 'en'] }, theme: { type: 'string', enum: ['light', 'dark', 'system'] }, notifyDone: flag, notifyNeeds: flag, welcomed: flag, places: { type: 'array', maxItems: 100, items: { type: 'object', required: ['id', 'x', 'y'], properties: { id, x: { type: 'number' }, y: { type: 'number' } } } } } }],
   probe: [provider],
   models: [provider],
   connect: [provider],
@@ -180,7 +181,11 @@ export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, offic
       return picked?.filePaths[0] ? engine.addProject(picked.filePaths[0]) : null;
     },
     removeProject: (project: string) => engine.removeProject(project),
-    setSettings: (settings: Partial<Settings>) => engine.setSettings(settings),
+    setSettings: (change: Partial<Settings>) => {
+      const settings = engine.setSettings(change);
+      if (change.theme) wear(settings.theme);
+      return settings;
+    },
     probe: (name: Provider) => engine.probe(name),
     models: (name: Provider) => engine.models(name),
     connect: (name: Provider) => engine.connect(name),
@@ -214,6 +219,8 @@ export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, offic
   });
   answer(METHODS, channelOf, inputProblem, trusted, starting.then(answersOf));
   return starting.then((engine) => {
+    if (SAMPLE) engine.setSettings({ theme: wearing() });
+    else wearing(engine.settings().theme);
     engine.subscribe((event) => {
       notify(engine, event, office);
       // only to the office itself: windows with pages of employees are windows too

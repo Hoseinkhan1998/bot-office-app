@@ -4,7 +4,7 @@ body,
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: #1b1410;
+  background: var(--unlit);
   font-family: 'Segoe UI', system-ui, sans-serif;
   user-select: none;
 }

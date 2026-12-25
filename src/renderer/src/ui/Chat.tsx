@@ -129,7 +129,7 @@ function LiveLine({ work }: { work: Work }) {
   const what = !work.waits && activity !== 'waiting' && doing && doing.kind !== 'office' ? unwrapShell(doing.title).split('\n')[0]! : '';
   return (
     <div className="live">
-      <button type="button" onClick={() => { flyTo(person.id); useOffice.setState((old) => ({ card: person.id, chat: old.chat === 'full' ? 'beside' : old.chat })); }}>
+      <button type="button" onClick={() => { flyTo(person.id); useOffice.setState((old) => ({ card: person.id, cardWorks: false, chat: old.chat === 'full' ? 'beside' : old.chat })); }}>
         <i className="pulse" data-waiting={activity === 'waiting' || work.waits !== null} />
         <b>{person.id === 'pm' ? text.pm : person.name}</b>
         {work.title && !work.direct && <span className="task">· <bdi>{work.title}</bdi></span>}

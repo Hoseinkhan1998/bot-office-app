@@ -1,6 +1,6 @@
 // The sample is the same program started once more beside this one, with a folder of its own that is thrown away afterwards.
 // So it cannot touch the real office, whatever it does: other process, other data, and no adapter of a real tool in it.
-import { app, type BrowserWindow } from 'electron';
+import { app, nativeTheme, type BrowserWindow } from 'electron';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -10,6 +10,7 @@ const PREFIX = 'bot-office-sample-';
 const LANGUAGE = '--sample=';
 const FOLDER = '--sample-folder=';
 const OWNER = '--sample-of=';
+const THEME = '--sample-theme=';
 const READY = 'sample-is-ready';
 /** Longer than a sample needs from its new folder to the lock in it. */
 const STARTING = 60_000;
@@ -21,9 +22,9 @@ const ours = (folder: string): boolean => dirname(resolve(folder)) === resolve(a
 
 const language = given(LANGUAGE);
 /** This process is the sample. Everything real stays closed in it. */
-export const SAMPLE: { language: Language; folder: string } | null = language === undefined ? null : (() => {
+export const SAMPLE: { language: Language; folder: string; theme: string | undefined } | null = language === undefined ? null : (() => {
   const folder = given(FOLDER);
-  return { language: language === 'en' ? 'en' : 'fa', folder: folder && ours(folder) ? folder : make() };
+  return { language: language === 'en' ? 'en' : 'fa', folder: folder && ours(folder) ? folder : make(), theme: given(THEME) };
 })();
 
 /** The window is there, so the office that opened it may step back. */
@@ -69,7 +70,7 @@ export function openSample(chosen: Language, office: BrowserWindow, forTests: st
   running = true;
   const folder = make();
   return new Promise((done, fail) => {
-    const child = spawn(process.execPath, [...(app.isPackaged ? [] : [app.getAppPath()]), `${LANGUAGE}${chosen}`, `${FOLDER}${folder}`, `${OWNER}${process.pid}`, ...forTests], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const child = spawn(process.execPath, [...(app.isPackaged ? [] : [app.getAppPath()]), `${LANGUAGE}${chosen}`, `${FOLDER}${folder}`, `${OWNER}${process.pid}`, `${THEME}${nativeTheme.themeSource}`, ...forTests], { stdio: ['ignore', 'pipe', 'ignore'] });
     let over = false;
     const back = (): void => { if (!office.isDestroyed()) { office.show(); office.focus(); } };
     const end = (error?: Error): void => {

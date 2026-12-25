@@ -42,6 +42,8 @@ export interface Office {
   joined: string[];
   /** The employee whose card is open. */
   card: string | null;
+  /** Only the list of that person's works, opened from the sign that counts them. */
+  cardWorks: boolean;
   draft: string;
   /** The last thing that could not be done. */
   failure: Told | null;
@@ -49,11 +51,11 @@ export interface Office {
 
 const EMPTY: EngineState = {
   employees: [], routes: [], projects: [], conversations: [], works: [], queue: [], tasks: [], approvals: [], questions: [], former: [], providers: [], notes: [], undoable: [],
-  settings: { retryLimit: 3, maxAgents: 6, silenceMinutes: 10, approvalMinutes: 30, tokenLimit: 0, language: 'fa', notifyDone: true, notifyNeeds: true, welcomed: true, places: [] },
+  settings: { retryLimit: 3, maxAgents: 6, silenceMinutes: 10, approvalMinutes: 30, tokenLimit: 0, language: 'fa', theme: 'system', notifyDone: true, notifyNeeds: true, welcomed: true, places: [] },
 };
 
 export const useOffice = create<Office>()(() => ({
-  state: EMPTY, projectId: null, conversationId: null, timeline: [], streams: {}, to: 'pm', doing: {}, accounts: {}, chat: 'closed', window: null, flow: false, browser: false, dialogs: 0, passing: [], joined: [], card: null, draft: '', failure: null,
+  state: EMPTY, projectId: null, conversationId: null, timeline: [], streams: {}, to: 'pm', doing: {}, accounts: {}, chat: 'closed', window: null, flow: false, browser: false, dialogs: 0, passing: [], joined: [], card: null, cardWorks: false, draft: '', failure: null,
 }));
 const { setState: set, getState: get } = useOffice;
 export const engine = window.engine;

@@ -11,7 +11,7 @@ import { number, TOOLS, useText } from '../text';
 import { FOLLOW, live, onPress, useView } from '../view';
 import { Face } from './parts';
 
-type Hit = { kind: 'person' | 'mark' | 'desk'; id: string };
+type Hit = { kind: 'person' | 'works' | 'mark' | 'desk'; id: string };
 const useHover = create<{ hit: Hit | null; x: number; y: number }>()(() => ({ hit: null, x: 0, y: 0 }));
 
 interface Box { x: number; y: number; w: number; h: number }
@@ -61,6 +61,8 @@ export function LabelDriver() {
   return null;
 }
 
+const countOf = (id: string): number => useOffice.getState().state.works.filter((one) => one.employeeId === id).length;
+
 /** What is at a place in the window: a waiting mark, a title, a robot or a free desk. */
 function hitAt(clientX: number, clientY: number): Hit | null {
   const box = document.querySelector('canvas')?.getBoundingClientRect();
@@ -72,7 +74,7 @@ function hitAt(clientX: number, clientY: number): Hit | null {
     const [mx, my] = at(markOf(actor));
     if (actor.activity === 'waiting' && Math.hypot(mx - x, my - y) < Math.max(16, 0.16 * (at([actor.x + 1, 1, actor.z])[0] - at([actor.x, 1, actor.z])[0]))) return { kind: 'mark', id: actor.id };
   }
-  for (const [id, { box: one }] of labels) if (one && x >= one.x && x <= one.x + one.w && y >= one.y && y <= one.y + one.h) return { kind: 'person', id };
+  for (const [id, { box: one }] of labels) if (one && x >= one.x && x <= one.x + one.w && y >= one.y && y <= one.y + one.h) return { kind: countOf(id) > 1 ? 'works' : 'person', id };
   for (const actor of people) {
     const [cx, top] = at([actor.x, headOf(actor), actor.z]);
     const [side] = at([actor.x + 0.3 * actor.desk.scale, 0.8, actor.z]);
@@ -110,7 +112,7 @@ function open(hit: Hit | null): void {
   if (!hit || hit.id === 'ceo') useOffice.setState({ card: null });
   else if (hit.kind === 'desk') useOffice.setState({ card: null, window: { kind: 'person', desk: hit.id } });
   else if (hit.kind === 'mark') useOffice.setState((old) => ({ card: null, chat: old.chat === 'closed' ? 'beside' : old.chat }));
-  else useOffice.setState({ card: hit.id });
+  else useOffice.setState({ card: hit.id, cardWorks: hit.kind === 'works' });
 }
 
 let version = 0;
@@ -130,7 +132,7 @@ function Title({ id, title, more }: { id: string; title: string; more: string | 
     return () => { labels.delete(id); };
   }, [id, title, more]);
   // the pointer goes through to the camera; the keyboard reaches it
-  return <button ref={ref} type="button" className="label" onClick={() => open({ kind: 'person', id })} onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) useHover.setState({ hit: { kind: 'person', id }, x: 0, y: 0 }); }} onBlur={() => useHover.setState({ hit: null })}>{title}{more && <b className="more">{more}</b>}</button>;
+  return <button ref={ref} type="button" className="label" onClick={() => open({ kind: more ? 'works' : 'person', id })} onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) useHover.setState({ hit: { kind: 'person', id }, x: 0, y: 0 }); }} onBlur={() => useHover.setState({ hit: null })}>{title}{more && <b className="more">{more}</b>}</button>;
 }
 
 export function Labels() {

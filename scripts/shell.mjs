@@ -5,7 +5,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 /** `fresh` empties the office first. The folder dialog answers with `project`. */
-export async function start({ data = 'out/e2e', fresh = true, simulated = true, project, size = [1920, 1080], env = {}, args = [] } = {}) {
+export async function start({ data = 'out/e2e', fresh = true, simulated = true, project, size = [1920, 1080], env = {}, args = [], theme = 'light' } = {}) {
   const folder = resolve(data);
   if (fresh) {
     if (!folder.startsWith(resolve('out'))) throw new Error('Only folders under out/ are emptied.');
@@ -15,8 +15,10 @@ export async function start({ data = 'out/e2e', fresh = true, simulated = true, 
   const work = project ?? join(folder, 'shop');
   mkdirSync(work, { recursive: true });
   const app = await electron.launch({
+    // Playwright pretends a light system unless told not to
+    colorScheme: null,
     args: ['.', '--force-device-scale-factor=1', ...args],
-    env: { ...process.env, BOT_OFFICE_DEBUG: '1', BOT_OFFICE_DATA: folder, ...(simulated && { BOT_OFFICE_SIMULATED: '1' }), ...env },
+    env: { ...process.env, BOT_OFFICE_DEBUG: '1', BOT_OFFICE_DATA: folder, BOT_OFFICE_THEME: theme, ...(simulated && { BOT_OFFICE_SIMULATED: '1' }), ...env },
   });
   const page = await app.firstWindow();
   const problems = [];

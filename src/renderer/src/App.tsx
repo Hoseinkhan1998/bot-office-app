@@ -7,8 +7,9 @@ import { demo } from './office';
 import { Pace } from './scene/Pace';
 import { Office } from './scene/Office';
 import { beginDay, sample } from './sample';
-import { engine, startConversation, step, useOffice } from './store';
+import { act, engine, startConversation, step, useOffice } from './store';
 import { useText } from './text';
+import { useDark } from './theme';
 import { openBrowser } from './web';
 import { Browser } from './ui/Browser';
 import { Flow, openFlow } from './ui/Flow';
@@ -85,8 +86,10 @@ export function App() {
   const reset = useView((state) => state.reset);
   const text = useText();
   const language = useOffice((office) => office.state.settings.language);
+  const dark = useDark();
   const chat = useOffice((office) => office.chat);
   const card = useOffice((office) => office.card);
+  const cardWorks = useOffice((office) => office.cardWorks);
   const flow = useOffice((office) => office.flow);
   const browser = useOffice((office) => office.browser);
   const simulated = useOffice((office) => office.state.providers.includes('fake'));
@@ -151,9 +154,10 @@ export function App() {
             <button type="button" onClick={() => useOffice.setState({ window: { kind: 'reports' } })}><Icon name="report" />{text.reports}</button>
             <button type="button" onClick={() => useOffice.setState({ window: { kind: 'accounts' } })}><Icon name="plug" />{text.accounts}</button>
             <button type="button" onClick={() => useOffice.setState({ window: { kind: 'settings' } })}><Icon name="gear" />{text.settings}</button>
+            <button type="button" className="theme" aria-label={dark ? text.toLight : text.toDark} title={dark ? text.toLight : text.toDark} onClick={() => void act(() => engine.setSettings({ theme: dark ? 'light' : 'dark' }))}><Icon name={dark ? 'sun' : 'moon'} /></button>
           </nav>
           {simulated && <Simulated />}
-          {card && <PersonCard key={card} id={card} />}
+          {card && <PersonCard key={`${card}${cardWorks}`} id={card} brief={cardWorks} />}
           {chat !== 'full' && <Doorway key={chat} only={flow || chat !== 'closed'} elsewhere={chat !== 'closed'} />}
         </>}
         {!flow && !browser && <div className="views"><IconButton icon="home" label={`${text.homeView} (Home)`} aria-pressed={atDefault} onClick={reset} /></div>}

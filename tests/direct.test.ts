@@ -67,6 +67,26 @@ describe('direct work', () => {
     expect(histories.at(-1)!.join('|')).toMatch(/tulip.*\|.*which word\?/s);
   });
 
+  it('still has the picture of a message when the app ends before its turn begins', async () => {
+    const seen: number[] = [];
+    const roles = { PM: () => {}, Sara: (agent: FakeAgent) => { seen.push(agent.images.length); agent.say('I see it'); } };
+    // Omid has the only place
+    const o = await office({ ...roles, Omid: () => new Promise<void>(() => {}) });
+    o.engine.setSettings({ maxAgents: 1 });
+    o.engine.send(o.chat, o.ids['Omid']!, 'something long');
+    await until(() => o.engine.busy(o.ids['Omid']!));
+    o.engine.send(o.chat, o.ids['Sara']!, 'what is this?', [{ name: 'a.png', mime: 'image/png', data: 'iVBORw0KGgo=' }]);
+    const waits = o.engine.state().works.find((one) => one.employeeId === o.ids['Sara'])!;
+    expect(waits.waits).toBe('place');
+    expect(o.engine.state().tasks.some((one) => 'pictures' in one)).toBe(false);
+    await o.engine.close();
+    expect(seen).toEqual([]);
+    const again = await office({ ...roles, Omid: (agent: FakeAgent) => { agent.say('done'); } }, {}, o);
+    if (!again.engine.state().works.some((one) => one.taskId === waits.taskId)) again.engine.continueTask(waits.taskId!);
+    await until(() => seen.length > 0);
+    expect(seen).toEqual([1]);
+  });
+
   it('tells the PM once, and it fires no line', async () => {
     const heard: string[] = [];
     let omid = 0;

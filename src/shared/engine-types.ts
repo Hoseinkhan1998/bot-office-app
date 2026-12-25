@@ -300,6 +300,8 @@ export interface Settings {
   /** Most tokens one employee may use on one task; 0 means no limit. */
   tokenLimit: number;
   language: 'fa' | 'en';
+  /** `system` is whatever Windows shows. */
+  theme: 'light' | 'dark' | 'system';
   notifyDone: boolean;
   notifyNeeds: boolean;
   /** The first-start path was finished or skipped. */

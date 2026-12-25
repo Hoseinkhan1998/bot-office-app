@@ -72,6 +72,8 @@ export interface StoredTask extends Task {
   walls?: string[];
   /** Only a talk: nothing was changed and nothing ran, so it is no report. */
   quiet?: boolean;
+  /** The attached pictures that go with a direct message, until it is answered. */
+  pictures?: string[];
   /** How often another way was tried since, without changing a file. */
   detours?: number;
 }

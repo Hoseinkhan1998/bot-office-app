@@ -1,15 +1,19 @@
 // Pictures of every window in both languages and two sizes, with the simulated team.
-// Usage: node scripts/ui-shots.mjs [folder]
+// Usage: node scripts/ui-shots.mjs [folder] [light|dark]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { faults } from './contrast.mjs';
 import { start, untilState } from './shell.mjs';
 
 const out = process.argv[2] ?? 'docs/progress/06/windows';
+const theme = process.argv[3] ?? 'light';
 const SIZES = [[1920, 1080], [1366, 768]];
 mkdirSync(out, { recursive: true });
 
+const weak = new Map();
+
 async function run(language) {
-  const started = await start({ data: `out/shots-${language}`, size: SIZES[0] });
+  const started = await start({ data: `out/shots-${language}-${theme}`, size: SIZES[0], theme });
   try { await visit(language, started); } finally { await started.app.close(); }
   if (started.problems.length) console.log(language, started.problems);
 }
@@ -18,6 +22,7 @@ async function visit(language, { app, page }) {
   const fa = language === 'fa';
   const size = ([w, h]) => app.evaluate(({ BrowserWindow }, [a, b]) => BrowserWindow.getAllWindows()[0].setContentSize(a, b), [w, h]);
   const shot = async (name) => {
+    for (const fault of await faults(page)) weak.set(`${theme} ${fault}`, name);
     for (const one of SIZES) {
       await size(one);
       await page.waitForTimeout(700);
@@ -98,10 +103,13 @@ async function visit(language, { app, page }) {
   await say('limit');
   await page.waitForFunction(() => document.querySelectorAll('.card.trouble').length === 2);
   await shot('14-chat-trouble');
-  await page.locator('.chat > header button').nth(3).click();
-  await shot('15-chat-full');
   await page.locator('.chat > header button').nth(2).click();
   await shot('16-conversations');
+  await page.locator('.chat > header button').nth(2).click();
+  // the full chat always shows the list beside it
+  await page.locator('.chat > header button').nth(3).click();
+  await page.waitForSelector('.wide-chat .chats li');
+  await shot('15-chat-full');
   await page.locator('.chat > header button').last().click();
 
   await menu(3);
@@ -124,7 +132,7 @@ await Promise.all(['fa', 'en'].map((language) => run(language).catch((error) => 
 /** What is left when the graphics card gives nothing: the chat and the windows, and a clear word about the office. */
 async function dark(language) {
   for (const [w, h] of SIZES) {
-    const { app, page } = await start({ data: `out/dark-${language}-${w}`, size: [w, h], args: ['--disable-gpu', '--disable-software-rasterizer'] });
+    const { app, page } = await start({ data: `out/dark-${language}-${w}-${theme}`, size: [w, h], theme, args: ['--disable-gpu', '--disable-software-rasterizer'] });
     await page.evaluate((chosen) => window.engine.setSettings({ language: chosen, welcomed: true }), language);
     await page.reload();
     await page.waitForSelector('.status button');
@@ -135,3 +143,7 @@ async function dark(language) {
 }
 await dark('fa');
 await dark('en');
+
+for (const [fault, where] of weak) console.log('contrast', where, fault);
+console.log(weak.size ? `${weak.size} places are too weak` : `${theme}: every text and every meaning border has enough contrast`);
+if (weak.size) process.exitCode = 1;

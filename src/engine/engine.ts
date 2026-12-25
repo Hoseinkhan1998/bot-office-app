@@ -26,7 +26,7 @@ import { Store, type Place, type StoredConversation, type StoredTask } from './s
 import { PAGE_TOOLS, type ToolName } from './tools';
 import { brokenNow, damageOf, difference, gitFiles, guessed, diffOf, joinRounds, knownBefore, type Looked, markOf, readTexts, snapshot, unproven, type Snapshot, type Texts } from './watch';
 
-const DEFAULTS: Settings = { retryLimit: 3, maxAgents: 6, silenceMinutes: 10, approvalMinutes: 30, tokenLimit: 0, language: 'fa', notifyDone: true, notifyNeeds: true, welcomed: false, places: [] };
+const DEFAULTS: Settings = { retryLimit: 3, maxAgents: 6, silenceMinutes: 10, approvalMinutes: 30, tokenLimit: 0, language: 'fa', theme: 'system', notifyDone: true, notifyNeeds: true, welcomed: false, places: [] };
 /** How long a tool may only try to connect before its turn ends. */
 const OFFLINE = 45_000;
 /** Whole numbers with their smallest and largest value; other settings are only checked for their type. */
@@ -187,8 +187,6 @@ export class Engine {
   private readonly answers = new Map<string, (allowed: boolean) => void>();
   /** The last thing each person was seen doing, for the time when nothing is under way. */
   private readonly activities = new Map<string, Activity>();
-  /** Pictures of direct messages whose turn has not begun. */
-  private readonly pictures = new Map<string, Attachment[]>();
   /** Conversations that are being stopped: nothing begins there meanwhile. */
   private readonly halting = new Set<string>();
   /** The conversation the window has open, and whether it can really be seen. */
@@ -517,7 +515,7 @@ export class Engine {
       return this.post(run, text);
     }
     const task = this.directTask(messages[0]!, text);
-    if (images.length) this.pictures.set(task.id, images);
+    this.store.put('tasks', { ...task, pictures: messages.flatMap((message) => message.files.map((file) => file.id)) });
     log(task.id);
     this.pump();
   }
@@ -1475,8 +1473,7 @@ export class Engine {
     this.endPages(run);
     Object.assign(run, round(), { taskId: task.id, waits: null, since: this.now() });
     run.inbox.push(task.word ?? task.brief);
-    run.images = this.pictures.get(task.id) ?? [];
-    this.pictures.delete(task.id);
+    run.images = (task.pictures ?? []).flatMap((id) => this.store.attachment(id) ?? []).filter((file) => file.mime.startsWith('image/'));
   }
 
   /** Ended without success, and nobody can bring it back: not its assigner, and not the CEO by letting it go on. */
@@ -2010,6 +2007,7 @@ export class Engine {
     const acted = run.acted || run.denied.size > 0 || files.length > 0 || Boolean(pages?.length) || Boolean(this.rootOf(task).apart);
     const cut = reason === 'stopped' || reason === 'outside';
     task.quiet = task.quiet !== false && !acted;
+    if (reason === 'completed') task.pictures = [];
     if (damaged.length && !cut) {
       this.change(task, 'failed', `Letters in ${[...new Set(damaged.map((one) => one.path))].join(', ')} were destroyed and are still wrong after the work was sent back once.`, { code: 'damaged' });
       this.log('needs-ceo', run, { why: 'damaged', reason: task.reason });
@@ -2650,7 +2648,7 @@ const succeeded = (task: Task): boolean => isDone(task) && task.report?.verdict 
 /** Someone looked at the work and says it is not good enough, as against a tool that broke down. */
 const judged = (task: Task): boolean => task.report?.verdict === 'fail' || (task.kind !== 'review' && task.report !== null && task.report.status !== 'done');
 /** Without what only the engine needs to know. */
-const shown = ({ delivered: _d, parent: _p, abandoned: _a, rules: _r, chain: _c, sender: _s, handed: _h, word: _w, passed: _l, onward: _o, fired: _f, gate: _g, forNext: _n, separate: _x, walls: _wl, detours: _dt, quiet: _q, ...task }: StoredTask): Task => task;
+const shown = ({ delivered: _d, parent: _p, abandoned: _a, rules: _r, chain: _c, sender: _s, handed: _h, word: _w, passed: _l, onward: _o, fired: _f, gate: _g, forNext: _n, separate: _x, walls: _wl, detours: _dt, quiet: _q, pictures: _pi, ...task }: StoredTask): Task => task;
 /** Halted in the middle; the CEO can let it go on. */
 const paused = (task: Task): boolean => ['stopped', 'interrupted'].includes(task.status) && task.cause?.code !== 'removed' && task.cause?.code !== 'no-project';
 

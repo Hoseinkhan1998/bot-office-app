@@ -209,7 +209,8 @@ export function PersonForm({ id, desk, onClose }: { id?: string; desk?: string; 
   );
 }
 
-export function PersonCard({ id }: { id: string }) {
+/** `brief` shows only the works, one click away from each conversation. */
+export function PersonCard({ id, brief = false }: { id: string; brief?: boolean }) {
   const text = useText();
   const person = usePerson(id);
   const tasks = useTasks();
@@ -235,6 +236,7 @@ export function PersonCard({ id }: { id: string }) {
       </header>
       <p className="now"><i className="pulse" data-still={!atWork(person)} data-waiting={person.activity === 'waiting'} />{text.activities[person.activity]}{now && <> · <bdi>{now.title}</bdi></>}</p>
       {works.length > 1 && works.map((work) => <button key={workKey(work)} type="button" className="line" onClick={() => { useOffice.setState({ card: null, chat: 'beside' }); void openConversation(work.conversationId); }}><span className="grow"><span><bdi>{state.projects.find((one) => one.id === work.projectId)?.name}</bdi></span><small><bdi>{work.title ?? state.conversations.find((one) => one.id === work.conversationId)?.title}</bdi> · {work.waits ? text.waitsFor[work.waits] : text.activities[work.activity]}</small></span></button>)}
+      {!(brief && works.length > 1) && <>
       {person.job && !pm && <p dir={dirOf(person.job)}>{person.job}</p>}
       <dl>
         <dt>{text.tool}</dt><dd><bdi>{TOOLS[person.provider]}</bdi></dd>
@@ -253,6 +255,7 @@ export function PersonCard({ id }: { id: string }) {
           <button type="button" onClick={() => useOffice.setState({ window: { kind: 'person', id } })}>{text.edit}</button>
           {!pm && <button type="button" className="text" onClick={() => setSure(true)}>{text.remove}</button>}
         </div>}
+      </>}
     </section>
   );
 }

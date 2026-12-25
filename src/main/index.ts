@@ -8,6 +8,7 @@ import { PageEyes } from './browser/eyes';
 import { APP_ID } from '../shared/app-id';
 import { startEngine } from './engine';
 import { SAMPLE, sampleReady, tidySamples } from './sample';
+import { wearStored } from './theme';
 
 // Laptops with two GPUs: ask for the fast one.
 app.commandLine.appendSwitch('force_high_performance_gpu');
@@ -79,6 +80,7 @@ function createWindow(): BrowserWindow {
   if (DEBUG) url.searchParams.set('debug', '1');
   if (SAMPLE) url.searchParams.set('sample', '1');
   if (DEMO) url.searchParams.set('demo', '1');
+  if (DEBUG && process.env['BOT_OFFICE_TIME']) url.searchParams.set('time', process.env['BOT_OFFICE_TIME']);
   void window.loadURL(url.toString());
   return window;
 }
@@ -115,6 +117,8 @@ app.on('second-instance', () => {
 
 if (alone) void app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
+  // before the first window, so that it never shows the wrong one for a moment
+  wearStored(SAMPLE ? SAMPLE.theme : DEBUG ? process.env['BOT_OFFICE_THEME'] : undefined);
   // The office needs no browser permissions at all.
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   session.defaultSession.setPermissionCheckHandler(() => false);

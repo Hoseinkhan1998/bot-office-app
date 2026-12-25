@@ -119,6 +119,12 @@ export function Accounts({ onClose }: { onClose: () => void }) {
 
 const change = (some: Partial<Settings>): void => void act(() => engine.setSettings(some));
 
+function Themes() {
+  const { theme } = useOffice((office) => office.state.settings);
+  const text = useText();
+  return <div className="choices" role="group" aria-label={text.theme}>{(['light', 'dark', 'system'] as const).map((one) => <button key={one} type="button" aria-pressed={theme === one} onClick={() => change({ theme: one })}>{text.themes[one]}</button>)}</div>;
+}
+
 function Languages() {
   const { language } = useOffice((office) => office.state.settings);
   return <div className="choices" role="group" aria-label={useText().language}><button type="button" lang="fa" aria-pressed={language === 'fa'} onClick={() => change({ language: 'fa' })}>فارسی</button><button type="button" lang="en" aria-pressed={language === 'en'} onClick={() => change({ language: 'en' })}>English</button></div>;
@@ -160,6 +166,7 @@ export function SettingsWindow({ onClose }: { onClose: () => void }) {
     <Dialog title={text.settings} onClose={() => { saveLimit(); onClose(); }}>
       <div className="fields settings">
         <div className="row"><span className="grow">{text.language}</span><Languages /></div>
+        <div className="row"><span className="grow">{text.theme}</span><Themes /></div>
         <label className="row"><span className="grow">{text.maxAgents}</span>{pick('maxAgents', 12)}</label>
         <label className="row"><span className="grow">{text.retryLimit}</span>{pick('retryLimit', 6)}</label>
         <label className="row"><span className="grow">{text.tokenLimit}<small>{text.tokenLimitNote}</small></span><input type="number" min={0} step={10000} dir="ltr" value={limit} onChange={(event) => setLimit(event.target.value)} onBlur={saveLimit} onKeyDown={(event) => { if (event.key === 'Enter') saveLimit(); }} /></label>
