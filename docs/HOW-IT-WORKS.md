@@ -92,10 +92,12 @@ People on lines marked "at the same time" get a copy of the project each, includ
 The wall has several layers, and none of them is perfect alone:
 
 1. The official tool with its own sandbox, never started with a switch that skips its checks.
-2. The office decides on every request: four levels per person, an approver, and a list of things that always need the user (installing, publishing, pushing, paying, deleting many files, changing the system).
+2. The office decides on every request: four levels per person, an approver, and a list of things that always need the user (installing, publishing, pushing, paying, deleting many files, changing the system, and touching Git's own files).
 3. A strict allow-list for commands that only look. What it does not understand, it asks about.
 4. Every agent runs in a Windows job object. If the app is killed, no agent goes on.
 5. The window is sandboxed and treated as untrusted. Pages from the web live in views of their own and reach nothing of the office; what they say is passed on as content, never as an instruction.
+
+An example of what a review of the finished code found: edits inside a project needed no question, and `.git` is inside a project. Git runs programs that its settings name, so an agent could have written a setting there and the office's own next Git command would have started it. The proof was a small test with a throwaway repository. Now such an edit always goes to the user, however the path is written (other case, short name, a link that leads there), the office starts no Git inside a copy an agent can write to, and a report says when Git's own files changed. In the same review, pages of employees lost their way into the home network: a name is judged by the address it really has.
 
 **What it cannot do:** the rules read commands, not intentions. An allowed `npm test` runs whatever the project's tests contain. An agent may look things up on the web, and an address can carry data out. Use it on projects under version control, and do not give "full access" to an agent that reads texts from strangers.
 
@@ -130,7 +132,7 @@ The same request went once to a team (manager and developer on Codex, reviewer o
 | Larger: five modules from a page of rules | Team | **205 s** | 86 of 87 | 443k and the manager |
 | | One agent | 332 s | **87 of 87** | 1,120k, nearly all of it cached |
 
-One run each, so this shows a direction and proves nothing. What can be said honestly: a team was not better in either case, and both times the reviewer passed a loosely written amount ("1,2,3" and "1234,567") that a hidden test caught. With the larger task it was quicker, probably because each agent carries a shorter conversation. The reason to use the office is that you can see, steer and check the work, not a promise of better code.
+One run each, so this shows a direction and proves nothing. What can be said honestly: a team was not better in either case, and both times the reviewer passed a loosely written amount ("1,2,3" and "1234,567") that a hidden test caught. With the larger task it was quicker, probably because each agent carries a shorter conversation. A stricter instruction for the reviewer was tried afterwards with a planted fault: it was found in 0 of 2 runs before and in 1 of 3 with the new words, which is no proof of a gain. The reason to use the office is that you can see, steer and check the work, not a promise of better code.
 
 Speed of the office on the development laptop (Ryzen 7 7435HS, RTX 4060 Laptop, 1920 x 1080): 84 to 134 frames per second without a limit. Covered or minimised it draws nothing.
 

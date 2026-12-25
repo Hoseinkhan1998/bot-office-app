@@ -170,6 +170,8 @@ The engine decides every request. The CLI's own sandbox stays on as a second wal
 
 - **Plain looking** (`src/engine/looking.ts`) is a strict allow-list: one single command that lists, shows or tests paths inside the project, with the sandbox on. Anything not understood there asks as before.
 - **Always the CEO** (`src/engine/human.ts`): deleting many files, publishing, pushing, paying, installing, changing the system, and hidden commands. This holds at every level, full access included, and no colleague may approve it. It is best effort: a deletion inside a script or through an edit tool is not recognised.
+- **Git's own files** (`guarded` in `src/engine/paths.ts`): an edit in `.git`, or a command that writes there or gives Git a program to run, always goes to the CEO, however the path is written. An edit in `node_modules`, `.venv` or `__pycache__` goes to the CEO below full access, because the comparison of files does not look there. The office starts no Git inside a copy an agent can write to. A program that writes to `.git` from inside is not always caught beforehand; the report then names the changed files.
+- **Pages of employees** are judged by the address a name really has: this computer, the network around it and names that lead nowhere are refused.
 - One single search command (`rg`, `grep`, `findstr`, `Select-String`, `git grep`, `git log`) is not on the always-CEO list, whatever words its pattern has. Anything that could start or write something besides is judged as before.
 - Codex with write access always runs with the approval policy `untrusted`, so the engine sees every command that Codex does not count as harmless.
 - Full access answers the CLI's other requests with yes. It never uses a flag that skips permission checks.
