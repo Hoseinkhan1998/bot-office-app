@@ -25,7 +25,9 @@ const look = (from, to, degrees) => page.evaluate((a) => window.officeDebug.look
 const robot = (id) => page.evaluate((i) => { const a = window.officeDebug.office.world.actors.get(i); return a && { where: a.where, sit: a.sit, x: a.x, z: a.z, yaw: a.yaw, desk: a.desk, seat: a.seat, scene: a.scene, gesture: a.gesture }; }, id);
 /** Only these places are free, so nobody chooses another. */
 const only_ = (...places) => page.evaluate((free) => { for (const id of ['sofa-left', 'sofa-right', 'armchair-left', 'armchair-right', 'drink-near', 'drink-far']) if (!free.includes(id)) window.officeDebug.office.world.reserved.set(id, 'nobody'); }, places);
-const until = async (test, limit = 60) => { for (let t = 0; t < limit; t += 0.1) { if (await test()) return; await step(0.1); } throw new Error('never came'); };
+const drawn = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+/** Every moment is drawn, or the feet would be left behind where they were last seen. */
+const until = async (test, limit = 60) => { for (let t = 0; t < limit; t += 0.05) { if (await test()) return; await step(0.05); await drawn(); } throw new Error('never came'); };
 
 let frame = 0;
 let frames = '';
@@ -33,7 +35,7 @@ const begin = (name) => { frames = resolve('out/motion-frames', name); rmSync(fr
 async function film(seconds, stop) {
   for (let i = 0; i < Math.round(seconds * FPS); i++) {
     await step(1 / FPS);
-    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    await drawn();
     await page.screenshot({ path: join(frames, `${String(frame++).padStart(4, '0')}.jpg`), quality: 90 });
     if (await stop?.()) break;
   }
