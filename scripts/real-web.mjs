@@ -21,6 +21,11 @@ const state = () => page.evaluate(() => window.engine.state());
 let context;
 try {
   const { id: projectId } = await page.evaluate(async () => { await window.engine.setSettings({ welcomed: true, language: 'en' }); return window.engine.addProject(); });
+  // without the welcome, which shows the addresses of the accounts
+  await page.reload();
+  await page.waitForFunction(() => window.officeDebug);
+  await page.waitForTimeout(3000);
+  if (await page.locator('dialog[open]').count()) throw new Error('A window is open, so no pictures are taken.');
   if (chrome) {
     const id = /EXTENSION_ID = '(\w+)'/.exec(readFileSync('src/shared/chrome-link.ts', 'utf8'))[1];
     await page.evaluate(() => window.ownChrome.setUp());
