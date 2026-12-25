@@ -7,8 +7,8 @@ export default defineConfig({
     plugins: [shipped('main')],
     // null in every build that is not made for checks: see src/main/check-build.ts
     define: { __CHECK_KEY__: JSON.stringify(process.env.BOT_OFFICE_CHECK_BUILD === '1' ? process.env.BOT_OFFICE_CHECK_KEY ?? '' : null) },
-    // no package goes along beside the app, so this one is bundled too
-    build: { externalizeDeps: { exclude: ['electron-updater'] } },
+    // no package goes along beside the app, so these are bundled too
+    build: { externalizeDeps: { exclude: ['electron-updater', 'tldts'] } },
   },
   preload: { plugins: [shipped('preload')] },
   renderer: {

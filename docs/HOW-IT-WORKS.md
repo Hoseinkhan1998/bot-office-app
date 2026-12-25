@@ -19,6 +19,7 @@ flowchart TB
       watch["Watch: what really changed, what really ran"]
     end
     browser[Browser and pages of employees]
+    door["Door for Chrome: 127.0.0.1, both sides prove who they are"]
     updates["Updates: own signature"]
   end
   codex["codex app-server"]
@@ -30,6 +31,7 @@ flowchart TB
   codex & agy & claude -- "assign, report, ask" --> tools --> tasks
   watch --> tasks
   tools --> browser
+  tools --> door <--> chrome["Our extension in the user's Chrome"]
 ```
 
 One rule holds it together: **the engine decides, everything else shows.** Chat, reports and the 3D office are three views of the same event log. A slow or closed window never delays work.
@@ -94,6 +96,20 @@ One plus holds it all: any file (the office copies it and agents only read the c
 
 **Drawing on a page.** The page stands still, the user draws frames, ovals, arrows or lines and writes a word beside them. The picture goes to the agent together with the element that lies under every mark, so a model without good eyes finds the place too.
 
+## Websites
+
+An employee can open a site, read it, click and type. All three tools get the same four orders for it (`web_open`, `web_look`, `web_read`, `web_act`), and the engine decides about each one, whatever level the person has:
+
+- **Each site is asked once**: only look, use it, or no. "Always" is kept until you take it back, and taking it back counts at once, also for work under way.
+- **Each serious step is asked alone**: sending a form, buying, publishing, deleting, accepting terms, signing in or out. The card says what the button is called, which values go out and to which site. A yes is good for one press of that button as it was; if the page changes it meanwhile, nothing is pressed.
+- **Some things are never done for you**: passwords, codes, card numbers, files, puzzles for people. The employee asks you to come to the page, and sees no picture and no word of it while you have it.
+- **You see it and can take it.** The tab wears the face of its employee, never comes to the front by itself, and has Pause, Take over and Stop. A click of yours in the page is enough to take it.
+- **The page is a stranger.** What it says is content. Its scripts cannot lead the tab to a site you did not allow, open windows, reach the home network or answer a card. After an employee has read a website, commands that reach the internet or leave the project need your yes, even with full access.
+
+**In your own Chrome.** The normal place is the browser of the office. With a small extension the same hands work in your Chrome, where you are signed in; the card then lets you choose, and "only look" is what it suggests there. The extension has no rules of its own to trust: it passes every request of its tabs to the office, and refuses by itself whatever is outside its tabs or not guarded completely. App and extension find each other through a WebSocket on 127.0.0.1 which answers nobody else. The first time both show the same six digits, made from a key exchange, and you compare them; after that both prove on every connection that they know the secret, without saying it.
+
+Chrome says that the extension can "read and change all your data on all websites". That is true for every extension that can work on any site, so the app says it before you add it, together with what ours does and does not do. It is checked with a hostile site of our own that tries about thirty ways out.
+
 ## Several people at once
 
 People on lines marked "at the same time" get a copy of the project each, including work that is not committed. The copies are small repositories beside the project; the user's own `.git` is only read. When a chain ends well, its changes are joined outside the folder and written all or nothing. A clash goes back to the last writer with both sides, and is checked again.
@@ -110,7 +126,7 @@ The wall has several layers, and none of them is perfect alone:
 
 An example of what a review of the finished code found: edits inside a project needed no question, and `.git` is inside a project. Git runs programs that its settings name, so an agent could have written a setting there and the office's own next Git command would have started it. The proof was a small test with a throwaway repository. Now such an edit always goes to the user, however the path is written (other case, short name, a link that leads there), the office starts no Git inside a copy an agent can write to, and a report says when Git's own files changed. In the same review, pages of employees lost their way into the home network: a name is judged by the address it really has.
 
-**What it cannot do:** the rules read commands, not intentions. An allowed `npm test` runs whatever the project's tests contain. An agent may look things up on the web, and an address can carry data out. Use it on projects under version control, and do not give "full access" to an agent that reads texts from strangers.
+**What it cannot do:** the rules read commands, not intentions. An allowed `npm test` runs whatever the project's tests contain. An agent may look things up on the web, and an address can carry data out. On a website the scripts of the page itself can still send data to other public sites. Use it on projects under version control, and do not give "full access" to an agent that reads texts from strangers.
 
 ## Updates
 
@@ -139,6 +155,7 @@ A release is built by GitHub Actions as a pre-release, tried by hand, signed on 
 | Unit tests | engine, routes, rules, joining with a real Git, damage to letters, movement |
 | `npm run e2e` | the whole app with a scripted team, in both languages |
 | Browser, eyes, crash, input, size checks | the real window: refusals of pages, a killed app, exact mouse control, small and scaled screens |
+| Websites, Chrome | an ordinary and a hostile site of our own, in the office's browser and through the real extension in a separate Chromium |
 | Bodies | collisions in every movement |
 | Installed app | the finished program from the installer's folder |
 | Real runs | real teams on throwaway projects, looked at by hand after every step |

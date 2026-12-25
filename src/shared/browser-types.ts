@@ -1,5 +1,7 @@
 // The browser in the office and the running project, as the window sees them.
 
+import type { Grip } from './web-types';
+
 /** Why a page could not be shown. The window draws these pages itself. */
 export type FaultKind = 'connect' | 'certificate' | 'crashed';
 export interface Fault {
@@ -23,6 +25,8 @@ export interface Tab {
   errors: number;
   /** Came back after a restart and has not been loaded yet. */
   asleep: boolean;
+  /** An employee has it. */
+  held?: Grip;
 }
 
 export interface Download {
@@ -128,6 +132,8 @@ export interface BrowserApi {
   /** What lies in a place of the page, as it stood when it was frozen. */
   under(area: Area): Promise<Under | null>;
   errors(): Promise<{ page: string; errors: PageError[] }>;
+  /** The employee in this tab waits, the user works in it, or the employee goes on. */
+  holdTab(id: string, how: 'pause' | 'take' | 'give'): Promise<void>;
   answerDownload(id: string, answer: 'save' | 'choose' | 'refuse'): Promise<void>;
   /** Forgets all sites, tabs and stored data. */
   clear(): Promise<void>;

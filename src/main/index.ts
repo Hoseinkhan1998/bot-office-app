@@ -4,9 +4,12 @@ import { pathToFileURL } from 'node:url';
 import type { Engine } from '../engine/engine';
 import { startBrowser } from './browser';
 import type { Browser } from './browser/browser';
+import { Browsers, startChrome } from './chrome';
+import type { Chrome } from './chrome/chrome';
 import { startUpdates } from './updates';
 import type { Updates } from './updates/updater';
 import { PageEyes } from './browser/eyes';
+import { Hands, testSites } from './browser/hands';
 import { startEngine } from './engine';
 import { introduce } from './installed';
 import { SAMPLE, sampleReady, tidySamples } from './sample';
@@ -16,6 +19,13 @@ import { wearStored } from './theme';
 app.commandLine.appendSwitch('force_high_performance_gpu');
 // After a graphics crash the page may use 3D again; how often is decided below.
 app.disableDomainBlockingFor3DAPIs();
+// only checks have such names, and never the finished app
+const tests = testSites(app.isPackaged, process.env);
+if (tests.length) {
+  app.commandLine.appendSwitch('host-resolver-rules', tests.map((name) => `MAP ${name} 127.0.0.1`).join(','));
+  // a proxy of this computer would look for them elsewhere
+  app.commandLine.appendSwitch('no-proxy-server');
+}
 
 const RENDERER_DIR = join(__dirname, '../renderer');
 const DEV_URL = app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL'];
@@ -107,6 +117,7 @@ app.on('web-contents-created', (_event, contents) => {
 let office: BrowserWindow | null = null;
 let engine: Promise<Engine> | undefined;
 let browser: Browser | undefined;
+let chrome: Chrome | undefined;
 let updates: Updates | undefined;
 // Two engines must not share one office. The second copy only brings the first to the front.
 const alone = app.requestSingleInstanceLock();
@@ -128,12 +139,17 @@ if (alone) void app.whenReady().then(() => {
   serveRenderer();
   if (!SAMPLE) tidySamples();
   const eyes = new PageEyes();
-  engine = startEngine(trusted, eyes, () => office);
+  const hands = new Hands();
+  const browsers = new Browsers(hands);
+  engine = startEngine(trusted, eyes, browsers, () => office);
   engine.catch((error: Error) => dialog.showErrorBox('Bot Office', `The office could not start its engine, so no agent can work.\n\n${error.message}`));
   office = createWindow();
   // hidden windows must not keep the app alive
   office.on('closed', () => { office = null; eyes.close(); });
   browser = startBrowser(office, engine, trusted);
+  hands.connect(browser);
+  chrome = startChrome(office, engine, hands, trusted);
+  browsers.connect(chrome);
   updates = startUpdates(engine, browser, () => office, trusted);
   office.on('session-end', () => updates?.forget());
 });
@@ -157,6 +173,7 @@ app.on('before-quit', (event) => {
   if (ended || !engine) return;
   event.preventDefault();
   const closing = engine;
+  chrome?.close();
   engine = undefined;
   // neither waits for the other: a fault in one must not keep the other's programs alive
   void Promise.allSettled([closing.then((it) => it.close()), browser?.close()]).then((all) => { for (const one of all) if (one.status === 'rejected') console.error(String(one.reason)); }).then(() => updates?.leave()).finally(() => {

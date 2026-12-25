@@ -4,7 +4,7 @@
 
 **You are the boss. Your AI agents have an office, and you can watch them work.**
 
-[![Download for Windows](docs/media/download.svg)](https://github.com/Hoseinkhan1998/bot-office-app/releases/download/v1.2.0/Bot-Office-Setup-1.2.0.exe)
+[![Download for Windows](docs/media/download.svg)](https://github.com/Hoseinkhan1998/bot-office-app/releases/download/v1.3.0/Bot-Office-Setup-1.3.0.exe)
 
 [فارسی](README.fa.md) · [How it works](docs/HOW-IT-WORKS.md) · [Film (61 s)](docs/media/film.mp4) · [All versions](https://github.com/Hoseinkhan1998/bot-office-app/releases)
 
@@ -28,7 +28,7 @@ irm https://raw.githubusercontent.com/Hoseinkhan1998/bot-office-app/main/install
 
 [The script](install.ps1) loads the newest installer from this repository's releases, compares its SHA-256 with the published one, and starts it. Windows normally shows no warning this way.
 
-**With the installer.** [Download it](https://github.com/Hoseinkhan1998/bot-office-app/releases/download/v1.2.0/Bot-Office-Setup-1.2.0.exe) (123 MB) and run it. It is [not signed yet](docs/CODE-SIGNING.md), so Windows will probably say "Windows protected your PC". Choose **More info**, then **Run anyway**.
+**With the installer.** [Download it](https://github.com/Hoseinkhan1998/bot-office-app/releases/download/v1.3.0/Bot-Office-Setup-1.3.0.exe) (123 MB) and run it. It is [not signed yet](docs/CODE-SIGNING.md), so Windows will probably say "Windows protected your PC". Choose **More info**, then **Run anyway**.
 
 If Smart App Control is on in Windows 11, it may block the app either way until it is signed.
 
@@ -48,6 +48,7 @@ The [film](docs/media/film.mp4) (61 s) shows a real team instead: the manager an
 | ![The workflow drawing](docs/media/workflow.jpg) | **You draw who may give work to whom.** Lines with conditions, retry limits and approvals. Work never takes a way you did not draw. |
 | ![A report](docs/media/report.jpg) | **Reports are checked, not believed.** The office compares what an agent says with what really happened: changed files, commands and their results. A claim without proof is marked. |
 | ![The browser](docs/media/browser.jpg) | **A browser inside.** Start your project, point at an element or draw on the page, and send it with a word beside each mark. Employees can look at the pages they build, too. |
+| ![A question about a website](docs/media/website.jpg) | **They use websites, you hold the reins.** An employee opens a site in a tab you see, or in your own Chrome if you add the extension. You are asked for every site, and again before anything is sent, bought, deleted or signed in. One click in the page and it is yours. |
 
 Also inside: several chats and projects at the same time, a dark theme with a real night in the office, files, folders and `@` names in a message, a plan before any change, your own **skills** from Codex, Claude Code and Antigravity with `/` for the whole team, changes of a person taken back with one button, several people writing at once in separate copies that are joined afterwards, notes the team remembers, approval by a colleague, stop and continue, recovery after a crash, and updates with one click that wait until nobody works.
 
@@ -67,6 +68,8 @@ The long version, with diagrams, is in [How it works](docs/HOW-IT-WORKS.md).
 - The installer has no certificate yet. Updates are checked with [a signature of our own](docs/HOW-IT-WORKS.md#updates) instead.
 - The terms and limits of the tools you connect apply, and a team uses more of your quota than one agent.
 - **A team does not write better code than a single agent.** In two measured tasks it was slower once, quicker once, and one hidden test behind both times. The worth lies in seeing, steering and checking the work. Measured numbers are in [How it works](docs/HOW-IT-WORKS.md#what-was-measured).
+- On a website the office controls what an employee does and where a page leads. It cannot stop a page's own scripts from sending data to public sites, as in every browser. Passwords, codes and card numbers are never typed by an employee.
+- The Chrome extension is loaded by hand from a folder; it is not in the Chrome Web Store.
 - Approval rules read commands; they cannot see what a program does by itself. The tool's own sandbox is the second wall. Use it for projects you have under version control.
 
 ## Run it from the source

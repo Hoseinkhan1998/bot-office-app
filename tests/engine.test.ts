@@ -431,7 +431,7 @@ describe('permission', () => {
 
   it('tells Codex people which commands the sandbox stopped before in this project', () => {
     const who = { ...person('Sara'), id: 'E1', provider: 'codex' as const, removed: false, role: 'developer' as const, look: {} as never, desk: null, projects: null };
-    const text = (walled: string[]): string => employeeInstructions(who, { id: 'P', name: 'p', folder: 'D:/p' }, { kind: 'code', reading: false, from: 'PM', notes: '', walled, next: [], pages: false, apart: null }, false);
+    const text = (walled: string[]): string => employeeInstructions(who, { id: 'P', name: 'p', folder: 'D:/p' }, { kind: 'code', reading: false, from: 'PM', notes: '', walled, next: [], pages: false, web: false, apart: null }, false);
     expect(text(['npm test'])).toMatch(/already stopped exactly these commands[\s\S]*\n  npm test\n/);
     expect(text([])).not.toContain('already stopped');
   });

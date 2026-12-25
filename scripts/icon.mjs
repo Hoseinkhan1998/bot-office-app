@@ -42,6 +42,8 @@ for (const [i, size] of SIZES.entries()) {
   at += images[i].length;
 }
 writeFileSync('build/icon.ico', Buffer.concat([head, ...images]));
+// the extension for Chrome wears the same face
+for (const size of [16, 32, 48, 128]) writeFileSync(`extension/icons/${size}.png`, images[SIZES.indexOf(size)]);
 if (process.argv[2]) {
   mkdirSync(process.argv[2], { recursive: true });
   await page.setViewportSize({ width: 860, height: 300 });

@@ -30,6 +30,7 @@ export function notices(target) {
     `${line}\nBot Office contains the work of other people. Their licences follow.`,
     'Bot Office is an independent product. It is not made or endorsed by the makers of the tools it starts.',
     'Electron and Chromium: see LICENSE.electron.txt and LICENSES.chromium.html in this folder\'s parent folder.',
+    ...(all.some((one) => one.name === 'tldts') ? ['The list of public suffixes inside tldts is the Public Suffix List of Mozilla, unchanged in content, under the Mozilla Public License 2.0 (https://mozilla.org/MPL/2.0/). Its source is at https://publicsuffix.org/list/public_suffix_list.dat'] : []),
     `Packages (${all.length}):\n${all.map((one) => `  ${one.name} ${one.version}: ${one.licence}`).join('\n')}`,
     ...all.map((one) => `${line}\n${one.name} ${one.version}\nLicence: ${one.licence}${one.by ? `\nBy: ${one.by}` : ''}${one.homepage ? `\n${one.homepage}` : ''}\n\n${one.text}`),
   ].join('\n\n')}\n`.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n'));

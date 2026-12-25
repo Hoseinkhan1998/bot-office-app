@@ -5,7 +5,16 @@ import { MOST_TEXT, seen } from '../../shared/page-item';
 export interface Found { rect: { x: number; y: number; width: number; height: number }; selector: string; text: string }
 
 /** What every script here needs to know about elements. Like the scripts themselves it may use nothing from outside. */
-function helpers() {
+export function helpers() {
+  /** A page and its forms answer to names: <img name="URL"> or <input name="closest"> would take the place of the real thing. This asks the real one. */
+  const safe = <T extends object>(one: T): T => (!(one instanceof Document || one instanceof HTMLFormElement) ? one : new Proxy({} as T, { get: (_none, name) => {
+    for (let type = Object.getPrototypeOf(one) as object | null; type; type = Object.getPrototypeOf(type) as object | null) {
+      const found = Object.getOwnPropertyDescriptor(type, name);
+      if (found) return found.get ? found.get.call(one) as unknown : typeof found.value === 'function' ? (found.value as (...all: unknown[]) => unknown).bind(one) : found.value as unknown;
+    }
+    return undefined;
+  } }));
+  const document = safe(globalThis.document);
   // a form with a field named "parentElement" would answer with that field, so the real getters are asked
   const get = (type: { prototype: object }, name: string) => { const { get: read } = Object.getOwnPropertyDescriptor(type.prototype, name)!; return (one: unknown) => read!.call(one) as unknown; };
   const parent = get(Node, 'parentElement') as (one: Element) => Element | null;
@@ -14,33 +23,35 @@ function helpers() {
   const children = get(Element, 'children') as (one: Element) => HTMLCollection;
   const attribute = (one: Element, name: string): string => Element.prototype.getAttribute.call(one, name) ?? '';
   const box = (one: Element): DOMRect => Element.prototype.getBoundingClientRect.call(one);
-  const only = (selector: string, one: Element): boolean => { try { const all = document.querySelectorAll(selector); return all.length === 1 && all[0] === one; } catch { return false; } };
+  const only = (selector: string, one: Element, scope: ParentNode): boolean => { try { const all = scope.querySelectorAll(selector); return all.length === 1 && all[0] === one; } catch { return false; } };
   const short = (text: string): boolean => text.length > 0 && text.length <= 60;
-  const name = (one: Element): string => {
+  const name = (one: Element, scope: ParentNode): string => {
     const id = attribute(one, 'id');
-    if (short(id) && only(`#${CSS.escape(id)}`, one)) return `#${CSS.escape(id)}`;
+    if (short(id) && only(`#${CSS.escape(id)}`, one, scope)) return `#${CSS.escape(id)}`;
     const test = attribute(one, 'data-testid');
-    if (short(test) && only(`[data-testid="${CSS.escape(test)}"]`, one)) return `[data-testid="${CSS.escape(test)}"]`;
+    if (short(test) && only(`[data-testid="${CSS.escape(test)}"]`, one, scope)) return `[data-testid="${CSS.escape(test)}"]`;
     const classes = attribute(one, 'class').split(/\s+/).filter((word) => short(word) && !/[:[\]/]/.test(word)).slice(0, 2);
     return tagOf(one) + classes.map((word) => `.${CSS.escape(word)}`).join('');
   };
-  const selectorOf = (wanted: Element): string => {
+  const selectorOf = (wanted: Element, scope: ParentNode = document): string => {
     let selector = '';
     for (let one: Element | null = wanted, depth = 0; one && depth < 6; one = parent(one), depth++) {
-      const plain = name(one);
-      if (only(selector ? `${plain} > ${selector}` : plain, wanted)) { selector = selector ? `${plain} > ${selector}` : plain; break; }
+      const plain = name(one, scope);
+      if (only(selector ? `${plain} > ${selector}` : plain, wanted, scope)) { selector = selector ? `${plain} > ${selector}` : plain; break; }
       const above = parent(one);
       const same = above ? [...children(above)].filter((other) => tagOf(other) === tagOf(one!)) : [];
       const exact = same.length > 1 ? `${plain}:nth-of-type(${same.indexOf(one) + 1})` : plain;
       selector = selector ? `${exact} > ${selector}` : exact;
-      if (only(selector, wanted)) break;
+      if (only(selector, wanted, scope)) break;
     }
     return selector;
   };
 
   // only what a person can read: no hidden, transparent, tiny, far away or same-coloured words
   const colour = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-  const rgba = (value: string): number[] => { if (!colour) return [0, 0, 0, 255]; colour.clearRect(0, 0, 1, 1); colour.fillStyle = '#000'; colour.fillStyle = value; colour.fillRect(0, 0, 1, 1); return [...colour.getImageData(0, 0, 1, 1).data]; };
+  const colours = new Map<string, number[]>();
+  const rgba = (value: string): number[] => { const known = colours.get(value); if (known) return known; const found = pixel(value); if (colours.size < 500) colours.set(value, found); return found; };
+  const pixel = (value: string): number[] => { if (!colour) return [0, 0, 0, 255]; colour.clearRect(0, 0, 1, 1); colour.fillStyle = '#000'; colour.fillStyle = value; colour.fillRect(0, 0, 1, 1); return [...colour.getImageData(0, 0, 1, 1).data]; };
   const readable = (one: Element, rect: DOMRect): boolean => {
     if (!Element.prototype.checkVisibility.call(one, { opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true })) return false;
     const style = getComputedStyle(one);
@@ -67,7 +78,7 @@ function helpers() {
     const ground = back ?? [255, 255, 255];
     return ground.length === 0 || Math.abs(ink[0]! - ground[0]!) + Math.abs(ink[1]! - ground[1]!) + Math.abs(ink[2]! - ground[2]!) > 24;
   };
-  return { parent, root, tagOf, attribute, box, selectorOf, readable };
+  return { safe, parent, root, tagOf, attribute, box, selectorOf, readable };
 }
 
 /** The body becomes the text of a script, so it may use nothing from outside. */

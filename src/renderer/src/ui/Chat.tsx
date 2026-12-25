@@ -7,9 +7,10 @@ import { SAMPLE_WAIT } from '../../../shared/sample';
 import { sample } from '../sample';
 import { act, addProject, addressee, engine, grouped, newest, openConversation, openProject, startConversation, useOffice, workKey, writeTo } from '../store';
 import { Composer, focusBox, sayAgain } from './Composer';
-import { clock, duration, number, sizeOf, useText } from '../text';
+import { clock, duration, number, sizeOf, useText, type Words } from '../text';
 import { flyTo } from './Labels';
 import { Commands, Files } from './Facts';
+import { WebCard } from './Web';
 import { ApartLine, causeText, Chip, CopyButton, dirOf, Face, Finding, Icon, IconButton, nameOf, Rich, usePerson, type Person, Picture } from './parts';
 
 const HALTED = ['stopped', 'interrupted', 'failed', 'blocked'];
@@ -21,7 +22,7 @@ export function ApprovalCard({ approval, small = false }: { approval: Approval; 
   const text = useText();
   const person = usePerson(approval.employeeId);
   const [busy, setBusy] = useState(false);
-  const answer = (choice: ApprovalAnswer) => (): void => { setBusy(true); void act(() => engine.answerApproval(approval.id, choice)).finally(() => setBusy(false)); };
+  const answer = (choice: ApprovalAnswer) => (): void => { setBusy(true); void act(() => engine.answerApproval(approval.id, choice, 'office')).finally(() => setBusy(false)); };
   const inner = approval.kind === 'command' ? unwrapShell(approval.what) : approval.what;
   const wide = !approval.human && approval.kind === 'command' && !approval.outside && !approval.unsandboxed;
   const state = useOffice((office) => office.state);
@@ -42,6 +43,7 @@ export function ApprovalCard({ approval, small = false }: { approval: Approval; 
       </section>
     );
   }
+  if (approval.web) return <WebCard approval={approval} web={approval.web} person={person} name={name} from={from} />;
   const late = approval.passedBy ? nameOf(state, approval.passedBy, text) : '';
   return (
     <section className="card ask" aria-label={text.activities.waiting}>
@@ -114,7 +116,8 @@ function Elapsed({ since }: { since: number }) {
 
 export const atWork = (person: Person): boolean => !['idle', 'done', 'error'].includes(person.activity);
 
-const isPage = (doing: { kind: string; title: string }): boolean => doing.kind === 'office' && /page_(open|look|act)/.test(doing.title);
+/** The office's own tools for looking at something. */
+const looking = (doing: { kind: string; title: string }, text: Words): string | null => (doing.kind !== 'office' ? null : /page_(open|look|act)/.test(doing.title) ? text.looksAtPage : /web_(open|look|read|act)/.test(doing.title) ? text.sites.onWeb : null);
 
 function LiveLine({ work }: { work: Work }) {
   const text = useText();
@@ -122,7 +125,7 @@ function LiveLine({ work }: { work: Work }) {
   const doing = useOffice((office) => office.doing[workKey(work)]);
   if (!person) return null;
   const { activity, since } = work;
-  const now = work.waits ? text.waitsFor[work.waits] : activity === 'waiting' || !doing ? text.activities[activity === 'idle' ? 'thinking' : activity] : isPage(doing) ? text.looksAtPage : text.doing[doing.kind] ?? text.doing['other'];
+  const now = work.waits ? text.waitsFor[work.waits] : activity === 'waiting' || !doing ? text.activities[activity === 'idle' ? 'thinking' : activity] : looking(doing, text) ?? text.doing[doing.kind] ?? text.doing['other'];
   const what = !work.waits && activity !== 'waiting' && doing && doing.kind !== 'office' ? unwrapShell(doing.title).split('\n')[0]! : '';
   return (
     <div className="live">
@@ -225,9 +228,10 @@ const Entry = memo(({ event, last }: { event: EngineEvent; last: boolean }) => {
     if (data['from'] !== 'ceo') return <article className="pm">{data['from'] !== 'pm' && <Speaker id={String(data['from'])} />}<Rich text={said} /><div className="acts"><CopyButton small read={() => said} /></div></article>;
     const files = (data['files'] ?? []) as SentFile[];
     const skills = (data['skills'] ?? []) as { id: string; name: string }[];
+    const page = data['tab'] as { url: string; title: string } | undefined;
     return (
       <article className="me">
-        {(files.length > 0 || skills.length > 0 || data['plan'] === true) && <div className="files">{data['plan'] === true && <span className="file"><Icon name="list" />{text.box.plan}</span>}{skills.map((one) => <span key={one.id} className="file"><Icon name="spark" /><bdi>{one.name}</bdi></span>)}{files.map((file) => (file.mime.startsWith('image/') ? <Picture key={file.id} id={file.id} name={file.name} opens /> : <span key={file.id} className="file"><Icon name="clip" /><bdi>{file.name}</bdi>{file.size !== undefined && <small>{sizeOf(file.size)}</small>}</span>))}</div>}
+        {(files.length > 0 || skills.length > 0 || data['plan'] === true || page) && <div className="files">{page && <span className="file" title={page.url}><Icon name="globe" /><bdi>{page.title || page.url}</bdi></span>}{data['plan'] === true && <span className="file"><Icon name="list" />{text.box.plan}</span>}{skills.map((one) => <span key={one.id} className="file"><Icon name="spark" /><bdi>{one.name}</bdi></span>)}{files.map((file) => (file.mime.startsWith('image/') ? <Picture key={file.id} id={file.id} name={file.name} opens /> : <span key={file.id} className="file"><Icon name="clip" /><bdi>{file.name}</bdi>{file.size !== undefined && <small>{sizeOf(file.size)}</small>}</span>))}</div>}
         {said && <p dir={dirOf(said)}>{said.split(/((?:^|(?<=\s))@(?:"[^"\n]+"|[^\s"]*[./][^\s"]*))/).map((one, i) => (i % 2 ? <code key={i} dir="ltr">{one}</code> : one))}</p>}
         <div className="foot"><time>{data['to'] ? <>{text.to} <bdi>{to}</bdi> · </> : null}{clock(event.at)}</time>
         <div className="acts"><CopyButton small read={() => said} /><IconButton icon="pencil" label={text.box.again} onClick={() => { if (typeof data['to'] === 'string') writeTo(data['to']); void sayAgain({ text: said, files, skills, plan: data['plan'] === true }); }} /></div></div>

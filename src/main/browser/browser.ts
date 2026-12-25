@@ -7,12 +7,14 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { copyFile } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 import { runnable } from '../../engine/scripts';
-import { addressOf, isLocal } from '../../shared/address';
+import { addressOf, isLocal, isNear } from '../../shared/address';
 import type { Area, Bounds, BrowserEvent, BrowserState, Fault, Frozen, NoticeKind, PageError, PagePicture, Runnable, Tab, Under } from '../../shared/browser-types';
 import { seen } from '../../shared/page-item';
 import { Problem } from '../../shared/problem';
 import { guard, hostOf as host } from './guard';
 import { foundOf, lookScript, scrollOf, scrollScript, type Found } from './pick';
+import type { Hold, Lent } from './hands';
+import { lineOf } from './line';
 import { Runner } from './runner';
 
 const MOST_TABS = 20;
@@ -37,6 +39,8 @@ interface Page {
   touched: number;
   /** The address being opened; what is told late about an older one no longer counts. */
   heading: string;
+  /** The employee who has it. */
+  hold: Hold | null;
 }
 
 interface Asked { id: string; item: DownloadItem; file: string; name: string; size: number; place: string; from: string; answered: boolean; ended: string | null }
@@ -61,7 +65,7 @@ function free(folder: string, name: string): string {
 }
 
 export class Browser {
-  private readonly session: Session;
+  readonly session: Session;
   private pages: Page[] = [];
   private active = '';
   private bounds: Bounds | null = null;
@@ -96,13 +100,17 @@ export class Browser {
     // take it to close itself, and right after the click on the button nothing in the page listens for it yet.
     window.webContents.on('before-input-event', (event, key) => { if (key.type === 'keyDown' && key.key === 'Escape' && this.picking) { event.preventDefault(); void this.pick(false); } });
     window.webContents.on('did-start-navigation', (event) => { if (event.isMainFrame && !event.isSameDocument) { this.bounds = null; this.arrange(); } });
+    for (const name of ['minimize', 'restore'] as const) window.on(name as 'minimize', () => { for (const page of this.pages) page.hold?.resized(); });
   }
 
   // ------------------------------------------------------------- what pages may do
 
   private guard(): void {
     const ses = this.session;
-    guard(ses, { permission: (what, from) => this.notice('permission', what, from), protocol: (what, from) => this.notice('protocol', what, from) });
+    guard(ses, { permission: (what, from) => this.notice('permission', what, from), protocol: (what, from) => this.notice('protocol', what, from), held: (details) => {
+      const hold = details.webContentsId === undefined ? null : this.pages.find((one) => one.hold && one.view && !one.view.webContents.isDestroyed() && one.view.webContents.id === details.webContentsId)?.hold;
+      return hold ? hold.passes(details.url, details.resourceType === 'mainFrame', /Frame$/.test(details.resourceType), details.method) : null;
+    } });
     // Chromium tells the console of the page about these, but not us
     const failed = (id: number | undefined, kind: string, url: string, why: string): void => {
       const page = kind === 'mainFrame' ? undefined : this.pages.find((one) => one.view && !one.view.webContents.isDestroyed() && one.view.webContents.id === id);
@@ -116,6 +124,7 @@ export class Browser {
   private wire(page: Page, contents: WebContents): void {
     const mine = (): boolean => page.view?.webContents === contents;
     contents.setWindowOpenHandler(({ url }) => {
+      if (page.hold?.popup(url)) return { action: 'deny' };
       const from = host(contents.getURL());
       const address = /^https?:/i.test(url) ? addressOf(url) : null;
       if (!address) this.notice('protocol', url.split(':')[0]!, from);
@@ -127,7 +136,9 @@ export class Browser {
       }
       return { action: 'deny' };
     });
+    contents.on('will-redirect', (event) => { if (event.isMainFrame && page.hold && !page.hold.leads(event.url)) event.preventDefault(); });
     contents.on('will-frame-navigate', (event) => {
+      if (event.isMainFrame && page.hold && /^https?:/i.test(event.url) && !page.hold.leads(event.url)) { event.preventDefault(); return; }
       if (/^https?:/i.test(event.url) || (!event.isMainFrame && /^(about|data|blob):/i.test(event.url))) return;
       event.preventDefault();
       this.notice('protocol', event.url.split(':')[0]!, host(contents.getURL()));
@@ -150,6 +161,7 @@ export class Browser {
 
     contents.on('input-event', (_event, input) => { if (input.type === 'mouseDown' || input.type === 'keyDown' || input.type === 'rawKeyDown') page.touched = Date.now(); });
     contents.on('before-mouse-event', (event, mouse) => {
+      if (!this.picking && page.hold && mouse.type === 'mouseDown') page.hold.touched(mouse);
       if (!this.picking || !mine() || page.id !== this.active) return;
       if (mouse.type === 'mouseWheel') return;
       event.preventDefault();
@@ -158,19 +170,21 @@ export class Browser {
     });
     contents.on('before-input-event', (event, key) => {
       if (key.type !== 'keyDown') return;
-      if (key.key === 'Escape' && this.picking) { event.preventDefault(); void this.pick(false); }
+      if (key.key === 'Escape' && this.picking) { event.preventDefault(); void this.pick(false); return; }
+      if (page.hold && !/^(Control|Shift|Alt|Meta)$/.test(key.key)) page.hold.touched({ key: key.key });
       if (key.key === 'F5' || (key.control && key.code === 'KeyR')) { event.preventDefault(); this.reload(); }
     });
 
     contents.on('did-start-navigation', (event) => {
       if (!event.isMainFrame || event.isSameDocument) return;
+      page.hold?.moved();
       Object.assign(page, { errors: [], errorCount: 0, fault: null, loading: true, heading: event.url });
       if (this.picking && page.id === this.active) void this.pick(false);
       this.changed();
     });
     contents.on('did-redirect-navigation', (event) => { if (event.isMainFrame) page.heading = event.url; });
     const moved = (url: string): void => { if (mine() && /^https?:/i.test(url)) { page.url = url; this.keep(); this.changed(); } };
-    contents.on('did-navigate', (_event, url) => moved(url));
+    contents.on('did-navigate', (_event, url, status) => { page.hold?.answered(status); moved(url); });
     contents.on('did-navigate-in-page', (_event, url, isMainFrame) => { if (isMainFrame) moved(url); });
     contents.on('page-title-updated', (_event, title) => { page.title = line(title, 120); this.keep(); this.changed(); });
     contents.on('did-start-loading', () => { page.loading = true; this.changed(); });
@@ -179,6 +193,8 @@ export class Browser {
       if (!isMainFrame || url !== page.heading) return;
       // -3: the server had no page for it, so the old one stays
       if (code === -3) { this.stayed(page, contents); return; }
+      // the office kept back a form the page sent by itself: the page before it comes back
+      if (code === -20 && page.hold && contents.navigationHistory.canGoBack()) { contents.navigationHistory.goBack(); return; }
       if (page.fault?.kind !== 'certificate') page.fault = { kind: code <= -200 && code > -300 ? 'certificate' : 'connect', detail, mayContinue: false };
       if (/^https?:/i.test(url)) page.url = url;
       page.loading = false;
@@ -225,11 +241,11 @@ export class Browser {
 
   private page(): Page { return this.pages.find((one) => one.id === this.active) ?? this.pages[0]!; }
 
-  private add(url = '', title = ''): Page {
-    const page: Page = { id: randomUUID(), url, title, view: null, loading: false, fault: null, errors: [], errorCount: 0, touched: 0, heading: '' };
+  private add(url = '', title = '', front = true): Page {
+    const page: Page = { id: randomUUID(), url, title, view: null, loading: false, fault: null, errors: [], errorCount: 0, touched: 0, heading: '', hold: null };
     this.pages.push(page);
-    this.active = page.id;
-    if (this.picking) void this.pick(false);
+    if (front) this.active = page.id;
+    if (front && this.picking) void this.pick(false);
     this.keep();
     this.changed();
     return page;
@@ -245,12 +261,14 @@ export class Browser {
   }
 
   private keep(): void {
-    try { writeFileSync(this.kept, JSON.stringify({ tabs: this.pages.map(({ url, title }) => ({ url, title })), active: this.pages.findIndex((one) => one.id === this.active) })); } catch { /* tabs are a comfort only */ }
+    // what an employee opened and nobody looked at is no tab of the user, also when the app ends suddenly
+    const mine = this.pages.filter((one) => !one.hold || one.hold.stays);
+    try { writeFileSync(this.kept, JSON.stringify({ tabs: mine.map(({ url, title }) => ({ url: url === 'about:blank' ? '' : url, title })), active: Math.max(0, mine.findIndex((one) => one.id === this.active)) })); } catch { /* tabs are a comfort only */ }
   }
 
   private load(page: Page, address: string): void {
     if (!page.view || page.view.webContents.isDestroyed()) {
-      page.view = new WebContentsView({ webPreferences: { session: this.session, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: false, safeDialogs: true } });
+      page.view = new WebContentsView({ webPreferences: { session: this.session, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: false, safeDialogs: true, focusOnNavigation: false } });
       page.view.setVisible(false);
       this.window.contentView.addChildView(page.view);
       this.wire(page, page.view.webContents);
@@ -279,12 +297,18 @@ export class Browser {
     if (this.bounds && page.url && !page.view) this.load(page, page.url);
     const view = this.bounds && page.url && !page.fault ? page.view : null;
     if (this.shown && this.shown !== view) this.shown.setVisible(false);
+    for (const one of this.pages) one.hold?.show(view !== null && one.view === view);
     if (view) {
       view.setBounds(this.bounds!);
       if (this.shown !== view) view.setVisible(true);
+      // the cursor follows only the user into a page, never an employee
+      if (this.follow === page.id) { this.follow = ''; view.webContents.focus(); }
     } else if (this.shown && !this.window.isDestroyed()) this.window.webContents.focus();
     this.shown = view;
   }
+
+  /** The tab the user has just sent somewhere. */
+  private follow = '';
 
   private changed(): void {
     // many small changes in a row cost one message
@@ -303,7 +327,7 @@ export class Browser {
     return {
       tabs: this.pages.map((page): Tab => {
         const history = page.view?.webContents.navigationHistory;
-        return { id: page.id, url: page.url, title: page.title, loading: page.loading, fault: page.fault, errors: page.errorCount, canBack: history?.canGoBack() ?? false, canForward: history?.canGoForward() ?? false, asleep: !page.view && page.url !== '' };
+        return { id: page.id, url: page.url, title: page.title, loading: page.loading, fault: page.fault, errors: page.errorCount, canBack: history?.canGoBack() ?? false, canForward: history?.canGoForward() ?? false, asleep: !page.view && page.url !== '', ...(page.hold && { held: { ...page.hold.grip } }) };
       }),
       active: this.active,
       picking: this.picking,
@@ -329,7 +353,11 @@ export class Browser {
   go(text: string): void {
     const address = addressOf(text);
     if (!address) throw new Problem('bad-address', 'This is no web address.');
-    this.load(this.page(), address);
+    const page = this.page();
+    // whoever types an address there has taken the page
+    page.hold?.hand();
+    this.follow = page.id;
+    this.load(page, address);
   }
 
   newTab(): void {
@@ -349,6 +377,9 @@ export class Browser {
     const at = this.pages.findIndex((one) => one.id === id);
     if (at < 0) return;
     if (this.picking && id === this.active) void this.pick(false);
+    const { hold } = this.pages[at]!;
+    this.pages[at]!.hold = null;
+    hold?.closed();
     this.drop(this.pages[at]!);
     this.pages.splice(at, 1);
     if (!this.pages.length) this.add();
@@ -357,11 +388,54 @@ export class Browser {
     this.changed();
   }
 
-  back(): void { this.page().view?.webContents.navigationHistory.goBack(); }
-  forward(): void { this.page().view?.webContents.navigationHistory.goForward(); }
+  // ------------------------------------------------------------- in the hands of an employee
+
+  /** A new tab behind the others, or one of the user. It never comes to the front by itself. */
+  lend(id: string | null, make: (lent: Lent) => Hold): Hold {
+    if (!id && this.pages.length >= MOST_TABS) throw new Error(`The browser has ${MOST_TABS} tabs, and more do not fit. The CEO has to close one first.`);
+    const page = id ? this.pages.find((one) => one.id === id)! : this.add('', '', false);
+    const hold = make({
+      id: page.id, hidden: () => this.window.isMinimized(),
+      line: () => (page.view ? lineOf(page.view.webContents) : null),
+      question: (kind, said) => (kind === 'beforeunload' ? Promise.resolve(true) : dialog.showMessageBox(this.window, { title: host(page.url), message: said, buttons: kind === 'alert' ? ['OK'] : ['OK', 'Cancel'], cancelId: 1, noLink: true }).then(({ response }) => response === 0 && kind !== 'prompt')),
+      address: () => { const url = page.view && !page.view.webContents.isDestroyed() ? page.view.webContents.getURL() : ''; return /^https?:/i.test(url) ? url : ''; },
+      title: () => page.title,
+      fault: () => (!page.fault ? '' : page.fault.kind === 'crashed' ? 'The page crashed. Open it again with web_open.' : page.fault.kind === 'certificate' ? 'The certificate of this website is not in order. Only the CEO could go on there, so go on without it and say so.' : `The page could not be opened: ${page.fault.detail}.`),
+      load: (url) => this.load(page, url),
+      changed: () => this.changed(),
+      end: (keep) => {
+        page.hold = null;
+        // a page on this computer that was handed over stays as well
+        if (keep) { this.keep(); this.changed(); } else this.closeTab(page.id);
+      },
+    });
+    page.hold = hold;
+    // a tab from before the restart has to be loaded before anybody can look at it
+    if (id && page.url && !page.view) this.load(page, page.url);
+    this.changed();
+    return hold;
+  }
+  free(id: string): boolean { return this.pages.some((one) => one.id === id && !one.hold && one.url !== ''); }
+  offered(id: string): { url: string; title: string; own: boolean; held: boolean } | null {
+    const page = this.pages.find((one) => one.id === id);
+    if (!page || !/^https?:/i.test(page.url) || page.fault) return null;
+    const { hostname, origin } = new URL(page.url);
+    const near = isLocal(hostname) || isNear(hostname);
+    const own = near && this.runner.runs.some((run) => run.address && new URL(run.address).origin === origin);
+    // of this computer only what runs here for the user
+    return near && !own ? null : { url: page.url, title: page.title, own, held: page.hold !== null };
+  }
+  holdTab(id: string, how: 'pause' | 'take' | 'give'): void {
+    const hold = this.pages.find((one) => one.id === id)?.hold;
+    if (how === 'pause') hold?.pause(); else if (how === 'take') hold?.hand(); else hold?.give();
+  }
+
+  back(): void { this.page().hold?.hand(); this.page().view?.webContents.navigationHistory.goBack(); }
+  forward(): void { this.page().hold?.hand(); this.page().view?.webContents.navigationHistory.goForward(); }
   reload(): void {
     const page = this.page();
     if (!page.url) return;
+    page.hold?.hand();
     if (!page.view || page.fault) this.load(page, page.url);
     else page.view.webContents.reload();
   }
@@ -390,12 +464,15 @@ export class Browser {
     if (on) {
       // Chromium's own marker: it is no part of the page, so the page neither sees nor changes it
       try {
-        contents!.debugger.attach('1.3');
+        if (!contents!.debugger.isAttached()) contents!.debugger.attach('1.3');
         await contents!.debugger.sendCommand('DOM.enable');
         await contents!.debugger.sendCommand('Overlay.enable');
       } catch { /* then there is no marker, and picking still works */ }
       if (this.picking) contents!.focus();
-    } else for (const { view } of this.pages) if (view && !view.webContents.isDestroyed() && view.webContents.debugger.isAttached()) try { view.webContents.debugger.detach(); } catch { /* already gone */ }
+    } else for (const { view, hold } of this.pages) if (hold && view && !view.webContents.isDestroyed()) {
+      // an employee still needs the line to this page
+      if (view.webContents.debugger.isAttached()) void view.webContents.debugger.sendCommand('Overlay.hideHighlight').catch(() => {});
+    } else if (view && !view.webContents.isDestroyed() && view.webContents.debugger.isAttached()) try { view.webContents.debugger.detach(); } catch { /* already gone */ }
   }
 
   private async look(contents: WebContents, x: number, y: number, width = 0, height = 0): Promise<Found | null> {
@@ -451,8 +528,9 @@ export class Browser {
       if (!picture || picture.isEmpty()) throw none;
       return { page: address, picture: this.jpeg(picture) };
     }
+    const attached = contents.debugger.isAttached();
     try {
-      contents.debugger.attach('1.3');
+      if (!attached) contents.debugger.attach('1.3');
       const sizes = (await within(3000, contents.debugger.sendCommand('Page.getLayoutMetrics'))) as { cssContentSize?: { width: number; height: number } } | null;
       const size = sizes?.cssContentSize;
       if (!size) throw none;
@@ -460,7 +538,7 @@ export class Browser {
       const answer = (await within(15_000, contents.debugger.sendCommand('Page.captureScreenshot', { format: 'jpeg', quality: 80, captureBeyondViewport: true, clip: { x: 0, y: 0, width, height, scale: 1 } }))) as { data?: string } | null;
       if (!answer?.data || answer.data.length > 7_500_000) throw none;
       return { page: address, picture: answer.data };
-    } finally { if (contents.debugger.isAttached()) contents.debugger.detach(); }
+    } finally { if (!attached && contents.debugger.isAttached()) contents.debugger.detach(); }
   }
 
   /** Every pixel of the screen, and the page itself stays where it is. */
@@ -512,6 +590,7 @@ export class Browser {
     // a small file is complete before anybody could answer; then it waits as well
     item.on('updated', () => { if (!one.answered && !item.isPaused() && item.getReceivedBytes() > MOST_UNASKED) item.pause(); });
     item.once('done', (_event, state) => { one.ended = state; one.size ||= item.getReceivedBytes(); this.changed(); if (one.answered || state !== 'completed') void this.finish(one); });
+    page?.hold?.refuse(`a file wants to be saved ("${name}"); the CEO decides about it in the browser`);
     // the page before it is still there, and so is its address
     if (page && contents) this.stayed(page, contents);
     this.changed();
@@ -551,7 +630,7 @@ export class Browser {
 
   async clear(): Promise<void> {
     for (const one of [...this.asked]) if (one.ended) { one.ended = 'cancelled'; void this.finish(one); } else one.item.cancel();
-    for (const page of this.pages) this.drop(page);
+    for (const page of this.pages) { const { hold } = page; page.hold = null; hold?.closed(); this.drop(page); }
     this.pages = [];
     this.trusted.clear();
     this.seenCertificates.clear();

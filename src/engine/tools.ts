@@ -3,9 +3,10 @@ import { WIDTH } from './pages';
 import type { Schema } from './check';
 
 export interface Tool { name: string; description: string; inputSchema: Schema }
-export type ToolName = 'team_list' | 'assign_task' | 'submit_report' | 'review_result' | 'read_report' | 'ask_ceo' | 'save_note' | 'remove_note' | 'answer_approval' | 'page_open' | 'page_look' | 'page_act' | 'find_skill' | 'read_skill';
+export type ToolName = 'team_list' | 'assign_task' | 'submit_report' | 'review_result' | 'read_report' | 'ask_ceo' | 'save_note' | 'remove_note' | 'answer_approval' | 'page_open' | 'page_look' | 'page_act' | 'web_open' | 'web_look' | 'web_read' | 'web_act' | 'find_skill' | 'read_skill';
 export const SKILL_TOOLS = ['find_skill', 'read_skill'] as const satisfies ToolName[];
 export const PAGE_TOOLS = ['page_open', 'page_look', 'page_act'] as const satisfies ToolName[];
+export const WEB_TOOLS = ['web_open', 'web_look', 'web_read', 'web_act'] as const satisfies ToolName[];
 
 const line: Schema = { type: 'string', minLength: 1, maxLength: 2000 };
 const width: Schema = { type: 'number', minimum: WIDTH.least, maximum: WIDTH.most, description: 'Window width; 375 is a phone. Stays until changed.' };
@@ -135,6 +136,42 @@ export const TOOLS: Record<ToolName, Tool> = {
     inputSchema: {
       type: 'object', required: ['action', 'selector'],
       properties: { action: { type: 'string', enum: ['click', 'type'] }, selector: { ...line, description: 'From the last answer.' }, text: { type: 'string', maxLength: 2000, description: 'Replaces what is in the field.' }, enter: { type: 'boolean', description: 'Press Enter after typing.' } },
+    },
+  },
+  web_open: {
+    name: 'web_open',
+    description: 'Open a website in a tab the CEO can see. The office asks the CEO once for each site. Answers with a picture and the readable text with selectors.',
+    inputSchema: {
+      type: 'object', required: ['address', 'why'],
+      properties: {
+        address: { ...line, description: 'A full address, such as "https://example.com/page".' },
+        why: { type: 'string', minLength: 1, maxLength: 300, description: 'One sentence for the CEO, in the language of the CEO: what you need this site for.' },
+        use: { type: 'boolean', description: 'True when you must click, choose or type there. Without it you only look: follow plain links, scroll, read.' },
+      },
+    },
+  },
+  web_look: {
+    name: 'web_look',
+    description: 'Look at the open website again, or at the page the CEO handed over to you: readable text with selectors, and a picture if you want one.',
+    inputSchema: { type: 'object', properties: { picture: { type: 'boolean' } } },
+  },
+  web_read: {
+    name: 'web_read',
+    description: 'Read the text of the open website from beginning to end, in parts. For long articles.',
+    inputSchema: { type: 'object', properties: { from: { type: 'number', minimum: 0, maximum: 10_000_000, description: 'The letter to begin at; the last answer says where to go on.' } } },
+  },
+  web_act: {
+    name: 'web_act',
+    description: 'Do one thing on the open website as a person would, and see the words afterwards. The CEO is asked by the office before anything is sent, ordered, published, deleted or signed in; just do the step and wait.',
+    inputSchema: {
+      type: 'object', required: ['action'],
+      properties: {
+        action: { type: 'string', enum: ['click', 'type', 'choose', 'scroll', 'key', 'back', 'wait', 'ask_ceo'], description: '"wait" waits for a text to appear. "ask_ceo" gives the page to the CEO for something only a person may do, such as signing in; say it in "why".' },
+        selector: { type: 'string', maxLength: 2000, description: 'From the last answer. For click, type, choose, and for the keys Enter and Space.' },
+        text: { type: 'string', maxLength: 2000, description: 'type: replaces what is in the field. choose: the words of the option. scroll: "down" or "up". key: such as "Escape". wait: the words to wait for.' },
+        enter: { type: 'boolean', description: 'Press Enter after typing.' },
+        why: { type: 'string', maxLength: 300, description: 'One sentence for the CEO when this may need a yes, in the language of the CEO.' },
+      },
     },
   },
   answer_approval: {

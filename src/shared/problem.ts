@@ -6,7 +6,7 @@ export type ProblemCode =
   | 'note-empty' | 'note-long' | 'note-secret' | 'note-same' | 'notes-full' | 'note-gone' | 'no-conversation'
   | 'not-here' | 'message-gone' | 'file-large' | 'file-gone' | 'plan-waits' | 'no-compact' | 'skill-gone'
   | 'tool-busy' | 'update-failed'
-  | 'bad-address' | 'tabs-full' | 'no-picture' | 'script-gone' | 'script-changed' | 'run-busy' | 'run-failed' | 'no-powershell';
+  | 'bad-address' | 'tabs-full' | 'no-picture' | 'script-gone' | 'script-changed' | 'run-busy' | 'run-failed' | 'no-powershell' | 'chrome-port' | 'no-chrome' | 'tab-gone' | 'tab-held';
 export type Values = Record<string, string | number>;
 
 export class Problem extends Error {

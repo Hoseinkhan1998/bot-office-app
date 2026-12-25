@@ -64,7 +64,7 @@ export const simulatedTeam = (): FakeAdapter => new FakeAdapter(async (agent, { 
     if (/table/.test(agent.text)) {
       return agent.say('**Result**\n\n| File | State |\n|---|---|\n| `price.js` | done |\n\n```js\nexport const add = (a, b) => a + b;\n```');
     }
-    if (/ask/.test(agent.text)) {
+    if (/ask/.test(agent.text) && !/^eyes /m.test(agent.text)) {
       await agent.tool('ask_ceo', { question: 'Which colour?', options: ['Teal', 'Yellow'] });
       return agent.say('I have one question.');
     }
@@ -97,7 +97,7 @@ export const simulatedTeam = (): FakeAdapter => new FakeAdapter(async (agent, { 
     for (const [what, one, two] of JSON.parse(eyes) as [string, never, string][]) {
       if (what === 'wait') await wait(agent, one);
       else if (what === 'write') await agent.edit(join(folder, one), () => writeFileSync(join(folder, one), two));
-      else { const { ok, text, picture } = await agent.tool(what, one); said.push(`${ok ? 'ok' : 'no'}${picture ? ' picture' : ''} ${text}`); }
+      else { const { ok, text, picture } = await agent.tool(what, one); said.push(`${ok ? 'ok' : 'no'}${picture ? ' picture' : ''} ${text.replace(/\nThe rest comes from the website[^\n]*/, '')}`); }
     }
     return void (await agent.tool('submit_report', { status: 'done', verdict: 'pass', summary: JSON.stringify(said).slice(0, 10_000) }));
   }

@@ -48,6 +48,17 @@ One event stream drives both the chat and the 3D scene. The engine must be testa
 - Starting a script follows the rules for commands. In a reading task it asks even at "trusted", not at "full". After 20 s without an answer the turn ends, and the answer arrives as a message.
 - The report keeps the last picture of each page and width, one from before the change, and marks pictures older than the last change.
 
+### Websites, in the office's browser and in Chrome
+
+- `src/engine/web.ts` (`TaskWeb`) holds what may be done and speaks to the CEO; `web-rules.ts` names the steps that are always asked or never done; `sites.ts` says what one site is (public suffix list). None of them knows Electron. The browser comes in through `WebTabs` and `WebTab`.
+- `Hold` in `src/main/browser/hands.ts` is the grip on one tab: works, paused, taken, over. It is the same for both browsers; below it lies `Line`, the DevTools protocol of a tab. `hands-page.ts` runs in an isolated world and reads through the real prototype getters, because a page can shadow properties with names.
+- A step is aimed, asked, compared with what was asked, and only then done. What is asked is never repeated by itself, also after a broken connection.
+- Every request of a held tab passes `Hold.passes`. In the office's browser that is the session's request hook; in Chrome it is `Fetch` of the debugger, with rules of `declarativeNetRequest` and a `sandbox` header for what `Fetch` does not see (WebSockets, new windows, downloads).
+- `extension/` is Manifest V3 without packages. It keeps the list of its tabs itself and uses a tab only while the whole guard stands. All its rules are session rules for one tab and go with the grip, with a restart of the extension, and with the app.
+- `src/main/chrome/link.ts` is the door: WebSocket on 127.0.0.1, one of three fixed ports, only while a pairing exists or is being made. A wrong origin, path or host gets no answer. Pairing: commitment, ECDH P-256, six digits on both sides; afterwards an HMAC proof from both sides on each connection. The secret lies in `safeStorage` here and in `chrome.storage.local` there.
+- Why not native messaging: it needs a second program and registry keys for every browser, and our program cannot run as plain Node. Why not the extensions of Claude or Playwright: one serves only one tool, the other gives every tab and knows no rules of ours.
+- The files Chrome loads lie at one fixed place in the app's data folder and are renewed at the start of the app; the extension then loads itself again when nobody works.
+
 ## Getting close to the reference in real time
 
 The picture is an offline-quality still, so the default view gets the most care, and the office must look finished from every view the camera allows:

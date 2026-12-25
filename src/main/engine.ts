@@ -7,6 +7,8 @@ import { CodexAdapter } from '../engine/adapters/codex';
 import { problemWith, type Schema } from '../engine/check';
 import { Engine } from '../engine/engine';
 import type { Eyes } from '../engine/pages';
+import type { WebTabs } from '../engine/web';
+import type { Where } from '../shared/web-types';
 import { FACES, ROLES } from '../shared/office/types';
 import { LEVELS, MOST_ATTACHED, type ApprovalAnswer, type Attachment, type EngineEvent, type EmployeeInput, type Extras, type NoteInput, type Provider, type Settings } from '../shared/engine-types';
 import type { RouteInput } from '../shared/flow';
@@ -57,7 +59,7 @@ export const INPUTS: Record<Method, Schema[]> = {
   events: [{ type: 'object', properties: { conversationId: id, taskId: id, types: { type: 'array', items: id, maxItems: 30 }, after: number, before: number, limit: number } }],
   newConversation: [id, short],
   sendToPm: [id, { type: 'string', maxLength: 100_000 }, { type: 'array', items: attachment, maxItems: 10 }],
-  send: [id, id, { type: 'string', maxLength: 100_000 }, { type: 'array', items: attachment, maxItems: 10 }, { type: 'object', properties: { skills: { type: 'array', items: id, maxItems: 10 }, plan: flag } }],
+  send: [id, id, { type: 'string', maxLength: 100_000 }, { type: 'array', items: attachment, maxItems: 10 }, { type: 'object', properties: { skills: { type: 'array', items: id, maxItems: 10 }, plan: flag, tab: id } }],
   keepFile: [path],
   pickFolder: [],
   findFiles: [id, short],
@@ -72,7 +74,8 @@ export const INPUTS: Record<Method, Schema[]> = {
   watching: [id, flag],
   changeConversation: [id, { type: 'object', properties: { title: { ...short, minLength: 1 }, to: id, archived: flag, folders: { type: 'array', items: path, maxItems: 5 } } }],
   tasks: [],
-  answerApproval: [id, { type: 'string', enum: ['once', 'task', 'project', 'refuse'] }],
+  answerApproval: [id, { type: 'string', enum: ['once', 'task', 'project', 'refuse', 'look', 'use', 'look-always', 'use-always', 'refuse-always'] }, { type: 'string', enum: ['office', 'chrome'] }],
+  forgetSite: [{ type: 'string', minLength: 1, maxLength: 300 }],
   answerQuestion: [id, { ...long, minLength: 1 }],
   stopEmployee: [id, id],
   stopAll: [id],
@@ -117,6 +120,7 @@ export function inputProblem(method: Method, args: unknown[]): string | null {
   if ((method === 'stopAll' && !args.length) || (method === 'watching' && args[0] === null && args.length < 3)) return null;
   if (method === 'watching' && args.length === 1) args = [...args, true];
   if (method === 'stopEmployee' && args.length === 1) args = [...args, 'all'];
+  if (method === 'answerApproval' && args.length === 2) args = [...args, 'office'];
   if (args.length !== schemas.length) return `${method} needs ${schemas.length} values`;
   for (const [i, schema] of schemas.entries()) {
     let value = args[i];
@@ -158,13 +162,13 @@ function notify(engine: Engine, event: EngineEvent, office: () => BrowserWindow 
 }
 
 /** Starts the engine and answers the window. `trusted` says whether a page is really ours. Calls that come early wait for the start. */
-export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, office: () => BrowserWindow | null): Promise<Engine> {
+export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, web: WebTabs, office: () => BrowserWindow | null): Promise<Engine> {
   const data = app.getPath('userData');
   const shop = join(data, 'tea-shop');
   if (SAMPLE) openShop(shop, SAMPLE.language);
   const starting = Engine.start(SAMPLE ? { file: join(data, 'sample.sqlite'), places: join(data, 'places'), stage: shop, adapters: { fake: sampleTeam(SAMPLE.language) } } : {
     // only for measuring what the eyes are worth
-    ...(!(!app.isPackaged && process.env['BOT_OFFICE_DEBUG'] === '1' && process.env['BOT_OFFICE_BLIND'] === '1') && { eyes }),
+    ...(!(!app.isPackaged && process.env['BOT_OFFICE_DEBUG'] === '1' && process.env['BOT_OFFICE_BLIND'] === '1') && { eyes }), web,
     file: join(data, SIMULATED ? 'simulated.sqlite' : 'office.sqlite'),
     // tests bring skills of their own and never see those of the user
     home: SIMULATED ? join(data, 'home') : app.getPath('home'),
@@ -195,7 +199,8 @@ export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, offic
     watching: (conversation: string | null, seen?: boolean) => engine.watching(conversation, seen),
     changeConversation: (conversation: string, change: { title?: string; to?: string; archived?: boolean; folders?: string[] }) => engine.changeConversation(conversation, change),
     tasks: () => engine.tasks(),
-    answerApproval: (approval: string, answer: ApprovalAnswer) => engine.answerApproval(approval, answer),
+    answerApproval: (approval: string, answer: ApprovalAnswer, where?: Where) => engine.answerApproval(approval, answer, where),
+    forgetSite: (site: string) => engine.forgetSite(site),
     answerQuestion: (question: string, answer: string) => engine.answerQuestion(question, answer),
     stopEmployee: (employee: string, conversation?: string) => engine.stopEmployee(employee, conversation),
     stopAll: (conversation?: string) => engine.stopAll(conversation),

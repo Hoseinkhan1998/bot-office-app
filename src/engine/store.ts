@@ -78,6 +78,8 @@ export interface StoredTask extends Task {
   given?: string;
   /** How often another way was tried since, without changing a file. */
   detours?: number;
+  /** It read something from the internet, so its commands are looked at more closely. */
+  online?: boolean;
 }
 
 /** A copy of a project that belongs to one task and everything that grows out of it. Gone from here once the work is joined. */

@@ -1,5 +1,5 @@
 // What no page may do, whoever opened it: the user's tabs and the windows of the employees share these refusals.
-import type { Event, Session } from 'electron';
+import type { Event, OnBeforeRequestListenerDetails, Session } from 'electron';
 
 export interface Refusal {
   /** Something was refused. */
@@ -7,6 +7,8 @@ export interface Refusal {
   protocol(what: string, from: string): void;
   /** Where a request goes instead, or null to refuse it. Left out, every web address is fine. */
   route?(url: string, main: boolean, contents: number | undefined): Promise<string | null>;
+  /** For a page in the hands of an employee: whether the request may go out. Null when the page is only the user's. */
+  held?(details: OnBeforeRequestListenerDetails): Promise<boolean> | null;
 }
 
 export const hostOf = (url: string): string => { try { return new URL(url).host; } catch { return ''; } };
@@ -38,6 +40,8 @@ export function guard(ses: Session, refused: Refusal): void {
       refused.protocol(details.url.split(':')[0]!, hostOf(details.referrer));
       return callback({ cancel: true });
     }
+    const held = refused.held?.(details);
+    if (held) return void held.catch(() => false).then((fine) => callback({ cancel: !fine }));
     if (!refused.route) return callback({});
     refused.route(details.url, details.resourceType === 'mainFrame', details.webContentsId).catch(() => null).then((to) => callback(to === null ? { cancel: true } : to === details.url ? {} : { redirectURL: to }));
   });

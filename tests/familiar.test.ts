@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { FakeAgent } from '../src/engine/adapters/fake';
 import { decide, pathsIn, type Ask } from '../src/engine/rules';
 import { codexPlugins, headOf } from '../src/engine/skills';
+import { readFile } from 'node:fs/promises';
 import { give, office, pending, root, done, task, until, type Office } from './office';
 
 const ends = (o: Office) => o.log.filter((one) => one.type === 'direct-ended').map((one) => one.data);
@@ -327,10 +328,14 @@ describe('skills', () => {
     expect(task(o).status).toBeDefined();
   });
 
-  // measures speed: left out where the computer is shared with others
-  it.skipIf(process.env['BOT_OFFICE_SLOW_COMPUTER'] === '1')('knows a thousand of them within a second without holding anything up', async () => {
+  // measured against plain reading of the same files on the same run, so that a busy computer changes both
+  it('knows a thousand of them quickly without holding anything up', async () => {
     const o = await office({ PM: () => {} }, {}, undefined, { home: home() });
     for (let i = 0; i < 1000; i++) skill(join(home(), '.claude/skills'), `skill-${i}`, 'words '.repeat(60));
+    const read = async (): Promise<number> => { const at = performance.now(); for (let i = 0; i < 1000; i++) await readFile(join(home(), `.claude/skills/skill-${i}/SKILL.md`), 'utf8'); return performance.now() - at; };
+    // the first time warms up
+    await read();
+    const before = await read();
     let longest = 0, last = performance.now();
     const timer = setInterval(() => { const now = performance.now(); longest = Math.max(longest, now - last); last = now; }, 1);
     const start = performance.now();
@@ -338,8 +343,10 @@ describe('skills', () => {
     const first = performance.now() - start;
     clearInterval(timer);
     expect(skills).toHaveLength(1000);
-    expect(first).toBeLessThan(1000);
-    expect(longest).toBeLessThan(150);
+    const base = Math.max(before, await read());
+    expect(first).toBeLessThan(base * 8 + 100);
+    // the rest of the office had its turn many times meanwhile
+    expect(longest).toBeLessThan(first / 2 + 50);
     const again = performance.now();
     await o.engine.skills(null);
     expect(performance.now() - again).toBeLessThan(first + 200);

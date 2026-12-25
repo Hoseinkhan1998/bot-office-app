@@ -2,6 +2,7 @@
 
 import type { RouteInput } from './flow';
 import type { Look, Role } from './office/types';
+import type { SeenSite, SiteChoice, WebAsk, Where } from './web-types';
 
 export type Provider = 'codex' | 'antigravity' | 'claude' | 'fake';
 export type Level = 'read' | 'ask' | 'trusted' | 'full';
@@ -126,10 +127,10 @@ export interface Work {
 }
 
 /** A message that waits until the one it goes to is done. It can still be taken back. */
-export interface Queued { id: string; conversationId: string; to: string; text: string; files: SentFile[]; at: number; /** Skills that go along. */ skills?: { id: string; name: string }[]; /** Only a plan is wanted. */ plan?: true }
+export interface Queued { id: string; conversationId: string; to: string; text: string; files: SentFile[]; at: number; /** Skills that go along. */ skills?: { id: string; name: string }[]; /** Only a plan is wanted. */ plan?: true; /** The page the CEO handed over with it. */ tab?: { url: string; title: string } }
 export interface SentFile { id: string; name: string; mime: string; page?: boolean; /** It lies in the office's data folder and is this large. */ size?: number }
 /** What else a message carries. */
-export interface Extras { skills?: string[]; plan?: boolean }
+export interface Extras { skills?: string[]; plan?: boolean; /** A tab of the office's browser that whoever works here may use. */ tab?: string }
 
 export interface Check { command: string; result: string }
 export interface Report {
@@ -160,6 +161,8 @@ export interface Evidence {
   warnings?: string[];
   /** Pages the employee looked at in the office's own window. */
   pages?: SeenPage[];
+  /** The websites that were used: how each looked last, and what was sent there. */
+  sites?: SeenSite[];
   /** Text the work destroyed and did not put right again. */
   damaged?: Damage[];
   /** What the office knows about claims that something was there before. */
@@ -264,7 +267,7 @@ export interface Backward { path: string; state: 'ready' | 'changed' | 'unknown'
 
 export type ApprovalStatus = 'pending' | 'allowed' | 'refused' | 'expired';
 /** Why only the CEO may allow something, whatever the levels are. */
-export type HumanReason = 'delete' | 'publish' | 'push' | 'pay' | 'install' | 'system' | 'hidden' | 'git' | 'packages';
+export type HumanReason = 'delete' | 'publish' | 'push' | 'pay' | 'install' | 'system' | 'hidden' | 'git' | 'packages' | 'online';
 
 export interface Approval {
   id: string;
@@ -274,7 +277,7 @@ export interface Approval {
   /** Where it was asked. Older requests do not have it. */
   conversationId?: string;
   /** `handover`: a task is about to move along a line; `what` is its title and `taskId` the task. */
-  kind: 'command' | 'edit' | 'other' | 'handover';
+  kind: 'command' | 'edit' | 'other' | 'handover' | 'web';
   /** The exact command, or the exact paths. */
   what: string;
   folder: string;
@@ -288,6 +291,8 @@ export interface Approval {
   why?: string;
   /** The office itself runs it, to show the page of this script to the person. */
   page?: string;
+  /** What is asked about a website. Only the CEO answers. */
+  web?: WebAsk;
   /** The colleague who should have answered first, and did not. */
   passedBy?: string;
   status: ApprovalStatus;
@@ -296,7 +301,9 @@ export interface Approval {
   reason: string;
   createdAt: number;
 }
-export type ApprovalAnswer = 'once' | 'task' | 'project' | 'refuse';
+export type ApprovalAnswer = 'once' | 'task' | 'project' | 'refuse'
+  // about a website: only looking, using, or not at all; for this task or from now on
+  | 'look' | 'use' | 'look-always' | 'use-always' | 'refuse-always';
 
 export interface Question { id: string; conversationId: string; text: string; options: string[]; answer: string | null }
 
@@ -379,6 +386,8 @@ export interface EngineState {
   questions: Question[];
   settings: Settings;
   notes: Note[];
+  /** What the CEO decided about websites for good. */
+  sites: SiteChoice[];
   /** Changes of notes that can still be taken back. */
   undoable: string[];
   /** People who left; their reports stay. */
@@ -448,7 +457,10 @@ export interface EngineApi {
   leaveSample(): Promise<void>;
   /** Shows them in the user's own program for texts. */
   openNotices(): Promise<void>;
-  answerApproval(approvalId: string, answer: ApprovalAnswer): Promise<void>;
+  /** `where`: the browser the user chose for a website. */
+  answerApproval(approvalId: string, answer: ApprovalAnswer, where?: Where): Promise<void>;
+  /** The next employee who wants to use this site asks again. */
+  forgetSite(site: string): Promise<void>;
   answerQuestion(questionId: string, answer: string): Promise<void>;
   /** Stops what this person does, everywhere or only in one conversation. */
   stopEmployee(employeeId: string, conversationId?: string): Promise<void>;

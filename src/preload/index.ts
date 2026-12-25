@@ -1,7 +1,8 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import type { BrowserApi } from '../shared/browser-types';
+import type { ChromeApi } from '../shared/chrome-types';
 import type { EngineApi } from '../shared/engine-types';
-import { BROWSER_EVENTS, BROWSER_METHODS, browserChannel, channelOf, EVENTS_CHANNEL, METHODS, UPDATE_EVENTS, UPDATE_METHODS, updateChannel } from '../shared/ipc';
+import { BROWSER_EVENTS, BROWSER_METHODS, browserChannel, channelOf, CHROME_EVENTS, CHROME_METHODS, chromeChannel, EVENTS_CHANNEL, METHODS, UPDATE_EVENTS, UPDATE_METHODS, updateChannel } from '../shared/ipc';
 import type { UpdatesApi } from '../shared/update-types';
 
 /** Offers the named calls and one stream of events, and nothing else. */
@@ -21,4 +22,6 @@ contextBridge.exposeInMainWorld('engine', {
   keepFile: async (file: Blob) => { const path = webUtils.getPathForFile(file as Parameters<typeof webUtils.getPathForFile>[0]); return path ? ipcRenderer.invoke(channelOf('keepFile'), path) : null; },
 });
 contextBridge.exposeInMainWorld('browser', offer(BROWSER_METHODS, browserChannel, BROWSER_EVENTS) as BrowserApi);
+// "chrome" is a name Chromium keeps for itself
+contextBridge.exposeInMainWorld('ownChrome', offer(CHROME_METHODS, chromeChannel, CHROME_EVENTS) as ChromeApi);
 contextBridge.exposeInMainWorld('updates', offer(UPDATE_METHODS, updateChannel, UPDATE_EVENTS) as UpdatesApi);
