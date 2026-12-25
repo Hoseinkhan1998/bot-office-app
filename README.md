@@ -18,6 +18,8 @@ The 3D office is not a decoration on top. Every robot shows what its agent is re
 
 Choose **"Watch a sample day"** in the first window. A prepared team goes through one small job, from your message to the accepted report. Nothing real happens, no account is needed, and the window says "Sample" the whole time.
 
+The [film](docs/media/film.mp4) (61 s) shows a real team instead: the manager and the developer on Codex, the reviewer on Antigravity. Waiting runs at ten times the speed and says so. The reviewer was given one house rule the developer did not know, so that you see work being sent back. Pictures with the badge "Sample" or "Simulated" show the scripted team.
+
 ## What it does
 
 | | |
