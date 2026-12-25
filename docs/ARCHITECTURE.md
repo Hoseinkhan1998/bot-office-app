@@ -80,3 +80,15 @@ Nothing is sold for now (user, 2026-12-24). If that changes, before anything is 
 
 - Up to 20 employees; the first office has 6 desks.
 - New employees start as project only with human approval.
+
+## Day, night and theme (version 1.1)
+
+- `src/shared/daylight.ts` computes how much day there is from the clock and the main city of the time zone. No place is asked for and no web is used.
+- `src/shared/office/ambience.ts` turns that and the theme into five numbers: outside, blinds, day, sun, lamps. The table of states is tested there.
+- `Daylight.tsx` is the only place that writes the light of the moment (`light.ts`); every material mixes the two bakes (`light_*.webp` for the day, `lamps_*.webp` for the lamps). A change of the room needs both bakes: `npm run assets`.
+- The theme belongs to `nativeTheme` in the main process; the page follows `prefers-color-scheme`. All colours of the interface stand in `ui/colors.css`, and a test refuses others.
+
+## Direct work and many chats (version 1.1)
+
+- A run is one agent in one conversation. Its role is `pm`, `task`, `direct` or `approver`. The same person may have runs in several conversations; in one conversation it does one thing at a time.
+- Direct work is a task record from the CEO without a duty to report. A plain answer stays `quiet` and out of the reports.
