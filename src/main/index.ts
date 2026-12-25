@@ -7,7 +7,7 @@ import type { Browser } from './browser/browser';
 import { PageEyes } from './browser/eyes';
 import { APP_ID } from '../shared/app-id';
 import { startEngine } from './engine';
-import { SAMPLE, sampleReady } from './sample';
+import { SAMPLE, sampleReady, tidySamples } from './sample';
 
 // Laptops with two GPUs: ask for the fast one.
 app.commandLine.appendSwitch('force_high_performance_gpu');
@@ -120,6 +120,7 @@ if (alone) void app.whenReady().then(() => {
   session.defaultSession.setPermissionCheckHandler(() => false);
   session.defaultSession.setDevicePermissionHandler(() => false);
   serveRenderer();
+  if (!SAMPLE) tidySamples();
   const eyes = new PageEyes();
   engine = startEngine(trusted, eyes, () => office);
   engine.catch((error: Error) => dialog.showErrorBox('Bot Office', `The office could not start its engine, so no agent can work.\n\n${error.message}`));

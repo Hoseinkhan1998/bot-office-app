@@ -2,15 +2,17 @@
 // So it cannot touch the real office, whatever it does: other process, other data, and no adapter of a real tool in it.
 import { app, type BrowserWindow } from 'electron';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { Language } from '../shared/sample';
 
 const PREFIX = 'bot-office-sample-';
 const LANGUAGE = '--sample=';
 const FOLDER = '--sample-folder=';
+const OWNER = '--sample-of=';
 const READY = 'sample-is-ready';
-const DAY = 86_400_000;
+/** Longer than a sample needs from its new folder to the lock in it. */
+const STARTING = 60_000;
 
 const given = (name: string): string | undefined => process.argv.find((one) => one.startsWith(name))?.slice(name.length);
 const make = (): string => mkdtempSync(join(app.getPath('temp'), PREFIX));
@@ -34,12 +36,30 @@ async function throwAway(folder: string): Promise<void> {
   }
 }
 
-/** What a crash or a sample started by hand has left. A sample that runs now is younger. */
-function sweep(): void {
-  const temp = app.getPath('temp');
+/** A sample ends with the office that opened it, also when that office ended hard and could tell nobody. */
+if (SAMPLE) {
+  const owner = Number(given(OWNER));
+  if (owner > 0) setInterval(() => { try { process.kill(owner, 0); } catch { app.quit(); } }, 1000);
+}
+
+/** Holds the folder of a sample as long as it runs: Windows itself takes the file away with the process, however that ends. */
+const LOCK = 'lockfile';
+/** Deletes what samples left that ended hard. True when one is too young to be judged. */
+export function sweep(temp = app.getPath('temp'), now = Date.now()): boolean {
+  let young = false;
   for (const name of readdirSync(temp).filter((one) => one.startsWith(PREFIX))) {
-    try { if (Date.now() - statSync(join(temp, name)).mtimeMs > DAY) rmSync(join(temp, name), { recursive: true, force: true }); } catch { /* next time */ }
+    const folder = join(temp, name);
+    try {
+      if (existsSync(join(folder, LOCK))) continue;
+      if (now - statSync(folder).birthtimeMs < STARTING) young = true;
+      else rmSync(folder, { recursive: true, force: true });
+    } catch { /* next time */ }
   }
+  return young;
+}
+/** At the start of the office, and once more when everything young has had its time. */
+export function tidySamples(): void {
+  try { if (sweep()) setTimeout(() => { try { sweep(); } catch { /* it is only tidying */ } }, STARTING + 5000).unref(); } catch { /* it is only tidying */ }
 }
 
 let running = false;
@@ -47,10 +67,9 @@ let running = false;
 export function openSample(chosen: Language, office: BrowserWindow, forTests: string[]): Promise<void> {
   if (running || SAMPLE) return Promise.resolve();
   running = true;
-  try { sweep(); } catch { /* it is only tidying */ }
   const folder = make();
   return new Promise((done, fail) => {
-    const child = spawn(process.execPath, [...(app.isPackaged ? [] : [app.getAppPath()]), `${LANGUAGE}${chosen}`, `${FOLDER}${folder}`, ...forTests], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const child = spawn(process.execPath, [...(app.isPackaged ? [] : [app.getAppPath()]), `${LANGUAGE}${chosen}`, `${FOLDER}${folder}`, `${OWNER}${process.pid}`, ...forTests], { stdio: ['ignore', 'pipe', 'ignore'] });
     let over = false;
     const back = (): void => { if (!office.isDestroyed()) { office.show(); office.focus(); } };
     const end = (error?: Error): void => {
