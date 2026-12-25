@@ -45,9 +45,11 @@ async function join(link: Link, secret: string, now = Date.now()) {
 
 describe('the door for Chrome', () => {
   it('has the id that follows from the key', () => {
-    const { key } = JSON.parse(readFileSync('extension/manifest.json', 'utf8')) as { key: string };
+    const { key, externally_connectable: may } = JSON.parse(readFileSync('extension/manifest.json', 'utf8')) as { key: string; externally_connectable: unknown };
     const id = [...createHash('sha256').update(Buffer.from(key, 'base64')).digest().subarray(0, 16)].map((one) => String.fromCharCode(97 + (one >> 4), 97 + (one & 15))).join('');
     expect(id).toBe(EXTENSION_ID);
+    // nobody else may connect; an empty list would mean the same, but Chrome shows it as an error
+    expect(may).toEqual({ ids: [EXTENSION_ID] });
   });
 
   it('is not there at all before the user wants it', async () => {
