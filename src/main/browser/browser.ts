@@ -90,6 +90,9 @@ export class Browser {
     this.restore();
     this.runner = new Runner(() => this.changed(), (text) => { this.said += text; this.changed(); }, (address) => this.openRun(address));
     // after a graphics crash the office starts again and says anew where the page belongs
+    // Whatever of our own page has the keyboard, the first Escape ends the pointing and does nothing else: the chat would
+    // take it to close itself, and right after the click on the button nothing in the page listens for it yet.
+    window.webContents.on('before-input-event', (event, key) => { if (key.type === 'keyDown' && key.key === 'Escape' && this.picking) { event.preventDefault(); void this.pick(false); } });
     window.webContents.on('did-start-navigation', (event) => { if (event.isMainFrame && !event.isSameDocument) { this.bounds = null; this.arrange(); } });
   }
 
@@ -388,7 +391,7 @@ export class Browser {
         await contents!.debugger.sendCommand('DOM.enable');
         await contents!.debugger.sendCommand('Overlay.enable');
       } catch { /* then there is no marker, and picking still works */ }
-      contents!.focus();
+      if (this.picking) contents!.focus();
     } else for (const { view } of this.pages) if (view && !view.webContents.isDestroyed() && view.webContents.debugger.isAttached()) try { view.webContents.debugger.detach(); } catch { /* already gone */ }
   }
 

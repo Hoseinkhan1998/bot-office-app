@@ -115,10 +115,28 @@ check('the card names page, element, size and text', card.includes(`localhost:${
 check('hidden words stay out', !card.includes('HIDDEN') && !/[\u200b\u{e0000}-\u{e007f}]/u.test(card), card);
 check('the click did not reach the page', (await inside('said.textContent')) === 'nothing', await inside('said.textContent'));
 check('the card has a picture', await page.locator('.page-card img').count() === 1);
-await page.click('.pick');
-await page.waitForTimeout(200);
-await page.keyboard.press('Escape');
-await until('Escape ends it', async () => !(await state()).picking);
+// Whoever has the keyboard, a user's Escape must end it every time. The key goes where the focus really is, as Windows sends
+// it: to the page after a click on the button, to our own page after a click in the chat. Playwright's keyboard always types
+// into our own page, even when it has no focus, so it would press a key nobody pressed.
+{
+  const lost = [];
+  for (let i = 0; i < 24; i++) {
+    const way = ['page', 'ours', 'chat'][i % 3];
+    await page.click('.pick');
+    if (way !== 'page') await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.focus());
+    if (way === 'chat') await page.focus('.composer textarea');
+    await page.waitForTimeout([0, 30, 200][Math.floor(i / 3) % 3]);
+    const at = await app.evaluate(({ webContents, BrowserWindow }) => {
+      const own = BrowserWindow.getAllWindows()[0].webContents, to = webContents.getFocusedWebContents();
+      for (const type of ['keyDown', 'keyUp']) to?.sendInputEvent({ type, keyCode: 'Escape' });
+      return to === own ? 'ours' : to ? 'page' : 'nobody';
+    });
+    await page.waitForTimeout(250);
+    if ((await state()).picking) { lost.push(`${i} ${way}, focus: ${at}`); await page.evaluate(() => window.browser.pick(false)); await page.waitForTimeout(100); }
+    if (!(await page.locator('.composer').count())) { lost.push(`${i} ${way}, focus: ${at}: the chat was closed`); break; }
+  }
+  check('Escape ends it every time, wherever the keyboard is', lost.length === 0, lost);
+}
 await page.click('.browser .errors');
 await until('errors reach the message box', async () => (await page.locator('.page-card').count()) === 2);
 const errors = await page.locator('.page-card pre').nth(1).textContent();

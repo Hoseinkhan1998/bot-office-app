@@ -203,13 +203,6 @@ export function Browser() {
   const [clearing, setClearing] = useState(false);
   const tab = tabs.find((one) => one.id === active);
 
-  useEffect(() => {
-    if (!picking) return;
-    const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape') void browser.pick(false); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [picking]);
-
   if (!tab) return <section className="browser" />;
   const live = Boolean(tab.url) && !tab.fault;
   const picture = async (whole: boolean): Promise<void> => { const made = await web(browser.picture(whole)); if (made) attach({ kind: 'picture', ...made }); };
