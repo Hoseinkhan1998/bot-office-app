@@ -5,11 +5,12 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { open, processesOf, ps, wait } from './packaged.mjs';
 import { dayIsOver, samples, until } from './sample-check.mjs';
+import { playground } from './playground.mjs';
 
 const APP = resolve('release/win-unpacked');
-const DATA = `D:/Projects/BotOffice-playground/sample-${Date.now()}`;
+const DATA = playground(`sample-${Date.now()}`);
 const check = (name, good) => { console.log(`${good ? 'ok  ' : 'FAIL'} ${name}`); if (!good) process.exitCode = 1; };
-const own = () => processesOf('win-unpacked').filter((one) => one.line.includes('--sample=') && !one.line.includes('--type='));
+const own = () => processesOf(APP).filter((one) => one.line.includes('--sample=') && !one.line.includes('--type='));
 const before = samples();
 /** Asked from Windows: a debugger makes every page believe that it can be seen. */
 const seen = (id) => ps(`(Get-Process -Id ${id}).MainWindowHandle`) !== '0';
@@ -41,7 +42,7 @@ for (const language of ['en', 'fa']) {
   check(`the day goes from start to end by itself (${language})`, state.tasks.some((task) => task.returns === 1) && state.employees.every((person) => person.provider === 'fake'));
   await one.page.waitForTimeout(1200);
   await one.page.screenshot({ path: `out/sample/packaged-${language}.png` });
-  check('no tool was started', processesOf('win-unpacked').every((each) => /Bot Office\.exe/i.test(each.name)));
+  check('no tool was started', processesOf(APP).every((each) => /Bot Office\.exe/i.test(each.name)));
   check(`no errors ${JSON.stringify(one.problems)}`, one.problems.length === 0);
   const gone = one.gone;
   await one.page.click('.simulated.sample button').catch(() => {});

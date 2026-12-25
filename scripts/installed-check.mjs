@@ -1,14 +1,16 @@
 // Installs the finished app, looks at what is locked in it, installs again over it while it runs, removes it, and finds nothing left.
-// Usage: npm run dist, then node scripts/installed-check.mjs [new folder in the playground]
+// Usage: npm run dist -- --check, then node scripts/installed-check.mjs [new folder in the playground]
 import { getCurrentFuseWire, FuseV1Options } from '@electron/fuses';
 import { spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { get } from 'node:http';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { EXE, install, links, open, playground, processesOf, registered, uninstall, wait } from './packaged.mjs';
+import { EXE, install, links, open, playground, processesOf, ps, registered, uninstall, wait } from './packaged.mjs';
+import { samples } from './sample-check.mjs';
 import { start } from './shell.mjs';
 
-const root = playground(process.argv[2] ?? `D:/Projects/BotOffice-playground/installed-${Date.now()}`);
+const root = playground(process.argv[2] ?? `installed-${Date.now()}`);
 if (existsSync(root)) throw new Error('The folder must be new.');
 const home = join(root, 'app'), data = join(root, 'data'), project = join(root, 'shop');
 mkdirSync(project, { recursive: true });
@@ -30,7 +32,7 @@ try {
   check('it installs without questions', (await install(home)) === 0 && existsSync(join(home, EXE)));
   const shortcuts = links();
   check('desktop and start menu', shortcuts.length === 2 && shortcuts.every((one) => one.target === join(home, EXE)), shortcuts);
-  check('Windows knows it', registered()[0]?.DisplayName?.startsWith('Bot Office'), registered());
+  check('Windows knows it', registered()[0]?.DisplayName?.startsWith('Bot Office Check'), registered());
   check('it did not start by itself in a silent installation', processesOf(root).length === 0, processesOf(root));
   for (const file of ['resources/NOTICES.txt', 'LICENSE.electron.txt', 'LICENSES.chromium.html']) check(`there is ${file}`, existsSync(join(home, file)));
 
@@ -93,6 +95,33 @@ try {
     // removing it while it runs
     await uninstall(home);
     check('removing ends the app too', (await Promise.race([again.gone, wait(1000).then(() => 'still there')])) === 0);
+  }
+  // ---- shortcuts that point somewhere else, and one that the user threw away
+  {
+    const bend = (file) => ps(`$l=(New-Object -ComObject WScript.Shell).CreateShortcut('${file}');$l.TargetPath='C:\\Windows\\notepad.exe';$l.WorkingDirectory='C:\\Windows';$l.Save()`);
+    await install(home);
+    const both = links();
+    for (const { file } of both) bend(file);
+    check('they were bent', links().every((one) => /notepad/i.test(one.target)), links());
+    await install(home);
+    check('installing puts wrong shortcuts right', links().length === 2 && links().every((one) => one.target === join(home, EXE) && one.folder === home), links());
+    // the sample day has something to notify about, and Windows then learns who the app is
+    const before = samples();
+    const key = `HKCU:\\Software\\Classes\\CLSID\\${/CHECK_TOAST_ID = '(.+)'/.exec(readFileSync('src/shared/app-id.ts', 'utf8'))[1]}`;
+    const known = () => ps(`(Get-ItemProperty -LiteralPath '${key}\\LocalServer32' -ErrorAction SilentlyContinue).'(default)'; exit 0`);
+    const day = await open(home, join(root, 'sample'), { args: ['--sample=en'] });
+    for (let i = 0; i < 60 && !known(); i++) await wait(1000);
+    check('Windows knows whose notifications they are', known().includes(join(home, EXE)), known());
+    await day.page.click('.simulated.sample button').catch(() => {});
+    check('the sample ends', (await Promise.race([day.gone, wait(8000).then(() => 'still there')])) !== 'still there');
+    for (const name of samples().filter((one) => !before.includes(one))) rmSync(join(tmpdir(), name), { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    ps(`Remove-Item -LiteralPath '${key}' -Recurse -ErrorAction SilentlyContinue; exit 0`);
+    check('notifications leave the shortcuts right', links().length === 2 && links().every((one) => one.target === join(home, EXE)), links());
+    const desktop = both.find((one) => !/Start Menu/i.test(one.file)).file;
+    rmSync(desktop);
+    await install(home);
+    check('a shortcut the user removed stays away', !existsSync(desktop) && links().length === 1 && links()[0].target === join(home, EXE), links());
+    await uninstall(home);
   }
   check('nothing is left of it', !existsSync(home) && links().length === 0 && registered().length === 0, { links: links(), registered: registered() });
   check('the data stays', existsSync(join(data, 'office.sqlite')));

@@ -27,8 +27,20 @@
   LangString uninstallFailed 1065 "نسخهٔ قبلی حذف نشد. لطفاً نصب‌کننده را دوباره اجرا کنید."
 !macroend
 
+; On an update electron-builder keeps the shortcuts as they are, also one that points to a program somewhere else. So both are
+; written again. One that the user removed from the desktop stays away.
+!macro writeShortcut LINK
+  CreateShortCut "${LINK}" "$appExe" "" "$appExe" 0 "" "" "${APP_DESCRIPTION}"
+  ClearErrors
+  WinShell::SetLnkAUMI "${LINK}" "${APP_ID}"
+!macroend
+
 ; "/NOSTART" ends without starting the app, for tests: it would open the real office of whoever runs them.
 !macro customInstall
+  !insertmacro writeShortcut "$newStartMenuLink"
+  ${If} ${FileExists} "$newDesktopLink"
+    !insertmacro writeShortcut "$newDesktopLink"
+  ${EndIf}
   ${GetParameters} $R0
   ClearErrors
   ${GetOptions} $R0 "/NOSTART" $R1

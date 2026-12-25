@@ -1,10 +1,10 @@
 // One real small task with Codex in the installed app. The app, its data and the project lie in folders with Persian names and
 // spaces. Two people write at once in separate copies; one of them looks at the page, and then the user opens it in the browser.
-// Usage: npm run dist, then node scripts/real-installed.mjs <new folder in the playground> <folder for pictures>
+// Usage: npm run dist -- --check, then node scripts/real-installed.mjs <new folder in the playground> <folder for pictures>
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { install, open, playground, processesOf, uninstall, wait } from './packaged.mjs';
+import { EXE, install, open, playground, processesOf, uninstall, wait } from './packaged.mjs';
 import { start } from './shell.mjs';
 
 const root = playground(process.argv[2]), out = process.argv[3] ?? 'out/real-installed';
@@ -32,7 +32,7 @@ git('init', '-q'); git('add', '-A'); git('commit', '-qm', 'start');
   await app.close();
 }
 try {
-  check('it installs into a folder with a Persian name', (await install(home)) === 0 && existsSync(join(home, 'Bot Office.exe')));
+  check('it installs into a folder with a Persian name', (await install(home)) === 0 && existsSync(join(home, EXE)));
   const { page, problems, close } = await open(home, data, { size: [1366, 768] });
   const shot = (name) => page.screenshot({ path: join(out, `${name}.jpg`), type: 'jpeg', quality: 84 });
   await page.waitForSelector('canvas');
@@ -78,7 +78,7 @@ try {
   check('the browser of the user shows it', tab?.title === 'فروشگاه چای' && !tab.fault, tab);
   check('no errors in the window', problems.length === 0, problems);
   await close();
-  check('nothing runs on', processesOf('BotOffice-playground').length === 0, processesOf('BotOffice-playground'));
+  check('nothing runs on', processesOf(root).length === 0, processesOf(root));
 } finally { await uninstall(home); }
 console.log(failed ? `${failed} faults` : 'the installed app does real work');
 process.exit(failed ? 1 : 0);

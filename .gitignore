@@ -2,6 +2,7 @@ node_modules/
 out/
 dist/
 release/
+.vitest/
 test-results/
 playwright-report/
 *.log
@@ -13,3 +14,4 @@ playwright-report/
 .claude/settings.local.json
 .claude/worktrees/
 __pycache__/
+release-check/

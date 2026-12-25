@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path';
 import { open, playground, processesOf, wait } from './packaged.mjs';
 import { start } from './shell.mjs';
 
-const root = playground(process.argv[2] ?? `D:/Projects/BotOffice-playground/day-${Date.now()}`), out = process.argv[3] ?? 'out/unpacked-day';
+const root = playground(process.argv[2] ?? `day-${Date.now()}`), out = process.argv[3] ?? 'out/unpacked-day';
 if (existsSync(root)) throw new Error('The folder must be new.');
 const APP = resolve('release/win-unpacked'), data = join(root, 'data'), project = join(root, 'shop');
 for (const one of [project, out]) mkdirSync(one, { recursive: true });
@@ -29,7 +29,7 @@ const before = places();
   await wait(3000);
   await page.screenshot({ path: join(out, 'first.jpg'), type: 'jpeg', quality: 84 });
   const about = await page.evaluate(() => window.engine.about());
-  check('it says version 1.1.0', JSON.stringify(about).includes('1.1.0'), about);
+  check('it says its version', JSON.stringify(about).includes(JSON.parse(readFileSync('package.json', 'utf8')).version), about);
   check('no errors at the first start', problems.length === 0, problems);
   await close();
 }
@@ -75,7 +75,7 @@ const gitWas = readFileSync(join(project, '.git/config'), 'utf8');
   await close();
 }
 await wait(2500);
-const running = [...processesOf('win-unpacked'), ...processesOf(root.split(/[\\/]/).at(-1))];
+const running = [...processesOf(APP), ...processesOf(root.split(/[\\/]/).at(-1))];
 check('nothing runs on', running.length === 0, running);
 const after = places();
 for (const [name, was] of Object.entries(before)) check(`nothing new in: ${name}`, JSON.stringify(after[name]) === JSON.stringify(was), after[name].filter((one) => !was.includes(one)));

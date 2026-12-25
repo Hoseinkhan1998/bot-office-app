@@ -5,10 +5,10 @@
 import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { EXE, open, playground, processesOf, wait } from './packaged.mjs';
+import { open, playground, processesOf, wait } from './packaged.mjs';
 
 const [old, fresh] = process.argv.slice(2, 4).map((one) => resolve(one)), sources = playground(process.argv[4]), root = playground(process.argv[5]), out = resolve(process.argv[6]);
-if (existsSync(root) || ![old, fresh].every((one) => existsSync(join(one, EXE)))) throw new Error('The folder must be new and both apps there.');
+if (existsSync(root) || ![old, fresh].every((one) => existsSync(join(one, 'Bot Office.exe')))) throw new Error('The folder must be new and both apps there.');
 const data = join(root, 'data'), project = join(root, 'فروشگاه');
 for (const one of [project, out]) mkdirSync(one, { recursive: true });
 let failed = 0;

@@ -1,14 +1,19 @@
-// How the finished app and its installer are made. `npm run dist` uses it.
+// How the finished app and its installer are made. `npm run dist` uses it. `npm run dist -- --check` makes the same app under
+// another name and id, so that installing and removing it in a check never meets the app somebody really uses.
 import { readFileSync } from 'node:fs';
 
 const appId = /APP_ID = '([\w.]+)'/.exec(readFileSync('src/shared/app-id.ts', 'utf8'))[1];
 
+const check = process.env.BOT_OFFICE_CHECK_BUILD === '1';
+const productName = check ? 'Bot Office Check' : 'Bot Office';
+
 /** @type {import('electron-builder').Configuration} */
 export default {
-  appId,
-  productName: 'Bot Office',
-  copyright: 'Copyright © 2026 Bot Office',
-  directories: { output: 'release', buildResources: 'build' },
+  appId: check ? `${appId}.check` : appId,
+  productName,
+  ...(check && { extraMetadata: { name: 'bot-office-check', productName } }),
+  copyright: 'Copyright © 2026 Hoseinkhan1998',
+  directories: { output: check ? 'release-check' : 'release', buildResources: 'build' },
   // everything the app needs is bundled into these three folders, so no package goes along
   files: ['out/main/**', 'out/preload/**', 'out/renderer/**', 'package.json', '!node_modules'],
   extraResources: [{ from: 'out/NOTICES.txt', to: 'NOTICES.txt' }],
@@ -31,14 +36,14 @@ export default {
     runAfterFinish: true,
     createDesktopShortcut: true,
     createStartMenuShortcut: true,
-    shortcutName: 'Bot Office',
+    shortcutName: productName,
     deleteAppDataOnUninstall: false,
     // Persian is added in build/installer.nsh
     installerLanguages: ['en_US'],
     multiLanguageInstaller: true,
     installerIcon: 'build/icon.ico',
     uninstallerIcon: 'build/icon.ico',
-    artifactName: 'Bot-Office-Setup-${version}.${ext}',
+    artifactName: `${productName.replaceAll(' ', '-')}-Setup-\${version}.\${ext}`,
     differentialPackage: false,
     // only installers for all users need it
     packElevateHelper: false,

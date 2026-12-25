@@ -5,8 +5,8 @@ import type { Engine } from '../engine/engine';
 import { startBrowser } from './browser';
 import type { Browser } from './browser/browser';
 import { PageEyes } from './browser/eyes';
-import { APP_ID } from '../shared/app-id';
 import { startEngine } from './engine';
+import { introduce } from './installed';
 import { SAMPLE, sampleReady, tidySamples } from './sample';
 import { wearStored } from './theme';
 
@@ -25,8 +25,7 @@ const CSP =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
   "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'";
 
-// the same name as on the shortcut, so that notifications show ours
-if (app.isPackaged) app.setAppUserModelId(APP_ID);
+introduce();
 
 // Check scripts and the sample never touch the real office.
 if (SAMPLE) {

@@ -1,7 +1,8 @@
 // Builds the finished app and one installer for Windows into release/. Usage: npm run dist
+// With `-- --check` it goes into release-check/ under the name "Bot Office Check", for the checks that install it.
 import { listPackage } from '@electron/asar';
 import { execFileSync } from 'node:child_process';
-import { readdirSync, rmSync, statSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { notices } from './notices.mjs';
 
@@ -9,7 +10,12 @@ const run = (file, ...args) => execFileSync(process.execPath, [file, ...args], {
 const sizeOf = (path) => (statSync(path).isDirectory() ? readdirSync(path).reduce((sum, one) => sum + sizeOf(join(path, one)), 0) : statSync(path).size);
 const mb = (bytes) => `${(bytes / 1e6).toFixed(1)} MB`;
 
-rmSync('release', { recursive: true, force: true });
+const check = process.argv.includes('--check'), folder = check ? 'release-check' : 'release', name = check ? 'Bot Office Check' : 'Bot Office';
+if (check) process.env.BOT_OFFICE_CHECK_BUILD = '1';
+// Windows lets nobody write to a program that runs, and half of its folder would be gone before that shows
+const old = join(folder, 'win-unpacked', `${name}.exe`);
+if (existsSync(old)) try { closeSync(openSync(old, 'r+')); } catch { throw new Error(`${old} is open. Close it first.`); }
+rmSync(folder, { recursive: true, force: true });
 // what an earlier build left behind must not go along
 for (const part of ['main', 'preload', 'renderer', 'shipped']) rmSync(join('out', part), { recursive: true, force: true });
 run('node_modules/typescript/bin/tsc', '-p', 'tsconfig.json');
@@ -17,10 +23,10 @@ run('node_modules/electron-vite/bin/electron-vite.js', 'build');
 const packages = notices('out/NOTICES.txt');
 run('node_modules/electron-builder/cli.js', '--win', '--config', 'electron-builder.config.mjs');
 
-const asar = 'release/win-unpacked/resources/app.asar';
+const asar = join(folder, 'win-unpacked/resources/app.asar');
 const inside = listPackage(asar).filter((one) => /\.\w+$/.test(one));
 const strange = inside.filter((one) => !/^[\\/](?:package\.json|out[\\/](?:main|preload|renderer)[\\/])/.test(one) || /\.(?:map|tsx?)$/.test(one));
 console.log(`\nIn the app:\n${inside.join('\n')}`);
 if (strange.length) throw new Error(`These do not belong into the app: ${strange.join(', ')}`);
-for (const one of readdirSync('release').filter((file) => file.endsWith('.exe'))) console.log(`\nInstaller ${one}: ${mb(statSync(join('release', one)).size)}`);
-console.log(`Installed: ${mb(sizeOf('release/win-unpacked'))}, of which ours: ${mb(statSync(asar).size)}. Notices for ${packages.length} packages.`);
+for (const one of readdirSync(folder).filter((file) => file.endsWith('.exe'))) console.log(`\nInstaller ${one}: ${mb(statSync(join(folder, one)).size)}`);
+console.log(`Installed: ${mb(sizeOf(join(folder, 'win-unpacked')))}, of which ours: ${mb(statSync(asar).size)}. Notices for ${packages.length} packages.`);

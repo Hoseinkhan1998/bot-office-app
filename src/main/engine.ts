@@ -15,6 +15,7 @@ import { furnish, openShop, sampleTeam } from './sample-story';
 import { simulatedTeam } from './simulated';
 import { channelOf, EVENTS_CHANNEL, METHODS, type Method } from '../shared/ipc';
 import { answer } from './answers';
+import { INSTALLED } from './installed';
 import { wear, wearing } from './theme';
 
 /** Written by `npm run dist`; an app that was not built that way has none. */
@@ -134,7 +135,8 @@ export function inputProblem(method: Method, args: unknown[]): string | null {
 
 /** A Windows notification when something ends or needs the user, and only while the window is not in front. */
 function notify(engine: Engine, event: EngineEvent, office: () => BrowserWindow | null): void {
-  if (!Notification.isSupported()) return;
+  // even the question whether Windows can show them writes a shortcut into the Start menu
+  if (!INSTALLED || !Notification.isSupported()) return;
   // with the window in front only the end of work in another conversation is worth it; what waits stands in the office
   const front = BrowserWindow.getFocusedWindow() !== null;
   if (front && engine.isSeen(event.conversationId)) return;

@@ -3,6 +3,7 @@ import { _electron as electron } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import './shortcuts.mjs';
 
 /** `fresh` empties the office first. The folder dialog answers with `project`. */
 export async function start({ data = 'out/e2e', fresh = true, simulated = true, project, size = [1920, 1080], env = {}, args = [], theme = 'light' } = {}) {
