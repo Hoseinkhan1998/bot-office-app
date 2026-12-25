@@ -20,6 +20,7 @@ import rig from '../../../../assets/rig.json';
 import type { Actor } from '../../../shared/office/world';
 import type { Look } from '../../../shared/office/types';
 import { faceTexture, type Face } from '../textures';
+import { dims } from './light';
 import type { Around, Vec } from './poser';
 import { boxAt, Skeleton } from './skeleton';
 
@@ -144,6 +145,7 @@ export class Rig {
     this.face = faceTexture(look.face);
     const faceMaterial = new MeshBasicMaterial({ map: this.face.texture, side: DoubleSide });
     faceMaterial.color.setScalar(1.35);
+    dims(faceMaterial, 0.82);
     const accent = new MeshStandardMaterial({ color: look.color, roughness: 0.24, metalness: 0.05, side: DoubleSide });
     const own = new Map<string, Material>();
     root.traverse((object) => {

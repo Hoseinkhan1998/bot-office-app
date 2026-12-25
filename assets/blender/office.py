@@ -4,7 +4,7 @@ import random
 
 import bpy
 
-from kit import (CAM, LAYOUT, Builder, add3, bush, capsule, cyl, lathe, leaf, leaf_materials,
+from kit import (CAM, LAYOUT, LEAVES, Builder, add3, bush, capsule, cyl, lathe, leaf, leaf_materials,
                  mat, monstera, mul3, norm, on, place, pot, prism, px, quad, rbox, rot,
                  sphere, sub3, superellipsoid, torus, tube, vine)
 
@@ -17,6 +17,7 @@ RIGHT_X = WALLS["right"]["from"][0]
 FRONT_Z = -1.0    # the open side, behind the camera: there is no wall there
 DOOR_Z0, DOOR_Z1 = WALLS["right"]["gap"]  # entrance door, far and near edge
 TILT = math.radians
+DESK_LAMPS = []     # where the bulbs of the desk lamps are, for the bake
 
 
 def node(name, pivot, builder, swing=None):
@@ -175,11 +176,12 @@ def window_wall(parts):
             if t0 + side * 0.9 / length <= 1.02:
                 tube(b, "teal", [wall_point(t0, 2.75, 0.16), wall_point(t0 + side * 0.85 / length, 3.56, 0.16)], 0.06, 8)
 
+    # the pane stands a hand behind the frames, so that the blinds hang between the two
     # the city lies 1.6 m behind the glass; its picture spans t -0.15..1.4
     o = wall_point(-0.15, -0.5, -1.6)
     u = sub3(wall_point(1.4, -0.5, -1.6), o)
-    pane("cityLeft", [wall_point(0, 0.76, -0.03), wall_point(1, 0.76, -0.03), wall_point(1, 5.05, -0.03),
-                             wall_point(0, 5.05, -0.03)], (o, u, (0, 6.7, 0)), (0, 0, 0.62, 1))
+    pane("cityLeft", [wall_point(-0.05, 0.4, -0.2), wall_point(1.04, 0.4, -0.2), wall_point(1.04, 5.5, -0.2),
+                      wall_point(-0.05, 5.5, -0.2)], (o, u, (0, 6.7, 0)), (0, 0, 0.62, 1))
 
 
 def back_walls(parts):
@@ -192,7 +194,7 @@ def back_walls(parts):
     rbox(b, "plaster", (mid, 5.42, z - 0.06), (x1 - x0, 0.2, 0.12), 0.01, seg=1)
     rbox(b, "teal", (mid, 3.3, z + 0.04), (x1 - x0 + 0.2, 0.22, 0.22), 0.02)
     # high windows above it
-    pane("cityBack", [(x0, 3.4, z - 0.04), (x1, 3.4, z - 0.04), (x1, 5.32, z - 0.04), (x0, 5.32, z - 0.04)],
+    pane("cityBack", [(x0 - 0.1, 3.1, z - 0.2), (x1 + 0.1, 3.1, z - 0.2), (x1 + 0.1, 5.7, z - 0.2), (x0 - 0.1, 5.7, z - 0.2)],
          ((mid - 2.5, 3.15, z - 1.2), (4.6, 0, 0), (0, 2.6, 0)), (0.66, 0.42, 1.0, 0.85))
     for i in range(6):
         rbox(b, "frameBlack", (x0 + i * (x1 - x0) / 5, 4.35, z), (0.05, 1.9, 0.06), 0.008, seg=1)
@@ -854,7 +856,9 @@ def desk_lamp(b, base, aim, scale=1.0):
     tube(b, "brass", [base, elbow, head], 0.012 * scale, 8)
     lathe(b, "brass", head, [(0.085 * scale, -0.085 * scale), (0.065 * scale, -0.01), (0.035 * scale, 0.04 * scale),
                              (0.001, 0.05 * scale)], 24, roll=TILT(-28 * (1 if aim[0] >= 0 else -1)), pitch=TILT(-15))
-    sphere(b, "bulb", (head[0] + aim[0] * 0.02, head[1] - 0.055 * scale, head[2] + aim[2] * 0.02), 0.04 * scale, 12, 8)
+    bulb = (head[0] + aim[0] * 0.02, head[1] - 0.055 * scale, head[2] + aim[2] * 0.02)
+    sphere(b, "bulb", bulb, 0.04 * scale, 12, 8)
+    DESK_LAMPS.append(bulb)
 
 
 def slab(b, material, outline, y0, y1, bevel=0.012):
@@ -1192,8 +1196,23 @@ def etagere(b, x, z0, z1):
                          520 + 10 * k + 3 * i + j, 0.14, 0.05)
 
 
+def before_the_window(green):
+    """Leaves that would grow through the frames bend along them instead, so that the blinds behind have their own room."""
+    nx, _, nz = sub3(wall_point(0, 0, 1), wall_point(0, 0, 0))
+    reach, least = 0.32, 0.075
+    for material, (verts, *_rest) in green.parts.items():
+        if material not in (*LEAVES, "stem"):
+            continue
+        for i, (x, y, z) in enumerate(verts):
+            out = (x - WALL_A[0]) * nx + (z - WALL_A[1]) * nz
+            if out < reach:
+                push = least + (reach - least) * math.exp((out - reach) / (reach - least)) - out
+                verts[i] = (x + nx * push, y, z + nz * push)
+
+
 def plants(parts):
-    b = parts
+    # everything beside the windows is made on its own first
+    b = Builder()
     # tall monstera beside the counter, and the one raised on a stand behind it
     p = px(405, 0, 12.7)
     pot(b, "terracotta", (p[0], 0, p[2]), 0.3, 0.6)
@@ -1204,20 +1223,30 @@ def plants(parts):
     monstera(b, (p[0], 1.34, p[2]), 0.75, 0.55, 12, 0.5, 42)
 
     # plants along the window sill; they go down with that wall
-    sill = parts
+    sill = b
     for i, (t, size, r) in enumerate(((0.55, 0.3, 0.2), (0.64, 0.19, 0.12), (0.74, 0.22, 0.13), (0.84, 0.2, 0.12),
                                       (0.2, 0.22, 0.13), (0.32, 0.26, 0.15))):
-        p = wall_point(t, 0.785, 0.14)
+        p = wall_point(t, 0.785, max(0.14, r * 0.8 * 1.08 + 0.05))
         pot(sill, "terracotta" if i % 2 == 0 else "potWhite", p, r * 0.8, r * 1.4)
         bush(sill, (p[0] + 0.03, p[1] + r * 1.2, p[2]), r, 45, size, 50 + i, upward=1.0)
 
     # on stands by the windows
-    stand(b, -4.6, -9.2, 1.45, 0.24)
-    pot(b, "terracotta", (-4.6, 1.45, -9.2), 0.24, 0.38)
-    monstera(b, (-4.6, 1.77, -9.2), 0.8, 0.55, 8, 0.44, 57)
+    stand(b, -4.3, -9.12, 1.45, 0.24)
+    pot(b, "terracotta", (-4.3, 1.45, -9.12), 0.24, 0.38)
+    monstera(b, (-4.3, 1.77, -9.12), 0.8, 0.55, 8, 0.44, 57)
     stand(b, -4.55, -6.9, 1.15, 0.22)
     pot(b, "terracotta", (-4.55, 1.15, -6.9), 0.21, 0.32)
     monstera(b, (-4.55, 1.42, -6.9), 0.75, 0.45, 9, 0.38, 112)
+
+    before_the_window(b)
+    for material, (verts, faces, uvs, tints) in b.parts.items():
+        there = parts.parts.setdefault(material, ([], [], [], []))
+        base = len(there[0])
+        there[0].extend(verts)
+        there[1].extend([[base + i for i in face] for face in faces])
+        there[2].extend(uvs)
+        there[3].extend(tints)
+    b = parts
 
     # beside the glass rooms, clear of both doorways
     # low enough that no leaf crosses the faces behind them

@@ -1,5 +1,9 @@
-import { MeshBasicMaterial, Vector3, Vector4 } from 'three';
+import { MeshBasicMaterial, Vector3, Vector4, type Texture } from 'three';
 import { cityTexture } from '../textures';
+
+let night: Texture | null = null;
+/** How much day there is outside; Daylight writes it. */
+export const outside = { value: 1 };
 
 /**
  * A window pane that shows the city as if it lay far behind the glass: the view
@@ -7,9 +11,11 @@ import { cityTexture } from '../textures';
  * never as a card standing in the open.
  */
 export function cityMaterial(plane: number[], uvRect: number[]): MeshBasicMaterial {
-  const material = new MeshBasicMaterial({ map: cityTexture() });
+  const material = new MeshBasicMaterial({ map: cityTexture(false) });
   material.color.setScalar(1.08);
   const uniforms = {
+    cityNight: { value: night ??= cityTexture(true) },
+    outside,
     cityOrigin: { value: new Vector3().fromArray(plane, 0) },
     cityU: { value: new Vector3().fromArray(plane, 3) },
     cityV: { value: new Vector3().fromArray(plane, 6) },
@@ -23,7 +29,7 @@ export function cityMaterial(plane: number[], uvRect: number[]): MeshBasicMateri
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nvarying vec3 vPane;\nuniform vec3 cityOrigin;\nuniform vec3 cityU;\nuniform vec3 cityV;\nuniform vec4 cityRect;',
+        '#include <common>\nvarying vec3 vPane;\nuniform sampler2D cityNight;\nuniform float outside;\nuniform vec3 cityOrigin;\nuniform vec3 cityU;\nuniform vec3 cityV;\nuniform vec4 cityRect;',
       )
       .replace(
         '#include <map_fragment>',
@@ -32,7 +38,15 @@ export function cityMaterial(plane: number[], uvRect: number[]): MeshBasicMateri
         vec3 hit = cameraPosition + ray * (dot(cityOrigin - cameraPosition, away) / dot(ray, away)) - cityOrigin;
         vec2 at = clamp(vec2(dot(hit, cityU) / dot(cityU, cityU), dot(hit, cityV) / dot(cityV, cityV)), 0.0, 1.0);
         vec2 spot = mix(cityRect.xy, cityRect.zw, at);
-        diffuseColor *= texture2D(map, vec2(spot.x, 1.0 - spot.y));`,
+        vec2 there = vec2(spot.x, 1.0 - spot.y);
+        // the evening: the day turns to gold, the sky burns low over the roofs, and the windows of the night come through
+        float evening = 1.0 - outside;
+        float gold = evening * outside * 4.0;
+        vec3 scenery = texture2D(map, there).rgb;
+        scenery *= mix(vec3(1.0), vec3(1.0, 0.66, 0.46), gold) * (1.0 - 0.45 * evening);
+        float low = exp(-pow((spot.y - 0.6) * 4.5, 2.0));
+        scenery += vec3(0.62, 0.2, 0.05) * gold * low * dot(scenery, vec3(0.4));
+        diffuseColor.rgb *= mix(scenery, texture2D(cityNight, there).rgb, smoothstep(0.3, 1.0, evening));`,
       );
   };
   material.customProgramCacheKey = () => 'city-window';

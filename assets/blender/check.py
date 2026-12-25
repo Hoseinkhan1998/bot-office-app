@@ -120,7 +120,7 @@ def rasterise(skip):
     for obj in bpy.context.scene.objects:
         if obj.type != "MESH" or movable(obj):
             continue
-        if obj.name.startswith(("floor", "rugset", "doormat", "landing", "base", "roof")) or obj.name.endswith("_rug"):
+        if obj.name.startswith(("city", "floor", "rugset", "doormat", "landing", "base", "roof")) or obj.name.endswith("_rug"):
             continue
         verts, tris = world(obj)
         for tri in tris:

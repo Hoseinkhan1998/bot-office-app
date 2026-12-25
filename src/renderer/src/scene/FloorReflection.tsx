@@ -3,6 +3,7 @@ import { useEffect, useMemo } from 'react';
 import { Color, HalfFloatType, LinearMipmapLinearFilter, Matrix4, PerspectiveCamera, WebGLRenderTarget, type Object3D } from 'three';
 import { frustum } from '../../../shared/camera';
 import { live } from '../view';
+import { light } from './light';
 import { reflectionUniforms } from './reflection';
 
 const BIAS = new Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
@@ -12,6 +13,7 @@ const HIDDEN = new Set(['floorWood', 'rug']);
 
 /** Where the mirror looks past the ceiling it sees the dim of the roof. */
 const ROOF = new Color('#3a2c20');
+const roof = new Color();
 
 /** Renders the room as seen from below the floor, whatever the camera's tilt. */
 export function FloorReflection() {
@@ -50,7 +52,7 @@ export function FloorReflection() {
     });
     const previous = gl.getRenderTarget();
     const background = scene.background;
-    scene.background = ROOF;
+    scene.background = roof.copy(ROOF).multiplyScalar(0.35 + 0.65 * Math.min(1, light.dayLight.value.g));
     gl.setRenderTarget(target);
     gl.clear();
     gl.render(scene, mirror);

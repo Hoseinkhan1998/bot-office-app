@@ -24,10 +24,15 @@ import {
   type LogoKind,
   type ScreenKind,
 } from '../textures';
+import { dims, light, MIXED_LIGHT } from './light';
 import { reflectionUniforms } from './reflection';
 
+/** The same place by day and by the light of the lamps alone. */
+export type Baked = [day: Texture, lamps: Texture];
+
 const RANGE = layout.light.lightmapRange;
-const SUN = layout.light.toSun.map((v) => v.toFixed(4)).join(', ');
+/** The colour of lamp light on leaves and small things, which keep only its brightness; bake.py prints it. */
+const LAMP_ON_LEAVES = '1.33, 0.95, 0.55';
 
 const SURFACES: Record<string, { kind: SurfaceKind; sheen?: number; bump?: number }> = {
   sofaTeal: { kind: 'weave', sheen: 0.55 },
@@ -52,18 +57,26 @@ const LEAVES = new Set(['leafDark', 'leafMid', 'leafLight']);
  * Static surfaces take their diffuse light from the lightmap only; real-time
  * lights are there for robots and chairs and must not be counted twice.
  */
-function useBakedLight(material: MeshStandardMaterial, lightMap: Texture, reflective: boolean) {
+function useBakedLight(material: MeshStandardMaterial, [lightMap, lampMap]: Baked, reflective: boolean) {
   material.lightMap = lightMap;
   material.lightMapIntensity = Math.PI * RANGE;
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
+    Object.assign(shader.uniforms, light, { lampMap: { value: lampMap } });
     shader.fragmentShader = shader.fragmentShader
+      .replace('#include <lights_pars_begin>', `#include <lights_pars_begin>\nuniform sampler2D lampMap;\n${MIXED_LIGHT}`)
+      // the live lights are only for what moves, so they are not even worked out here
+      .replace('#include <lights_fragment_begin>', '#undef RE_Direct\n#include <lights_fragment_begin>')
       .replace(
         '#include <lights_fragment_maps>',
         `#include <lights_fragment_maps>
         #ifdef USE_LIGHTMAP
-          vec3 baked = lightMapTexel.rgb * lightMapTexel.rgb * lightMapIntensity;
-          // lean the light toward the sun so surface detail still has relief
-          vec3 sunView = normalize((viewMatrix * vec4(${SUN}, 0.0)).xyz);
+          vec3 lampTexel = lampLight.r > 0.0 ? textureLod(lampMap, vLightMapUv, 0.0).rgb : vec3(0.0);
+          vec3 lamps = lampTexel * lampTexel * lightMapIntensity;
+          // right under a lamp a sign still has to be read
+          lamps /= 1.0 + max(0.0, dot(lamps, vec3(0.333)) - 1.8) * 0.45;
+          vec3 baked = mixedLight(lightMapTexel.rgb * lightMapTexel.rgb * lightMapIntensity, lamps);
+          // lean the light toward its source so surface detail still has relief
+          vec3 sunView = normalize((viewMatrix * vec4(leaning, 0.0)).xyz);
           irradiance = baked * clamp(1.0 + dot(geometryNormal - nonPerturbedNormal, sunView) * 1.4, 0.55, 1.45);
           iblIrradiance = vec3(0.0);
           #if defined(USE_ENVMAP) && defined(RE_IndirectSpecular)
@@ -118,11 +131,14 @@ function vertexLit(source: MeshStandardMaterial, name: string): MeshBasicMateria
     material.map = map;
   }
   material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <color_fragment>',
-      // light that passes through a leaf keeps its shaded side from turning black
-      `diffuseColor.rgb *= vColor.rgb * vColor.rgb * ${RANGE.toFixed(1)}${leaf ? ' + 0.14' : ''};`,
-    );
+    Object.assign(shader.uniforms, light);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${MIXED_LIGHT}`)
+      .replace(
+        '#include <color_fragment>',
+        // light that passes through a leaf keeps its shaded side from turning black
+        `diffuseColor.rgb *= mixedLight(vColor.rgb * vColor.rgb * ${RANGE.toFixed(1)}${leaf ? ' + 0.14' : ''}, vColor.a * vColor.a * ${RANGE.toFixed(1)} * vec3(${LAMP_ON_LEAVES})${leaf ? ' + 0.02' : ''});`,
+      );
   };
   material.customProgramCacheKey = () => (leaf ? 'vertex-leaf' : 'vertex');
   return material;
@@ -165,10 +181,10 @@ const unlit = (map: Texture, level: number) => {
 export function officeMaterial(
   source: MeshStandardMaterial,
   group: string | undefined,
-  lightMaps: Record<string, Texture>,
+  lightMaps: Record<string, Baked>,
 ): Material {
   const name = source.name;
-  if (name.startsWith('screen_')) return unlit(screenTexture(name.slice(7) as ScreenKind), 1.1);
+  if (name.startsWith('screen_')) return dims(unlit(screenTexture(name.slice(7) as ScreenKind), 1.1), 0.74);
   if (name === 'glass') {
     return new MeshStandardMaterial({
       color: '#dcf1f8',
@@ -216,12 +232,12 @@ export function officeMaterial(
     case 'logo_robot':
     case 'logo_leaf':
     case 'logo_smile':
-      return new MeshBasicMaterial({
+      return dims(new MeshBasicMaterial({
         map: logoTexture(name.slice(5) as LogoKind),
         color: '#cfc8bc',
         alphaTest: 0.5,
         side: DoubleSide,
-      });
+      }), 0.4);
     default:
       material = surfaced(source, name);
   }

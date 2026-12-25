@@ -2,6 +2,7 @@
 // generic: bars stand for text, so nothing can pass for a real result.
 import { CanvasTexture, SRGBColorSpace } from 'three';
 import type { Activity } from '../../../shared/office/types';
+import { now } from '../now';
 
 const W = 512;
 const H = 348;
@@ -324,11 +325,11 @@ const idle: Draw = (c, t, seed, p) => {
   c.globalAlpha = 0.16;
   for (let i = 0; i < 3; i++) disc(c, 256 + Math.sin(t * (0.05 + i * 0.013) + seed * 2 + i * 2.1) * 210, 318 + i * 22, 150 - i * 26, p.accent);
   c.globalAlpha = 0.9;
-  const now = new Date();
+  const time = new Date(now());
   c.fillStyle = '#ffffff';
   c.textAlign = 'center';
   c.font = "600 92px 'Vazirmatn Variable', 'Segoe UI', sans-serif";
-  c.fillText(`${now.getHours()}:${String(now.getMinutes()).padStart(2, '0')}`, 256, 196);
+  c.fillText(`${time.getHours()}:${String(time.getMinutes()).padStart(2, '0')}`, 256, 196);
   stroke(c, '#ffffff', 7, [[244, 82], [244, 70], [250, 61], [262, 61], [268, 70], [268, 82]]);
   box(c, 235, 80, 42, 32, '#ffffff', 7);
   c.globalAlpha = 1;

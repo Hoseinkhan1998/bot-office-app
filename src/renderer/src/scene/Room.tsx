@@ -1,14 +1,15 @@
 import { useGLTF, useTexture } from '@react-three/drei';
 import { useLayoutEffect, useMemo } from 'react';
-import { CanvasTexture, Mesh, MeshBasicMaterial, NoColorSpace, type Material, type MeshStandardMaterial, type Object3D, type Texture } from 'three';
+import { CanvasTexture, LinearFilter, Mesh, MeshBasicMaterial, NoColorSpace, type Material, type MeshStandardMaterial, type Object3D, type Texture } from 'three';
 import { cityMaterial } from './city';
 import { mergeStill } from './merge';
-import { officeMaterial } from './materials';
+import { dims } from './light';
+import { officeMaterial, type Baked } from './materials';
 import { collect, setStage } from './stage';
 
 const OFFICE = './models/office.glb';
 const GROUPS = ['floor', 'rug', 'arch', 'props'] as const;
-const LIGHT_MAPS = GROUPS.map((group) => `./models/light_${group}.webp`);
+const LIGHT_MAPS = ['light', 'lamps'].flatMap((kind) => GROUPS.map((group) => `./models/${kind}_${group}.webp`));
 
 /** Surfaces that light passes through, or that only stand for the outdoors. */
 const NO_SHADOW = new Set(['city', 'glass', 'jarGlass', 'bulb', 'shade', 'floorWood', 'rug']);
@@ -41,16 +42,19 @@ export function Room() {
   const loaded = useTexture(LIGHT_MAPS) as Texture[];
 
   const { room, stage } = useMemo(() => {
-    const lightMaps: Record<string, Texture> = {};
-    GROUPS.forEach((group, i) => {
-      const texture = loaded[i]!;
+    loaded.forEach((texture, i) => {
       texture.flipY = false;
       texture.colorSpace = NoColorSpace;
       texture.channel = 1;
-      texture.anisotropy = 4;
+      if (i < GROUPS.length) texture.anisotropy = 4;
+      else {
+        // soft light needs no smaller copies, and without them the second set stays below 40 MB
+        texture.generateMipmaps = false;
+        texture.minFilter = LinearFilter;
+      }
       texture.needsUpdate = true;
-      lightMaps[group] = texture;
     });
+    const lightMaps: Record<string, Baked> = Object.fromEntries(GROUPS.map((group, i) => [group, [loaded[i]!, loaded[i + GROUPS.length]!]]));
 
     const copy = scene.clone(true);
     const cache = new Map<string, Material>();
@@ -68,7 +72,7 @@ export function Room() {
         material = plane
           ? cityMaterial(plane, mesh.userData['uvRect'] as number[])
           : hand
-            ? new MeshBasicMaterial({ color: source.name === 'red' ? '#b8321f' : '#1c1a19' })
+            ? dims(new MeshBasicMaterial({ color: source.name === 'red' ? '#b8321f' : '#1c1a19' }), 0.4)
             : officeMaterial(source, group, lightMaps);
         material.name = source.name;
         cache.set(key, material);

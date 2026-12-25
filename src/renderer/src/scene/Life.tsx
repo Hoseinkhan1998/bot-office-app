@@ -1,9 +1,10 @@
 // Moves time on and carries what the world says over to the furniture.
 import { useFrame, useThree } from '@react-three/fiber';
 import { useRef } from 'react';
-import { Color, MeshBasicMaterial, Vector3, type PerspectiveCamera } from 'three';
+import { MeshBasicMaterial, Vector3, type PerspectiveCamera } from 'three';
 import { axisOf, DESKS } from '../../../shared/office/spots';
 import { runtime, world } from '../office';
+import { dims } from './light';
 import { LiveScreen } from './screens';
 import { stage } from './stage';
 
@@ -58,8 +59,8 @@ export function Life() {
         screen = new LiveScreen(screens.current.size);
         screens.current.set(desk.id, screen);
         const material = new MeshBasicMaterial({ map: screen.texture });
-        material.color = new Color().setScalar(1.08);
-        mesh.material = material;
+        material.color.setScalar(1.08);
+        mesh.material = dims(material, 0.74);
       }
       // redraw as often as it can be seen: not at all from behind or out of view
       const { position, normal, view } = at.current;

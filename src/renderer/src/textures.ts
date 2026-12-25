@@ -115,21 +115,30 @@ export function rugTexture(): CanvasTexture {
  * Rooftops and tree crowns seen through the windows. The first two thirds are
  * the side windows, the last third the high windows behind the counter.
  */
-export function cityTexture(): CanvasTexture {
-  return canvas(3072, 1024, (ctx) => {
+/** A colour seen by moonlight: mostly the blue of the night, with a trace of its own. */
+const moonlit = (color: string, light = 1) => `color-mix(in srgb, color-mix(in srgb, ${color} 16%, #18244a), black ${Math.round((1 - light) * 100)}%)`;
+const LIT = ['#ffd98a', '#ffc46b', '#ffe7b4', '#ffb457', '#fff0cf'];
+
+/** The town outside. By night it is the same town, house by house, with light in some of its windows. */
+export function cityTexture(night: boolean): CanvasTexture {
+  // the picture is out of focus anyway, so the second one needs a quarter of the room
+  const scale = night ? 0.5 : 1;
+  return canvas(3072 * scale, 1024 * scale, (ctx) => {
+    ctx.scale(scale, scale);
     const sharp = document.createElement('canvas');
     sharp.width = 3072;
     sharp.height = 1024;
     const paint = sharp.getContext('2d');
     if (!paint) throw new Error('2D canvas is unavailable');
     const sky = paint.createLinearGradient(0, 0, 0, 640);
-    sky.addColorStop(0, '#7fb2ea');
-    sky.addColorStop(1, '#fbf1e2');
+    sky.addColorStop(0, night ? '#0b1433' : '#7fb2ea');
+    if (night) sky.addColorStop(0.55, '#1f2d5e');
+    sky.addColorStop(1, night ? '#5a4f73' : '#fbf1e2');
     paint.fillStyle = sky;
     paint.fillRect(0, 0, 3072, 1024);
     const rnd = random(19);
     for (let i = 0; i < 170; i++) {
-      disc(paint, rnd() * 3072, 110 + rnd() * 230 * rnd() + 40, 14 + rnd() * 44, 'rgba(255,255,255,0.3)');
+      disc(paint, rnd() * 3072, 110 + rnd() * 230 * rnd() + 40, 14 + rnd() * 44, night ? 'rgba(86,104,160,0.05)' : 'rgba(255,255,255,0.3)');
     }
     const rows: { top: number; spread: number; colors: string[]; haze: number; trees: number }[] = [
       { top: 430, spread: 170, colors: ['#8ea6c2', '#a9bbd0', '#98a9c6', '#b7b9c9'], haze: 0.3, trees: 0 },
@@ -137,13 +146,13 @@ export function cityTexture(): CanvasTexture {
       { top: 660, spread: 150, colors: ['#ad6a55', '#d3a983', '#96665a', '#e3cdae', '#bd8468'], haze: 0.06, trees: 46 },
     ];
     const crown = (cx: number, cy: number, r: number, hue: number) => {
-      disc(paint, cx, cy + r * 0.3, r * 0.78, `hsl(${hue} 34% 34%)`);
+      disc(paint, cx, cy + r * 0.3, r * 0.78, night ? '#0b1a20' : `hsl(${hue} 34% 34%)`);
       for (let i = 0; i < r * 3.2; i++) {
         const angle = rnd() * Math.PI * 2;
         const reach = Math.sqrt(rnd()) * r;
         const up = -Math.sin(angle) * reach;
         const light = 40 + (up / r) * 20 + rnd() * 15;
-        disc(paint, cx + Math.cos(angle) * reach, cy - up, 3 + rnd() * 8, `hsl(${hue + rnd() * 22} ${38 + rnd() * 24}% ${light}%)`);
+        disc(paint, cx + Math.cos(angle) * reach, cy - up, 3 + rnd() * 8, night ? `hsl(${hue + 90 + rnd() * 22} ${20 + rnd() * 14}% ${light * 0.24}%)` : `hsl(${hue + rnd() * 22} ${38 + rnd() * 24}% ${light}%)`);
       }
     };
     for (const { top, spread, colors, haze, trees } of rows) {
@@ -152,37 +161,55 @@ export function cityTexture(): CanvasTexture {
         const y = top + (rnd() - 0.5) * spread;
         const roof = 10 + rnd() * 40;
         const inset = rnd() * 26;
-        box(paint, x, y, w, 1024 - y, colors[Math.floor(rnd() * colors.length)]!);
-        paint.fillStyle = rnd() > 0.7 ? '#8a5f55' : '#6c6672';
+        const wall = colors[Math.floor(rnd() * colors.length)]!;
+        box(paint, x, y, w, 1024 - y, night ? moonlit(wall) : wall);
+        const tiles = rnd() > 0.7 ? '#8a5f55' : '#6c6672';
+        paint.fillStyle = night ? moonlit(tiles, 0.72) : tiles;
         paint.beginPath();
         paint.moveTo(x - 3, y);
         paint.lineTo(x + inset, y - roof);
         paint.lineTo(x + w - inset, y - roof);
         paint.lineTo(x + w + 3, y);
         paint.fill();
-        if (rnd() > 0.5) box(paint, x + rnd() * w * 0.8, y - roof - 14, 8, 16, '#8a5b4c');
-        if (rnd() > 0.9) box(paint, x + w * 0.35, y - roof - 50 - rnd() * 90, 16 + rnd() * 20, 150, '#8494ad', 4);
+        if (rnd() > 0.5) box(paint, x + rnd() * w * 0.8, y - roof - 14, 8, 16, night ? moonlit('#8a5b4c', 0.7) : '#8a5b4c');
+        if (rnd() > 0.9) box(paint, x + w * 0.35, y - roof - 50 - rnd() * 90, 16 + rnd() * 20, 150, night ? moonlit('#8494ad') : '#8494ad', 4);
         const gapX = 15 + rnd() * 10;
         const gapY = 22 + rnd() * 12;
         for (let wy = y + 12; wy < y + 210; wy += gapY) {
           for (let wx = x + 7; wx < x + w - 11; wx += gapX) {
-            box(paint, wx, wy, gapX * 0.45, gapY * 0.55, rnd() > 0.85 ? '#ffe6ac' : '#64748c');
+            const chance = rnd();
+            const lit = night ? chance > 0.7 : chance > 0.85;
+            const pane = night ? (lit ? LIT[Math.floor(chance * 997) % LIT.length]! : '#111b38') : lit ? '#ffe6ac' : '#64748c';
+            box(paint, wx, wy, gapX * 0.45, gapY * 0.55, pane);
           }
         }
         x += w + rnd() * 14;
       }
       for (let i = 0; i < trees; i++) crown(rnd() * 3072, top + spread * 0.4 + rnd() * 110, 24 + rnd() * 40, 68 + rnd() * 30);
-      paint.fillStyle = `rgba(245,238,226,${haze})`;
+      paint.fillStyle = night ? `rgba(46,58,110,${haze})` : `rgba(245,238,226,${haze})`;
       paint.fillRect(0, 0, 3072, 1024);
     }
     for (let x = 20; x < 3072; x += 60 + rnd() * 90) {
       crown(x, 770 + rnd() * 150 - (rnd() > 0.7 ? 120 : 0), 45 + rnd() * 75, 62 + rnd() * 36);
     }
+    if (night) {
+      // lamps in the streets between the trees
+      for (let x = 90; x < 3072; x += 190 + rnd() * 260) {
+        const y = 735 + rnd() * 90;
+        const glow = paint.createRadialGradient(x, y, 2, x, y, 95);
+        glow.addColorStop(0, 'rgba(255,214,140,0.9)');
+        glow.addColorStop(0.12, 'rgba(255,184,96,0.42)');
+        glow.addColorStop(1, 'rgba(255,160,70,0)');
+        paint.fillStyle = glow;
+        paint.fillRect(x - 95, y - 95, 190, 190);
+        disc(paint, x, y, 7, '#fff1cd');
+      }
+    }
     // a little out of focus, as a view through glass is
-    ctx.filter = 'blur(3.5px)';
+    ctx.filter = `blur(${3.5 * scale}px)`;
     ctx.drawImage(sharp, 0, 0);
     ctx.filter = 'none';
-    box(ctx, 0, 0, 3072, 1024, 'rgba(255,243,218,0.12)');
+    if (!night) box(ctx, 0, 0, 3072, 1024, 'rgba(255,243,218,0.12)');
   });
 }
 

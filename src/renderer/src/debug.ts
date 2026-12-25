@@ -3,7 +3,9 @@ import type { RootState } from '@react-three/fiber';
 import { Box3, Color, Mesh, Raycaster, Triangle, Vector2, Vector3 } from 'three';
 import { DEFAULT_VIEW, type View } from '../../shared/camera';
 import { flights, runtime, source, world } from './office';
+import { blindSpaces } from './scene/Blinds';
 import { pace } from './scene/Pace';
+import { pretend } from './now';
 import { live, useView } from './view';
 
 type Point = [number, number, number];
@@ -19,7 +21,11 @@ export interface OfficeDebug {
   screenOf: (point: Point) => [number, number];
   /** Distance from the camera to the nearest surface, in metres, up to 2. */
   clearance: () => number;
+  /** What reaches into the room a blind needs, rolled up or down: the names of the things and how many of their triangles. */
+  inBlinds: () => Record<string, number>;
   setBackground: (color: string) => void;
+  /** Another time of day, in local time or ISO; null is the real one. */
+  setTime: (time: string | null) => void;
   /** Gives the canvas another size behind the office's back, as the effects can do while they load. */
   misplace: (width: number, height: number) => void;
   renderer: () => string;
@@ -88,9 +94,32 @@ export function installDebug(get: () => RootState): void {
       });
       return best;
     },
+    inBlinds: () => {
+      const { scene } = get();
+      const found: Record<string, number> = {};
+      const boxes = blindSpaces();
+      const triangle = new Triangle();
+      const corners = [triangle.a, triangle.b, triangle.c];
+      scene.traverse((object) => {
+        const mesh = object as Mesh;
+        if (!mesh.isMesh || mesh.name.startsWith('blinds_')) return;
+        const position = mesh.geometry.getAttribute('position');
+        const index = mesh.geometry.getIndex();
+        const what = `${mesh.name || mesh.parent?.name || '?'} ${[mesh.material].flat()[0]?.name ?? ''}`.trim();
+        for (const { box, into } of boxes) {
+          const local = into.clone().multiply(mesh.matrixWorld);
+          for (let i = 0; i < (index ? index.count : position.count); i += 3) {
+            corners.forEach((corner, k) => corner.fromBufferAttribute(position, index ? index.getX(i + k) : i + k).applyMatrix4(local));
+            if (box.intersectsTriangle(triangle)) found[what] = (found[what] ?? 0) + 1;
+          }
+        }
+      });
+      return found;
+    },
     setBackground: (color) => {
       get().scene.background = new Color(color);
     },
+    setTime: pretend,
     misplace: (width, height) => get().gl.setSize(width, height),
     everyFrame: (yes) => { pace.everyFrame = yes; },
     frames: () => get().gl.info.render.frame,

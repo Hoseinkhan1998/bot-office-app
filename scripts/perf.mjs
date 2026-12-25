@@ -22,11 +22,15 @@ const VIEWS = {
   'zoom 3': look(0, 13.43, 3),
 };
 
+// Usage: node scripts/perf.mjs [time, as 2026-12-25T21:30] [light|dark]
+const [time = '2026-12-25T11:00', theme = 'light'] = process.argv.slice(2);
+
 async function measure(label, extra, fullScreen = false, view = {}, seconds = 10) {
   const app = await electron.launch({
+    colorScheme: null,
     // Full screen keeps the system scale; the fixed size is measured in real pixels.
     args: ['.', ...(fullScreen ? [] : ['--force-device-scale-factor=1']), ...extra],
-    env: { ...process.env, BOT_OFFICE_DEBUG: '1', BOT_OFFICE_DEMO: '1' },
+    env: { ...process.env, BOT_OFFICE_DEBUG: '1', BOT_OFFICE_DEMO: '1', BOT_OFFICE_TIME: time, BOT_OFFICE_THEME: theme },
   });
   try {
     const page = await app.firstWindow();

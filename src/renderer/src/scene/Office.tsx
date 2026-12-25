@@ -3,12 +3,13 @@ import { useEffect } from 'react';
 import { installDebug } from '../debug';
 import { CameraRig } from './CameraRig';
 import { LabelDriver } from '../ui/Labels';
+import { Blinds } from './Blinds';
 import { Clock } from './Clock';
 import { Effects } from './Effects';
 import { Flying } from './Flying';
 import { FloorReflection } from './FloorReflection';
 import { Life } from './Life';
-import { Lighting } from './Lighting';
+import { Daylight } from './Daylight';
 import { Robots } from './Robots';
 import { Room } from './Room';
 import { Steam } from './Steam';
@@ -30,6 +31,7 @@ export function Office() {
       <CameraRig />
       <Clock />
       <Room />
+      <Blinds />
       <Life />
       <LabelDriver />
       <Steam />
@@ -38,7 +40,7 @@ export function Office() {
         <Robots />
       </group>
       {/* after the room: it captures the room for indirect light */}
-      <Lighting />
+      <Daylight />
       <FloorReflection />
       <Effects />
     </>
