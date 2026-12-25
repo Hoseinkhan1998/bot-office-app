@@ -23,7 +23,8 @@ Data leaves your computer in these cases:
 
 - **Updates of the app.** It asks GitHub a few times a day whether there is a newer version, and loads one when you say so. GitHub sees your IP address, as with every download; no id of you or your installation is sent. You can switch this off in the settings.
 - **The agents you connect.** Codex, Claude Code and Antigravity send your messages and what they read of your project to their makers, under your own account and their terms.
-- **The browser in the app** opens the pages you or your agents ask for.
+- **The browser in the app** opens the pages you or your agents ask for. What an employee reads on a website goes to the maker of its tool like everything else it reads. Employees open only sites you allowed.
+- **The extension for Chrome**, if you add it, talks only to the app on the same computer. It works in tabs of its own or in one you hand over, and does not read your other tabs, history, cookies or passwords. What an employee sees in its tab goes to the maker of its tool, as above, also when you are signed in there.
 - **Looking for newer versions** of the connected tools asks the public package registry. Nothing about you is sent.
 
 Removing the app leaves your office in that folder; delete the folder to remove it too.
