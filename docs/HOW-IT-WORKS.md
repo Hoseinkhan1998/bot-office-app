@@ -68,12 +68,20 @@ Agents never wait inside an open turn for somebody else. They end their turn, an
 
 ## Three tools, one interface
 
-The office starts the official, unmodified programs that the user has installed and signed in to. It never reads, stores or passes on a login.
+The office starts the official, unmodified programs, and the user signs in to them. It never reads, stores or passes on a login.
 
 | | Codex | Antigravity | Claude Code |
 |---|---|---|---|
 | Connection | JSON-RPC over stdio | Agent Client Protocol | stream-json over stdio |
 | Asks before it acts through | approval requests | `session/request_permission` | `can_use_tool` |
+
+**Any version, anywhere.** The first users had other versions in other places than we did, so nothing is taken for granted:
+
+1. *Find.* Every usual way to install is looked through (npm, pnpm, nvm, fnm, Volta, Scoop, bun, WinGet, the maker's installer, desktop apps, extensions of VS Code), then once all built-in drives. A program found on a drive is started only after Windows confirms the maker's signature.
+2. *Ask, don't guess.* The program itself says what it can do, and the command line is made from that. Comfort may be missing, such as the limits; protection may not: a version that cannot ask before each step or cannot leave out personal servers is not used.
+3. *A copy of the office's own.* When that happens, or nothing is installed, one click loads the maker's current program from the maker's server. SHA-512 and signature are compared before it is put in its place, in the app's data folder. The user's installation is never changed.
+
+`npm run versions-check` puts a version in front of a stand-in model with traps in its settings (a personal server, a hook, a skill, "allow everything") and sees whether anything gets through. Seen working: Claude Code 2.1.41 to 2.1.358, Codex 0.118 to 0.180, Antigravity CLI 1.5.27 and 1.6.4.
 
 One-shot calls such as `codex exec` would have been simpler, but they cannot ask for permission. A fourth, scripted adapter drives the tests and the sample day.
 
