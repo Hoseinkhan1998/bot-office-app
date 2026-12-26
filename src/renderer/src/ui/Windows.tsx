@@ -123,7 +123,6 @@ function Missing({ provider, probe, busy }: { provider: Provider; probe: Probe; 
         {probe.installer && <button type="button" className="main" disabled={busy} onClick={() => setSure(true)}>{hookup.install}</button>}
         <button type="button" onClick={() => void act(() => engine.openLink(SITES[provider]))}>{text.officialSite}</button>
         <Choose provider={provider} />
-        <button type="button" disabled={busy} onClick={() => checkAccounts(true, provider)}>{text.checkAgain}</button>
       </div>}
     </>
   );
@@ -156,7 +155,7 @@ function Account({ provider }: { provider: Provider }) {
       {probe?.signedIn && !probe.unchecked && <Whose provider={provider} />}
       {doing && <Progress provider={provider} doing={doing} />}
       {probe && !probe.installed && <Missing provider={provider} probe={probe} busy={busy} />}
-      {fault && !busy && !(doing && unknown) && <div className="warn"><p>{probe?.offline ? hookup.offline : hookup.uncheckedNote} {hookup.faults[fault.fault]}</p><Said words={fault.words} /><div className="buttons">{again}</div></div>}
+      {fault && !busy && !(doing && unknown) && <div className="warn"><p>{probe?.offline ? hookup.offline : unknown ? hookup.uncheckedNote : hookup.knownNote} {hookup.faults[fault.fault]}</p><Said words={fault.words} /><div className="buttons">{again}</div></div>}
       {probe?.installed && probe.through === 'unfit' && <p className="warn">{hookup.unfit}</p>}
       {probe?.chosen && <div className="row"><p className={probe.chosen === 'broken' ? 'warn grow' : 'soft grow'}>{probe.chosen === 'broken' ? hookup.chosenBroken : hookup.chosen}</p><button type="button" className="text" onClick={() => void act(async () => show(provider, await engine.forgetProgram(provider)))}>{hookup.takeBack}</button></div>}
       {probe?.problem && probe.installed && <div className="warn"><Trouble told={{ code: null, values: {}, text: probe.problem }} say={text.toolProblem} /></div>}
@@ -297,7 +296,7 @@ export function Welcome({ onClose }: { onClose: () => void }) {
     setBusy(false);
   };
   const steps = [
-    { title: text.stepAccounts, done: tools.length > 0, body: <><p className="soft">{text.accountsNote}</p><AccountList />{!tools.length && Object.keys(accounts).length > 0 && <p className="soft">{text.noConnected}</p>}<SampleDay lead={text.sample.or} main={!tools.length && Object.keys(accounts).length > 0} /></> },
+    { title: text.stepAccounts, done: tools.length > 0, body: <><p className="soft">{text.accountsNote}</p><AccountList /><button type="button" onClick={() => checkAccounts(true)}>{text.checkAgain}</button>{!tools.length && Object.keys(accounts).length > 0 && <p className="soft">{text.noConnected}</p>}<SampleDay lead={text.sample.or} main={!tools.length && Object.keys(accounts).length > 0} /></> },
     { title: text.stepProject, done: projects.length > 0, body: <><p className="soft">{text.stepProjectNote}</p>{projects.map((one) => <p key={one.id}><b><bdi>{one.name}</bdi></b> <code dir="ltr">{one.folder}</code></p>)}<button type="button" className={projects.length ? '' : 'main'} onClick={() => void addProject()}>{projects.length ? text.addProject : text.pickProject}</button></> },
     { title: text.stepTeam, done: employees.length > 1, body: <>
       <p className="soft">{text.stepTeamNote}</p>

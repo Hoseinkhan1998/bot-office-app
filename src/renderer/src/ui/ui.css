@@ -257,6 +257,9 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 .app .swatches button { width: 26px; min-height: 26px; padding: 0; border: 2px solid var(--raised); border-radius: 50%; box-shadow: 0 0 0 1px var(--edge); }
 .app .swatches button[aria-pressed='true'] { box-shadow: 0 0 0 2.5px var(--ink); }
 .account { display: grid; gap: 8px; padding: 14px 0; border-top: 1px solid var(--line); }
+.account .warn { display: grid; gap: 8px; }
+.account .warn p { margin: 0; }
+.account .warn button, .account .warn .command { color: var(--ink); }
 .whose { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; }
 .newer { padding: 6px 10px; border-radius: 10px; background: var(--wash); font-size: 13px; }
 .newer p { margin: 0; }
