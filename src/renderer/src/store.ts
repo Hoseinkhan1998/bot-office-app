@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { unpack, type Told } from '../../shared/problem';
-import type { Conversation, EngineEvent, EngineState, Attachment, Memory, ModelInfo, Probe, Provider, SkillList, Task, Work } from '../../shared/engine-types';
+import type { Conversation, EngineEvent, EngineState, Hookup, Attachment, Memory, ModelInfo, Probe, Provider, SkillList, Task, Work } from '../../shared/engine-types';
 
 export type Window =
   | { kind: 'person'; id?: string; desk?: string }
@@ -60,7 +60,7 @@ export interface Office {
 }
 
 const EMPTY: EngineState = {
-  employees: [], routes: [], projects: [], conversations: [], works: [], queue: [], tasks: [], approvals: [], questions: [], former: [], providers: [], notes: [], undoable: [], sites: [],
+  employees: [], routes: [], projects: [], conversations: [], works: [], queue: [], tasks: [], approvals: [], questions: [], former: [], providers: [], notes: [], undoable: [], sites: [], doings: {},
   settings: { retryLimit: 3, maxAgents: 6, silenceMinutes: 10, approvalMinutes: 30, tokenLimit: 0, language: 'fa', theme: 'system', notifyDone: true, notifyNeeds: true, lookForUpdates: true, welcomed: true, places: [] },
 };
 
@@ -146,6 +146,15 @@ function hear(event: EngineEvent): void {
   if (event.type === 'quota') {
     const { provider, quota } = event.data as { provider: Provider; quota: Probe['quota'] };
     set((old) => ({ accounts: { ...old.accounts, ...(old.accounts[provider] && { [provider]: { ...old.accounts[provider], quota } }) } }));
+    return;
+  }
+  if (event.type === 'doing') {
+    const { provider, doing, probe } = event.data as { provider: Provider; doing: Hookup | null; probe: Probe | null };
+    if (probe) forgetModels(provider);
+    set((old) => ({
+      state: { ...old.state, doings: { ...old.state.doings, [provider]: doing ?? undefined } },
+      ...(probe && { accounts: { ...old.accounts, [provider]: probe } }),
+    }));
     return;
   }
   if (event.type === 'memory') {
@@ -276,9 +285,10 @@ export async function loadSkills(project: string | null): Promise<void> {
   if (found) set((old) => ({ skills: { ...old.skills, [project ?? '']: found } }));
 }
 
-export function checkAccounts(): void {
-  for (const provider of get().state.providers) {
-    void engine.probe(provider).then((probe) => set((old) => ({ accounts: { ...old.accounts, [provider]: probe } })), fail);
+/** `anew` also looks for the programs again. */
+export function checkAccounts(anew = false, only?: Provider): void {
+  for (const provider of only ? [only] : get().state.providers) {
+    void engine.probe(provider, anew).then((probe) => set((old) => ({ accounts: { ...old.accounts, [provider]: probe } })), fail);
   }
 }
 

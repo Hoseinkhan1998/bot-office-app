@@ -6,6 +6,7 @@ import {
   type EngineState, type Damage, Evidence, type FileDiff, type Identity, type ModelInfo, type Newest, type Probe, type Project, type Provider, type Report, type Route, type SeenCommand, type SeenPage, type Tried,
   type Backward, type Extras, type HumanReason, type KeptFile, type Level, MOST_KEPT, type Queued, type SentFile, type Settings, type SkillList, type Task, type TaskKind, type Work,
 } from '../shared/engine-types';
+import { Accounts } from './accounts';
 import { AgentError, type Adapter, type AgentEvent, type EndReason, type Session } from './adapters/types';
 import { OfficeServer } from './mcp';
 import { TaskPages, type Eyes, type Shown } from './pages';
@@ -199,6 +200,7 @@ export interface EngineOptions {
 
 export class Engine {
   private readonly store: Store;
+  private readonly accounts: Accounts;
   private readonly server = new OfficeServer();
   private readonly adapters: Partial<Record<Provider, Adapter>>;
   private readonly runs = new Map<string, Run>();
@@ -256,6 +258,7 @@ export class Engine {
   private constructor(options: EngineOptions) {
     this.store = new Store(options.file);
     this.adapters = options.adapters;
+    this.accounts = new Accounts(options.adapters, this.store, (provider, doing, probe) => this.live('doing', { conversationId: null, taskId: null }, { provider, doing, probe }));
     this.places = new Places(options.places ?? join(dirname(options.file), 'places'));
     this.files = options.files ?? join(dirname(options.file), 'files');
     this.skillsHere = new Skills(options.home ?? join(dirname(options.file), 'nobody'));
@@ -339,6 +342,7 @@ export class Engine {
       undoable: [...this.undos.keys()],
       former: this.store.all('employees').filter((employee) => employee.removed),
       providers: Object.keys(this.adapters) as Provider[],
+      doings: { ...this.accounts.doings },
     };
   }
 
@@ -890,19 +894,23 @@ export class Engine {
     }
   }
 
-  async probe(provider: Provider): Promise<Probe> {
-    return this.adapter(provider).probe();
-  }
+  probe(provider: Provider, anew = false): Promise<Probe> { return this.accounts.probe(provider, anew); }
 
   async models(provider: Provider): Promise<ModelInfo[]> {
     return this.adapter(provider).models();
   }
 
-  async connect(provider: Provider): Promise<Probe> {
-    await this.adapter(provider).connect();
-    this.paused.delete(provider);
-    return this.adapter(provider).probe();
+  async connect(provider: Provider, own = false): Promise<Probe> {
+    const probe = await this.accounts.connect(provider, own);
+    if (probe.signedIn) this.paused.delete(provider);
+    return probe;
   }
+  cancelConnect(provider: Provider): Promise<void> { return this.accounts.cancel(provider); }
+  install(provider: Provider): Promise<Probe> { return this.accounts.install(provider); }
+  /** Only for a file the user picked in the system dialog. */
+  chooseProgram(provider: Provider, path: string): Promise<Probe> { return this.accounts.choose(provider, path); }
+  forgetProgram(provider: Provider): Promise<Probe> { return this.accounts.forget(provider); }
+  toolReport(app: string): Promise<string> { return this.accounts.report(app); }
 
   /** Goes straight to the window that asked. */
   identity(provider: Provider): Promise<Identity> {
@@ -910,6 +918,8 @@ export class Engine {
   }
 
   async newest(provider: Provider): Promise<Newest | null> {
+    const updater = await this.adapter(provider).updater();
+    if (!updater || this.closed) return null;
     const adapter = this.adapter(provider);
     let known = this.store.kept<{ at: number; version: string | null }>(`newest:${provider}`);
     if (!known || this.now() - known.at >= DAY) {
@@ -917,16 +927,18 @@ export class Engine {
       if (this.closed) return null;
       this.store.keep(`newest:${provider}`, known);
     }
-    const updater = known.version ? adapter.updater() : null;
-    return updater && { version: known.version!, ...updater };
+    return known.version ? { version: known.version, ...updater } : null;
   }
 
   async update(provider: Provider): Promise<Probe> {
     const adapter = this.adapter(provider);
     const mine = [...this.runs.values()].filter((run) => run.employee.provider === provider);
-    if (this.updating.has(provider) || adapter.updater()?.byHand !== false || mine.some((run) => run.turn || run.held)) throw new Problem('tool-busy', 'Somebody works with this tool now.');
+    const busy = (): Problem => new Problem('tool-busy', 'Somebody works with this tool now.');
+    if (this.updating.has(provider) || mine.some((run) => run.turn || run.held)) throw busy();
+    // taken before anything is waited for, so that nobody starts meanwhile
     this.updating.add(provider);
     try {
+      if ((await adapter.updater())?.byHand !== false) throw busy();
       // a tool that only waits for the next message holds its files open too
       await Promise.all(mine.map((run) => this.closeSession(run)));
       await adapter.update();
@@ -934,7 +946,7 @@ export class Engine {
       this.updating.delete(provider);
       this.pump();
     }
-    return adapter.probe();
+    return this.accounts.probe(provider);
   }
 
   attachment(id: string): Attachment | null {
@@ -1210,6 +1222,7 @@ export class Engine {
   /** Ends every agent and what it started. Open work becomes `interrupted`. */
   async close(): Promise<void> {
     if (this.closed) return;
+    await this.accounts.close();
     await this.stopAll(undefined, 'The app was closed while this was open.', 'interrupted');
     // a copy or a join that has begun is finished; it takes moments
     while (this.chores.size) await Promise.all(this.chores);

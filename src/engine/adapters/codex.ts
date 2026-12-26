@@ -2,11 +2,11 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Identity, ModelInfo, Probe, Quota } from '../../shared/engine-types';
-import { RpcProcess, runOnce } from '../process';
-import { askVersion, findExe, list, reasonOf, record, remember, runUpdater, text, version } from './common';
+import { signIn, type Outcome, type Watch } from '../login';
+import { RpcProcess } from '../process';
+import { askVersion, describe, findExe, limits, list, reasonOf, record, remember, runUpdater, text, told, unknown, updaterOf, version } from './common';
+import { Program, type Status } from './program';
 import { AgentError, type Adapter, type AgentEvent, type EndReason, type OpenOptions, type Session } from './types';
-
-const VENDOR = 'npm/node_modules/@openai/codex/node_modules/@openai/codex-win32-*/vendor/*/bin/codex.exe';
 
 /** Abilities that belong to the user's own setup or go around our approvals. */
 const UNWANTED = [
@@ -23,21 +23,15 @@ const SETTINGS = [
 export class CodexAdapter implements Adapter {
   readonly provider = 'codex';
 
-  private exe(): string {
-    const appData = process.env['APPDATA'];
-    const exe = findExe('codex', [appData && `${appData}/${VENDOR}`.replaceAll('\\', '/')]);
-    if (!exe) throw new AgentError('not-installed', 'Codex is not installed.');
-    return exe;
-  }
+  readonly program = new Program('codex', (out) => (/^codex(?:-cli)?\s+\d/m.test(out) ? version(out) : null), async (run) => (await run(['features', 'list'])).code === 0);
 
   /** Flags that close everything personal, made from what this version really has. */
   private readonly flags = remember(60_000, async () => {
-    const exe = this.exe();
-    const features = await runOnce(exe, ['features', 'list']);
+    const features = await this.program.run(['features', 'list']);
     if (features.code !== 0) throw new AgentError('failed', 'Codex did not list its features, so personal tools could not be turned off.');
     const on = new Set([...features.out.matchAll(/^(\S+)\s.*\btrue\s*$/gm)].map((match) => match[1]!));
     const flags = [...SETTINGS.flatMap((setting) => ['-c', setting]), ...UNWANTED.filter((name) => on.has(name)).flatMap((name) => ['--disable', name])];
-    const servers = await runOnce(exe, ['mcp', 'list', '--json', ...flags]);
+    const servers = await this.program.run(['mcp', 'list', '--json', ...flags]);
     let names: string[];
     try {
       const from = servers.out.indexOf('[');
@@ -50,7 +44,7 @@ export class CodexAdapter implements Adapter {
   });
 
   private async start(folder: string, onRequest: ConstructorParameters<typeof RpcProcess>[3], onNote: ConstructorParameters<typeof RpcProcess>[4], onCrash: (message: string) => void): Promise<RpcProcess> {
-    const rpc = new RpcProcess(this.exe(), ['app-server', ...(await this.flags())], folder, onRequest, onNote, onCrash);
+    const rpc = new RpcProcess(await this.program.exe(), ['app-server', ...(await this.flags())], folder, onRequest, onNote, onCrash, (await this.program.way()).env);
     try {
       await rpc.call('initialize', { clientInfo: { name: 'bot-office', title: 'Bot Office', version: '0.0.0' } }, 20_000);
       rpc.note('initialized', {});
@@ -69,17 +63,22 @@ export class CodexAdapter implements Adapter {
   async probe(): Promise<Probe> {
     const probe: Probe = { provider: 'codex', installed: false, version: null, signedIn: false, quota: [], problem: null };
     try {
-      const exe = this.exe();
-      probe.installed = true;
+      if (!(await describe(this.program, probe))) return probe;
       const personal = join(process.env['CODEX_HOME'] || join(homedir(), '.codex'), 'AGENTS.md');
       if (existsSync(personal)) probe.personalFile = '~/.codex/AGENTS.md';
-      probe.version = version((await runOnce(exe, ['--version'])).out);
-      probe.signedIn = (await runOnce(exe, ['login', 'status'])).code === 0;
+      told(probe, await this.status());
       if (probe.signedIn) probe.quota = await this.ask(async (rpc) => quotaOf(record((await rpc.call<Record<string, unknown>>('account/rateLimits/read', null, 20_000))['rateLimits'])));
     } catch (error) {
-      probe.problem = (error as Error).message;
+      limits(probe, error as Error);
     }
     return probe;
+  }
+
+  /** Reads what is kept on this computer, so it says the same with and without a network. */
+  private async status(): Promise<Status> {
+    const { code, out, late } = await this.program.run(['login', 'status']);
+    if (code === 0) return { state: 'in', fault: null, words: '' };
+    return /not logged in/i.test(out) ? { state: 'out', fault: null, words: '' } : unknown(out, late);
   }
 
   readonly models = remember(600_000, () => this.ask(async (rpc) => {
@@ -94,8 +93,8 @@ export class CodexAdapter implements Adapter {
     }));
   }));
 
-  async connect(): Promise<void> {
-    await runOnce(this.exe(), ['login'], 600_000);
+  connect(watch: Watch): Promise<Outcome> {
+    return signIn(this.program, 'Codex', ['login'], () => this.status(), watch);
   }
 
   async identity(): Promise<Identity> {
@@ -108,21 +107,23 @@ export class CodexAdapter implements Adapter {
   }
 
   /** Only the starter that npm installs tells the program how it came here, so an update goes through it. */
-  private starter(): { exe: string; args: string[] } | null {
-    const exe = this.exe();
+  private async starter(): Promise<{ exe: string; args: string[] } | null> {
+    const exe = await this.program.exe();
     if (!/[\\/]node_modules[\\/]/.test(exe)) return { exe, args: ['update'] };
     const script = exe.replace(/([\\/]node_modules[\\/]@openai[\\/]codex)[\\/].*$/, '$1/bin/codex.js');
     const node = findExe('node', []);
     return node && existsSync(script) ? { exe: node, args: [script, 'update'] } : null;
   }
 
-  updater(): { command: string; byHand: boolean } {
-    return this.starter() ? { command: 'codex update', byHand: false } : { command: 'npm install -g @openai/codex@latest', byHand: true };
+  async updater(): Promise<{ command: string; byHand: boolean } | null> {
+    if (!(await this.program.find())) return null;
+    return updaterOf(this.program.owner, 'codex', (await this.starter()) ? { command: 'codex update', byHand: false } : { command: 'npm install -g @openai/codex@latest', byHand: true });
   }
 
   async update(): Promise<void> {
-    const starter = this.starter();
-    if (starter) await runUpdater(starter.exe, starter.args);
+    const starter = await this.starter();
+    if (starter) await runUpdater(starter.exe, starter.args, (await this.program.way()).env);
+    this.program.forget();
     this.models.forget();
     this.flags.forget();
   }

@@ -1,7 +1,7 @@
 {
   "name": "bot-office",
   "productName": "Bot Office",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "private": true,
   "description": "A desktop app where you give work to a project manager, a team of AI agents does it, and a live 3D office shows what is really happening.",
   "author": "Hoseinkhan1998 (https://github.com/Hoseinkhan1998)",

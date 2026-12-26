@@ -316,9 +316,28 @@ export interface Probe {
   signedIn: boolean;
   quota: Quota[];
   problem: string | null;
+  /** Whose program it is: `editor` and `desktop` came with another app. */
+  from?: string | null;
+  /** The user pointed at a program; `broken` when it no longer answers and another one is used. */
+  chosen?: 'used' | 'broken';
+  /** Why nothing usable was found: nothing at all, only an old one, or only the maker's desktop app. */
+  missing?: 'none' | 'old' | 'app';
+  /** Nobody can say now whether somebody is signed in; `signedIn` is what was known before. */
+  unchecked?: Fault;
+  /** Signed in, but the service could not be asked what is left. */
+  offline?: Fault;
+  /** How it reaches the internet: a proxy of Windows, one from a variable, or one of Windows it cannot use. */
+  through?: 'windows' | 'own' | 'unfit' | null;
+  /** The maker's installation can be started from here. */
+  installer?: string;
   /** A personal instruction file that employees of this tool also read. */
   personalFile?: string;
 }
+
+/** Why a service was not reached, with the cleaned words of the tool. */
+export interface Fault { fault: 'network' | 'proxy' | 'certificate' | 'time' | 'other'; words: string }
+/** A sign-in or an installation that runs, or how the last one went. */
+export interface Hookup { what: 'login' | 'install'; step: 'opening' | 'waiting' | 'window' | 'checking' | 'failed' | 'late' | 'cancelled'; words: string; fault: Fault['fault'] | null }
 
 /** Whose account a tool uses. Read while the window shows it; never stored, logged, exported or given to an agent. */
 export interface Identity { address: string | null; plan: string | null }
@@ -394,6 +413,8 @@ export interface EngineState {
   former: Employee[];
   /** Tools this office can use. */
   providers: Provider[];
+  /** Tools that are being connected or installed, or where that did not work. */
+  doings: Partial<Record<Provider, Hookup>>;
 }
 
 type Optional = 'role' | 'look' | 'desk' | 'projects' | 'skills';
@@ -477,10 +498,21 @@ export interface EngineApi {
   addProject(): Promise<Project | null>;
   removeProject(projectId: string): Promise<void>;
   setSettings(settings: Partial<Settings>): Promise<Settings>;
-  probe(provider: Provider): Promise<Probe>;
+  /** `anew` also looks for the program again. */
+  probe(provider: Provider, anew?: boolean): Promise<Probe>;
   models(provider: Provider): Promise<ModelInfo[]>;
   /** Starts the tool's own official sign-in and resolves when it ends. */
-  connect(provider: Provider): Promise<Probe>;
+  /** `own`: in a window of the tool's own. */
+  connect(provider: Provider, own?: boolean): Promise<Probe>;
+  /** Ends a sign-in or an installation that runs, and takes away what is said about the last one. */
+  cancelConnect(provider: Provider): Promise<void>;
+  /** Lets the maker's installation run in a window of its own, and looks again. */
+  install(provider: Provider): Promise<Probe>;
+  /** The user points at the program in a file dialog. Null when nothing was chosen. */
+  chooseProgram(provider: Provider): Promise<Probe | null>;
+  forgetProgram(provider: Provider): Promise<Probe>;
+  /** Plain text about the tools of this computer, without anything personal. It is put on the clipboard. */
+  toolReport(): Promise<string>;
   identity(provider: Provider): Promise<Identity>;
   /** Asked at the official source once a day at most; null when it cannot be told. */
   newest(provider: Provider): Promise<Newest | null>;

@@ -1,20 +1,25 @@
-import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { execFile, spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { join } from 'node:path';
 import { Problem } from '../shared/problem';
 
 /** A child must never use another tool's session, so its variables are removed. */
 export function cleanEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
-  const kept = Object.entries(process.env).filter(([key]) => !/^(CLAUDE|ANTHROPIC|CODEX_|BOT_OFFICE|ELECTRON_)/i.test(key));
+  // Windows knows no difference between `no_proxy` and `NO_PROXY`, so what is added takes the place of either
+  const added = new Set(Object.keys(extra).map((key) => key.toUpperCase()));
+  const kept = Object.entries(process.env).filter(([key]) => !/^(CLAUDE|ANTHROPIC|CODEX_|BOT_OFFICE|ELECTRON_)/i.test(key) && !added.has(key.toUpperCase()));
   return { ...Object.fromEntries(kept), ...extra };
 }
 
-/** Runs a short official command such as `--version`. */
-export function runOnce(exe: string, args: string[], ms = 20_000): Promise<{ code: number; out: string }> {
+/** Runs a short official command such as `--version`. `late`: it was ended because it did not answer in time. */
+export function runOnce(exe: string, args: string[], ms = 20_000, env: Record<string, string> = {}): Promise<{ code: number; out: string; late: boolean }> {
   return new Promise((done) => {
-    execFile(exe, args, { env: cleanEnv(), windowsHide: true, timeout: ms, maxBuffer: 4_000_000 }, (error, stdout, stderr) => {
-      const code = error ? (typeof error.code === 'number' ? error.code : 1) : 0;
-      done({ code, out: `${stdout}\n${stderr}`.trim() });
-    });
+    const began = Date.now();
+    try {
+      execFile(exe, args, { env: cleanEnv(env), windowsHide: true, timeout: ms, maxBuffer: 4_000_000 }, (error, stdout, stderr) => {
+        const code = error ? (typeof error.code === 'number' ? error.code : 1) : 0;
+        done({ code, out: `${stdout}\n${stderr}`.trim(), late: Boolean(error?.killed) && Date.now() - began >= ms });
+      });
+    } catch (error) { done({ code: 1, out: (error as Error).message, late: false }); }
   });
 }
 
@@ -165,6 +170,38 @@ function guarded(pid: number): void {
   guard.stdin.write(`${pid}\n`);
 }
 
+/** A program that runs until it is done or ended, with everything it starts. */
+export interface Running { readonly ended: Promise<number>; end(): Promise<void> }
+function follow(child: ChildProcess, free = false): Running {
+  if (child.pid && !free) guarded(child.pid);
+  let gone = false;
+  const ended = new Promise<number>((done) => {
+    child.on('error', () => { gone = true; done(-1); });
+    child.on('close', (code) => { gone = true; done(code ?? 1); });
+  });
+  return { ended, end: async () => { if (!gone && !free && child.pid) { await killTree(child.pid); await Promise.race([ended, new Promise((done) => setTimeout(done, 3000))]); } } };
+}
+
+/** Nobody sees it; what it says comes back piece by piece. */
+export function runHidden(exe: string, args: string[], env: Record<string, string>, said: (text: string) => void): Running {
+  const child = spawn(exe, args, { env: cleanEnv(env), stdio: 'pipe', windowsHide: true });
+  child.stdin.on('error', () => {});
+  for (const pipe of [child.stdout, child.stderr]) pipe.setEncoding('utf8').on('data', said);
+  return follow(child);
+}
+
+/**
+ * Runs an official program in a window of its own, where the user reads and answers. We see nothing of it, only its end.
+ * The window stays when the program failed, until a key is pressed. `free`: it goes on without us, and is never ended from here.
+ */
+export function runInWindow(title: string, exe: string, args: string[], env: Record<string, string>, { free = false } = {}): Running {
+  if (![title, ...args].every((one) => /^[\w .:@/=-]+$/.test(one))) throw new Error('Only plain words can be passed on.');
+  // the path travels in a variable that is put in after the line was read, so no sign in it can mean anything
+  const line = `start "${title}" /wait cmd.exe /d /v:on /s /c ""!OFFICE_PROGRAM!" ${args.join(' ')} || pause"`;
+  const child = spawn(process.env['ComSpec'] ?? system('cmd.exe'), ['/d', '/s', '/c', `"${line}"`], { env: cleanEnv({ ...env, OFFICE_PROGRAM: exe }), stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true });
+  return follow(child, free);
+}
+
 /** A long-lived tool that speaks one JSON value per line. */
 export class LineProcess {
   private readonly child: ChildProcessWithoutNullStreams;
@@ -242,8 +279,9 @@ export class RpcProcess {
     onRequest: (method: string, params: Record<string, unknown>) => Promise<unknown>,
     onNote: (method: string, params: Record<string, unknown>) => void,
     onCrash: (message: string) => void,
+    env: Record<string, string> = {},
   ) {
-    this.lines = new LineProcess(exe, args, folder, {}, (message) => {
+    this.lines = new LineProcess(exe, args, folder, env, (message) => {
       const method = message['method'] as string | undefined;
       const params = (message['params'] ?? {}) as Record<string, unknown>;
       const id = message['id'];

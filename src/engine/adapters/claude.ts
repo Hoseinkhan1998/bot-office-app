@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import type { Attachment, Identity, ModelInfo, Probe, Quota } from '../../shared/engine-types';
-import { LineProcess, runOnce } from '../process';
+import { signIn, type Outcome, type Watch } from '../login';
+import { LineProcess } from '../process';
 import type { Ask } from '../rules';
-import { askVersion, findExe, list, reasonOf, record, remember, runUpdater, text, version } from './common';
+import { askVersion, describe, limits, list, reasonOf, record, remember, runUpdater, text, told, unknown, updaterOf, version } from './common';
+import { Program, type Status } from './program';
 import { AgentError, type Adapter, type AgentEvent, type EndReason, type OpenOptions, type Session } from './types';
 
-const PACKAGE = 'npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe';
 const LOOK = ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch'];
 /** How long after a result the answer to something said into the turn may take to begin. */
 const LATE = 4000;
@@ -19,35 +20,36 @@ const HANDS = ['Bash', 'PowerShell', 'Edit', 'Write', 'NotebookEdit'];
 export class ClaudeAdapter implements Adapter {
   readonly provider = 'claude';
 
-  private exe(): string {
-    const appData = process.env['APPDATA'];
-    const exe = findExe('claude', [appData && `${appData}/${PACKAGE}`, `${homedir()}/.local/bin/claude.exe`]);
-    if (!exe) throw new AgentError('not-installed', 'Claude Code is not installed.');
-    return exe;
-  }
+  readonly program = new Program('claude', (out) => (/\(Claude Code\)/.test(out) ? version(out) : null), async (run) => /"loggedIn"/.test((await run(['auth', 'status'])).out));
 
   async probe(): Promise<Probe> {
     const probe: Probe = { provider: 'claude', installed: false, version: null, signedIn: false, quota: [], problem: null };
     try {
-      const exe = this.exe();
-      probe.installed = true;
-      probe.version = version((await runOnce(exe, ['--version'])).out);
-      probe.signedIn = (await this.status())['loggedIn'] === true;
+      if (!(await describe(this.program, probe))) return probe;
+      told(probe, await this.status());
       if (probe.signedIn) probe.quota = await this.asked(async (control) => { await control({ subtype: 'initialize' }); return usageOf(await control({ subtype: 'get_usage' })); });
     } catch (error) {
-      probe.problem = (error as Error).message;
+      limits(probe, error as Error);
     }
     return probe;
   }
 
-  private async status(): Promise<Record<string, unknown>> {
-    const { out } = await runOnce(this.exe(), ['auth', 'status']);
-    try { return record(JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1))); } catch { return {}; }
+  /** Says the same with and without a network. */
+  private async account(): Promise<Record<string, unknown> & { said: string; late: boolean }> {
+    const { out, late } = await this.program.run(['auth', 'status']);
+    let found: Record<string, unknown> = {};
+    try { found = record(JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1))); } catch { /* no answer is no "no" */ }
+    return { ...found, said: out, late };
+  }
+  private async status(): Promise<Status> {
+    const account = await this.account();
+    if (typeof account['loggedIn'] === 'boolean') return { state: account['loggedIn'] ? 'in' : 'out', fault: null, words: '' };
+    return unknown(account.said, account.late);
   }
 
   /** A short talk with the tool itself; no message goes to a model. */
   private async asked<T>(use: (control: (request: object) => Promise<Record<string, unknown>>) => Promise<T>): Promise<T> {
-    const link = this.link(['--tools', '', '--no-session-persistence'], homedir(), {}, () => {}, async () => ({}), () => {});
+    const link = await this.link(['--tools', '', '--no-session-persistence'], homedir(), {}, () => {}, async () => ({}), () => {});
     try { return await use(link.control); } finally { await link.lines.close(); }
   }
 
@@ -60,7 +62,7 @@ export class ClaudeAdapter implements Adapter {
   }));
 
   async identity(): Promise<Identity> {
-    const status = await this.status();
+    const status = await this.account();
     return { address: text(status['email']) || null, plan: text(status['subscriptionType']) || null };
   }
 
@@ -69,32 +71,35 @@ export class ClaudeAdapter implements Adapter {
   }
 
   // it knows itself how it was installed and also updates through npm
-  updater(): { command: string; byHand: boolean } {
-    return { command: 'claude update', byHand: false };
+  async updater(): Promise<{ command: string; byHand: boolean } | null> {
+    await this.program.find();
+    return updaterOf(this.program.owner, 'claude', { command: 'claude update', byHand: false });
   }
 
   async update(): Promise<void> {
-    await runUpdater(this.exe(), ['update']);
+    await runUpdater(await this.program.exe(), ['update'], (await this.program.way()).env);
+    this.program.forget();
     this.models.forget();
   }
 
-  async connect(): Promise<void> {
-    await runOnce(this.exe(), ['auth', 'login'], 600_000);
+  connect(watch: Watch): Promise<Outcome> {
+    return signIn(this.program, 'Claude Code', ['auth', 'login'], () => this.status(), watch);
   }
 
-  private link(
+  private async link(
     args: string[], folder: string, env: Record<string, string>,
     onMessage: (message: Record<string, unknown>) => void,
     onRequest: (request: Record<string, unknown>) => Promise<Record<string, unknown>>,
     onCrash: (message: string) => void,
   ) {
+    const exe = await this.program.exe(), way = await this.program.way();
     const waiting = new Map<string, { done: (value: Record<string, unknown>) => void; fail: (error: Error) => void }>();
-    const lines: LineProcess = new LineProcess(this.exe(), [
+    const lines: LineProcess = new LineProcess(exe, [
       '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
       '--permission-prompt-tool', 'stdio', '--permission-mode', 'manual',
       // nothing of the user's own setup: no settings, servers, skills or browser
       '--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands', '--no-chrome', ...args,
-    ], folder, env, (message) => {
+    ], folder, { ...way.env, ...env }, (message) => {
       if (message['type'] === 'control_response') {
         const response = record(message['response']);
         const caller = waiting.get(text(response['request_id']));
@@ -123,7 +128,7 @@ export class ClaudeAdapter implements Adapter {
   }
 
   async open(options: OpenOptions): Promise<Session> {
-    if ((await this.status())['loggedIn'] !== true) throw new AgentError('signed-out', 'Claude Code is not signed in.');
+    if ((await this.status()).state === 'out') throw new AgentError('signed-out', 'Claude Code is not signed in.');
     return this.openUnchecked(options);
   }
 
@@ -141,7 +146,7 @@ export class ClaudeAdapter implements Adapter {
     }, tools);
     let busy = false;
     const allowed = options.hands ? [...LOOK, ...HANDS] : LOOK;
-    const { lines, control } = this.link([
+    const { lines, control } = await this.link([
       '--tools', allowed.join(','),
       ...(options.model ? ['--model', options.model] : []),
       ...(options.effort ? ['--effort', options.effort] : []),
