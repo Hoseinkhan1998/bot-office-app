@@ -104,12 +104,17 @@ function traps(home: string, tool: string): Record<string, string> {
 }
 
 let bad = 0;
-for (const [n, one] of process.argv.slice(3).entries()) {
+// `--one-home`: all versions of a tool follow each other in the same settings folder, as when an old one and a copy are used in turn
+const oneHome = process.argv.includes('--one-home');
+const used = new Set<string>();
+for (const [n, one] of process.argv.slice(3).filter((each) => !each.startsWith('--')).entries()) {
   const [tool, path] = [one.slice(0, one.indexOf('=')), resolve(one.slice(one.indexOf('=') + 1))];
-  const place = join(root, `${tool}-${n}`), home = join(place, 'home');
+  const place = join(root, oneHome ? tool : `${tool}-${n}`), home = join(place, 'home');
   folder = join(place, 'project');
-  rmSync(place, { recursive: true, force: true });
+  if (!oneHome || !used.has(tool)) rmSync(place, { recursive: true, force: true });
+  used.add(tool);
   mkdirSync(home, { recursive: true });
+  rmSync(folder, { recursive: true, force: true });
   mkdirSync(folder);
   const adapter = tool === 'claude' ? new ClaudeAdapter() : new CodexAdapter();
   adapter.program.extra = traps(home, tool);

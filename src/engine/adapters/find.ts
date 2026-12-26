@@ -4,8 +4,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { delimiter, join, normalize, resolve } from 'node:path';
 
 export type Tool = 'codex' | 'antigravity' | 'claude';
-/** How a program came to this computer. `editor` and `desktop` belong to another app, which also keeps them new. */
-export type Kind = 'chosen' | 'path' | 'maker' | 'winget' | 'npm' | 'pnpm' | 'volta' | 'scoop' | 'nvm' | 'fnm' | 'bun' | 'editor' | 'desktop';
+/** How a program came to this computer. `copy` is the office's own; `searched` was found by looking through the drives. `editor` and `desktop` belong to another app, which also keeps them new. */
+export type Kind = 'chosen' | 'copy' | 'searched' | 'path' | 'maker' | 'winget' | 'npm' | 'pnpm' | 'volta' | 'scoop' | 'nvm' | 'fnm' | 'bun' | 'editor' | 'desktop';
 export interface Candidate { path: string; kind: Kind }
 /** One place that was looked at, for the report as well. */
 export interface Place { kind: Kind; where: string; found: string[] }
@@ -131,7 +131,7 @@ export function kindOf(path: string, otherwise: Kind): Kind {
 }
 
 /** Every place of a tool, in the order in which they count. */
-export function search(tool: Tool, world: World, chosen: string | null = null): Search {
+export function search(tool: Tool, world: World, chosen: string | null = null, copy: string | null = null, searched: string[] = []): Search {
   const { home, arm } = world;
   const env = new Map(Object.entries(world.env).map(([key, value]) => [key.toUpperCase(), value]));
   const at = (name: string, otherwise: string): string => env.get(name) || otherwise;
@@ -149,6 +149,7 @@ export function search(tool: Tool, world: World, chosen: string | null = null): 
   };
 
   if (chosen) look('chosen', chosen, isFile(chosen) ? [chosen] : []);
+  if (copy) look('copy', copy, isFile(copy) ? [copy] : []);
   for (const folder of world.path) {
     const exe = join(folder, `${name}.exe`);
     // the starter of bun is a program, but one that only runs a script
@@ -185,6 +186,8 @@ export function search(tool: Tool, world: World, chosen: string | null = null): 
     files('desktop', local, 'Claude-Data/*/claude-code/*/*/claude.exe', 'Claude-Data/*/claude-code/*/claude.exe', 'Packages/Claude_*/LocalCache/Roaming/Claude/claude-code/*/claude.exe');
     files('desktop', roaming, 'Claude/claude-code/*/claude.exe');
   }
+
+  for (const one of searched) look('searched', one, isFile(one) ? [one] : []);
 
   const seen = new Set<string>();
   const candidates = places.flatMap(({ kind, found }) => found.map((path) => ({ path, kind: kind === 'path' ? kindOf(path, 'path') : kind })))

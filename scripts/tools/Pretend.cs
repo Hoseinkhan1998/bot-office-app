@@ -13,7 +13,9 @@ static class Pretend {
       File.Copy(Process.GetCurrentProcess().MainModule.FileName, Path.Combine(to, "claude.exe"), true); return 0;
     }
     if (all == "--version") { Console.WriteLine(name == "claude" ? "2.1.400 (Claude Code)" : name == "codex" ? "codex-cli 0.180.0" : "1.6.4"); return 0; }
-    if (all == "--help") { Console.WriteLine("Usage of agy.exe:\n  acp   Start the server"); return 0; }
+    if (all == "--help" && name == "claude") { foreach (var one in "input-format output-format setting-sources mcp-config strict-mcp-config disable-slash-commands tools session-id resume no-chrome chrome effort".Split(' ')) Console.WriteLine("  --" + one + " <x>"); Console.WriteLine("  --permission-mode <mode>  (choices: \"manual\", \"plan\")\n\nCommands:\n  auth   Sign in"); return 0; }
+    if (all == "--help") { Console.WriteLine("Usage of agy.exe:\n  login  Sign in\n  usage  Limits\n" + (mode == "old" ? "" : "  acp   Start the server")); return 0; }
+    if (all.StartsWith("app-server generate-json-schema")) { File.WriteAllText(Path.Combine(a[a.Length - 1], "ServerNotification.json"), "mcpServer/startupStatus/updated"); return 0; }
     if (all == "auth status" || all == "login status" || all == "login --status") {
       if (mode == "network") {
         if (name == "agy") { Console.Error.WriteLine("Error: could not verify saved credentials: Post \"https://oauth2.example.com/token\": dial tcp: lookup oauth2.example.com: no such host"); return 1; }
@@ -31,7 +33,7 @@ static class Pretend {
       File.WriteAllText(Here(".in"), "");
       return 0;
     }
-    if (all == "features list") return 0;
+    if (all.StartsWith("features list")) return 0;
     if (all.StartsWith("mcp list")) { Console.WriteLine("[]"); return 0; }
     if (all == "usage") return 0;
     string line;

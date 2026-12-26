@@ -22,9 +22,11 @@ describe('Claude messages', () => {
   });
 
   it('refuses to work beside a personal server, tool, skill or plugin', () => {
-    for (const extra of [{ mcp_servers: [{ name: 'office' }, { name: 'mail' }] }, { tools: ['mcp__office__x', 'mcp__mail__send'] }, { skills: ['mine'] }, { plugins: [{ name: 'p', path: 'C:/p' }] }, { tools: ['Read'] }]) {
+    for (const extra of [{ mcp_servers: [{ name: 'office' }, { name: 'mail' }] }, { tools: ['mcp__office__x', 'mcp__mail__send'] }, { skills: ['mine'], slash_commands: ['mine'] }, { plugins: [{ name: 'p', path: 'C:/p' }] }, { tools: ['Read'] }]) {
       expect(last(read({ ...init, ...extra })).reason).toBe('failed');
     }
+    // older versions name what they bring along, though nothing can call it
+    expect(read({ ...init, skills: ['update-config'] }).some((event) => event.type === 'ended')).toBe(false);
   });
 
   it('reads commands, exit codes and refusals', () => {

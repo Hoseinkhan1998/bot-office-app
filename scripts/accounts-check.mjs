@@ -1,8 +1,11 @@
 // The accounts window with tools of our own, in a made-up home: `node scripts/accounts-check.mjs [folder for pictures]`.
 // No real tool is started and no real account is asked. Needs `npm run build`.
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
+import { gzipSync } from 'node:zlib';
 import { start } from './shell.mjs';
 
 const base = resolve('out/accounts-check'), home = join(base, 'home'), play = join(base, 'play'), pictures = process.argv[2];
@@ -34,6 +37,27 @@ const open = async (data, fresh = true, size = [1366, 768]) => {
   return office;
 };
 
+// the shop of the makers, on this computer
+const shop = { broken: false, asked: [] };
+const tar = (name, body) => { const head = Buffer.alloc(512); head.write(name, 0); head.write(body.length.toString(8).padStart(11, '0'), 124); head.write('0', 156); return Buffer.concat([head, body, Buffer.alloc((512 - (body.length % 512)) % 512), Buffer.alloc(1024)]); };
+const parcel = { claude: gzipSync(tar('package/claude.exe', readFileSync(tool))), codex: gzipSync(tar('package/vendor/x86_64-pc-windows-msvc/bin/codex.exe', readFileSync(tool))), agy: readFileSync(tool) };
+const sum = (name, how) => createHash('sha512').update(shop.broken ? 'other' : parcel[name]).digest(how);
+const server = createServer((request, response) => {
+  const url = decodeURIComponent(request.url.slice(1)), name = /claude/.test(url) ? 'claude' : /codex/.test(url) ? 'codex' : 'agy';
+  shop.asked.push(url);
+  if (/\.json$/.test(url)) return response.end(JSON.stringify({ version: '1.6.4', url: 'https://storage.googleapis.com/agy.exe', sha512: sum('agy', 'hex') }));
+  if (!/\.(tgz|exe)$/.test(url)) return response.end(JSON.stringify({ version: name === 'claude' ? '2.1.400' : '0.180.0', dist: { tarball: `https://registry.npmjs.org/${name}.tgz`, integrity: `sha512-${sum(name, 'base64')}` } }));
+  const body = parcel[name];
+  if (request.headers.range) return response.writeHead(206, { 'content-range': `bytes 0-0/${body.length}` }).end('x');
+  response.writeHead(200, { 'content-length': body.length });
+  // slow enough to be seen, and to be stopped
+  let at = 0; const step = Math.ceil(body.length / 12);
+  const timer = setInterval(() => { response.write(body.subarray(at, at + step)); at += step; if (at >= body.length) { clearInterval(timer); response.end(); } }, 200);
+  response.on('close', () => clearInterval(timer));
+}).listen(0, '127.0.0.1');
+await new Promise((done) => server.once('listening', done));
+env.BOT_OFFICE_SHOP = `http://127.0.0.1:${server.address().port}`;
+
 let { app, page, problems } = await open('data');
 const names = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity' };
 const row = (name) => page.locator(`section.account[aria-label="${names[name]}"]`);
@@ -43,12 +67,15 @@ const shot = async (name) => { if (pictures) await page.screenshot({ path: join(
 const accounts = async () => { await page.evaluate(() => document.querySelector('[data-window="accounts"]')?.click()); if (!(await page.locator('section.account').count())) await page.getByRole('button', { name: /Accounts|حساب/ }).first().click(); await page.locator('section.account').first().waitFor(); };
 await accounts();
 
-check('nothing is here', await says('claude', 'It was not found'));
+check('nothing is here, and everything was searched without being asked', (await says('claude', 'The whole computer was searched')) && (await says('codex', 'The whole computer was searched')) && (await says('agy', 'The whole computer was searched')));
+const ways = async (name) => { const more = row(name).locator('details.ways'); if (await more.getAttribute('open') === null) await more.locator('summary').click(); };
+check('one button stands out', (await row('claude').locator('button.main').count()) === 1);
 await shot('not-found');
 check('without WinGet only the page is offered', !(await row('claude').getByRole('button', { name: 'Install' }).count()));
 copyFileSync(tool, join(home, 'AppData/Local/Microsoft/WindowsApps/winget.exe'));
 const anew = () => page.getByRole('dialog').getByRole('button', { name: 'Check again' }).last().click();
 await anew();
+await ways('claude');
 await press('claude', 'Install…');
 check('the exact command is shown first', (await row('claude').locator('pre').innerText()) === 'winget install --id Anthropic.ClaudeCode --exact' && !existsSync(AT.claude));
 await shot('install');
@@ -66,7 +93,7 @@ check('the tool got the proxy', logins('claude')[0]?.endsWith('http://127.0.0.1:
 
 mode('codex', 'fail');
 await press('codex', 'Connect');
-check('a failure is said, with the reason', (await says('codex', 'Signing in did not finish.')) && (await says('codex', 'The service could not be reached')));
+check('a failure is said, with the reason', (await says('codex', 'Signing in did not finish.')) && (await says('codex', 'The tool does not reach')));
 const words = await row('codex').innerText() + await row('codex').locator('pre').first().textContent();
 check('its words hold no address, link or code', !/@|https?:|secret123|example\.com\/\?/.test(words) && /failed/.test(words));
 await row('codex').locator('summary').first().click();
@@ -109,15 +136,80 @@ check('it is on the clipboard', (await app.evaluate(({ clipboard }) => clipboard
 await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, tool);
 rmSync(dirname(AT.codex), { recursive: true });
 await anew();
-await says('codex', 'It was not found');
+await says('codex', /was not found/);
 check('a wrong program is refused', await page.evaluate(() => window.engine.chooseProgram('codex').then(() => false, () => true)));
+// looked for everywhere: what Windows cannot name is only shown
+const odd = join(home, 'strange things', 'codex.exe'); mkdirSync(dirname(odd)); copyFileSync(tool, odd);
+await ways('codex');
+await press('codex', 'Search the whole computer');
+check('an unknown maker is said and not started', (await says('codex', 'Windows does not confirm who made it')) && !(await row('codex').getByText('0.180.0').count()));
+await shot('strange');
+rmSync(dirname(odd), { recursive: true });
+const far = join(home, 'Tools/deep/بسته (2)', 'codex.exe'); mkdirSync(dirname(far), { recursive: true }); copyFileSync(tool, far);
+await ways('codex');
+await press('codex', 'Search the whole computer');
+check('found somewhere unusual', await says('codex', '0.180.0'));
+await anew();
+await page.waitForTimeout(500);
+check('and remembered', await says('codex', '0.180.0'));
+rmSync(far); await anew();
+await says('codex', /was not found/);
+
+// a copy of the office's own
+shop.broken = true;
+await press('codex', 'Use a separate copy for the office');
+check('what is loaded is said first', (await says('codex', /Version .*0\.180\.0.* is loaded.* from its maker/)));
+await shot('copy');
+await press('codex', 'Load it');
+check('how far it is, is shown', await says('codex', /Loading the copy… \d+%/));
+await shot('copy-loading');
+check('a wrong hash is thrown away', (await says('codex', 'The separate copy could not be loaded')) && !existsSync(join('out/accounts-check/data/tools/codex/0.180.0')));
+shop.broken = false;
+await press('codex', 'Try again');
+await says('codex', 'Loading the copy…');
+await press('codex', 'Cancel');
+await row('codex').getByText('Loading the copy').waitFor({ state: 'detached' });
+check('"Cancel" leaves nothing', !readdirSync('out/accounts-check/data/tools/codex').length);
+await press('codex', 'Use a separate copy for the office');
+await press('codex', 'Load it');
+check('the copy works and is named', (await says('codex', 'The office uses a copy of its own')) && (await says('codex', '0.180.0')));
+await shot('copy-used');
+out('codex'); mode('codex', 'ok');
+await anew();
+await press('codex', 'Connect');
+check('and signs in', await says('codex', /^Signed in$/));
+await press('codex', 'Remove the copy');
+check('and goes again', (await says('codex', /was not found/)) && !readdirSync('out/accounts-check/data/tools/codex').length);
+
+// a version too old to be safe
+mode('agy', 'old'); utimesSync(AT.agy, 1, 1); await anew();
+check('an old version leads to the copy with one button', (await says('agy', 'too old to work safely')) && (await row('agy').locator('button.main').innerText()) === 'Use a separate copy for the office');
+await shot('too-old');
+mode('agy', 'network'); utimesSync(AT.agy, 2, 2); await anew();
+
+// the way written down by the user
+const proxy = page.locator('details.ways').last();
+if (await proxy.getAttribute('open') === null) await proxy.locator('summary').click();
+await proxy.locator('input').fill('nonsense');
+await proxy.getByRole('button', { name: 'Use this' }).click();
+check('nonsense is no proxy', await page.getByText('Write an address and a port').first().waitFor({ timeout: 5000 }).then(() => true, () => false));
+await proxy.locator('input').fill('127.0.0.1:2');
+await proxy.getByRole('button', { name: 'Use this' }).click();
+check('a proxy written down wins', await says('claude', 'through the proxy you wrote down'));
+out('claude'); mode('claude', 'ok'); await anew();
+await press('claude', 'Connect');
+check('and the tool gets it', (await says('claude', /^Signed in$/)) && logins('claude').at(-1).endsWith('http://127.0.0.1:2'));
+await shot('proxy');
+await page.evaluate(() => window.engine.setProxy(''));
+
 const mine = join(home, 'my tools', 'codex.exe'); mkdirSync(dirname(mine)); copyFileSync(tool, mine);
 await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, mine);
+await ways('codex');
 await press('codex', 'Choose the program…');
 check('a program chosen by hand counts', await says('codex', 'You chose this program yourself'));
 await shot('chosen');
 await press('codex', 'Take back');
-check('and can be taken back', await says('codex', 'It was not found'));
+check('and can be taken back', await says('codex', /was not found/));
 
 for (const [name, language, theme, size] of [['fa-light', 'fa', 'light', [1366, 768]], ['fa-dark', 'fa', 'dark', [1366, 768]], ['en-dark', 'en', 'dark', [1366, 768]], ['fa-narrow', 'fa', 'light', [900, 640]], ['en-narrow', 'en', 'light', [900, 640]]]) {
   await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), size);
@@ -149,6 +241,7 @@ await page.waitForTimeout(1500);
 const last = logins('claude').at(-1);
 check('it waits', lives(last));
 await app.close();
+server.close();
 await new Promise((done) => setTimeout(done, 1500));
 check('it ends with the app', !lives(last));
 check(`no errors in the window ${problems.join(' | ')}`, !problems.length);

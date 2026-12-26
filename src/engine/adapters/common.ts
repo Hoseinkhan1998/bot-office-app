@@ -95,6 +95,7 @@ export function limits(probe: Probe, error: Error): void {
 export function updaterOf(owner: Kind | null, tool: Tool, itself: { command: string; byHand: boolean }): { command: string; byHand: boolean } | null {
   const name = tool === 'codex' ? '@openai/codex' : '@anthropic-ai/claude-code';
   switch (owner) {
+    case 'copy': return { command: '', byHand: false };
     case null: case 'editor': case 'desktop': return null;
     case 'winget': return { command: `winget upgrade --id ${WINGET[tool]} --exact`, byHand: true };
     case 'scoop': return { command: `scoop update ${tool === 'claude' ? 'claude-code' : tool === 'codex' ? 'codex' : 'agy'}`, byHand: true };

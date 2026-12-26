@@ -331,7 +331,13 @@ export interface Probe {
   /** Signed in, but the service could not be asked what is left. */
   offline?: Fault;
   /** How it reaches the internet: a proxy of Windows, one from a variable, or one of Windows it cannot use. */
-  through?: 'windows' | 'own' | 'unfit' | null;
+  through?: 'windows' | 'field' | 'own' | 'unfit' | null;
+  /** Found by looking through the drives, but Windows does not say whose it is. Used only when the user says so. */
+  strange?: string;
+  /** Everything was looked through, and nothing was there. */
+  searched?: boolean;
+  /** The VPN program that runs here, when a tool does not get out and Windows names no proxy for it. */
+  vpn?: 'nekoray';
   /** The maker's installation can be started from here. */
   installer?: string;
   /** A personal instruction file that employees of this tool also read. */
@@ -341,7 +347,9 @@ export interface Probe {
 /** Why a service was not reached, with the cleaned words of the tool. */
 export interface Fault { fault: 'network' | 'proxy' | 'certificate' | 'time' | 'other'; words: string }
 /** A sign-in or an installation that runs, or how the last one went. */
-export interface Hookup { what: 'login' | 'install'; step: 'opening' | 'waiting' | 'window' | 'checking' | 'failed' | 'late' | 'cancelled'; words: string; fault: Fault['fault'] | null }
+export interface Hookup { what: 'login' | 'install' | 'copy' | 'search'; step: 'loading' | 'searching' | 'opening' | 'waiting' | 'window' | 'checking' | 'failed' | 'late' | 'cancelled'; words: string; fault: Fault['fault'] | null; /** How much of a copy is here. */ percent?: number | null }
+/** What loading a copy of the office's own would mean. */
+export interface CopyOffer { version: string; bytes: number | null; from: string }
 
 /** Whose account a tool uses. Read while the window shows it; never stored, logged, exported or given to an agent. */
 export interface Identity { address: string | null; plan: string | null }
@@ -419,6 +427,8 @@ export interface EngineState {
   providers: Provider[];
   /** Tools that are being connected or installed, or where that did not work. */
   doings: Partial<Record<Provider, Hookup>>;
+  /** The proxy the user wrote down for the tools. */
+  proxy: string;
 }
 
 type Optional = 'role' | 'look' | 'desk' | 'projects' | 'skills';
@@ -515,6 +525,16 @@ export interface EngineApi {
   /** The user points at the program in a file dialog. Null when nothing was chosen. */
   chooseProgram(provider: Provider): Promise<Probe | null>;
   forgetProgram(provider: Provider): Promise<Probe>;
+  /** Looks through all drives of this computer. */
+  searchComputer(provider: Provider): Promise<Probe>;
+  /** Uses what Windows could not name, on the word of the user. */
+  trustFound(provider: Provider): Promise<Probe>;
+  /** A program of the office's own, from the maker, beside whatever the user has. */
+  copyOffer(provider: Provider): Promise<CopyOffer>;
+  useCopy(provider: Provider): Promise<Probe>;
+  dropCopy(provider: Provider): Promise<Probe>;
+  /** `host:port`, or nothing. */
+  setProxy(address: string): Promise<void>;
   /** Plain text about the tools of this computer, without anything personal. It is put on the clipboard. */
   toolReport(): Promise<string>;
   identity(provider: Provider): Promise<Identity>;

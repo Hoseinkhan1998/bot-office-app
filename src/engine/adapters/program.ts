@@ -54,6 +54,10 @@ const isWindowApp = (path: string): boolean => existsSync(join(dirname(path), 'r
 export class Program<A = unknown> {
   /** The user pointed at it. */
   chosen: string | null = null;
+  /** The office's own copy, when the user asked for one. */
+  copy: string | null = null;
+  /** What a look through the drives brought. */
+  searched: string[] = [];
   /** For the report. */
   search: Search | null = null;
   trials: Trial<A>[] = [];
@@ -97,7 +101,7 @@ export class Program<A = unknown> {
   }
 
   private async look(): Promise<Found<A> | null> {
-    const found = search(this.tool, await this.world(), this.chosen);
+    const found = search(this.tool, await this.world(), this.chosen, this.copy, this.searched);
     const trials: Trial<A>[] = [];
     this.search = found;
     this.trials = trials;
@@ -131,7 +135,7 @@ export class Program<A = unknown> {
     return this.search?.app ? 'app' : 'none';
   }
   /** Whose it is, also when the user pointed at it. */
-  get owner(): Kind | null { return this.found && kindOf(this.found.path, this.found.kind); }
+  get owner(): Kind | null { return this.found && (this.found.kind === 'copy' ? 'copy' : kindOf(this.found.path, this.found.kind)); }
 
   way(): Promise<Way> { return wayFor(this.tool); }
   async run(args: string[], ms?: number): ReturnType<typeof runOnce> {

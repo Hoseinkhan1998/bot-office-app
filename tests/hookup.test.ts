@@ -21,7 +21,8 @@ it('shows the words of a tool without anything that belongs to an account', () =
   expect(said).not.toMatch(/example|ABCD|sk-ant|eyJ|9f|\u001b/);
   expect(cleaned('a line\nPaste code here if prompted >')).toBe('a line');
   expect(cleaned('x '.repeat(900)).length).toBeLessThanOrEqual(300);
-  expect(withoutName('C:\\Users\\Sara N\\AppData and Sara N, C:/Users/Other/x', 'C:\\Users\\Sara N', 'Sara N')).toBe('%USERPROFILE%\\AppData and %USERNAME%, %USERPROFILE%/x');
+  const [here, there] = ['Sara N', 'Other'].map((name) => ['D:', 'Users', name].join('\\')) as [string, string];
+  expect(withoutName(`${here}\\AppData and Sara N, ${there.replaceAll('\\', '/')}/x`, here, 'Sara N')).toBe('%USERPROFILE%\\AppData and %USERNAME%, %USERPROFILE%/x');
 });
 it('tells a network that is gone from an account that is gone', () => {
   expect(agyStatus(REFUSED, false)).toMatchObject({ state: 'unknown', fault: 'proxy' });

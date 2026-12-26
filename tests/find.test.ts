@@ -106,7 +106,7 @@ it('passes over what does not answer, remembers what does, and looks again when 
     override async try(path: string, kind: Kind) { this.asked.push(path); return { path, kind, version: path === broken ? null : '1.0.0', how: path === good ? 'fine' as const : path === old ? 'unfit' as const : 'broken' as const, node: null, able: path === good ? true : null }; }
   }
   const program = new Scripted('claude', () => null, async () => ({}), async () => place);
-  expect(await program.find()).toEqual({ path: good, kind: 'path', version: '1.0.0' });
+  expect(await program.find()).toMatchObject({ path: good, kind: 'path', version: '1.0.0' });
   await program.find();
   expect(program.asked).toEqual([broken, old, good]);
   rmSync(good);

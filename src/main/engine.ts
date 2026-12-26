@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, Notification, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, net, Notification, session, shell } from 'electron';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { AntigravityAdapter } from '../engine/adapters/antigravity';
@@ -6,6 +6,7 @@ import { ClaudeAdapter } from '../engine/adapters/claude';
 import { CodexAdapter } from '../engine/adapters/codex';
 import { problemWith, type Schema } from '../engine/check';
 import { withoutRegistry } from '../engine/adapters/program';
+import type { Own } from '../engine/accounts';
 import { Engine } from '../engine/engine';
 import { waitOnly } from '../engine/login';
 import { askWindows } from '../engine/network';
@@ -98,6 +99,12 @@ export const INPUTS: Record<Method, Schema[]> = {
   install: [provider],
   chooseProgram: [provider],
   forgetProgram: [provider],
+  searchComputer: [provider],
+  trustFound: [provider],
+  copyOffer: [provider],
+  useCopy: [provider],
+  dropCopy: [provider],
+  setProxy: [{ type: 'string', maxLength: 200 }],
   toolReport: [],
   identity: [provider],
   newest: [provider],
@@ -171,6 +178,13 @@ function notify(engine: Engine, event: EngineEvent, office: () => BrowserWindow 
 }
 
 /** Starts the engine and answers the window. `trusted` says whether a page is really ours. Calls that come early wait for the start. */
+/** Copies of the tools. A check in a made-up home has drives, a shop and makers of its own. */
+function tools(folder: string): Own {
+  const get: Own['get'] = (url, options) => net.fetch(url, options as Parameters<typeof net.fetch>[1]) as unknown as Promise<Response>;
+  if (app.isPackaged || process.env['BOT_OFFICE_DEBUG'] !== '1' || process.env['BOT_OFFICE_MADE_UP'] !== '1') return { folder, get };
+  return { folder, get: (url, options) => fetch(`${process.env['BOT_OFFICE_SHOP']}/${encodeURIComponent(url)}`, options), drives: [process.env['USERPROFILE'] ?? folder], isMakers: async (_tool, path) => !/strange/i.test(path) };
+}
+
 export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, web: WebTabs, office: () => BrowserWindow | null): Promise<Engine> {
   const data = app.getPath('userData');
   if (!SAMPLE && !SIMULATED) askWindows((url) => session.defaultSession.resolveProxy(url));
@@ -188,6 +202,8 @@ export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, web: 
     // tests bring skills of their own and never see those of the user
     home: SIMULATED ? join(data, 'home') : app.getPath('home'),
     places: join(data, SIMULATED ? 'simulated-places' : 'places'),
+    // through the network of Chromium, which knows the proxy of Windows
+    ...(!SIMULATED && { tools: tools(join(data, 'tools')) }),
     adapters: SIMULATED ? { fake: simulatedTeam() } : { codex: new CodexAdapter(), antigravity: new AntigravityAdapter(join(data, 'antigravity')), claude: new ClaudeAdapter() },
   }).then((engine) => { if (SAMPLE) furnish(engine, shop, SAMPLE.language); return engine; });
   const answersOf = (engine: Engine): Record<Method, (...args: never[]) => unknown> => ({
@@ -250,6 +266,12 @@ export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, web: 
       return picked?.filePaths[0] ? engine.chooseProgram(name, picked.filePaths[0]) : null;
     },
     forgetProgram: (name: Provider) => engine.forgetProgram(name),
+    searchComputer: (name: Provider) => engine.searchComputer(name),
+    trustFound: (name: Provider) => engine.trustFound(name),
+    copyOffer: (name: Provider) => engine.copyOffer(name),
+    useCopy: (name: Provider) => engine.useCopy(name),
+    dropCopy: (name: Provider) => engine.dropCopy(name),
+    setProxy: (address: string) => engine.setProxy(address),
     toolReport: async () => { const report = await engine.toolReport(app.getVersion()); clipboard.writeText(report); return report; },
     identity: (name: Provider) => engine.identity(name),
     newest: (name: Provider) => engine.newest(name),
