@@ -15,7 +15,7 @@ const put = (at: string, path: string, content: string): void => { mkdirSync(dir
 const read = (o: Office, path: string): string => readFileSync(join(o.folder, path), 'utf8');
 const copies = (o: Office): string[] => { const at = join(root, 'places', o.engine.state().projects[0]!.id); return existsSync(at) ? readdirSync(at).filter((one) => /^T/.test(one)) : []; };
 const states = (o: Office, id = 'T1'): string[] => o.log.filter((event) => event.type === 'apart' && event.taskId === id).map((event) => String(event.data['state']));
-const LONG = 15_000;
+const LONG = 30_000;
 
 /** Where a person works, as their tool was told. */
 const at = (o: Office, name: string): string => o.adapter.opened.findLast((one) => one.instructions.includes(`You are ${name},`))!.folder;

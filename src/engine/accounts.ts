@@ -6,8 +6,8 @@ import { basename, join } from 'node:path';
 import type { CopyOffer, Hookup, Probe, Provider } from '../shared/engine-types';
 import { Problem } from '../shared/problem';
 import type { Adapter } from './adapters/types';
-import { WINGET, type Tool } from './adapters/find';
-import type { Program } from './adapters/program';
+import { behind, WINGET, type Tool } from './adapters/find';
+import type { Program, Trial } from './adapters/program';
 import { Copies, offerOf, sizeOf, type Fetch } from './copies';
 import { fixedDrives, isAside, walk } from './drives';
 import { until, type Outcome } from './login';
@@ -26,6 +26,7 @@ const knownKey = (provider: Provider): string => `signed-in:${provider}`;
 const foundKey = (provider: Provider): string => `found:${provider}`;
 const lookedKey = (provider: Provider): string => `looked:${provider}`;
 const PROXY = 'proxy';
+const HOW: Record<Trial['how'], string> = { fine: 'works', unfit: 'cannot do what the office needs', 'no-node': 'needs Node', broken: 'answers like something else', late: 'did not answer in time', blocked: 'Windows did not let it start', failed: 'could not be started' };
 const WANTED: Record<Tool, string> = { claude: 'claude.exe', codex: 'codex.exe', antigravity: 'agy.exe' };
 const isArm = (): boolean => process.arch === 'arm64' || /ARMv\d|ARM64/i.test(process.env['PROCESSOR_IDENTIFIER'] ?? '');
 /** Named only when it really runs here. */
@@ -94,7 +95,7 @@ export class Accounts {
       const looked = this.store.kept<boolean>(lookedKey(provider));
       if (looked) probe.searched = true;
       // by itself only once; the button does it again
-      else if (looked === undefined && probe.missing !== 'unfit' && this.copies && !this.running.has(provider)) void this.search(provider).catch(() => {});
+      else if (looked === undefined && (probe.missing === 'none' || probe.missing === 'app') && this.copies && !this.running.has(provider)) void this.search(provider).catch(() => {});
     }
     if ((probe.unchecked ?? probe.offline)?.fault.match(/network|proxy|time/) && (!probe.through || probe.through === 'unfit') && (await nekoray())) probe.vpn = 'nekoray';
     if (!probe.installed && adapter.program && hasWinget()) probe.installer = `winget ${installOf(adapter.program.tool).join(' ')}`;
@@ -164,13 +165,14 @@ export class Accounts {
     return this.begin(provider, 'search', false, async (signal, step) => {
       step('searching');
       const aside: string[] = [];
-      let good: string | null = null, line: Promise<void> = Promise.resolve(), stop = (): void => {};
+      let good: string | null = null, near: string | null = null, line: Promise<void> = Promise.resolve(), stop = (): void => {};
       const done = new Promise<void>((end) => { stop = end; });
       // Windows must confirm the maker before anything is started; a script has no signature, so it is only shown
       const look = async (path: string): Promise<void> => {
         if (good || signal.aborted) return;
         if (!(await this.isMakers(program.tool, path))) { if (!this.strange.has(provider)) this.strange.set(provider, path); return; }
-        if ((await program.try(path, 'searched')).how === 'fine') { good = path; stop(); }
+        const { how } = await program.try(path, 'searched', true);
+        if (how === 'fine') { good = path; stop(); } else if (how !== 'broken') near ??= path;
       };
       const hear = (tool: Tool, path: string): void => { if (tool === program.tool) { if (isAside(path)) aside.push(path); else line = line.then(() => look(path)).catch(() => {}); } };
       const walk = this.walk(hear);
@@ -182,7 +184,9 @@ export class Accounts {
       await line;
       for (const path of aside) { if (good) break; await look(path).catch(() => {}); }
       this.store.keep(lookedKey(provider), true);
-      if (good) { program.searched = [good]; this.store.keep(foundKey(provider), [good]); this.strange.delete(provider); }
+      // one that is here and does not start is told as well
+      const best = good ?? near;
+      if (best) { program.searched = [best]; this.store.keep(foundKey(provider), [best]); this.strange.delete(provider); }
       program.forget();
       return good || whole ? { step: 'done', words: '', fault: null, code: null } : { step: 'late', words: '', fault: null, code: null };
     });
@@ -274,13 +278,21 @@ export class Accounts {
     const program = this.adapter(provider).program;
     if (!program) throw new Problem('no-tool', 'This tool is not available.');
     await this.first(provider);
-    const trial = await program.try(path, 'chosen');
-    if (trial.how === 'broken' || trial.how === 'no-node') {
+    const real = behind(program.tool, path, isArm());
+    // it may take a while, and the window says so
+    this.say(provider, { what: 'choose', step: 'checking', words: '', fault: null });
+    // only what is called like the tool is worth a long wait; anything else may be an app with a window
+    const named = real !== null && /^(?:claude|codex|agy|cli)\b/i.test(basename(real));
+    const trial = real === null ? null : await program.try(real, 'chosen', named).finally(() => this.say(provider, null));
+    if (!trial) this.say(provider, null);
+    if (real === null || !trial || trial.how === 'broken' || (trial.how !== 'fine' && trial.version === null && !named && trial.how !== 'no-node')) {
       const maker = this.mine?.isMakers ? null : await signerOf(path);
       throw new Problem('wrong-program', `This file does not answer like this tool.${maker ? ` It is signed by ${maker}.` : ''}`, { file: basename(path), maker: maker ?? '', wanted: WANTED[program.tool] });
     }
+    if (trial.how === 'no-node') throw new Problem('no-node', 'The Node.js this program needs was not found.');
+    if (trial.how === 'late' || trial.how === 'blocked' || trial.how === 'failed') throw new Problem('stuck-program', trial.words || (trial.how === 'late' ? 'It did not answer in time.' : `It ended with code ${trial.code}.`), { how: trial.how });
     if (trial.how !== 'fine') throw new Problem('old-program', 'This program cannot do what the office needs.');
-    return this.point(provider, path);
+    return this.point(provider, real);
   }
   forget(provider: Provider): Promise<Probe> { return this.point(provider, null); }
   private point(provider: Provider, path: string | null): Promise<Probe> {
@@ -316,7 +328,11 @@ export class Accounts {
       if (words) parts.push(`it said: ${cleaned(words).replaceAll('\n', ' / ')}`);
       const last = this.last.get(provider);
       if (last) parts.push(`last ${last.what}: ${last.step}${last.code === null ? '' : `, exit code ${last.code}`}${last.fault ? `, ${last.fault}` : ''}${last.words ? `, it said: ${cleaned(last.words).replaceAll('\n', ' / ')}` : ''}`);
-      for (const { path, kind, version, how } of program.trials) parts.push(`tried: ${path} (${kind}) ${version ?? 'no version'}, ${how === 'fine' ? 'works' : how === 'unfit' ? 'cannot do what the office needs' : how === 'no-node' ? 'needs Node' : 'does not answer'}`);
+      if (program.search?.old) parts.push(`package without a program: ${program.search.old}`);
+      for (const { path, kind, version, how, code, ms, words: said } of program.trials) {
+        const after = ms === undefined ? '' : `, ${(ms / 1000).toFixed(1)} s`;
+        parts.push(`tried: ${path} (${kind}) ${version ?? 'no version'}, ${HOW[how]}${code === undefined || how === 'late' ? '' : `, exit code ${code}`}${after}${said ? `, it said: ${said.replaceAll('\n', ' / ')}` : ''}`);
+      }
       for (const { kind, where, found: there } of places) parts.push(`looked: [${kind}] ${where}: ${there.length ? `${there.length} found` : 'nothing'}`);
     }
     return withoutName(parts.join('\r\n')).replace(/[^\s"'<>:=(]+@(?!\*|openai[\\/]|anthropic-ai[\\/])[^\s"'<>)\\/]+\.[a-z]{2,}/gi, '…').replace(/\bhttps?:\/\/\S+/gi, '…');

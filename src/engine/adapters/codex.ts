@@ -374,8 +374,8 @@ function codexReason(error: Record<string, unknown>): EndReason {
   if (/LimitExceeded$/.test(name)) return 'limit';
   if (name === 'unauthorized') return 'signed-out';
   if (name === 'sandboxError') return 'sandbox';
-  if (/^(http|response)/.test(name)) return 'network';
-  return reasonOf(text(error['message']));
+  const reason = reasonOf(text(error['message']));
+  return /^(http|response)/.test(name) && reason !== 'too-old' ? 'network' : reason;
 }
 
 function quotaOf(limits: Record<string, unknown>): Quota[] {

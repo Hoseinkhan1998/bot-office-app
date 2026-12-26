@@ -56,6 +56,7 @@ const REASONS: Record<Exclude<EndReason, 'completed'>, string> = {
   limit: 'The usage limit of this account is reached.',
   'signed-out': 'The tool is not signed in.',
   'not-installed': 'The tool is not installed on this computer.',
+  'too-old': 'This version of the tool is too old for the model.',
   network: 'The tool could not reach its service.',
   sandbox: 'The protected area for commands did not start, so nothing was run.',
   silent: 'The tool gave no sign of life for too long.',
@@ -68,6 +69,7 @@ const BEYOND = {
   sandbox: 'the protected area for commands does not start for this person.',
   'signed-out': 'the tool of this person is not signed in.',
   'not-installed': 'the tool of this person is not installed on this computer.',
+  'too-old': 'the version of the tool of this person is too old for its model.',
   limit: 'the usage limit of this account is reached.',
   budget: 'the token limit for one task is used up.',
 } satisfies Partial<Record<CauseCode, string>>;

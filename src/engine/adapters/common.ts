@@ -22,9 +22,12 @@ export function findExe(name: string, patterns: (string | undefined)[]): string 
   return null;
 }
 
+/** A service that refuses the version of the tool, not the account. */
+const OLD = /(?:requires?|needs?) (?:a |an )?(?:newer|later|more recent) version of (?!node)|\bversion of [^\n]{0,40}needs an update|(?:\bclient|\bcli\b|\bversion of)[^\n]{0,60}(?:too old|no longer supported|outdated|out of date|not supported any ?more)|(?:please|must) (?:update|upgrade)[^.\n]{0,40}\b(?:version|cli|app)\b|(?:update|upgrade) to the latest (?:app|cli|version)\b/i;
 /** Sorts a tool's error text into a reason the engine understands. */
 export function reasonOf(message: string): EndReason {
   if (/quota|usage limit|rate.?limit|resource.?exhausted|\b429\b|limit reached|out of credits/i.test(message)) return 'limit';
+  if (OLD.test(message)) return 'too-old';
   if (/authenticat|unauthori[sz]ed|sign(ed)?.?in|log(ged)?.?in|\b401\b|oauth|credential/i.test(message)) return 'signed-out';
   if (/network|ENOTFOUND|ECONN|ETIMEDOUT|EAI_AGAIN|dns|connection|unreachable|stream disconnected|offline|no such host/i.test(message)) return 'network';
   if (/sandbox/i.test(message)) return 'sandbox';
@@ -71,8 +74,10 @@ export async function describe(program: Program, probe: Probe): Promise<boolean>
   if (program.chosen) probe.chosen = found?.kind === 'chosen' ? 'used' : 'broken';
   if (!found) {
     probe.missing = program.missing;
-    const unfit = program.trials.find((one) => one.version && one.how === 'unfit')?.version;
-    if (unfit) probe.unfit = unfit;
+    const { nearest } = program;
+    if (probe.missing === 'unfit' && nearest?.version) probe.unfit = nearest.version;
+    const path = probe.missing === 'empty' ? program.search?.old : nearest?.path;
+    if (path && probe.missing !== 'unfit') probe.stuck = { path, words: nearest?.words ?? '' };
     return false;
   }
   Object.assign(probe, { installed: true, version: found.version, from: program.owner });

@@ -12,6 +12,8 @@ static class Pretend {
       string to = Path.Combine(Environment.GetEnvironmentVariable("USERPROFILE"), ".local\\bin"); Directory.CreateDirectory(to);
       File.Copy(Process.GetCurrentProcess().MainModule.FileName, Path.Combine(to, "claude.exe"), true); return 0;
     }
+    if (mode == "blocked") { Console.Error.WriteLine("This program is blocked by group policy."); return 5; }
+    if (mode == "slow" && all == "--version") Thread.Sleep(24000);
     if (all == "--version") { Console.WriteLine(name == "claude" ? "2.1.400 (Claude Code)" : name == "codex" ? "codex-cli 0.180.0" : "1.6.4"); return 0; }
     if (all == "--help" && name == "claude") { foreach (var one in "input-format output-format setting-sources mcp-config strict-mcp-config disable-slash-commands tools session-id resume no-chrome chrome effort".Split(' ')) Console.WriteLine("  --" + one + " <x>"); Console.WriteLine("  --permission-mode <mode>  (choices: \"manual\", \"plan\")\n\nCommands:\n  auth   Sign in"); return 0; }
     if (all == "--help") { Console.WriteLine("Usage of agy.exe:\n  login  Sign in\n  usage  Limits\n" + (mode == "old" ? "" : "  acp   Start the server")); return 0; }
@@ -39,6 +41,12 @@ static class Pretend {
     string line;
     while ((line = Console.In.ReadLine()) != null) {
       var asked = Regex.Match(line, "\"request_id\":\"([^\"]+)\""); var id = Regex.Match(line, "\"id\":(\\d+)");
+      // a service that takes the account and refuses the version
+      if (line.StartsWith("{\"type\":\"user\"")) {
+        Console.WriteLine("{\"type\":\"system\",\"subtype\":\"init\",\"model\":\"made-up\",\"tools\":[\"mcp__office__x\"],\"mcp_servers\":[{\"name\":\"office\",\"status\":\"connected\"}]}");
+        Console.WriteLine("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"Your version of Claude Code (2.1.41) needs an update. A newer version is required to continue.\"}");
+        continue;
+      }
       if (asked.Success) Console.WriteLine("{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"" + asked.Groups[1].Value + "\",\"response\":{}}}");
       else if (id.Success) Console.WriteLine("{\"jsonrpc\":\"2.0\",\"id\":" + id.Groups[1].Value + ",\"result\":{}}");
     }

@@ -21,7 +21,7 @@ const out = (name) => rmSync(join(play, `${name}.in`), { force: true });
 const logins = (name) => (existsSync(join(play, `${name}.log`)) ? readFileSync(join(play, `${name}.log`), 'utf8').trim().split('\n') : []);
 const lives = (line) => { try { process.kill(Number(line.split(' ')[1]), 0); return true; } catch { return false; } };
 let bad = 0;
-const check = (what, ok) => { console.log(ok ? 'ok  ' : 'BAD ', what); if (!ok) bad++; };
+const check = (what, ok, seen = '') => { console.log(ok ? 'ok  ' : 'BAD ', what, ok ? '' : seen); if (!ok) bad++; };
 
 const kept = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/_proxy$/i.test(key)));
 for (const key of Object.keys(process.env)) if (!(key in kept)) delete process.env[key];
@@ -159,6 +159,7 @@ await says('codex', /was not found/);
 shop.broken = true;
 await press('codex', 'Use a separate copy for the office');
 check('what is loaded is said first', (await says('codex', /Version .*0\.180\.0.* is loaded.* from its maker/)));
+check('the terms of the maker are one click away', await row('codex').getByRole('button', { name: 'Read them' }).count() === 1);
 await shot('copy');
 await press('codex', 'Load it');
 check('how far it is, is shown', await says('codex', /Loading the copy… \d+%/));
@@ -186,6 +187,44 @@ mode('agy', 'old'); utimesSync(AT.agy, 1, 1); await anew();
 check('an old version leads to the copy with one button', (await says('agy', 'too old to work safely')) && (await row('agy').locator('button.main').innerText()) === 'Use a separate copy for the office');
 await shot('too-old');
 mode('agy', 'network'); utimesSync(AT.agy, 2, 2); await anew();
+
+// here, but it does not start
+mode('codex', 'blocked'); bring('codex'); utimesSync(AT.codex, 4, 4); await anew();
+check('a blocked program is not called missing', (await says('codex', 'Windows did not let it start')) && !(await row('codex').getByText('not found').count()));
+await row('codex').locator('.warn summary').click();
+check('with its path and its words', /codex\.exe[\s\S]*blocked by group policy/.test(await row('codex').locator('.warn pre').innerText()));
+await shot('blocked');
+check('the report tells the code, the time and the words', /tried: .*codex\.exe.*Windows did not let it start, exit code 5, [\d.]+ s, it said: This program is blocked/.test(await page.evaluate(() => window.engine.toolReport())));
+mode('codex', 'slow'); utimesSync(AT.codex, 3, 3);
+await press('codex', 'Try again');
+check('a slow one is waited for, and that is said', await says('codex', 'This takes longer than usual', 20000));
+await shot('slow');
+check('and it is used', await says('codex', '0.180.0', 90000));
+check('the answer of a slow one is kept', await page.evaluate(async () => { const began = Date.now(); await window.engine.probe('codex', true); return Date.now() - began < 15000; }));
+rmSync(dirname(AT.codex), { recursive: true }); mode('codex', 'ok'); await anew();
+await says('codex', /was not found/);
+
+// signed in, and still refused
+await ways('claude');
+check('a signed-in tool can get a copy too', await row('claude').getByRole('button', { name: 'Use a separate copy for the office' }).count() === 1);
+await shot('ways-signed-in');
+await page.evaluate(async () => {
+  const pm = (await window.engine.state()).employees.find((one) => one.id === 'pm');
+  const { activity: _a, taskId: _t, removed: _r, ...rest } = pm;
+  await window.engine.saveEmployee({ ...rest, provider: 'claude', model: '', effort: null });
+});
+await page.getByRole('dialog').getByRole('button', { name: /^Close$/ }).first().click();
+const shopFolder = join(home, 'shop'); mkdirSync(shopFolder);
+await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, shopFolder);
+await page.evaluate(() => window.engine.addProject());
+await page.reload();
+await page.locator('button.enter').click();
+await page.fill('.composer textarea', 'Hello');
+await page.click('.composer button[type=submit]');
+check('the chat says that the version is too old', await page.getByText('This version of the tool is too old for this model').first().waitFor({ timeout: 30000 }).then(() => true, () => false), await page.locator('.trouble').first().textContent().catch(() => ''));
+await shot('refused');
+await page.locator('.trouble').getByRole('button', { name: 'Accounts', exact: false }).click();
+check('and leads to the accounts', await page.locator('section.account').first().waitFor({ timeout: 5000 }).then(() => true, () => false));
 
 // the way written down by the user
 const proxy = page.locator('details.ways').last();

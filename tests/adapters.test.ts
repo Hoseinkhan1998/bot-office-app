@@ -73,6 +73,9 @@ describe('commands', () => {
   });
 
   it('sorts errors into reasons', () => {
+    // a service that refuses the version of the tool, and words that only look like it
+    expect(["The 'gpt-7' model requires a newer version of Codex. Please upgrade to the latest app or CLI and try again.", 'It looks like your version of Claude Code (2.1.41) needs an update. A newer version (2.1.80 or higher) is required to continue.', 'This version of Antigravity is no longer supported.'].map(reasonOf)).toEqual(['too-old', 'too-old', 'too-old']);
+    expect(['Usage limit reached. Please upgrade to continue in the app.', 'npm requires a newer version of Node.js', 'Please update your payment method'].map(reasonOf)).toEqual(['limit', 'failed', 'failed']);
     expect(['Resource exhausted (429)', 'please sign in', 'getaddrinfo ENOTFOUND x', 'sandbox setup failed', 'odd'].map(reasonOf)).toEqual(['limit', 'signed-out', 'network', 'sandbox', 'failed']);
   });
 });

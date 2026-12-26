@@ -12,16 +12,16 @@ export function cleanEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv 
   return { ...Object.fromEntries(kept), ...extra };
 }
 
-/** Runs a short official command such as `--version`. `late`: it was ended because it did not answer in time. */
-export function runOnce(exe: string, args: string[], ms = 20_000, env: Record<string, string> = {}): Promise<{ code: number; out: string; late: boolean }> {
+/** Runs a short official command such as `--version`. `late`: it was ended because it did not answer in time. `refused`: Windows did not even start it. */
+export function runOnce(exe: string, args: string[], ms = 20_000, env: Record<string, string> = {}): Promise<{ code: number; out: string; late: boolean; refused?: string }> {
   return new Promise((done) => {
     const began = Date.now();
     try {
       execFile(exe, args, { env: cleanEnv(env), windowsHide: true, timeout: ms, maxBuffer: 4_000_000 }, (error, stdout, stderr) => {
         const code = error ? (typeof error.code === 'number' ? error.code : 1) : 0;
-        done({ code, out: `${stdout}\n${stderr}`.trim(), late: Boolean(error?.killed) && Date.now() - began >= ms });
+        done({ code, out: `${stdout}\n${stderr}`.trim(), late: Boolean(error?.killed) && Date.now() - began >= ms, ...(typeof error?.code === 'string' && /^(?:E[A-Z]+|UNKNOWN)$/.test(error.code) && { refused: error.code }) });
       });
-    } catch (error) { done({ code: 1, out: (error as Error).message, late: false }); }
+    } catch (error) { done({ code: 1, out: '', late: false, refused: (error as NodeJS.ErrnoException).code ?? 'UNKNOWN' }); }
   });
 }
 
