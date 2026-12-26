@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -56,6 +56,31 @@ it('leaves nothing behind when the hash, the maker or the end is wrong', async (
   const stop = new AbortController(); stop.abort();
   await expect(new Copies(root, shop(good), async () => true).load('claude', false, stop.signal, () => {})).rejects.toThrow();
   expect(here()).toEqual([]);
+});
+
+it('goes on where the line broke, and gives up when nothing comes any more', async () => {
+  const body = pack(entry('package/claude.exe', randomBytes(200_000)));
+  const from: string[] = [];
+  const whole = shop(body);
+  const breaking = (gives: number): Fetch => (url, options) => {
+    if (!url.endsWith('.tgz')) return whole(url, options);
+    const range = new Headers(options.headers).get('range') ?? '';
+    from.push(range);
+    const at = Number(/\d+/.exec(range)?.[0] ?? 0);
+    let sent = false;
+    const stream = new ReadableStream<Uint8Array>({ pull(way) { if (!sent && gives) { sent = true; way.enqueue(new Uint8Array(body.subarray(at, at + gives))); } else if (at + gives >= body.length) way.close(); else way.error(new Error('socket hang up')); } });
+    return Promise.resolve(new Response(stream, { status: range ? 206 : 200, headers: { 'content-length': String(body.length - at) } }));
+  };
+  await new Copies(root, breaking(50_000), async () => true, 1000, 1).load('claude', false, never, () => {});
+  expect(from).toEqual(['', 'bytes=50000-', 'bytes=100000-', 'bytes=150000-', 'bytes=200000-']);
+  expect(new Copies(root, whole, async () => true).find('claude')).not.toBeNull();
+  rmSync(join(root, 'claude'), { recursive: true });
+  from.length = 0;
+  await expect(new Copies(root, breaking(0), async () => true, 1000, 1).load('claude', false, never, () => {})).rejects.toThrow('hang up');
+  expect(from).toHaveLength(4);
+  expect(here()).toEqual([]);
+  const silent: Fetch = (url, options) => (url.endsWith('.tgz') ? new Promise((_, fail) => options.signal!.addEventListener('abort', () => fail(new Error('aborted')))) : whole(url, options));
+  await expect(new Copies(root, silent, async () => true, 5, 1).load('claude', false, never, () => {})).rejects.toThrow('Timed out');
 });
 
 it('goes only to the makers', async () => {

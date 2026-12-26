@@ -1,3 +1,4 @@
+import { cleanEnv } from '../src/engine/process';
 // Signing in, what is said about it, the way through a proxy, and the report.
 import { homedir, userInfo } from 'node:os';
 import { join } from 'node:path';
@@ -119,4 +120,11 @@ it('reports what was found, and nothing personal', async () => {
   expect(report).toContain('proxy: yes, from a variable, http, on another computer');
   expect(report).not.toMatch(/@example|https?:\/\/|abcdef0123|sara|secret|corp/);
   expect(report.toLowerCase()).not.toContain(`users\\${userInfo().username.toLowerCase()}`);
+});
+
+it('gives a tool no session of another one, but the place of its settings', () => {
+  const names = ['CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_SESSION_ID', 'ANTHROPIC_API_KEY', 'CODEX_THREAD_ID'];
+  const before = names.map((name) => process.env[name]);
+  for (const name of names) process.env[name] = 'x';
+  try { expect(names.filter((name) => name in cleanEnv())).toEqual(['CODEX_HOME', 'CLAUDE_CONFIG_DIR']); } finally { names.forEach((name, i) => { if (before[i] === undefined) delete process.env[name]; else process.env[name] = before[i]; }); }
 });

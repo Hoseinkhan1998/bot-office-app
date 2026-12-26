@@ -2,11 +2,13 @@ import { execFile, spawn, type ChildProcess, type ChildProcessWithoutNullStreams
 import { join } from 'node:path';
 import { Problem } from '../shared/problem';
 
+/** Where somebody keeps the settings and the sign-in of a tool, or their Git. Without these the tool would look in the wrong place. */
+const THEIRS = /^(?:CODEX_HOME|CLAUDE_CONFIG_DIR|CLAUDE_CODE_GIT_BASH_PATH)$/i;
 /** A child must never use another tool's session, so its variables are removed. */
 export function cleanEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   // Windows knows no difference between `no_proxy` and `NO_PROXY`, so what is added takes the place of either
   const added = new Set(Object.keys(extra).map((key) => key.toUpperCase()));
-  const kept = Object.entries(process.env).filter(([key]) => !/^(CLAUDE|ANTHROPIC|CODEX_|BOT_OFFICE|ELECTRON_)/i.test(key) && !added.has(key.toUpperCase()));
+  const kept = Object.entries(process.env).filter(([key]) => (THEIRS.test(key) || !/^(CLAUDE|ANTHROPIC|CODEX_|BOT_OFFICE|ELECTRON_)/i.test(key)) && !added.has(key.toUpperCase()));
   return { ...Object.fromEntries(kept), ...extra };
 }
 

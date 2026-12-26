@@ -17,7 +17,9 @@ const HOSTS: Record<Tool, string[]> = {
   antigravity: ['antigravity-cli-auto-updater-974169037036.us-central1.run.app', 'storage.googleapis.com'],
 };
 const MOST = 1_500_000_000;
-const QUIET = 60_000;
+/** Trying again would not help. */
+class Refused extends Error {}
+const TRIES = 4;
 const BEGUN = '.new-';
 
 function allowed(tool: Tool, address: string): string {
@@ -115,7 +117,9 @@ async function unpack(source: Transform, wanted: RegExp, folder: string): Promis
 }
 
 export class Copies {
-  constructor(private readonly folder: string, readonly get: Fetch, private readonly isMakers: (tool: Tool, path: string) => Promise<boolean>) {}
+  constructor(private readonly folder: string, readonly get: Fetch, private readonly isMakers: (tool: Tool, path: string) => Promise<boolean>,
+    /** How long a line may be silent, and how long to wait before the next try. */
+    private readonly quiet = 60_000, private readonly pause = 2000) {}
 
   /** The program of the newest whole copy. */
   find(tool: Tool): string | null {
@@ -141,22 +145,13 @@ export class Copies {
     if (existsSync(join(ready, 'whole.json'))) return ready;
     mkdirSync(begun, { recursive: true });
     try {
-      const response = await this.get(offer.url, { redirect: 'error', credentials: 'omit', signal });
-      if (!response.ok || !response.body) throw new Error(`The maker’s server answered ${response.status}.`);
-      const all = Number(response.headers.get('content-length')) || null;
       const hash = createHash('sha512');
-      let seen = 0, last = -1;
-      let quiet = setTimeout(() => {}, 0);
-      const body = Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]).on('data', (part: Buffer) => {
+      let last = -1;
+      const body = Readable.from(this.arriving(offer.url, signal, (part, seen, all) => {
         hash.update(part);
-        clearTimeout(quiet);
-        quiet = setTimeout(() => body.destroy(new Error('Timed out: nothing arrived for a minute.')), QUIET);
-        seen += part.length;
-        if (seen > MOST) body.destroy(new Error('The file is larger than expected.'));
         const now = all ? Math.floor((seen / all) * 100) : null;
         if (now !== last) { last = now ?? -1; told(now); }
-      });
-      body.once('close', () => clearTimeout(quiet));
+      }));
       if (offer.packed) await pipeline(body, createGunzip(), (source) => unpack(source as Transform, WANTED[tool]!, begun), { signal });
       else await pipeline(body, createWriteStream(join(begun, 'agy.exe'), { flags: 'wx' }), { signal });
       if (!hash.digest().equals(offer.hash)) throw new Error('What arrived is not what the maker published, so it was thrown away.');
@@ -174,6 +169,45 @@ export class Copies {
     }
     this.clean(tool, offer.version);
     return ready;
+  }
+
+  /** A file in pieces. A line that breaks goes on where it stopped, as long as something still arrives. */
+  private async *arriving(url: string, signal: AbortSignal, heard: (part: Buffer, seen: number, all: number | null) => void): AsyncGenerator<Buffer> {
+    let seen = 0, all: number | null = null, mark = '', fruitless = 0;
+    for (;;) {
+      const line = new AbortController(), before = seen;
+      const stop = (): void => line.abort();
+      signal.addEventListener('abort', stop);
+      let quiet = setTimeout(stop, this.quiet);
+      try {
+        const response = await this.get(url, { ...(seen && { headers: { Range: `bytes=${seen}-`, ...(mark && { 'If-Range': mark }) } }), redirect: 'error', credentials: 'omit', signal: line.signal });
+        if (response.status >= 400 && response.status < 500) throw new Refused(`The maker’s server answered ${response.status}.`);
+        if (!response.ok || !response.body) throw new Error(`The maker’s server answered ${response.status}.`);
+        if (seen && response.status !== 206) throw new Refused('The maker’s server cannot go on where the line broke.');
+        if (!seen) { all = Number(response.headers.get('content-length')) || null; const tag = response.headers.get('etag') ?? ''; mark = tag.startsWith('W/') ? '' : tag; }
+        for await (const piece of response.body as unknown as AsyncIterable<Uint8Array>) {
+          const part = Buffer.from(piece);
+          seen += part.length;
+          if (seen > MOST) throw new Refused('The file is larger than expected.');
+          heard(part, seen, all);
+          clearTimeout(quiet);
+          yield part;
+          // counts only the time the line is silent, not the time the disk needs
+          quiet = setTimeout(stop, this.quiet);
+        }
+        if (all !== null && seen < all) throw new Error('The line broke.');
+        return;
+      } catch (error) {
+        signal.throwIfAborted();
+        fruitless = seen > before ? 0 : fruitless + 1;
+        if (error instanceof Refused || fruitless >= TRIES) throw line.signal.aborted ? new Error('Timed out: nothing arrived for a minute.') : error;
+        await new Promise((done) => setTimeout(done, this.pause * (fruitless + 1)));
+        signal.throwIfAborted();
+      } finally {
+        clearTimeout(quiet);
+        signal.removeEventListener('abort', stop);
+      }
+    }
   }
 
   /** What is still open now goes the next time. */
