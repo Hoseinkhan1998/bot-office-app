@@ -1,7 +1,7 @@
 // Where the three tools can lie on a computer. Everything here only looks at names of files and folders, and never at a file
 // that may hold a token; the made-up homes of the tests are searched by the same code as a real one.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { delimiter, join, normalize, resolve } from 'node:path';
+import { basename, delimiter, dirname, join, normalize, resolve } from 'node:path';
 
 export type Tool = 'codex' | 'antigravity' | 'claude';
 /** How a program came to this computer. `copy` is the office's own; `searched` was found by looking through the drives. `editor` and `desktop` belong to another app, which also keeps them new. */
@@ -104,6 +104,15 @@ function modulesOf(tool: Tool, folder: string): string[] {
     found.push(/^%/.test(start!) ? resolve(folder, start!.replace(/^%~?dp0%?[\\/]*/i, '')) : normalize(start!));
   }
   return [...new Set(found)];
+}
+
+/** The program behind what somebody pointed at. A starter script is only read, never run; null when it names no program of the tool. */
+export function behind(tool: Tool, path: string, arm: boolean): string | null {
+  const name = basename(path).toLowerCase();
+  if (name.endsWith('.exe')) return path;
+  if (name === 'cli.js' && tool === 'claude') return path;
+  if (name !== `${NAMES[tool]}.cmd` && name !== `${NAMES[tool]}.ps1`) return null;
+  return modulesOf(tool, dirname(path)).flatMap((one) => inModules(tool, one, arm))[0] ?? null;
 }
 
 /** What a scoop starter starts. */

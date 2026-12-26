@@ -2,11 +2,13 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, normalize } from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
-import { foldersOf, nodeFor, search, type Kind, type Tool, type World } from '../src/engine/adapters/find';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { behind, foldersOf, nodeFor, search, type Kind, type Tool, type World } from '../src/engine/adapters/find';
 import { claudeCan } from '../src/engine/adapters/claude';
 import { codexCan } from '../src/engine/adapters/codex';
+import { describe as tell } from '../src/engine/adapters/common';
 import { Program } from '../src/engine/adapters/program';
+import type { Probe } from '../src/shared/engine-types';
 
 let home: string;
 beforeEach(() => { home = join(mkdtempSync(join(tmpdir(), 'find-')), 'خانهٔ من (1)'); mkdirSync(home); });
@@ -115,6 +117,62 @@ it('passes over what does not answer, remembers what does, and looks again when 
   await expect(program.line([])).rejects.toMatchObject({ reason: 'not-installed' });
   put('c/claude.exe');
   expect((await program.find())?.path).toBe(good);
+});
+
+describe('a program that is here and does not start', () => {
+  /** Real processes: Node plays the tool through a script. */
+  const play = (script: string, waits: [number, number]): Program => {
+    const cli = put(`${R}/npm/node_modules/@anthropic-ai/claude-code/cli.js`, script);
+    const program = new Program('claude', (out) => /\d+\.\d+\.\d+/.exec(out)?.[0] ?? null, async () => ({}), async () => ({ ...world(), path: [dirname(process.execPath)] }));
+    program.waits = waits;
+    expect(cli).toContain('cli.js');
+    return program;
+  };
+  it('waits longer once for a slow one', async () => {
+    const program = play("setTimeout(() => console.log('2.1.89'), 1500)", [300, 15_000]);
+    expect((await program.find())?.version).toBe('2.1.89');
+  });
+  it('says that it did not answer, and does not wait again at every question', async () => {
+    const program = play('setTimeout(() => {}, 60_000)', [200, 600]);
+    expect(await program.find()).toBeNull();
+    expect(program.missing).toBe('late');
+    const began = Date.now();
+    expect(await program.find()).toBeNull();
+    expect(Date.now() - began).toBeLessThan(200);
+    const probe: Probe = { provider: 'claude', installed: false, version: null, signedIn: false, quota: [], problem: null };
+    expect(await tell(program, probe)).toBe(false);
+    expect(probe).toMatchObject({ missing: 'late', stuck: { path: program.nearest!.path } });
+  });
+  it('tells a rule of the company from a fault', async () => {
+    const blocked = play("console.error('This program is blocked by group policy.'); process.exit(5)", [15_000, 15_000]);
+    expect(await blocked.find()).toBeNull();
+    expect(blocked.missing).toBe('blocked');
+    expect(blocked.nearest).toMatchObject({ code: 5, words: 'This program is blocked by group policy.' });
+  });
+  it('says what ended with a fault, what Windows refuses, and what is something else', async () => {
+    const program = play("console.error('odd'); process.exit(3)", [15_000, 15_000]);
+    expect(await program.find()).toBeNull();
+    expect(program.missing).toBe('failed');
+    expect(await program.try(put('no/claude.exe', 'no program'), 'path')).toMatchObject({ how: 'blocked' });
+    expect(await program.try(put('no/cli.js', "console.log('hello')"), 'path')).toMatchObject({ how: 'broken' });
+  });
+  it('names a missing Node and a package without its program', async () => {
+    const pack = `${R}/npm/node_modules/@anthropic-ai/claude-code`;
+    put(`${pack}/package.json`, '{"version":"2.1.89"}');
+    const program = new Program('claude', () => null, async () => ({}), async () => world());
+    expect(await program.find()).toBeNull();
+    expect(program.missing).toBe('empty');
+    put(`${pack}/cli.js`);
+    program.forget();
+    expect(await program.find()).toBeNull();
+    expect(program.missing).toBe('no-node');
+  });
+});
+it('follows what somebody points at to the program, and runs no script', () => {
+  const cli = put(`${R}/npm/node_modules/@anthropic-ai/claude-code/cli.js`), exe = put(`${R}/npm/${CODEX}`);
+  const claude = put(`${R}/npm/claude.cmd`, 'x'), codex = put(`${R}/npm/codex.cmd`, 'x');
+  expect([behind('claude', claude, false), behind('claude', cli, false), behind('codex', codex, false), behind('codex', exe, false)]).toEqual([cli, cli, exe, exe]);
+  expect([behind('codex', claude, false), behind('codex', cli, false), behind('claude', put('other/setup.cmd'), false), behind('claude', put('empty/claude.cmd'), false)]).toEqual([null, null, null, null]);
 });
 
 it('builds from what a version says of itself, and never without its walls', async () => {

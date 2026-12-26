@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import type { FaultKind } from '../words';
+import { cleaned, type FaultKind } from '../words';
 import { wayFor, type Way } from '../network';
 import { runOnce } from '../process';
 import { foldersOf, kindOf, nodeFor, search, type Kind, type Search, type Tool, type World } from './find';
@@ -11,15 +11,23 @@ import { AgentError } from './types';
 
 /** `able` is what this very program can do, as it says itself. A script has its Node as `node`. */
 export interface Found<A = unknown> { path: string; kind: Kind; version: string; node: string | null; able: A }
-/** How a candidate did. `unfit`: it answers, but cannot do what the office needs, or lacks something that protects the user. */
-export interface Trial<A = unknown> { path: string; kind: Kind; version: string | null; how: 'fine' | 'broken' | 'unfit' | 'no-node'; node: string | null; able: A | null }
+/** How a candidate did. `unfit`: it answers, but cannot do what the office needs, or lacks something that protects the user. `late`: no answer
+ *  even after a patient try. `blocked`: Windows did not let it start. `failed`: it ended with a fault. `broken`: it answers like something else. */
+export interface Trial<A = unknown> {
+  path: string; kind: Kind; version: string | null; how: 'fine' | 'broken' | 'unfit' | 'no-node' | 'late' | 'blocked' | 'failed'; node: string | null; able: A | null;
+  /** For whoever looks for the reason. */
+  code?: number; ms?: number; words?: string;
+}
 export type Run = (args: string[], ms?: number) => ReturnType<typeof runOnce>;
-export type Missing = 'none' | 'unfit' | 'app';
+/** `empty`: a package without its program. */
+export type Missing = 'none' | 'unfit' | 'app' | 'no-node' | 'empty' | 'late' | 'blocked' | 'failed';
 /** Whether somebody is signed in; `unknown` is neither yes nor no. */
 export interface Status { state: 'in' | 'out' | 'unknown'; fault: FaultKind | null; words: string }
 
 /** The program of the user stays the version it is, unless they ask for a newer one. Older `agy` listens to nothing but "true". */
 export const UNCHANGED = { DISABLE_AUTOUPDATER: '1', AGY_CLI_DISABLE_AUTO_UPDATE: 'true' };
+/** What Windows, or somebody who looks after this computer, says when a program may not start. */
+const BLOCKED = /group policy|blocked by (?:your|the|an?) |access is denied|application control|contains a virus|gruppenrichtlinie/i;
 const TITLES: Record<Tool, string> = { codex: 'Codex', antigravity: 'Antigravity', claude: 'Claude Code' };
 /** What an installer may have written into Windows after this app was started. */
 const WRITTEN = ['Path', 'NVM_HOME', 'FNM_DIR', 'PNPM_HOME', 'VOLTA_HOME', 'BUN_INSTALL', 'SCOOP', 'NPM_CONFIG_PREFIX'];
@@ -69,6 +77,10 @@ export class Program<A = unknown> {
   private found: Found<A> | null = null;
   /** What a program can do does not change while the file stays the same. */
   private readonly known = new Map<string, Trial<A>>();
+  /** What did not answer is not waited for again at every question; the user can ask anew. */
+  private readonly stuck = new Map<string, { at: number; trial: Trial<A> }>();
+  /** An ordinary wait, and the one for a first start, when an antivirus reads all of a large file. */
+  waits: [number, number] = [20_000, 90_000];
 
   constructor(
     readonly tool: Tool,
@@ -80,9 +92,10 @@ export class Program<A = unknown> {
   ) {}
 
   /** The next question looks for it anew. */
-  forget(): void { this.kept = null; this.found = null; looked = null; }
+  forget(): void { this.stuck.clear(); this.kept = null; this.found = null; looked = null; }
 
-  async try(path: string, kind: Kind): Promise<Trial<A>> {
+  /** `patient`: when it does not answer in time, it gets one longer try. */
+  async try(path: string, kind: Kind, patient = false): Promise<Trial<A>> {
     let mark = '';
     try { const { size, mtimeMs } = statSync(path); mark = `${path}|${size}|${mtimeMs}`; } catch { /* it will not start either */ }
     const known = this.known.get(mark);
@@ -90,12 +103,31 @@ export class Program<A = unknown> {
     const trial: Trial<A> = { path, kind, version: null, how: 'broken', node: null, able: null };
     if (isWindowApp(path)) return trial;
     if (/\.[cm]?js$/i.test(path) && !(trial.node = nodeFor(path, await this.world()))) return { ...trial, how: 'no-node' };
-    const run: Run = (args, ms) => runOnce(trial.node ?? path, trial.node ? [path, ...args] : args, ms, { ...UNCHANGED, ...this.extra });
-    const { code, out } = await run(['--version']);
-    trial.version = code === 0 ? this.version(out) : null;
-    if (!trial.version) return trial;
-    trial.able = await this.ask(run).catch(() => null);
-    trial.how = trial.able ? 'fine' : 'unfit';
+    const [short, long] = this.waits;
+    const stuck = this.stuck.get(mark);
+    if (stuck && Date.now() - stuck.at < 60_000 && (!patient || (stuck.trial.ms ?? 0) >= long)) return { ...stuck.trial, kind };
+    // who already let the short time pass gets the long one at once
+    let wait = stuck ? long : short, late = false;
+    const run: Run = async (args, ms) => {
+      const answer = await runOnce(trial.node ?? path, trial.node ? [path, ...args] : args, ms ?? wait, { ...UNCHANGED, ...this.extra });
+      late ||= answer.late;
+      return answer;
+    };
+    const began = Date.now();
+    let answer = await run(['--version']);
+    if (answer.late && patient && !stuck) { wait = long; late = false; answer = await run(['--version']); }
+    trial.ms = Date.now() - began + (stuck?.trial.ms ?? 0);
+    trial.version = answer.code === 0 ? this.version(answer.out) : null;
+    if (trial.version) {
+      trial.able = await this.ask(run).catch(() => null);
+      // whoever did not answer in time did not say that it cannot
+      trial.how = trial.able ? 'fine' : late ? 'late' : 'unfit';
+    } else if (answer.code !== 0 || answer.late) {
+      trial.code = answer.code;
+      trial.words = cleaned(answer.refused ? `${answer.refused} ${answer.out}` : answer.out);
+      trial.how = answer.late ? 'late' : answer.refused || BLOCKED.test(answer.out) ? 'blocked' : 'failed';
+    }
+    if (mark && trial.how === 'late') this.stuck.set(mark, { at: Date.now(), trial });
     if (mark && trial.able) this.known.set(mark, trial);
     return trial;
   }
@@ -106,12 +138,19 @@ export class Program<A = unknown> {
     this.search = found;
     this.trials = trials;
     for (const { path, kind } of found.candidates) {
-      const trial = await this.try(path, kind);
+      // what the user asked for is waited for before anything else is used
+      const trial = await this.try(path, kind, kind === 'chosen' || kind === 'copy');
       trials.push(trial);
-      if (trial.how === 'fine') return (this.found = { path, kind, version: trial.version!, node: trial.node, able: trial.able! });
+      if (trial.how === 'fine') return this.use(trial);
     }
-    return null;
+    const slow = trials.findIndex((one) => one.how === 'late' && one.kind !== 'chosen' && one.kind !== 'copy');
+    if (slow < 0) return null;
+    const { path, kind } = trials[slow]!;
+    const trial = trials[slow] = await this.try(path, kind, true);
+    return trial.how === 'fine' ? this.use(trial) : null;
   }
+
+  private use({ path, kind, version, node, able }: Trial<A>): Found<A> { return (this.found = { path, kind, version: version!, node, able: able! }); }
 
   async find(): Promise<Found<A> | null> {
     if (this.found && !existsSync(this.found.path)) this.forget();
@@ -131,9 +170,12 @@ export class Program<A = unknown> {
     return { exe: node ?? path, args: node ? [path, ...args] : args, env: { ...UNCHANGED, ...(await this.way()).env, ...this.extra } };
   }
   get missing(): Missing {
-    if (this.search?.old || this.trials.some((one) => one.how === 'unfit' || one.how === 'no-node')) return 'unfit';
-    return this.search?.app ? 'app' : 'none';
+    const how = this.nearest?.how;
+    if (how && how !== 'fine' && how !== 'broken') return how;
+    return this.search?.old ? 'empty' : this.search?.app ? 'app' : 'none';
   }
+  /** The best program that is here and still cannot be used. */
+  get nearest(): Trial<A> | null { return this.trials.find((one) => one.how !== 'fine' && one.how !== 'broken') ?? null; }
   /** Whose it is, also when the user pointed at it. */
   get owner(): Kind | null { return this.found && (this.found.kind === 'copy' ? 'copy' : kindOf(this.found.path, this.found.kind)); }
 

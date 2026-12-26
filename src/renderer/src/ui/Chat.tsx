@@ -257,7 +257,7 @@ const Entry = memo(({ event, last }: { event: EngineEvent; last: boolean }) => {
         <p>{whose !== 'pm' && <><b><bdi>{name}</bdi></b>: </>}{causeText(text, { code, resetsAt: data['resetsAt'] as number | null })}</p>
         {data['message'] ? <details><summary>{text.fullText}</summary><pre className="command" dir="ltr">{String(data['message'])}</pre></details> : null}
         {last && <div className="buttons">
-          {(code === 'signed-out' || code === 'not-installed') && <button type="button" onClick={() => useOffice.setState({ window: { kind: 'accounts' } })}>{text.openAccounts}</button>}
+          {(code === 'signed-out' || code === 'not-installed' || code === 'too-old') && <button type="button" onClick={() => useOffice.setState({ window: { kind: 'accounts' } })}>{text.openAccounts}</button>}
           {code === 'limit' && <button type="button" onClick={() => useOffice.setState({ window: { kind: 'person', id: whose } })}>{whose === 'pm' ? text.changePm : text.edit}</button>}
           <button type="button" className="main" onClick={() => goOn(text.goOnText, whose)}>{text.goOn}</button>
         </div>}

@@ -93,6 +93,14 @@ function Why({ provider, fault }: { provider: Provider; fault: Fault['fault'] })
   return <>{hookup.faults[fault]}</>;
 }
 
+/** Said only when a tool really takes long. */
+function Slow() {
+  const { hookup } = useText();
+  const [long, setLong] = useState(false);
+  useEffect(() => { const timer = setTimeout(() => setLong(true), 12_000); return () => clearTimeout(timer); }, []);
+  return long ? <p className="soft" role="status">{hookup.slow}</p> : null;
+}
+
 /** Something under way, or why the last one did not work. */
 function Progress({ provider, doing }: { provider: Provider; doing: Hookup }) {
   const text = useText(), { hookup } = text;
@@ -103,13 +111,14 @@ function Progress({ provider, doing }: { provider: Provider; doing: Hookup }) {
     const hidden = doing.what === 'login' && (doing.step === 'opening' || doing.step === 'waiting');
     return (
       <div className="fields" role="status">
-        <div className="row"><p className="soft grow"><i className="pulse" /> {doing.what === 'install' && doing.step === 'window' ? hookup.installing : hookup.steps[doing.step as keyof typeof hookup.steps]}{doing.percent != null && <> {percent(doing.percent)}</>}</p>{cancel}</div>
+        <div className="row"><p className="soft grow"><i className="pulse" /> {doing.what === 'install' && doing.step === 'window' ? hookup.installing : hookup.steps[doing.step as keyof typeof hookup.steps]}{doing.percent != null && <> {percent(doing.percent)}</>}</p>{doing.what !== 'choose' && cancel}</div>
+        {doing.what === 'choose' && <Slow />}
         {hidden && <div className="row"><p className="soft grow">{hookup.codeHint}</p>{own}</div>}
       </div>
     );
   }
-  const said = { login: doing.step === 'late' ? hookup.late : hookup.failed, install: hookup.notInstalled, copy: hookup.notLoaded, search: doing.step === 'late' ? hookup.searchLate : hookup.searchFailed }[doing.what];
-  const again = { login: () => engine.connect(provider), install: null, copy: () => engine.useCopy(provider), search: () => engine.searchComputer(provider) }[doing.what];
+  const said = { login: doing.step === 'late' ? hookup.late : hookup.failed, install: hookup.notInstalled, copy: hookup.notLoaded, choose: hookup.searchFailed, search: doing.step === 'late' ? hookup.searchLate : hookup.searchFailed }[doing.what];
+  const again = { login: () => engine.connect(provider), install: null, choose: null, copy: () => engine.useCopy(provider), search: () => engine.searchComputer(provider) }[doing.what];
   return (
     <div className="warn" role="alert">
       <p>{said}{doing.fault && doing.fault !== 'other' && <> <Why provider={provider} fault={doing.fault} /></>}</p>
@@ -137,6 +146,7 @@ function Ways({ provider, probe, busy, main }: { provider: Provider; probe: Prob
   if (sure === 'copy' && !busy) return (
     <div className="newer">
       <p className="soft" role="status">{offer ? hookup.copySure(offer.bytes ? number(Math.ceil(offer.bytes / 1e6)) : '', `\u2068${offer.from}\u2069`, `\u2068${offer.version}\u2069`) : <><i className="pulse" /> {hookup.askingMaker}</>}</p>
+      {offer && <p className="soft">{hookup.terms} <button type="button" className="text" onClick={() => void act(() => engine.openLink(TERMS[provider]))}>{hookup.termsLink}</button></p>}
       <div className="buttons">{offer && <button type="button" className="main" onClick={() => { setSure(null); void act(() => engine.useCopy(provider)); }}>{hookup.load}</button>}{no}</div>
     </div>
   );
@@ -173,22 +183,25 @@ function Account({ provider }: { provider: Provider }) {
   const works = Boolean(doing && !['failed', 'late', 'cancelled'].includes(doing.step));
   // a search only looks, so everything else may be pressed meanwhile
   const busy = works && doing?.what !== 'search';
-  const again = <button type="button" onClick={() => checkAccounts(true, provider)}>{hookup.again}</button>;
+  const again = <button type="button" onClick={() => { useOffice.setState((old) => ({ accounts: { ...old.accounts, [provider]: undefined } })); checkAccounts(true, provider); }}>{hookup.again}</button>;
   const unknown = Boolean(probe?.unchecked && !probe.signedIn);
   const fault = probe?.unchecked ?? probe?.offline;
   const { missing } = hookup;
-  const why = !probe ? '' : probe.missing === 'app' && provider !== 'fake' ? missing[provider] : probe.missing === 'unfit' ? missing.unfit(`\u2068${probe.unfit ?? '?'}\u2069`) : probe.searched ? missing.searched : missing.none;
+  // here, but it does not start
+  const stuck = probe?.missing === 'late' || probe?.missing === 'blocked' || probe?.missing === 'failed' ? probe.missing : null;
+  const why = !probe ? '' : probe.missing === 'app' && provider !== 'fake' ? missing[provider]  : probe.missing === 'unfit' ? missing.unfit(`\u2068${probe.unfit ?? '?'}\u2069`) : probe.missing === 'no-node' || probe.missing === 'empty' ? missing[probe.missing](NEEDED[provider]) : stuck ? missing[stuck] : probe.searched ? missing.searched : missing.none;
   const through = probe?.through === 'windows' ? hookup.through : probe?.through === 'field' ? hookup.throughField : null;
   return (
     <section className="account" aria-label={TOOLS[provider]}>
       <div className="row">
         <h3><bdi>{TOOLS[provider]}</bdi></h3>
-        <span className="grow soft">{!probe ? text.checking : !probe.installed ? (probe.unfit ? <>{text.installed} <bdi>{probe.unfit}</bdi></> : text.notInstalled) : <>{text.installed} <bdi>{probe.version}</bdi>{through && <> · {through}</>}</>}</span>
+        <span className="grow soft">{!probe ? text.checking : !probe.installed ? (probe.unfit ? <>{text.installed} <bdi>{probe.unfit}</bdi></> : stuck || probe.missing === 'no-node' ? text.installed : text.notInstalled) : <>{text.installed} <bdi>{probe.version}</bdi>{through && <> · {through}</>}</>}</span>
         {probe?.installed && <span className="chip" data-status={probe.signedIn ? 'accepted' : 'returned'}>{unknown ? hookup.unchecked : probe.signedIn ? text.signedIn : text.signedOut}</span>}
         {probe?.installed && !probe.signedIn && <button type="button" className={unknown ? '' : 'main'} disabled={busy} onClick={() => void act(() => engine.connect(provider))}>{text.connect}</button>}
       </div>
       {probe?.signedIn && !probe.unchecked && <Whose provider={provider} />}
-      {probe && !probe.installed && <p className="soft">{why}</p>}
+      {!probe && <Slow />}
+      {probe && !probe.installed && (stuck ? <div className="warn"><p>{why}</p><Said words={[probe.stuck?.path, probe.stuck?.words].filter(Boolean).join('\n')} /><div className="buttons">{again}</div></div> : <p className="soft">{why}</p>)}
       {doing && <Progress provider={provider} doing={doing} />}
       {fault && !busy && !(doing && unknown) && <div className="warn"><p>{probe?.offline ? hookup.offline : unknown ? hookup.uncheckedNote : hookup.knownNote} <Why provider={provider} fault={fault.fault} /></p><Said words={fault.words} /><div className="buttons">{again}</div></div>}
       {probe?.installed && probe.through === 'unfit' && <p className="warn">{hookup.unfit}</p>}
@@ -198,7 +211,7 @@ function Account({ provider }: { provider: Provider }) {
       {probe?.signedIn && <Quotas quota={probe.quota} />}
       {probe?.signedIn && !probe.quota.length && !fault && <p className="soft">{probe.without?.includes('quota') ? hookup.noQuota : text.unknownQuota}</p>}
       {probe?.installed && <Newer provider={provider} version={probe.version} own={probe.from === 'copy'} />}
-      {probe && (!probe.installed || !probe.signedIn || fault || probe.problem) && <Ways provider={provider} probe={probe} busy={busy} main={!probe.installed} />}
+      {probe && !sample && <Ways provider={provider} probe={probe} busy={busy} main={!probe.installed} />}
       {probe?.personalFile && <p className="soft">{text.personalFile[0]} <code dir="ltr">{probe.personalFile}</code> {text.personalFile[1]}</p>}
     </section>
   );
@@ -318,6 +331,9 @@ export function SettingsWindow({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** The terms of the makers, and how each command line is called. */
+const TERMS: Record<Provider, string> = { codex: 'https://openai.com/policies/', antigravity: 'https://antigravity.google/terms', claude: 'https://code.claude.com/docs/en/legal-and-compliance', fake: '' };
+const NEEDED: Record<Provider, string> = { codex: 'Codex CLI', antigravity: 'Antigravity CLI', claude: 'Claude Code', fake: '' };
 /** Where the makers of the tools say how to install them. */
 const SITES: Record<Provider, string> = { codex: 'https://learn.chatgpt.com/docs/codex/cli', antigravity: 'https://antigravity.google/docs/cli', claude: 'https://code.claude.com/docs/en/setup', fake: 'https://example.com/' };
 

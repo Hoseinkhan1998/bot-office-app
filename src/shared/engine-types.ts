@@ -238,7 +238,7 @@ export interface Task {
 
 /** Why the office ended a turn or a task. */
 export type CauseCode =
-  | 'stopped' | 'failed' | 'crashed' | 'limit' | 'signed-out' | 'not-installed' | 'network' | 'sandbox' | 'silent' | 'outside' | 'budget'
+  | 'stopped' | 'failed' | 'crashed' | 'limit' | 'signed-out' | 'not-installed' | 'too-old' | 'network' | 'sandbox' | 'silent' | 'outside' | 'budget'
   | 'interrupted' | 'no-report' | 'waited-for' | 'retry-limit' | 'removed' | 'no-project' | 'not-allowed' | 'clash' | 'join' | 'damaged';
 export interface Cause { code: CauseCode; resetsAt?: number | null; tasks?: string[] }
 
@@ -321,7 +321,9 @@ export interface Probe {
   /** The user pointed at a program; `broken` when it no longer answers and another one is used. */
   chosen?: 'used' | 'broken';
   /** Why nothing usable was found: nothing at all, only one that cannot do what is needed, or only the maker's desktop app. */
-  missing?: 'none' | 'unfit' | 'app';
+  missing?: 'none' | 'unfit' | 'app' | 'no-node' | 'empty' | 'late' | 'blocked' | 'failed';
+  /** One that is here and does not start: which, and what it said. */
+  stuck?: { path: string; words: string };
   /** The version of the one that cannot be used. */
   unfit?: string;
   /** Works, but an old version cannot say this. */
@@ -347,7 +349,7 @@ export interface Probe {
 /** Why a service was not reached, with the cleaned words of the tool. */
 export interface Fault { fault: 'network' | 'proxy' | 'certificate' | 'time' | 'other'; words: string }
 /** A sign-in or an installation that runs, or how the last one went. */
-export interface Hookup { what: 'login' | 'install' | 'copy' | 'search'; step: 'loading' | 'searching' | 'opening' | 'waiting' | 'window' | 'checking' | 'failed' | 'late' | 'cancelled'; words: string; fault: Fault['fault'] | null; /** How much of a copy is here. */ percent?: number | null }
+export interface Hookup { what: 'login' | 'install' | 'copy' | 'search' | 'choose'; step: 'loading' | 'searching' | 'opening' | 'waiting' | 'window' | 'checking' | 'failed' | 'late' | 'cancelled'; words: string; fault: Fault['fault'] | null; /** How much of a copy is here. */ percent?: number | null }
 /** What loading a copy of the office's own would mean. */
 export interface CopyOffer { version: string; bytes: number | null; from: string }
 

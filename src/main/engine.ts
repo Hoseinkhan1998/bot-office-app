@@ -265,7 +265,7 @@ export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, web: 
     // as with folders, the window never names a program itself
     chooseProgram: async (name: Provider) => {
       const window = office();
-      const picked = window && !SAMPLE ? await dialog.showOpenDialog(window, { properties: ['openFile'], filters: [{ name: 'EXE', extensions: ['exe'] }] }) : null;
+      const picked = window && !SAMPLE ? await dialog.showOpenDialog(window, { properties: ['openFile'], filters: [{ name: 'EXE, CMD, JS', extensions: ['exe', 'cmd', 'js'] }] }) : null;
       return picked?.filePaths[0] ? engine.chooseProgram(name, picked.filePaths[0]) : null;
     },
     forgetProgram: (name: Provider) => engine.forgetProgram(name),
