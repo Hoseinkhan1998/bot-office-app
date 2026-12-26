@@ -141,7 +141,8 @@ export class Program<A = unknown> {
   async run(args: string[], ms?: number, env: Record<string, string> = {}): ReturnType<typeof runOnce> {
     const line = await this.line(args);
     const answer = await runOnce(line.exe, line.args, ms, { ...line.env, ...env });
-    this.codes[args.filter((one) => /^[a-z-]+$/.test(one)).join(' ')] = answer.code;
+    const rest = args.findIndex((one) => one === '-c' || one === '--disable');
+    this.codes[(rest < 0 ? args : args.slice(0, rest)).filter((one) => /^[a-z-]+$/.test(one)).join(' ')] = answer.code;
     return answer;
   }
 }
