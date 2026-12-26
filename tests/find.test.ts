@@ -3,7 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, normalize } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { foldersOf, search, type Kind, type Tool, type World } from '../src/engine/adapters/find';
+import { foldersOf, nodeFor, search, type Kind, type Tool, type World } from '../src/engine/adapters/find';
+import { claudeCan } from '../src/engine/adapters/claude';
+import { codexCan } from '../src/engine/adapters/codex';
 import { Program } from '../src/engine/adapters/program';
 
 let home: string;
@@ -52,6 +54,15 @@ it('goes from a starter of npm on PATH to the program, wherever npm puts things'
   rmSync(join(home, 'links'), { recursive: true });
   expect(first('claude', ['other'])).toBeUndefined();
 });
+it('finds the script of older packages, and the Node that runs it', () => {
+  const script = put(`${R}/npm/node_modules/@anthropic-ai/claude-code/cli.js`);
+  expect(first('claude')).toEqual({ path: script, kind: 'npm' });
+  expect(nodeFor(script, world())).toBeNull();
+  const usual = put('Program Files/nodejs/node.exe');
+  expect(nodeFor(script, world())).toBe(usual);
+  const beside = put(`${R}/npm/node.exe`);
+  expect(nodeFor(script, world())).toBe(beside);
+});
 it('takes PATH before known places, and what the user chose before everything', () => {
   const maker = put('.local/bin/claude.exe'), other = put('tools/claude.exe'), mine = put('own/claude.exe');
   expect(search('claude', world(['tools'])).candidates).toEqual([{ path: other, kind: 'path' }, { path: maker, kind: 'maker' }]);
@@ -92,16 +103,34 @@ it('passes over what does not answer, remembers what does, and looks again when 
   const place = { ...world(['a', 'b', 'c']) };
   class Scripted extends Program {
     asked: string[] = [];
-    override async try(path: string, kind: Kind) { this.asked.push(path); return { path, kind, version: path === broken ? null : '1.0.0', how: path === good ? 'fine' as const : path === old ? 'old' as const : 'broken' as const }; }
+    override async try(path: string, kind: Kind) { this.asked.push(path); return { path, kind, version: path === broken ? null : '1.0.0', how: path === good ? 'fine' as const : path === old ? 'unfit' as const : 'broken' as const, node: null, able: path === good ? true : null }; }
   }
-  const program = new Scripted('claude', () => null, async () => true, async () => place);
+  const program = new Scripted('claude', () => null, async () => ({}), async () => place);
   expect(await program.find()).toEqual({ path: good, kind: 'path', version: '1.0.0' });
   await program.find();
   expect(program.asked).toEqual([broken, old, good]);
   rmSync(good);
   expect(await program.find()).toBeNull();
-  expect(program.missing).toBe('old');
-  await expect(program.exe()).rejects.toMatchObject({ reason: 'not-installed' });
+  expect(program.missing).toBe('unfit');
+  await expect(program.line([])).rejects.toMatchObject({ reason: 'not-installed' });
   put('c/claude.exe');
   expect((await program.find())?.path).toBe(good);
+});
+
+it('builds from what a version says of itself, and never without its walls', async () => {
+  const flags = ['input-format', 'output-format', 'setting-sources', 'mcp-config', 'strict-mcp-config', 'disable-slash-commands', 'tools', 'session-id', 'resume', 'no-chrome', 'chrome'];
+  const help = (mode: string, without = ''): string => `${flags.filter((one) => one !== without).map((one) => `  --${one} <x>`).join('\n')}\n  --permission-mode <mode>  (choices: "acceptEdits",\n "${mode}", "plan")\n  auth   Sign in`;
+  expect(claudeCan(help('default'))).toMatchObject({ asks: 'default', chrome: true, effort: false });
+  expect(claudeCan(help('manual'))).toMatchObject({ asks: 'manual' });
+  expect([claudeCan(help('other')), claudeCan(help('manual', 'strict-mcp-config')), claudeCan(help('manual', 'no-chrome')), claudeCan(help('manual').replace('  auth', ''))]).toEqual([null, null, null, null]);
+  const codex = (refused: string, told = 'mcpServer/startupStatus/updated') => codexCan(async (args) => {
+    const at = args.indexOf('--out');
+    if (at > 0) writeFileSync(join(args[at + 1]!, 'ServerNotification.json'), told);
+    return { code: args.some((one) => refused && one.startsWith(refused)) ? 1 : 0, out: 'multi_agent   stable   true\n', late: false };
+  });
+  expect(await codex('')).toMatchObject({ closed: [] });
+  expect(await codex('agents.enabled')).toMatchObject({ closed: ['multi_agent'] });
+  expect((await codex('agents.enabled'))?.settings).not.toContain('agents.enabled=false');
+  expect(await codex('windows.sandbox')).toBeNull();
+  expect(await codex('', 'nothing')).toBeNull();
 });

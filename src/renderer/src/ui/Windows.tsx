@@ -112,7 +112,7 @@ function Progress({ provider, doing }: { provider: Provider; doing: Hookup }) {
 function Missing({ provider, probe, busy }: { provider: Provider; probe: Probe; busy: boolean }) {
   const text = useText(), { hookup } = text;
   const [sure, setSure] = useState(false);
-  const why = probe.missing === 'app' && provider !== 'fake' ? hookup.missing[provider] : probe.missing === 'old' ? hookup.missing.old : hookup.missing.none;
+  const why = probe.missing === 'app' && provider !== 'fake' ? hookup.missing[provider] : probe.missing === 'unfit' ? hookup.missing.unfit : hookup.missing.none;
   return (
     <>
       <p className="soft">{why}</p>

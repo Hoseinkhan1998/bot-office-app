@@ -32,21 +32,26 @@ export async function until(running: Running, signal: AbortSignal, ms: number | 
   return how;
 }
 
-export async function signIn(program: Program, title: string, args: string[], status: () => Promise<Status>, watch: Watch): Promise<Outcome> {
-  const exe = await program.exe();
-  const { env } = await program.way();
+export async function signIn(program: Program, title: string, args: string[] | null, status: () => Promise<Status>, watch: Watch): Promise<Outcome> {
+  // one without a sign-in of its own asks by itself in its window
+  const own = watch.own || !args;
+  const line = await program.line(args ?? []);
   const over = (step: Outcome['step'], words = '', fault: FaultKind | null = null): Outcome => ({ step, words, fault, code });
   let said = '';
   let code: number | null = null;
   if (watch.signal.aborted) return over('cancelled');
-  watch.step(watch.own ? 'window' : 'opening');
-  const running = watch.own ? runInWindow(title, exe, args, env) : runHidden(exe, args, env, (text) => { said = (said + text).slice(-20_000); if (/browser|https?:/i.test(said)) waiting(); });
-  let waits = watch.own;
+  watch.step(own ? 'window' : 'opening');
+  const running = own ? runInWindow(title, line.exe, line.args, line.env) : runHidden(line.exe, line.args, line.env, (text) => { said = (said + text).slice(-20_000); if (/browser|https?:/i.test(said)) waiting(); });
+  let waits = own;
   const waiting = (): void => { if (!waits) { waits = true; watch.step('waiting'); } };
   // not every tool says that it opened the browser
   const timer = setTimeout(waiting, 3000);
   void running.ended.then((one) => { code = one; });
-  const how = await until(running, watch.signal, watch.own ? null : patience);
+  let inside = false;
+  // it stays open after the sign-in, so it is asked now and then
+  const seen = args ? null : (async () => { while (code === null && !watch.signal.aborted) { await new Promise((done) => setTimeout(done, 5000)); if (code === null && !watch.signal.aborted && (await status()).state === 'in') { inside = true; return; } } })();
+  const how = await until(seen ? { ...running, ended: Promise.race([running.ended, seen.then(() => (inside ? 0 : running.ended))]) } : running, watch.signal, own ? null : patience);
+  if (inside) return over('done');
   clearTimeout(timer);
   waits = true;
   if (how !== 'ended') return over(how);
@@ -58,7 +63,7 @@ export async function signIn(program: Program, title: string, args: string[], st
     last = await status();
     if (last.state === 'in') return over('done');
     // it said itself that it failed, so nothing will come later
-    if (!watch.own && code !== 0) break;
+    if (!own && code !== 0) break;
   }
   const words = cleaned(said);
   return over('failed', last.state === 'unknown' ? last.words : code !== 0 ? words : '', last.state === 'unknown' ? last.fault : code !== 0 ? faultIn(said) : null);

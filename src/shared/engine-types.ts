@@ -320,8 +320,12 @@ export interface Probe {
   from?: string | null;
   /** The user pointed at a program; `broken` when it no longer answers and another one is used. */
   chosen?: 'used' | 'broken';
-  /** Why nothing usable was found: nothing at all, only an old one, or only the maker's desktop app. */
-  missing?: 'none' | 'old' | 'app';
+  /** Why nothing usable was found: nothing at all, only one that cannot do what is needed, or only the maker's desktop app. */
+  missing?: 'none' | 'unfit' | 'app';
+  /** The version of the one that cannot be used. */
+  unfit?: string;
+  /** Works, but an old version cannot say this. */
+  without?: ('quota' | 'effort')[];
   /** Nobody can say now whether somebody is signed in; `signedIn` is what was known before. */
   unchecked?: Fault;
   /** Signed in, but the service could not be asked what is left. */

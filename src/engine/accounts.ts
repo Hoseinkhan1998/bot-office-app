@@ -128,7 +128,7 @@ export class Accounts {
     if (!program) throw new Problem('no-tool', 'This tool is not available.');
     const trial = await program.try(path, 'chosen');
     if (trial.how === 'broken') throw new Problem('wrong-program', 'This file does not answer like this tool.');
-    if (trial.how === 'old') throw new Problem('old-program', 'This program is too old for the office.');
+    if (trial.how !== 'fine') throw new Problem('old-program', 'This program cannot do what the office needs.');
     return this.point(provider, path);
   }
   forget(provider: Provider): Promise<Probe> { return this.point(provider, null); }
@@ -165,7 +165,7 @@ export class Accounts {
       if (words) parts.push(`it said: ${cleaned(words).replaceAll('\n', ' / ')}`);
       const last = this.last.get(provider);
       if (last) parts.push(`last ${last.what}: ${last.step}${last.code === null ? '' : `, exit code ${last.code}`}${last.fault ? `, ${last.fault}` : ''}${last.words ? `, it said: ${cleaned(last.words).replaceAll('\n', ' / ')}` : ''}`);
-      for (const { path, kind, version, how } of program.trials) parts.push(`tried: ${path} (${kind}) ${version ?? 'no version'}, ${how === 'fine' ? 'works' : how === 'old' ? 'too old' : 'does not answer'}`);
+      for (const { path, kind, version, how } of program.trials) parts.push(`tried: ${path} (${kind}) ${version ?? 'no version'}, ${how === 'fine' ? 'works' : how === 'unfit' ? 'cannot do what the office needs' : how === 'no-node' ? 'needs Node' : 'does not answer'}`);
       for (const { kind, where, found: there } of places) parts.push(`looked: [${kind}] ${where}: ${there.length ? `${there.length} found` : 'nothing'}`);
     }
     return withoutName(parts.join('\r\n')).replace(/[^\s"'<>:=(]+@(?!\*|openai[\\/]|anthropic-ai[\\/])[^\s"'<>)\\/]+\.[a-z]{2,}/gi, '…').replace(/\bhttps?:\/\/\S+/gi, '…');

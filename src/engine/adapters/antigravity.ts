@@ -27,13 +27,19 @@ export class AntigravityAdapter implements Adapter {
   constructor(private readonly home: string) {}
 
   // it says only a number as its version, so its help has to show that this is the right program
-  readonly program = new Program('antigravity', (out) => (/^\d+\.\d+\.\d+/.test(out.trim()) ? version(out) : null), async (run) => { const { out } = await run(['--help']); return /\bagy\b/.test(out) && /^\s*acp\b/m.test(out); });
+  readonly program = new Program('antigravity', (out) => (/^\d+\.\d+\.\d+/.test(out.trim()) ? version(out) : null), async (run) => {
+    const { out } = await run(['--help']);
+    const has = (word: string): boolean => new RegExp(`^\\s+${word}\\s`, 'm').test(out);
+    // without `acp` there is nobody to talk to, and nobody who asks before a command
+    return /\bagy\b/.test(out) && has('acp') ? { login: has('login'), usage: has('usage') } : null;
+  });
 
   private async start(folder: string, onRequest: ConstructorParameters<typeof RpcProcess>[3], onNote: ConstructorParameters<typeof RpcProcess>[4], onCrash: (message: string) => void): Promise<RpcProcess> {
     const own = join(this.home, 'antigravity-cli');
     mkdirSync(own, { recursive: true });
     writeFileSync(join(own, 'settings.json'), JSON.stringify({ toolPermission: 'request-review', agentMode: '', allowNonWorkspaceAccess: false }));
-    const rpc = new RpcProcess(await this.program.exe(), ['acp', '--gemini-dir', this.home], folder, onRequest, onNote, onCrash, (await this.program.way()).env);
+    const line = await this.program.line(['acp', '--gemini-dir', this.home]);
+    const rpc = new RpcProcess(line.exe, line.args, folder, onRequest, onNote, onCrash, line.env);
     try {
       const hello = await rpc.call<Record<string, unknown>>('initialize', { protocolVersion: 1, clientCapabilities: {} }, 30_000);
       this.images = record(record(hello['agentCapabilities'])['promptCapabilities'])['image'] === true;
@@ -49,7 +55,8 @@ export class AntigravityAdapter implements Adapter {
     try {
       if (!(await describe(this.program, probe))) return probe;
       told(probe, await this.status());
-      if (probe.signedIn) probe.quota = quotaOf((await this.program.run(['usage'])).out);
+      if (!(await this.program.able()).usage) probe.without = ['quota'];
+      else if (probe.signedIn) probe.quota = quotaOf((await this.program.run(['usage'])).out);
     } catch (error) {
       limits(probe, error as Error);
     }
@@ -58,9 +65,27 @@ export class AntigravityAdapter implements Adapter {
 
   /** It asks Google, and ends with 1 for "not signed in" as well as for "could not ask". */
   private async status(): Promise<Status> {
+    if (!(await this.program.able()).login) return this.asked();
     const { code, out, late } = await this.program.run(['login', '--status']);
     if (code === 0) return { state: 'in', fault: null, words: '' };
     return agyStatus(out, late);
+  }
+
+  /** Older ones have no command for it: a new session answers only when somebody is signed in. */
+  private async asked(): Promise<Status> {
+    const folder = join(this.home, 'empty');
+    mkdirSync(folder, { recursive: true });
+    try {
+      const rpc = await this.start(folder, async (method) => { throw new Error(`${method} is not supported`); }, () => {}, () => {});
+      try {
+        const { configOptions } = await rpc.call<{ configOptions: unknown }>('session/new', { cwd: folder, mcpServers: [] }, 60_000);
+        // without its models it could not reach its service
+        return option(configOptions, 'model').current ? { state: 'in', fault: null, words: '' } : unknown('', false);
+      } finally { await rpc.close(); }
+    } catch (error) {
+      const said = (error as Error).message;
+      return !faultIn(said) && /auth|sign|log ?in|credential/i.test(said) ? { state: 'out', fault: null, words: '' } : unknown(said, false);
+    }
   }
 
   readonly models = remember(600_000, async () => {
@@ -85,11 +110,12 @@ export class AntigravityAdapter implements Adapter {
     }
   });
 
-  connect(watch: Watch): Promise<Outcome> {
-    return signIn(this.program, 'Antigravity', ['login'], () => this.status(), watch);
+  async connect(watch: Watch): Promise<Outcome> {
+    return signIn(this.program, 'Antigravity', (await this.program.able()).login ? ['login'] : null, () => this.status(), watch);
   }
 
   async identity(): Promise<Identity> {
+    if (!(await this.program.able()).login) return { address: null, plan: null };
     return { address: /Signed in as (\S+@\S+)/.exec((await this.program.run(['login', '--status'])).out)?.[1] ?? null, plan: null };
   }
 
@@ -104,7 +130,7 @@ export class AntigravityAdapter implements Adapter {
   }
 
   async update(): Promise<void> {
-    await runUpdater(await this.program.exe(), ['update'], (await this.program.way()).env);
+    await runUpdater(await this.program.line(['update']));
     this.program.forget();
     this.models.forget();
   }

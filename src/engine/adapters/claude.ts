@@ -20,14 +20,17 @@ const HANDS = ['Bash', 'PowerShell', 'Edit', 'Write', 'NotebookEdit'];
 export class ClaudeAdapter implements Adapter {
   readonly provider = 'claude';
 
-  readonly program = new Program('claude', (out) => (/\(Claude Code\)/.test(out) ? version(out) : null), async (run) => /"loggedIn"/.test((await run(['auth', 'status'])).out));
+  readonly program = new Program('claude', (out) => (/\(Claude Code\)/.test(out) ? version(out) : null), async (run) => claudeCan((await run(['--help'])).out));
 
   async probe(): Promise<Probe> {
     const probe: Probe = { provider: 'claude', installed: false, version: null, signedIn: false, quota: [], problem: null };
     try {
       if (!(await describe(this.program, probe))) return probe;
       told(probe, await this.status());
-      if (probe.signedIn) probe.quota = await this.asked(async (control) => { await control({ subtype: 'initialize' }); return usageOf(await control({ subtype: 'get_usage' })); });
+      if (probe.signedIn) {
+        const usage = await this.asked(async (control) => { await control({ subtype: 'initialize' }); return control({ subtype: 'get_usage' }).catch((error: Error) => { if (unasked(error)) return null; throw error; }); });
+        if (usage) probe.quota = usageOf(usage); else probe.without = ['quota'];
+      }
     } catch (error) {
       limits(probe, error as Error);
     }
@@ -49,7 +52,7 @@ export class ClaudeAdapter implements Adapter {
 
   /** A short talk with the tool itself; no message goes to a model. */
   private async asked<T>(use: (control: (request: object) => Promise<Record<string, unknown>>) => Promise<T>): Promise<T> {
-    const link = await this.link(['--tools', '', '--no-session-persistence'], homedir(), {}, () => {}, async () => ({}), () => {});
+    const link = await this.link(['--tools', '', ...((await this.program.able()).fleeting ? ['--no-session-persistence'] : [])], homedir(), {}, () => {}, async () => ({}), () => {});
     try { return await use(link.control); } finally { await link.lines.close(); }
   }
 
@@ -77,7 +80,7 @@ export class ClaudeAdapter implements Adapter {
   }
 
   async update(): Promise<void> {
-    await runUpdater(await this.program.exe(), ['update'], (await this.program.way()).env);
+    await runUpdater(await this.program.line(['update']));
     this.program.forget();
     this.models.forget();
   }
@@ -92,14 +95,15 @@ export class ClaudeAdapter implements Adapter {
     onRequest: (request: Record<string, unknown>) => Promise<Record<string, unknown>>,
     onCrash: (message: string) => void,
   ) {
-    const exe = await this.program.exe(), way = await this.program.way();
     const waiting = new Map<string, { done: (value: Record<string, unknown>) => void; fail: (error: Error) => void }>();
-    const lines: LineProcess = new LineProcess(exe, [
-      '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
-      '--permission-prompt-tool', 'stdio', '--permission-mode', 'manual',
+    const able = await this.program.able();
+    const line = await this.program.line([
+      '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...(able.pieces ? ['--include-partial-messages'] : []),
+      '--permission-prompt-tool', 'stdio', '--permission-mode', able.asks,
       // nothing of the user's own setup: no settings, servers, skills or browser
-      '--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands', '--no-chrome', ...args,
-    ], folder, { ...way.env, ...env }, (message) => {
+      '--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands', ...(able.chrome ? ['--no-chrome'] : []), ...(able.deny ? ['--disallowedTools', 'RemoteTrigger'] : []), ...args,
+    ]);
+    const lines: LineProcess = new LineProcess(line.exe, line.args, folder, { ...line.env, ...env }, (message) => {
       if (message['type'] === 'control_response') {
         const response = record(message['response']);
         const caller = waiting.get(text(response['request_id']));
@@ -145,11 +149,12 @@ export class ClaudeAdapter implements Adapter {
       options.onEvent(event);
     }, tools);
     let busy = false;
+    const able = await this.program.able();
     const allowed = options.hands ? [...LOOK, ...HANDS] : LOOK;
     const { lines, control } = await this.link([
       '--tools', allowed.join(','),
       ...(options.model ? ['--model', options.model] : []),
-      ...(options.effort ? ['--effort', options.effort] : []),
+      ...(options.effort && able.effort ? ['--effort', options.effort] : []),
       ...(options.resume ? ['--resume', id] : ['--session-id', id]),
       // the token travels in the environment, so it does not show in the process list
       '--mcp-config', JSON.stringify({ mcpServers: { office: { type: 'http', url: options.office.url, headers: { Authorization: 'Bearer ${BOT_OFFICE_TOKEN}' } } } }),
@@ -165,9 +170,16 @@ export class ClaudeAdapter implements Adapter {
     }, (why) => { if (busy) reader.end('crashed', why); });
     try {
       await control({ subtype: 'initialize', appendSystemPrompt: options.instructions, settings: { autoMemoryEnabled: false } });
+      // older versions begin the first turn without waiting for the office tools
+      for (let i = 0; i < 60; i++) {
+        const { mcpServers } = await control({ subtype: 'mcp_status' }).catch((error: Error): Record<string, unknown> => { if (unasked(error)) return {}; throw error; });
+        if (list(mcpServers).find((server) => server['name'] === 'office')?.['status'] !== 'pending') break;
+        await new Promise((done) => setTimeout(done, 250));
+      }
       // what will really be sent, after limits of the account and the model
-      const applied = record((await control({ subtype: 'get_settings' }))['applied']);
-      if (options.effort && applied['effort'] !== options.effort) throw new Error(`Claude Code did not accept effort "${options.effort}".`);
+      const settings: Record<string, unknown> = await control({ subtype: 'get_settings' }).catch((error: Error) => { if (unasked(error)) return {}; throw error; });
+      const applied = record(settings['applied']);
+      if (options.effort && applied['effort'] !== undefined && applied['effort'] !== options.effort) throw new Error(`Claude Code did not accept effort "${options.effort}".`);
       reader.effort = text(applied['effort']) || null;
     } catch (error) {
       await lines.close();
@@ -328,10 +340,12 @@ export class ClaudeReader {
 
   private init(message: Record<string, unknown>): void {
     const names = (message['tools'] ?? []) as string[];
+    // older ones still name what ships with them, but nobody can start it: there is no tool and no command for it
+    const skills = names.includes('Skill') || ((message['slash_commands'] ?? []) as string[]).length > 0;
     const strange = [
       ...list(message['mcp_servers']).map((server) => text(server['name'])).filter((name) => name !== 'office'),
       ...names.filter((name) => name.startsWith('mcp__') && !name.startsWith('mcp__office__')),
-      ...((message['skills'] ?? []) as string[]),
+      ...(skills ? ((message['skills'] ?? []) as string[]) : []),
       ...list(message['plugins']).filter((plugin) => plugin['path'] !== 'builtin').map((plugin) => text(plugin['name'])),
     ];
     this.tools.splice(0, this.tools.length, ...names);
@@ -343,3 +357,18 @@ export class ClaudeReader {
     this.emit({ type: 'settings', model: text(message['model']), effort: this.effort });
   }
 }
+
+/** What this version can do, read from its own help. */
+export interface ClaudeCan { /** The name of the way in which it asks before everything. */ asks: 'manual' | 'default'; pieces: boolean; chrome: boolean; /** Can be told to leave a tool out: one starts work in the cloud under the user's account, whatever `--tools` says. */ deny: boolean; fleeting: boolean; effort: boolean }
+/** Without one of these it could reach personal servers, settings or skills, or act without asking. */
+const GUARDS = ['input-format', 'output-format', 'permission-mode', 'setting-sources', 'mcp-config', 'strict-mcp-config', 'disable-slash-commands', 'tools', 'session-id', 'resume'];
+export function claudeCan(help: string): ClaudeCan | null {
+  const has = (flag: string): boolean => new RegExp(`(?:^|\\s)--${flag}(?![\\w-])`).test(help);
+  const modes = /--permission-mode[\s\S]*?choices:([\s\S]*?)\)/.exec(help)?.[1] ?? '';
+  const asks = /"manual"/.test(modes) ? 'manual' : /"default"/.test(modes) ? 'default' : null;
+  // from before `auth` came, it also leaves questions of ours without an answer, such as whether the office tools are ready
+  if (!asks || !/^\s+auth\b/m.test(help) || !GUARDS.every(has) || (has('chrome') && !has('no-chrome'))) return null;
+  return { asks, pieces: has('include-partial-messages'), chrome: has('no-chrome'), deny: has('disallowedTools'), fleeting: has('no-session-persistence'), effort: has('effort') };
+}
+/** It does not know the question, which is no fault. */
+const unasked = (error: Error): boolean => /unsupported control request/i.test(error.message);

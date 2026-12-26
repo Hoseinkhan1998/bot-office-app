@@ -5,7 +5,7 @@ import { runOnce } from '../process';
 import type { Probe } from '../../shared/engine-types';
 import { cleaned, faultIn } from '../words';
 import { WINGET, type Kind, type Tool } from './find';
-import type { Program, Status } from './program';
+import { UNCHANGED, type Program, type Status } from './program';
 import type { EndReason } from './types';
 
 /** The first existing file among the patterns, then the same file name on PATH. Never a shell shim. */
@@ -60,8 +60,8 @@ export async function askVersion(url: string, read: (answer: Record<string, unkn
 }
 
 /** Runs a tool's own updater to its end. What it says is only for the window, and an address in it is taken out. */
-export async function runUpdater(exe: string, args: string[], env: Record<string, string>): Promise<void> {
-  const { code, out } = await runOnce(exe, args, 900_000, env);
+export async function runUpdater({ exe, args, env }: { exe: string; args: string[]; env: Record<string, string> }): Promise<void> {
+  const { code, out } = await runOnce(exe, args, 900_000, Object.fromEntries(Object.entries(env).filter(([key]) => !(key in UNCHANGED))));
   if (code !== 0) throw new Problem('update-failed', out.replace(/[^\s"'<>]+@[^\s"'<>]+/g, '…').slice(-2000) || `code ${code}`);
 }
 
@@ -69,7 +69,12 @@ export async function runUpdater(exe: string, args: string[], env: Record<string
 export async function describe(program: Program, probe: Probe): Promise<boolean> {
   const found = await program.find();
   if (program.chosen) probe.chosen = found?.kind === 'chosen' ? 'used' : 'broken';
-  if (!found) { probe.missing = program.missing; return false; }
+  if (!found) {
+    probe.missing = program.missing;
+    const unfit = program.trials.find((one) => one.version && one.how === 'unfit')?.version;
+    if (unfit) probe.unfit = unfit;
+    return false;
+  }
   Object.assign(probe, { installed: true, version: found.version, from: program.owner });
   probe.through = (await program.way()).through;
   return true;

@@ -1,18 +1,18 @@
-import { existsSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Identity, ModelInfo, Probe, Quota } from '../../shared/engine-types';
 import { signIn, type Outcome, type Watch } from '../login';
 import { RpcProcess } from '../process';
 import { askVersion, describe, findExe, limits, list, reasonOf, record, remember, runUpdater, text, told, unknown, updaterOf, version } from './common';
-import { Program, type Status } from './program';
+import { Program, type Run, type Status } from './program';
 import { AgentError, type Adapter, type AgentEvent, type EndReason, type OpenOptions, type Session } from './types';
 
 /** Abilities that belong to the user's own setup or go around our approvals. */
 const UNWANTED = [
   'apps', 'plugins', 'remote_plugin', 'browser_use', 'browser_use_external', 'browser_use_full_cdp_access', 'browser_annotation_api',
   'computer_use', 'in_app_browser', 'in_app_local_automation', 'image_generation', 'hooks', 'goals', 'memories', 'tool_suggest',
-  'skill_mcp_dependency_install', 'multi_agent_v2',
+  'skill_mcp_dependency_install', 'multi_agent_v2', 'codex_hooks', 'plugin_hooks', 'js_repl',
 ];
 const SETTINGS = [
   // the user's "elevated" sandbox does not start on this machine; this one does, and it is still a sandbox
@@ -20,17 +20,43 @@ const SETTINGS = [
   'sandbox_workspace_write.network_access=false', 'sandbox_workspace_write.writable_roots=[]',
 ];
 
+/** Settings that older versions do not know, and the ability each of them closes there. */
+const INSTEAD: Record<string, string> = { 'agents.enabled=false': 'multi_agent' };
+export interface CodexCan { settings: string[]; closed: string[] }
+/** Tries every setting on the version itself. One that protects the user may only be missing when its ability can be closed otherwise. */
+export async function codexCan(run: Run): Promise<CodexCan | null> {
+  const features = await run(['features', 'list']);
+  if (features.code !== 0) return null;
+  // it must tell which servers a session starts, or nobody could see that a personal one got through
+  const place = mkdtempSync(join(tmpdir(), 'bot-office-'));
+  try {
+    await run(['app-server', 'generate-json-schema', '--out', place]);
+    if (!readFileSync(join(place, 'ServerNotification.json'), 'utf8').includes('mcpServer/startupStatus/updated')) return null;
+  } catch { return null; } finally { rmSync(place, { recursive: true, force: true }); }
+  const takes = async (settings: string[]): Promise<boolean> => (await run(['features', 'list', ...settings.flatMap((one) => ['-c', one])])).code === 0;
+  if (await takes(SETTINGS)) return { settings: SETTINGS, closed: [] };
+  const settings: string[] = [], closed: string[] = [];
+  for (const one of SETTINGS) {
+    if (await takes([one])) { settings.push(one); continue; }
+    const ability = INSTEAD[one];
+    if (!ability) return null;
+    if (new RegExp(`^${ability}\\s`, 'm').test(features.out)) closed.push(ability);
+  }
+  return (await takes(settings)) ? { settings, closed } : null;
+}
+
 export class CodexAdapter implements Adapter {
   readonly provider = 'codex';
 
-  readonly program = new Program('codex', (out) => (/^codex(?:-cli)?\s+\d/m.test(out) ? version(out) : null), async (run) => (await run(['features', 'list'])).code === 0);
+  readonly program = new Program('codex', (out) => (/^codex(?:-cli)?\s+\d/m.test(out) ? version(out) : null), codexCan);
 
   /** Flags that close everything personal, made from what this version really has. */
   private readonly flags = remember(60_000, async () => {
+    const { settings, closed } = await this.program.able();
     const features = await this.program.run(['features', 'list']);
     if (features.code !== 0) throw new AgentError('failed', 'Codex did not list its features, so personal tools could not be turned off.');
     const on = new Set([...features.out.matchAll(/^(\S+)\s.*\btrue\s*$/gm)].map((match) => match[1]!));
-    const flags = [...SETTINGS.flatMap((setting) => ['-c', setting]), ...UNWANTED.filter((name) => on.has(name)).flatMap((name) => ['--disable', name])];
+    const flags = [...settings.flatMap((setting) => ['-c', setting]), ...[...UNWANTED, ...closed].filter((name) => on.has(name)).flatMap((name) => ['--disable', name])];
     const servers = await this.program.run(['mcp', 'list', '--json', ...flags]);
     let names: string[];
     try {
@@ -44,7 +70,8 @@ export class CodexAdapter implements Adapter {
   });
 
   private async start(folder: string, onRequest: ConstructorParameters<typeof RpcProcess>[3], onNote: ConstructorParameters<typeof RpcProcess>[4], onCrash: (message: string) => void): Promise<RpcProcess> {
-    const rpc = new RpcProcess(await this.program.exe(), ['app-server', ...(await this.flags())], folder, onRequest, onNote, onCrash, (await this.program.way()).env);
+    const line = await this.program.line(['app-server', ...(await this.flags())]);
+    const rpc = new RpcProcess(line.exe, line.args, folder, onRequest, onNote, onCrash, line.env);
     try {
       await rpc.call('initialize', { clientInfo: { name: 'bot-office', title: 'Bot Office', version: '0.0.0' } }, 20_000);
       rpc.note('initialized', {});
@@ -108,7 +135,7 @@ export class CodexAdapter implements Adapter {
 
   /** Only the starter that npm installs tells the program how it came here, so an update goes through it. */
   private async starter(): Promise<{ exe: string; args: string[] } | null> {
-    const exe = await this.program.exe();
+    const { exe } = await this.program.line([]);
     if (!/[\\/]node_modules[\\/]/.test(exe)) return { exe, args: ['update'] };
     const script = exe.replace(/([\\/]node_modules[\\/]@openai[\\/]codex)[\\/].*$/, '$1/bin/codex.js');
     const node = findExe('node', []);
@@ -122,7 +149,7 @@ export class CodexAdapter implements Adapter {
 
   async update(): Promise<void> {
     const starter = await this.starter();
-    if (starter) await runUpdater(starter.exe, starter.args, (await this.program.way()).env);
+    if (starter) await runUpdater({ ...starter, env: (await this.program.line([])).env });
     this.program.forget();
     this.models.forget();
     this.flags.forget();
@@ -180,7 +207,10 @@ export class CodexAdapter implements Adapter {
       throw new Error(`${method} is not supported`);
     };
 
+    /** Servers this session has started, in the tool's own words. */
+    const servers = new Map<string, string>();
     const onNote = (method: string, params: Record<string, unknown>): void => {
+      if (method === 'mcpServer/startupStatus/updated') servers.set(text(params['name']), text(params['status']));
       if (method === 'account/rateLimits/updated') return emit({ type: 'quota', quota: quotaOf(record(params['rateLimits'])) });
       if (params['threadId'] !== undefined && session && params['threadId'] !== session.id) return;
       const item = record(params['item']);
@@ -233,6 +263,9 @@ export class CodexAdapter implements Adapter {
     try {
       const account = await rpc.call<Record<string, unknown>>('account/read', {}, 20_000);
       if (!account['account'] && account['requiresOpenaiAuth']) throw new AgentError('signed-out', 'Codex is not signed in.');
+      // older versions do not know the setting that leaves skills out of the instructions, so each one is switched off by its path
+      const { data } = await rpc.call<{ data: unknown }>('skills/list', { cwds: [options.folder] }, 20_000);
+      const skills = list(data).flatMap((place) => list(place['skills'])).map((skill) => ({ path: text(skill['path']), enabled: false })).filter((skill) => skill.path);
       const start = {
         cwd: options.folder,
         ...(options.model && { model: options.model }),
@@ -242,6 +275,7 @@ export class CodexAdapter implements Adapter {
         developerInstructions: options.instructions,
         config: {
           ...(options.effort && { model_reasoning_effort: options.effort }),
+          ...(skills.length && { 'skills.config': skills }),
           // the dotted key matters: a nested `mcp_servers` switches the user's disabled servers back on
           'mcp_servers.office': { url: options.office.url, http_headers: { Authorization: `Bearer ${options.office.token}` } },
         },
@@ -253,7 +287,8 @@ export class CodexAdapter implements Adapter {
       if (policy['type'] === 'dangerFullAccess') throw new AgentError('sandbox', 'Codex started without its sandbox, so it was not used.');
       await checkSandbox(rpc, options.folder, policy);
       const thread = text(record(opened['thread'])['id']);
-      const tools = await checkServers(rpc, thread);
+      const off = [...(await this.flags()).join(' ').matchAll(/mcp_servers\.([\w-]+)\.enabled=false/g)].map((match) => match[1]!);
+      const tools = await checkServers(rpc, thread, off, servers);
       emit({ type: 'settings', model: text(opened['model']), effort: text(opened['reasoningEffort']) || null });
       session = {
         id: thread,
@@ -298,13 +333,16 @@ async function checkSandbox(rpc: RpcProcess, folder: string, sandboxPolicy: Reco
 }
 
 /** Only our own server may be alive. Anything else means a personal tool got through. */
-async function checkServers(rpc: RpcProcess, threadId: string): Promise<string[]> {
+async function checkServers(rpc: RpcProcess, threadId: string, off: string[], started: Map<string, string>): Promise<string[]> {
   for (let i = 0; ; i++) {
     const { data } = await rpc.call<{ data: unknown }>('mcpServerStatus/list', { threadId }, 20_000);
-    const servers = list(data).filter((server) => server['runtimeStatus'] !== 'disabled');
-    const strange = servers.filter((server) => server['name'] !== 'office').map((server) => text(server['name']));
+    // older versions do not say that a server is off; one that we switched off and that brings nothing is
+    const servers = list(data).filter((server) => server['runtimeStatus'] !== 'disabled' && !(server['runtimeStatus'] === undefined && off.includes(text(server['name'])) && !Object.keys(record(server['tools'])).length));
+    const strange = [...new Set([...servers.map((server) => text(server['name'])), ...started.keys()])].filter((name) => name !== 'office');
     if (strange.length) throw new AgentError('failed', `Codex still had personal tools (${strange.join(', ')}), so it was not started.`);
     const names = Object.keys(record(servers[0]?.['tools']));
+    // older versions list only what stands in the user's own settings, and tell about the session by themselves
+    if (!servers.length && started.get('office') === 'ready') names.push('tools');
     if (names.length) return ['read, edit and run commands in the project', 'web search', ...names.map((name) => `office: ${name}`)];
     if (i >= 20) throw new AgentError('failed', 'Codex did not connect to the office tools.');
     await new Promise((done) => setTimeout(done, 300));

@@ -20,7 +20,7 @@ export interface Search {
   places: Place[];
   /** Every program once, the best place first. */
   candidates: Candidate[];
-  /** A package of the tool from a time when it was no program of its own. */
+  /** A package of the tool without anything that could be started. */
   old: string | null;
   /** The maker's desktop app is here. */
   app: boolean;
@@ -81,7 +81,15 @@ function inModules(tool: Tool, modules: string, arm: boolean): string[] {
     const own = tool === 'claude' ? below(modules, '@anthropic-ai/claude-code/bin/claude.exe') : [];
     if (found.length || own.length) return [...own, ...found];
   }
-  return [];
+  // until spring 2026 it was a script that ran with the Node of the user
+  return tool === 'claude' ? [...below(modules, '@anthropic-ai/claude-code/cli.js'), ...newestFirst(below(modules, '.pnpm/@anthropic-ai+claude-code@*/node_modules/@anthropic-ai/claude-code/cli.js'))] : [];
+}
+
+/** The Node that runs a script of a package: the one beside its starter, else that of the user. Never our own. */
+export function nodeFor(script: string, world: World): string | null {
+  const beside = script.replace(/[\\/]node_modules[\\/].*$/, '');
+  const programs = Object.entries(world.env).find(([key]) => key.toUpperCase() === 'PROGRAMFILES')?.[1] ?? 'C:\\Program Files';
+  return [beside, ...world.path, join(programs, 'nodejs')].map((folder) => join(folder, 'node.exe')).find(isFile) ?? null;
 }
 
 /** Folders of modules a starter script names. The script itself is never run. */
