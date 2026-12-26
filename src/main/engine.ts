@@ -1,11 +1,15 @@
-import { app, BrowserWindow, dialog, Notification, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, net, Notification, session, shell } from 'electron';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { AntigravityAdapter } from '../engine/adapters/antigravity';
 import { ClaudeAdapter } from '../engine/adapters/claude';
 import { CodexAdapter } from '../engine/adapters/codex';
 import { problemWith, type Schema } from '../engine/check';
+import { withoutRegistry } from '../engine/adapters/program';
+import type { Own } from '../engine/accounts';
 import { Engine } from '../engine/engine';
+import { waitOnly } from '../engine/login';
+import { askWindows } from '../engine/network';
 import type { Eyes } from '../engine/pages';
 import type { WebTabs } from '../engine/web';
 import type { Where } from '../shared/web-types';
@@ -88,9 +92,20 @@ export const INPUTS: Record<Method, Schema[]> = {
   addProject: [],
   removeProject: [id],
   setSettings: [{ type: 'object', properties: { retryLimit: number, maxAgents: number, silenceMinutes: number, approvalMinutes: number, tokenLimit: number, language: { type: 'string', enum: ['fa', 'en'] }, theme: { type: 'string', enum: ['light', 'dark', 'system'] }, notifyDone: flag, notifyNeeds: flag, lookForUpdates: flag, welcomed: flag, places: { type: 'array', maxItems: 100, items: { type: 'object', required: ['id', 'x', 'y'], properties: { id, x: { type: 'number' }, y: { type: 'number' } } } } } }],
-  probe: [provider],
+  probe: [provider, flag],
   models: [provider],
-  connect: [provider],
+  connect: [provider, flag],
+  cancelConnect: [provider],
+  install: [provider],
+  chooseProgram: [provider],
+  forgetProgram: [provider],
+  searchComputer: [provider],
+  trustFound: [provider],
+  copyOffer: [provider],
+  useCopy: [provider],
+  dropCopy: [provider],
+  setProxy: [{ type: 'string', maxLength: 200 }],
+  toolReport: [],
   identity: [provider],
   newest: [provider],
   update: [provider],
@@ -120,6 +135,7 @@ export function inputProblem(method: Method, args: unknown[]): string | null {
   if ((method === 'stopAll' && !args.length) || (method === 'watching' && args[0] === null && args.length < 3)) return null;
   if (method === 'watching' && args.length === 1) args = [...args, true];
   if (method === 'stopEmployee' && args.length === 1) args = [...args, 'all'];
+  if ((method === 'probe' || method === 'connect') && args.length === 1) args = [...args, false];
   if (method === 'answerApproval' && args.length === 2) args = [...args, 'office'];
   if (args.length !== schemas.length) return `${method} needs ${schemas.length} values`;
   for (const [i, schema] of schemas.entries()) {
@@ -162,8 +178,24 @@ function notify(engine: Engine, event: EngineEvent, office: () => BrowserWindow 
 }
 
 /** Starts the engine and answers the window. `trusted` says whether a page is really ours. Calls that come early wait for the start. */
+/** Copies of the tools. A check in a made-up home has drives, a shop and makers of its own. */
+function tools(folder: string): Own {
+  const get: Own['get'] = (url, options) => net.fetch(url, options as Parameters<typeof net.fetch>[1]) as unknown as Promise<Response>;
+  if (app.isPackaged || process.env['BOT_OFFICE_DEBUG'] !== '1' || process.env['BOT_OFFICE_MADE_UP'] !== '1') return { folder, get };
+  const drives = [process.env['USERPROFILE'] ?? folder];
+  // without a shop of its own it asks the real makers
+  if (!process.env['BOT_OFFICE_SHOP']) return { folder, get, drives };
+  return { folder, drives, get: (url, options) => fetch(`${process.env['BOT_OFFICE_SHOP']}/${encodeURIComponent(url)}`, options), isMakers: async (_tool, path) => !/strange/i.test(path) };
+}
+
 export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, web: WebTabs, office: () => BrowserWindow | null): Promise<Engine> {
   const data = app.getPath('userData');
+  if (!SAMPLE && !SIMULATED) askWindows((url) => session.defaultSession.resolveProxy(url));
+  // a check in a made-up home must not find the programs of this computer
+  if (!app.isPackaged && process.env['BOT_OFFICE_DEBUG'] === '1') {
+    if (process.env['BOT_OFFICE_MADE_UP'] === '1') withoutRegistry();
+    if (process.env['BOT_OFFICE_LOGIN_MS']) waitOnly(Number(process.env['BOT_OFFICE_LOGIN_MS']));
+  }
   const shop = join(data, 'tea-shop');
   if (SAMPLE) openShop(shop, SAMPLE.language);
   const starting = Engine.start(SAMPLE ? { file: join(data, 'sample.sqlite'), places: join(data, 'places'), stage: shop, adapters: { fake: sampleTeam(SAMPLE.language) } } : {
@@ -173,6 +205,8 @@ export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, web: 
     // tests bring skills of their own and never see those of the user
     home: SIMULATED ? join(data, 'home') : app.getPath('home'),
     places: join(data, SIMULATED ? 'simulated-places' : 'places'),
+    // through the network of Chromium, which knows the proxy of Windows
+    ...(!SIMULATED && { tools: tools(join(data, 'tools')) }),
     adapters: SIMULATED ? { fake: simulatedTeam() } : { codex: new CodexAdapter(), antigravity: new AntigravityAdapter(join(data, 'antigravity')), claude: new ClaudeAdapter() },
   }).then((engine) => { if (SAMPLE) furnish(engine, shop, SAMPLE.language); return engine; });
   const answersOf = (engine: Engine): Record<Method, (...args: never[]) => unknown> => ({
@@ -223,9 +257,25 @@ export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, web: 
       if (change.theme) wear(settings.theme);
       return settings;
     },
-    probe: (name: Provider) => engine.probe(name),
+    probe: (name: Provider, anew?: boolean) => engine.probe(name, anew),
     models: (name: Provider) => engine.models(name),
-    connect: (name: Provider) => engine.connect(name),
+    connect: (name: Provider, own?: boolean) => engine.connect(name, own),
+    cancelConnect: (name: Provider) => engine.cancelConnect(name),
+    install: (name: Provider) => engine.install(name),
+    // as with folders, the window never names a program itself
+    chooseProgram: async (name: Provider) => {
+      const window = office();
+      const picked = window && !SAMPLE ? await dialog.showOpenDialog(window, { properties: ['openFile'], filters: [{ name: 'EXE, CMD, JS', extensions: ['exe', 'cmd', 'js'] }] }) : null;
+      return picked?.filePaths[0] ? engine.chooseProgram(name, picked.filePaths[0]) : null;
+    },
+    forgetProgram: (name: Provider) => engine.forgetProgram(name),
+    searchComputer: (name: Provider) => engine.searchComputer(name),
+    trustFound: (name: Provider) => engine.trustFound(name),
+    copyOffer: (name: Provider) => engine.copyOffer(name),
+    useCopy: (name: Provider) => engine.useCopy(name),
+    dropCopy: (name: Provider) => engine.dropCopy(name),
+    setProxy: (address: string) => engine.setProxy(address),
+    toolReport: async () => { const report = await engine.toolReport(app.getVersion()); clipboard.writeText(report); return report; },
     identity: (name: Provider) => engine.identity(name),
     newest: (name: Provider) => engine.newest(name),
     update: (name: Provider) => engine.update(name),

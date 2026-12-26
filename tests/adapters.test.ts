@@ -22,9 +22,11 @@ describe('Claude messages', () => {
   });
 
   it('refuses to work beside a personal server, tool, skill or plugin', () => {
-    for (const extra of [{ mcp_servers: [{ name: 'office' }, { name: 'mail' }] }, { tools: ['mcp__office__x', 'mcp__mail__send'] }, { skills: ['mine'] }, { plugins: [{ name: 'p', path: 'C:/p' }] }, { tools: ['Read'] }]) {
+    for (const extra of [{ mcp_servers: [{ name: 'office' }, { name: 'mail' }] }, { tools: ['mcp__office__x', 'mcp__mail__send'] }, { skills: ['mine'], slash_commands: ['mine'] }, { plugins: [{ name: 'p', path: 'C:/p' }] }, { tools: ['Read'] }]) {
       expect(last(read({ ...init, ...extra })).reason).toBe('failed');
     }
+    // older versions name what they bring along, though nothing can call it
+    expect(read({ ...init, skills: ['update-config'] }).some((event) => event.type === 'ended')).toBe(false);
   });
 
   it('reads commands, exit codes and refusals', () => {
@@ -71,6 +73,9 @@ describe('commands', () => {
   });
 
   it('sorts errors into reasons', () => {
+    // a service that refuses the version of the tool, and words that only look like it
+    expect(["The 'gpt-7' model requires a newer version of Codex. Please upgrade to the latest app or CLI and try again.", 'It looks like your version of Claude Code (2.1.41) needs an update. A newer version (2.1.80 or higher) is required to continue.', 'This version of Antigravity is no longer supported.'].map(reasonOf)).toEqual(['too-old', 'too-old', 'too-old']);
+    expect(['Usage limit reached. Please upgrade to continue in the app.', 'npm requires a newer version of Node.js', 'Please update your payment method'].map(reasonOf)).toEqual(['limit', 'failed', 'failed']);
     expect(['Resource exhausted (429)', 'please sign in', 'getaddrinfo ENOTFOUND x', 'sandbox setup failed', 'odd'].map(reasonOf)).toEqual(['limit', 'signed-out', 'network', 'sandbox', 'failed']);
   });
 });

@@ -1,5 +1,7 @@
 import type { Attachment, CauseCode, Identity, ModelInfo, Probe, Provider, Quota } from '../../shared/engine-types';
+import type { Outcome, Watch } from '../login';
 import type { Ask } from '../rules';
+import type { Program } from './program';
 
 export type EndReason = 'completed' | Exclude<CauseCode, 'interrupted' | 'no-report' | 'waited-for' | 'retry-limit' | 'removed' | 'no-project' | 'not-allowed' | 'clash' | 'join' | 'damaged'>;
 
@@ -72,14 +74,16 @@ export interface Adapter {
   probe(): Promise<Probe>;
   models(): Promise<ModelInfo[]>;
   open(options: OpenOptions): Promise<Session>;
+  /** The program that is used; a scripted team has none. */
+  readonly program?: Program;
   /** Runs the tool's own official sign-in until it ends. */
-  connect(): Promise<void>;
+  connect(watch: Watch): Promise<Outcome>;
   /** Whose account this is. Only for the window: nobody may store, log or pass it on. */
   identity(): Promise<Identity>;
   /** The newest version, from the maker's own source; null when it cannot be told. */
   newest(): Promise<string | null>;
   /** The tool's own updater, or the command for people whose way of installing it does not let the tool update itself. */
-  updater(): { command: string; byHand: boolean } | null;
+  updater(): Promise<{ command: string; byHand: boolean } | null>;
   /** Runs that updater until it ends. */
   update(): Promise<void>;
 }

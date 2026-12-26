@@ -4,7 +4,7 @@
 
 **شما رئیس هستید. ایجنت‌های هوش مصنوعی شما یک دفتر دارند و می‌توانید کارشان را تماشا کنید.**
 
-[![دانلود برای ویندوز](docs/media/download-fa.svg)](https://github.com/Hoseinkhan1998/bot-office-app/releases/download/v1.3.0/Bot-Office-Setup-1.3.0.exe)
+[![دانلود برای ویندوز](docs/media/download-fa.svg)](https://github.com/Hoseinkhan1998/bot-office-app/releases/download/v1.3.1/Bot-Office-Setup-1.3.1.exe)
 
 [English](README.md) · [چطور کار می‌کند](docs/HOW-IT-WORKS.md) (انگلیسی) · [فیلم](docs/media/film.mp4) · [همهٔ نسخه‌ها](https://github.com/Hoseinkhan1998/bot-office-app/releases)
 
@@ -34,7 +34,7 @@ irm https://raw.githubusercontent.com/Hoseinkhan1998/bot-office-app/main/install
 
 [این اسکریپت](install.ps1) تازه‌ترین نصب‌کننده را از همین مخزن می‌گیرد، هش SHA-256 آن را با هش منتشرشده مقایسه می‌کند و اجرایش می‌کند. از این راه معمولاً ویندوز هشداری نشان نمی‌دهد.
 
-**با فایل نصب.** [آن را دانلود](https://github.com/Hoseinkhan1998/bot-office-app/releases/download/v1.3.0/Bot-Office-Setup-1.3.0.exe) (۱۲۳ مگابایت) و اجرا کنید. فایل [هنوز امضای دیجیتال ندارد](docs/CODE-SIGNING.md)، پس ویندوز احتمالاً پیام <bdi>Windows protected your PC</bdi> را نشان می‌دهد. <bdi>**More info**</bdi> و بعد <bdi>**Run anyway**</bdi> را بزنید.
+**با فایل نصب.** [آن را دانلود](https://github.com/Hoseinkhan1998/bot-office-app/releases/download/v1.3.1/Bot-Office-Setup-1.3.1.exe) (۱۲۳ مگابایت) و اجرا کنید. فایل [هنوز امضای دیجیتال ندارد](docs/CODE-SIGNING.md)، پس ویندوز احتمالاً پیام <bdi>Windows protected your PC</bdi> را نشان می‌دهد. <bdi>**More info**</bdi> و بعد <bdi>**Run anyway**</bdi> را بزنید.
 
 اگر <bdi>Smart App Control</bdi> در ویندوز ۱۱ روشن باشد، تا وقتی برنامه امضا نشده ممکن است در هر دو راه جلویش را بگیرد.
 
@@ -54,7 +54,7 @@ irm https://raw.githubusercontent.com/Hoseinkhan1998/bot-office-app/main/install
 - [Claude Code](https://code.claude.com/docs/en/setup)
 - [Google Antigravity](https://antigravity.google/docs/cli)
 
-ابزار را از صفحهٔ رسمی‌اش نصب کنید و در بات آفیس، بخش «حساب‌ها»، دکمهٔ «اتصال» را بزنید. صفحهٔ ورود خود ابزار باز می‌شود و بات آفیس رمز شما را نمی‌بیند.
+همان نسخه‌ای که دارید کافی است؛ دفتر خودش پیدایش می‌کند و با نسخه‌های قدیمی‌تر هم کار می‌کند. اگر چیزی نصب نیست، بخش «حساب‌ها» با یک کلیک نسخه‌ای جدا برای دفتر از خود سازنده می‌گیرد. بعد دکمهٔ «اتصال» را بزنید. صفحهٔ ورود خود ابزار باز می‌شود و بات آفیس رمز شما را نمی‌بیند.
 
 ## چه کار می‌کند
 

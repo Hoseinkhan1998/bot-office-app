@@ -1,8 +1,8 @@
 // Accounts, settings and the first start.
 import { useEffect, useState } from 'react';
-import { MOST_EMPLOYEES, type EmployeeInput, type Identity, type Newest, type Provider, type Quota, type Settings } from '../../../shared/engine-types';
+import { MOST_EMPLOYEES, type CopyOffer, type Fault, type Hookup, type EmployeeInput, type Identity, type Newest, type Probe, type Provider, type Quota, type Settings } from '../../../shared/engine-types';
 import { sample } from '../sample';
-import { act, addProject, checkAccounts, engine, fail, forgetModels, refresh, useOffice } from '../store';
+import { act, addProject, checkAccounts, engine, forgetModels, refresh, useOffice } from '../store';
 import { clock, number, percent, TOOLS, useText, type Template } from '../text';
 import { isNewer } from '../../../shared/version';
 import { draftOf, hire, ModelFields, usableTools } from './People';
@@ -12,7 +12,6 @@ import { ChromeSettings } from './Chrome';
 import { SiteList } from './Web';
 import { Dialog, Face, Icon, IconButton, Trouble, usePerson } from './parts';
 
-const connecting = new Set<Provider>();
 const updating = new Set<Provider>();
 /** Whether the address may be seen is a wish of this window; the address itself is kept nowhere. */
 const VEILED = 'address-hidden';
@@ -38,7 +37,7 @@ function Whose({ provider }: { provider: Provider }) {
 }
 
 /** A quiet line when the maker has something newer. Nothing is started before the exact command was seen. */
-function Newer({ provider, version }: { provider: Provider; version: string | null }) {
+function Newer({ provider, version, own }: { provider: Provider; version: string | null; own: boolean }) {
   const text = useText();
   const [found, setFound] = useState<Newest | null>(null);
   const [sure, setSure] = useState(false);
@@ -65,7 +64,7 @@ function Newer({ provider, version }: { provider: Provider; version: string | nu
   return (
     <div className="newer">
       <p className="row"><span className="grow">{text.account.newer(`\u2068${found.version}\u2069`)}</span>{!sure && <button type="button" onClick={() => setSure(true)}>{text.account.update}</button>}</p>
-      {sure && <><p className="soft">{found.byHand ? text.account.byHand : text.account.sure}</p><pre className="command" dir="ltr">{found.command}</pre>
+      {sure && <>{!own && <><p className="soft">{found.byHand ? text.account.byHand : text.account.sure}</p><pre className="command" dir="ltr">{found.command}</pre></>}
         <div className="buttons">{!found.byHand && <button type="button" className="main" onClick={() => void run()}>{text.account.run}</button>}<button type="button" onClick={() => setSure(false)}>{found.byHand ? text.close : text.cancel}</button></div></>}
     </div>
   );
@@ -79,51 +78,182 @@ export function Quotas({ quota: all }: { quota: Quota[] }) {
   ))}</>;
 }
 
-function Account({ provider }: { provider: Provider }) {
+/** What a tool said itself, folded away. */
+function Said({ words }: { words: string }) {
   const text = useText();
-  const probe = useOffice((office) => office.accounts[provider]);
-  // outlives this window: the sign-in goes on in the browser
-  const [busy, setBusy] = useState(connecting.has(provider));
-  const connect = async (): Promise<void> => {
-    connecting.add(provider);
-    setBusy(true);
-    try {
-      const found = await engine.connect(provider);
-      forgetModels(provider);
-      useOffice.setState((old) => ({ accounts: { ...old.accounts, [provider]: found } }));
-    } catch (error) { fail(error); }
-    connecting.delete(provider);
-    setBusy(false);
+  return words ? <details><summary>{text.fullText}</summary><pre className="command" dir="ltr">{words}</pre></details> : null;
+}
+
+const SERVICE: Record<Provider, string> = { codex: 'OpenAI', antigravity: 'Google', claude: 'Anthropic', fake: '' };
+/** What is wrong with the way to the service, and what helps. The VPN is only named when it runs here. */
+function Why({ provider, fault }: { provider: Provider; fault: Fault['fault'] }) {
+  const { hookup } = useText();
+  const vpn = useOffice((office) => office.accounts[provider]?.vpn);
+  if (fault === 'network' || fault === 'proxy') return <>{(vpn ? hookup.vpn : hookup.unreached)(`\u2068${SERVICE[provider]}\u2069`)}</>;
+  return <>{hookup.faults[fault]}</>;
+}
+
+/** Said only when a tool really takes long. */
+function Slow() {
+  const { hookup } = useText();
+  const [long, setLong] = useState(false);
+  useEffect(() => { const timer = setTimeout(() => setLong(true), 12_000); return () => clearTimeout(timer); }, []);
+  return long ? <p className="soft" role="status">{hookup.slow}</p> : null;
+}
+
+/** Something under way, or why the last one did not work. */
+function Progress({ provider, doing }: { provider: Provider; doing: Hookup }) {
+  const text = useText(), { hookup } = text;
+  const over = doing.step === 'failed' || doing.step === 'late' || doing.step === 'cancelled';
+  const own = <button type="button" onClick={() => void act(() => engine.connect(provider, true))}>{hookup.ownWindow}</button>;
+  const cancel = <button type="button" onClick={() => void act(() => engine.cancelConnect(provider))}>{over ? text.close : text.cancel}</button>;
+  if (!over) {
+    const hidden = doing.what === 'login' && (doing.step === 'opening' || doing.step === 'waiting');
+    return (
+      <div className="fields" role="status">
+        <div className="row"><p className="soft grow"><i className="pulse" /> {doing.what === 'install' && doing.step === 'window' ? hookup.installing : hookup.steps[doing.step as keyof typeof hookup.steps]}{doing.percent != null && <> {percent(doing.percent)}</>}</p>{doing.what !== 'choose' && cancel}</div>
+        {doing.what === 'choose' && <Slow />}
+        {hidden && <div className="row"><p className="soft grow">{hookup.codeHint}</p>{own}</div>}
+      </div>
+    );
+  }
+  const said = { login: doing.step === 'late' ? hookup.late : hookup.failed, install: hookup.notInstalled, copy: hookup.notLoaded, choose: hookup.searchFailed, search: doing.step === 'late' ? hookup.searchLate : hookup.searchFailed }[doing.what];
+  const again = { login: () => engine.connect(provider), install: null, choose: null, copy: () => engine.useCopy(provider), search: () => engine.searchComputer(provider) }[doing.what];
+  return (
+    <div className="warn" role="alert">
+      <p>{said}{doing.fault && doing.fault !== 'other' && <> <Why provider={provider} fault={doing.fault} /></>}</p>
+      <Said words={doing.words} />
+      <div className="buttons">{again && <button type="button" onClick={() => void act(again)}>{hookup.again}</button>}{doing.what === 'login' && own}{cancel}</div>
+    </div>
+  );
+}
+
+const show = (provider: Provider, probe: Probe | null): void => { if (probe) { forgetModels(provider); useOffice.setState((old) => ({ accounts: { ...old.accounts, [provider]: probe } })); } };
+
+/** Every other way to a working tool. `main`: nothing usable is here, so one of them is the next step. */
+function Ways({ provider, probe, busy, main }: { provider: Provider; probe: Probe; busy: boolean; main: boolean }) {
+  const text = useText(), { hookup } = text;
+  const [sure, setSure] = useState<'install' | 'copy' | null>(null);
+  const [offer, setOffer] = useState<CopyOffer | null>(null);
+  const ask = async (): Promise<void> => {
+    setSure('copy');
+    setOffer(null);
+    const found = await act(() => engine.copyOffer(provider));
+    if (found) setOffer(found); else setSure(null);
   };
+  if (provider === 'fake') return null;
+  const no = <button type="button" onClick={() => setSure(null)}>{text.cancel}</button>;
+  if (sure === 'copy' && !busy) return (
+    <div className="newer">
+      <p className="soft" role="status">{offer ? hookup.copySure(offer.bytes ? number(Math.ceil(offer.bytes / 1e6)) : '', `\u2068${offer.from}\u2069`, `\u2068${offer.version}\u2069`) : <><i className="pulse" /> {hookup.askingMaker}</>}</p>
+      {offer && <p className="soft">{hookup.terms} <button type="button" className="text" onClick={() => void act(() => engine.openLink(TERMS[provider]))}>{hookup.termsLink}</button></p>}
+      <div className="buttons">{offer && <button type="button" className="main" onClick={() => { setSure(null); void act(() => engine.useCopy(provider)); }}>{hookup.load}</button>}{no}</div>
+    </div>
+  );
+  if (sure === 'install' && !busy) return (
+    <div className="newer">
+      <p className="soft">{hookup.installSure}</p><pre className="command" dir="ltr">{probe.installer}</pre>
+      <div className="buttons"><button type="button" className="main" onClick={() => { setSure(null); void act(() => engine.install(provider)); }}>{hookup.run}</button>{no}</div>
+    </div>
+  );
+  const copy = probe.from !== 'copy' && <button type="button" className={main ? 'main' : ''} disabled={busy} onClick={() => void ask()}>{hookup.copy}</button>;
+  return (
+    <>
+      {main && <div className="buttons">{copy}</div>}
+      {probe.strange && <div className="warn"><p>{hookup.strange}</p><pre className="command" dir="ltr">{probe.strange}</pre><div className="buttons"><button type="button" disabled={busy} onClick={() => void act(async () => show(provider, await engine.trustFound(provider)))}>{hookup.trust}</button></div></div>}
+      <details className="ways"><summary>{hookup.others}</summary>
+        <div className="buttons">
+          {!main && copy}
+          {!main && !probe.signedIn && <button type="button" disabled={busy} onClick={() => void act(() => engine.connect(provider, true))}>{hookup.ownWindow}</button>}
+          {main && probe.installer && <button type="button" disabled={busy} onClick={() => setSure('install')}>{hookup.install}</button>}
+          {main && <button type="button" disabled={busy} onClick={() => void act(() => engine.searchComputer(provider))}>{hookup.search}</button>}
+          <button type="button" disabled={busy} onClick={() => void act(async () => show(provider, await engine.chooseProgram(provider)))}>{hookup.choose}</button>
+          {main && <button type="button" onClick={() => void act(() => engine.openLink(SITES[provider]))}>{text.officialSite}</button>}
+        </div>
+      </details>
+    </>
+  );
+}
+
+function Account({ provider }: { provider: Provider }) {
+  const text = useText(), { hookup } = text;
+  const probe = useOffice((office) => office.accounts[provider]);
+  // kept by the engine, so it outlives this window: the sign-in goes on in the browser
+  const doing = useOffice((office) => office.state.doings[provider]);
+  const works = Boolean(doing && !['failed', 'late', 'cancelled'].includes(doing.step));
+  // a search only looks, so everything else may be pressed meanwhile
+  const busy = works && doing?.what !== 'search';
+  const again = <button type="button" onClick={() => { useOffice.setState((old) => ({ accounts: { ...old.accounts, [provider]: undefined } })); checkAccounts(true, provider); }}>{hookup.again}</button>;
+  const unknown = Boolean(probe?.unchecked && !probe.signedIn);
+  const fault = probe?.unchecked ?? probe?.offline;
+  const { missing } = hookup;
+  // here, but it does not start
+  const stuck = probe?.missing === 'late' || probe?.missing === 'blocked' || probe?.missing === 'failed' ? probe.missing : null;
+  const why = !probe ? '' : probe.missing === 'app' && provider !== 'fake' ? missing[provider]  : probe.missing === 'unfit' ? missing.unfit(`\u2068${probe.unfit ?? '?'}\u2069`) : probe.missing === 'no-node' || probe.missing === 'empty' ? missing[probe.missing](NEEDED[provider]) : stuck ? missing[stuck] : probe.searched ? missing.searched : missing.none;
+  const through = probe?.through === 'windows' ? hookup.through : probe?.through === 'field' ? hookup.throughField : null;
   return (
     <section className="account" aria-label={TOOLS[provider]}>
       <div className="row">
         <h3><bdi>{TOOLS[provider]}</bdi></h3>
-        <span className="grow soft">{!probe ? text.checking : !probe.installed ? text.notInstalled : <>{text.installed} <bdi>{probe.version}</bdi></>}</span>
-        {probe?.installed && <span className="chip" data-status={probe.signedIn ? 'accepted' : 'returned'}>{probe.signedIn ? text.signedIn : text.signedOut}</span>}
-        {probe?.installed && !probe.signedIn && <button type="button" className="main" disabled={busy} onClick={() => void connect()}>{text.connect}</button>}
+        <span className="grow soft">{!probe ? text.checking : !probe.installed ? (probe.unfit ? <>{text.installed} <bdi>{probe.unfit}</bdi></> : stuck || probe.missing === 'no-node' ? text.installed : text.notInstalled) : <>{text.installed} <bdi>{probe.version}</bdi>{through && <> · {through}</>}</>}</span>
+        {probe?.installed && <span className="chip" data-status={probe.signedIn ? 'accepted' : 'returned'}>{unknown ? hookup.unchecked : probe.signedIn ? text.signedIn : text.signedOut}</span>}
+        {probe?.installed && !probe.signedIn && <button type="button" className={unknown ? '' : 'main'} disabled={busy} onClick={() => void act(() => engine.connect(provider))}>{text.connect}</button>}
       </div>
-      {probe?.signedIn && <Whose provider={provider} />}
-      {busy && <p className="soft" role="status"><i className="pulse" /> {text.connecting}</p>}
-      {probe && !probe.installed && <div className="row"><p className="soft grow">{text.installHelp}</p><button type="button" onClick={() => void act(() => engine.openLink(SITES[provider]))}>{text.officialSite}</button></div>}
+      {probe?.signedIn && !probe.unchecked && <Whose provider={provider} />}
+      {!probe && <Slow />}
+      {probe && !probe.installed && (stuck ? <div className="warn"><p>{why}</p><Said words={[probe.stuck?.path, probe.stuck?.words].filter(Boolean).join('\n')} /><div className="buttons">{again}</div></div> : <p className="soft">{why}</p>)}
+      {doing && <Progress provider={provider} doing={doing} />}
+      {fault && !busy && !(doing && unknown) && <div className="warn"><p>{probe?.offline ? hookup.offline : unknown ? hookup.uncheckedNote : hookup.knownNote} <Why provider={provider} fault={fault.fault} /></p><Said words={fault.words} /><div className="buttons">{again}</div></div>}
+      {probe?.installed && probe.through === 'unfit' && <p className="warn">{hookup.unfit}</p>}
+      {probe?.chosen && <div className="row"><p className={probe.chosen === 'broken' ? 'warn grow' : 'soft grow'}>{probe.chosen === 'broken' ? hookup.chosenBroken : hookup.chosen}</p><button type="button" className="text" onClick={() => void act(async () => show(provider, await engine.forgetProgram(provider)))}>{hookup.takeBack}</button></div>}
+      {probe?.from === 'copy' && <div className="row"><p className="soft grow">{hookup.ownCopy}</p><button type="button" className="text" disabled={busy} onClick={() => void act(async () => show(provider, await engine.dropCopy(provider)))}>{hookup.dropCopy}</button></div>}
       {probe?.problem && probe.installed && <div className="warn"><Trouble told={{ code: null, values: {}, text: probe.problem }} say={text.toolProblem} /></div>}
       {probe?.signedIn && <Quotas quota={probe.quota} />}
-      {probe?.signedIn && !probe.quota.length && <p className="soft">{text.unknownQuota}</p>}
-      {probe?.installed && <Newer provider={provider} version={probe.version} />}
+      {probe?.signedIn && !probe.quota.length && !fault && <p className="soft">{probe.without?.includes('quota') ? hookup.noQuota : text.unknownQuota}</p>}
+      {probe?.installed && <Newer provider={provider} version={probe.version} own={probe.from === 'copy'} />}
+      {probe && !sample && <Ways provider={provider} probe={probe} busy={busy} main={!probe.installed} />}
       {probe?.personalFile && <p className="soft">{text.personalFile[0]} <code dir="ltr">{probe.personalFile}</code> {text.personalFile[1]}</p>}
     </section>
   );
 }
 
+/** For whoever's VPN is not written down in Windows. */
+function ProxyField() {
+  const { hookup } = useText();
+  const kept = useOffice((office) => office.state.proxy);
+  const closed = useOffice((office) => Object.values(office.accounts).some((one) => /network|proxy|time/.test((one?.unchecked ?? one?.offline)?.fault ?? '')));
+  const [words, setWords] = useState(kept);
+  const save = (): void => void act(async () => { await engine.setProxy(words); refresh(); checkAccounts(true); });
+  return (
+    <details className="ways" open={closed || Boolean(kept) || undefined}><summary>{hookup.proxy}</summary>
+      <form className="row" onSubmit={(event) => { event.preventDefault(); save(); }}>
+        <input className="grow" dir="ltr" value={words} maxLength={200} spellCheck={false} placeholder="127.0.0.1:2081" aria-label={hookup.proxy} onChange={(event) => setWords(event.target.value)} />
+        <button type="submit" disabled={words.trim() === kept}>{hookup.proxySave}</button>
+      </form>
+      <p className="soft">{hookup.proxyNote}</p>
+    </details>
+  );
+}
+
+function Report() {
+  const { hookup } = useText();
+  const [state, setState] = useState<'reporting' | 'copied' | null>(null);
+  const copy = async (): Promise<void> => {
+    setState('reporting');
+    setState((await act(() => engine.toolReport())) === undefined ? null : 'copied');
+  };
+  return <button type="button" className="text" title={hookup.reportNote} disabled={state === 'reporting'} onClick={() => void copy()}>{state ? hookup[state] : hookup.report}</button>;
+}
+
 function AccountList() {
   const providers = useOffice((office) => office.state.providers);
-  return <>{providers.map((one) => <Account key={one} provider={one} />)}</>;
+  return <>{providers.map((one) => <Account key={one} provider={one} />)}{!sample && <ProxyField />}</>;
 }
 
 export function Accounts({ onClose }: { onClose: () => void }) {
   const text = useText();
-  useEffect(checkAccounts, []);
-  return <Dialog title={text.accounts} onClose={onClose} footer={<button type="button" onClick={() => { useOffice.setState({ accounts: {} }); checkAccounts(); }}>{text.checkAgain}</button>}><p className="soft">{text.accountsNote}</p><AccountList /></Dialog>;
+  useEffect(() => checkAccounts(), []);
+  return <Dialog title={text.accounts} onClose={onClose} footer={<>{!sample && <Report />}<span className="grow" /><button type="button" onClick={() => { useOffice.setState({ accounts: {} }); checkAccounts(true); }}>{text.checkAgain}</button></>}><p className="soft">{text.accountsNote}</p><AccountList /></Dialog>;
 }
 
 const change = (some: Partial<Settings>): void => void act(() => engine.setSettings(some));
@@ -201,6 +331,9 @@ export function SettingsWindow({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** The terms of the makers, and how each command line is called. */
+const TERMS: Record<Provider, string> = { codex: 'https://openai.com/policies/', antigravity: 'https://antigravity.google/terms', claude: 'https://code.claude.com/docs/en/legal-and-compliance', fake: '' };
+const NEEDED: Record<Provider, string> = { codex: 'Codex CLI', antigravity: 'Antigravity CLI', claude: 'Claude Code', fake: '' };
 /** Where the makers of the tools say how to install them. */
 const SITES: Record<Provider, string> = { codex: 'https://learn.chatgpt.com/docs/codex/cli', antigravity: 'https://antigravity.google/docs/cli', claude: 'https://code.claude.com/docs/en/setup', fake: 'https://example.com/' };
 
@@ -234,7 +367,7 @@ export function Welcome({ onClose }: { onClose: () => void }) {
     setBusy(false);
   };
   const steps = [
-    { title: text.stepAccounts, done: tools.length > 0, body: <><p className="soft">{text.accountsNote}</p><AccountList />{!tools.length && Object.keys(accounts).length > 0 && <p className="soft">{text.noConnected}</p>}<SampleDay lead={text.sample.or} main={!tools.length && Object.keys(accounts).length > 0} /></> },
+    { title: text.stepAccounts, done: tools.length > 0, body: <><p className="soft">{text.accountsNote}</p><AccountList /><button type="button" onClick={() => checkAccounts(true)}>{text.checkAgain}</button>{!tools.length && Object.keys(accounts).length > 0 && <p className="soft">{text.noConnected}</p>}<SampleDay lead={text.sample.or} main={!tools.length && Object.keys(accounts).length > 0} /></> },
     { title: text.stepProject, done: projects.length > 0, body: <><p className="soft">{text.stepProjectNote}</p>{projects.map((one) => <p key={one.id}><b><bdi>{one.name}</bdi></b> <code dir="ltr">{one.folder}</code></p>)}<button type="button" className={projects.length ? '' : 'main'} onClick={() => void addProject()}>{projects.length ? text.addProject : text.pickProject}</button></> },
     { title: text.stepTeam, done: employees.length > 1, body: <>
       <p className="soft">{text.stepTeamNote}</p>

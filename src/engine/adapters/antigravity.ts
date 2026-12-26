@@ -2,12 +2,14 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, normalize } from 'node:path';
 import type { Identity, ModelInfo, Probe, Quota } from '../../shared/engine-types';
-import { RpcProcess, runOnce } from '../process';
+import { signIn, type Outcome, type Watch } from '../login';
+import { RpcProcess } from '../process';
+import { faultIn } from '../words';
 import type { Ask } from '../rules';
-import { askVersion, findExe, list, reasonOf, record, remember, runUpdater, text, version } from './common';
+import { askVersion, describe, limits, list, reasonOf, record, remember, runUpdater, text, told, unknown, updaterOf, version } from './common';
+import { Program, type Status } from './program';
 import { AgentError, type Adapter, type EndReason, type OpenOptions, type Session } from './types';
 
-const PACKAGE = 'Microsoft/WinGet/Packages/Google.AntigravityCLI_*/agy.exe';
 /** Where the maker's own installer looks for the newest version. */
 const RELEASES = 'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests';
 
@@ -24,18 +26,20 @@ export class AntigravityAdapter implements Adapter {
 
   constructor(private readonly home: string) {}
 
-  private exe(): string {
-    const local = process.env['LOCALAPPDATA'];
-    const exe = findExe('agy', [local && `${local}/${PACKAGE}`.replaceAll('\\', '/'), local && `${local}/agy/bin/agy.exe`]);
-    if (!exe) throw new AgentError('not-installed', 'Antigravity is not installed.');
-    return exe;
-  }
+  // it says only a number as its version, so its help has to show that this is the right program
+  readonly program = new Program('antigravity', (out) => (/^\d+\.\d+\.\d+/.test(out.trim()) ? version(out) : null), async (run) => {
+    const { out } = await run(['--help']);
+    const has = (word: string): boolean => new RegExp(`^\\s+${word}\\s`, 'm').test(out);
+    // without `acp` there is nobody to talk to, and nobody who asks before a command
+    return /\bagy\b/.test(out) && has('acp') ? { login: has('login'), usage: has('usage') } : null;
+  });
 
   private async start(folder: string, onRequest: ConstructorParameters<typeof RpcProcess>[3], onNote: ConstructorParameters<typeof RpcProcess>[4], onCrash: (message: string) => void): Promise<RpcProcess> {
     const own = join(this.home, 'antigravity-cli');
     mkdirSync(own, { recursive: true });
     writeFileSync(join(own, 'settings.json'), JSON.stringify({ toolPermission: 'request-review', agentMode: '', allowNonWorkspaceAccess: false }));
-    const rpc = new RpcProcess(this.exe(), ['acp', '--gemini-dir', this.home], folder, onRequest, onNote, onCrash);
+    const line = await this.program.line(['acp', '--gemini-dir', this.home]);
+    const rpc = new RpcProcess(line.exe, line.args, folder, onRequest, onNote, onCrash, line.env);
     try {
       const hello = await rpc.call<Record<string, unknown>>('initialize', { protocolVersion: 1, clientCapabilities: {} }, 30_000);
       this.images = record(record(hello['agentCapabilities'])['promptCapabilities'])['image'] === true;
@@ -49,15 +53,43 @@ export class AntigravityAdapter implements Adapter {
   async probe(): Promise<Probe> {
     const probe: Probe = { provider: 'antigravity', installed: false, version: null, signedIn: false, quota: [], problem: null };
     try {
-      const exe = this.exe();
-      probe.installed = true;
-      probe.version = version((await runOnce(exe, ['--version'])).out);
-      probe.signedIn = (await runOnce(exe, ['login', '--status'])).code === 0;
-      if (probe.signedIn) probe.quota = quotaOf((await runOnce(exe, ['usage'])).out);
+      if (!(await describe(this.program, probe))) return probe;
+      told(probe, await this.status());
+      if (!(await this.program.able()).usage) probe.without = ['quota'];
+      else if (probe.signedIn) {
+        // it takes no folder of settings, and with the user's own it would start their personal servers. The sign-in is kept by Windows, not there.
+        mkdirSync(this.home, { recursive: true });
+        probe.quota = quotaOf((await this.program.run(['usage'], undefined, { USERPROFILE: this.home, HOME: this.home })).out);
+      }
     } catch (error) {
-      probe.problem = (error as Error).message;
+      limits(probe, error as Error);
     }
     return probe;
+  }
+
+  /** It asks Google, and ends with 1 for "not signed in" as well as for "could not ask". */
+  private async status(): Promise<Status> {
+    if (!(await this.program.able()).login) return this.asked();
+    const { code, out, late } = await this.program.run(['login', '--status']);
+    if (code === 0) return { state: 'in', fault: null, words: '' };
+    return agyStatus(out, late);
+  }
+
+  /** Older ones have no command for it: a new session answers only when somebody is signed in. */
+  private async asked(): Promise<Status> {
+    const folder = join(this.home, 'empty');
+    mkdirSync(folder, { recursive: true });
+    try {
+      const rpc = await this.start(folder, async (method) => { throw new Error(`${method} is not supported`); }, () => {}, () => {});
+      try {
+        const { configOptions } = await rpc.call<{ configOptions: unknown }>('session/new', { cwd: folder, mcpServers: [] }, 60_000);
+        // without its models it could not reach its service
+        return option(configOptions, 'model').current ? { state: 'in', fault: null, words: '' } : unknown('', false);
+      } finally { await rpc.close(); }
+    } catch (error) {
+      const said = (error as Error).message;
+      return !faultIn(said) && /auth|sign|log ?in|credential/i.test(said) ? { state: 'out', fault: null, words: '' } : unknown(said, false);
+    }
   }
 
   readonly models = remember(600_000, async () => {
@@ -82,12 +114,13 @@ export class AntigravityAdapter implements Adapter {
     }
   });
 
-  async connect(): Promise<void> {
-    await runOnce(this.exe(), ['login'], 600_000);
+  async connect(watch: Watch): Promise<Outcome> {
+    return signIn(this.program, 'Antigravity', (await this.program.able()).login ? ['login'] : null, () => this.status(), watch);
   }
 
   async identity(): Promise<Identity> {
-    return { address: /Signed in as (\S+@\S+)/.exec((await runOnce(this.exe(), ['login', '--status'])).out)?.[1] ?? null, plan: null };
+    if (!(await this.program.able()).login) return { address: null, plan: null };
+    return { address: /Signed in as (\S+@\S+)/.exec((await this.program.run(['login', '--status'])).out)?.[1] ?? null, plan: null };
   }
 
   newest(): Promise<string | null> {
@@ -95,12 +128,14 @@ export class AntigravityAdapter implements Adapter {
   }
 
   // what WinGet put there belongs to WinGet, which would not know of a file that changed by itself
-  updater(): { command: string; byHand: boolean } {
-    return /[\\/]WinGet[\\/]/i.test(this.exe()) ? { command: 'winget upgrade --id Google.AntigravityCLI --exact', byHand: true } : { command: 'agy update', byHand: false };
+  async updater(): Promise<{ command: string; byHand: boolean } | null> {
+    await this.program.find();
+    return updaterOf(this.program.owner, 'antigravity', { command: 'agy update', byHand: false });
   }
 
   async update(): Promise<void> {
-    await runUpdater(this.exe(), ['update']);
+    await runUpdater(await this.program.line(['update']));
+    this.program.forget();
     this.models.forget();
   }
 
@@ -229,6 +264,12 @@ export class AntigravityAdapter implements Adapter {
     for (const name of folders(join(this.home, 'antigravity-cli', 'builtin', 'skills'))) names.delete(name);
     return names;
   }
+}
+
+export function agyStatus(out: string, late: boolean): Status {
+  // Google answered and does not know this sign-in any more: that is a real "no"
+  if (/invalid_grant|revoked|expired/i.test(out)) return { state: 'out', fault: null, words: '' };
+  return late || /could not verify|\b(?:Post|Get) "/i.test(out) || faultIn(out) ? unknown(out, late) : { state: 'out', fault: null, words: '' };
 }
 
 function option(options: unknown, id: string): { current: string | null; values: { id: string; name: string }[] } {

@@ -1,3 +1,4 @@
+import type { Outcome } from '../login';
 import { randomUUID } from 'node:crypto';
 import type { Attachment, Identity, ModelInfo, Probe } from '../../shared/engine-types';
 import type { Adapter, EndReason, OpenOptions, Session } from './types';
@@ -58,10 +59,10 @@ export class FakeAdapter implements Adapter {
     return ['fake', 'pm', 'dev', 'review', 'help'].map((id) => ({ id, name: `Simulated ${id}`, efforts: ['low', 'high'], defaultEffort: 'low', isDefault: id === 'fake', images: id !== 'dev' }));
   }
 
-  async connect(): Promise<void> {}
+  async connect(): Promise<Outcome> { return { step: 'done', words: '', fault: null, code: 0 }; }
   async identity(): Promise<Identity> { return this.account; }
   async newest(): Promise<string | null> { return this.latest; }
-  updater(): { command: string; byHand: boolean } { return { command: 'fake update', byHand: false }; }
+  async updater(): Promise<{ command: string; byHand: boolean }> { return { command: 'fake update', byHand: false }; }
   async update(): Promise<void> { this.version = this.latest ?? this.version; }
 
   async open(options: OpenOptions): Promise<Session> {

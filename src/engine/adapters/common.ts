@@ -2,6 +2,10 @@ import { existsSync, globSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { Problem } from '../../shared/problem';
 import { runOnce } from '../process';
+import type { Probe } from '../../shared/engine-types';
+import { cleaned, faultIn } from '../words';
+import { WINGET, type Kind, type Tool } from './find';
+import { UNCHANGED, type Program, type Status } from './program';
 import type { EndReason } from './types';
 
 /** The first existing file among the patterns, then the same file name on PATH. Never a shell shim. */
@@ -18,9 +22,12 @@ export function findExe(name: string, patterns: (string | undefined)[]): string 
   return null;
 }
 
+/** A service that refuses the version of the tool, not the account. */
+const OLD = /(?:requires?|needs?) (?:a |an )?(?:newer|later|more recent) version of (?!node)|\bversion of [^\n]{0,40}needs an update|(?:\bclient|\bcli\b|\bversion of)[^\n]{0,60}(?:too old|no longer supported|outdated|out of date|not supported any ?more)|(?:please|must) (?:update|upgrade)[^.\n]{0,40}\b(?:version|cli|app)\b|(?:update|upgrade) to the latest (?:app|cli|version)\b/i;
 /** Sorts a tool's error text into a reason the engine understands. */
 export function reasonOf(message: string): EndReason {
   if (/quota|usage limit|rate.?limit|resource.?exhausted|\b429\b|limit reached|out of credits/i.test(message)) return 'limit';
+  if (OLD.test(message)) return 'too-old';
   if (/authenticat|unauthori[sz]ed|sign(ed)?.?in|log(ged)?.?in|\b401\b|oauth|credential/i.test(message)) return 'signed-out';
   if (/network|ENOTFOUND|ECONN|ETIMEDOUT|EAI_AGAIN|dns|connection|unreachable|stream disconnected|offline|no such host/i.test(message)) return 'network';
   if (/sandbox/i.test(message)) return 'sandbox';
@@ -56,7 +63,50 @@ export async function askVersion(url: string, read: (answer: Record<string, unkn
 }
 
 /** Runs a tool's own updater to its end. What it says is only for the window, and an address in it is taken out. */
-export async function runUpdater(exe: string, args: string[]): Promise<void> {
-  const { code, out } = await runOnce(exe, args, 900_000);
+export async function runUpdater({ exe, args, env }: { exe: string; args: string[]; env: Record<string, string> }): Promise<void> {
+  const { code, out } = await runOnce(exe, args, 900_000, Object.fromEntries(Object.entries(env).filter(([key]) => !(key in UNCHANGED))));
   if (code !== 0) throw new Problem('update-failed', out.replace(/[^\s"'<>]+@[^\s"'<>]+/g, '…').slice(-2000) || `code ${code}`);
+}
+
+/** Which program is used and how it reaches the internet. False when there is none, and then the probe says why. */
+export async function describe(program: Program, probe: Probe): Promise<boolean> {
+  const found = await program.find();
+  if (program.chosen) probe.chosen = found?.kind === 'chosen' ? 'used' : 'broken';
+  if (!found) {
+    probe.missing = program.missing;
+    const { nearest } = program;
+    if (probe.missing === 'unfit' && nearest?.version) probe.unfit = nearest.version;
+    const path = probe.missing === 'empty' ? program.search?.old : nearest?.path;
+    if (path && probe.missing !== 'unfit') probe.stuck = { path, words: nearest?.words ?? '' };
+    return false;
+  }
+  Object.assign(probe, { installed: true, version: found.version, from: program.owner });
+  probe.through = (await program.way()).through;
+  return true;
+}
+/** Neither yes nor no: what stood in the way, in the tool's own words. */
+export function unknown(out: string, late: boolean): Status { return { state: 'unknown', fault: late ? 'time' : faultIn(out) ?? 'other', words: cleaned(out) }; }
+export function told(probe: Probe, status: Status): void {
+  probe.signedIn = status.state === 'in';
+  if (status.state === 'unknown') probe.unchecked = { fault: status.fault ?? 'other', words: status.words };
+}
+/** The account is known, and only what is left of it could not be asked. */
+export function limits(probe: Probe, error: Error): void {
+  const fault = faultIn(error.message);
+  if (probe.signedIn && fault) probe.offline = { fault, words: cleaned(error.message) }; else probe.problem = cleaned(error.message);
+}
+
+/** How a tool is renewed depends on who brought it here. What another app brought is that app's business. */
+export function updaterOf(owner: Kind | null, tool: Tool, itself: { command: string; byHand: boolean }): { command: string; byHand: boolean } | null {
+  const name = tool === 'codex' ? '@openai/codex' : '@anthropic-ai/claude-code';
+  switch (owner) {
+    case 'copy': return { command: '', byHand: false };
+    case null: case 'editor': case 'desktop': return null;
+    case 'winget': return { command: `winget upgrade --id ${WINGET[tool]} --exact`, byHand: true };
+    case 'scoop': return { command: `scoop update ${tool === 'claude' ? 'claude-code' : tool === 'codex' ? 'codex' : 'agy'}`, byHand: true };
+    case 'pnpm': return { command: `pnpm add -g ${name}@latest`, byHand: true };
+    case 'volta': return { command: `volta install ${name}@latest`, byHand: true };
+    case 'bun': return { command: `bun add -g ${name}@latest`, byHand: true };
+    default: return itself;
+  }
 }

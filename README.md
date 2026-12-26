@@ -4,7 +4,7 @@
 
 **You are the boss. Your AI agents have an office, and you can watch them work.**
 
-[![Download for Windows](docs/media/download.svg)](https://github.com/Hoseinkhan1998/bot-office-app/releases/download/v1.3.0/Bot-Office-Setup-1.3.0.exe)
+[![Download for Windows](docs/media/download.svg)](https://github.com/Hoseinkhan1998/bot-office-app/releases/download/v1.3.1/Bot-Office-Setup-1.3.1.exe)
 
 [فارسی](README.fa.md) · [How it works](docs/HOW-IT-WORKS.md) · [Film (61 s)](docs/media/film.mp4) · [All versions](https://github.com/Hoseinkhan1998/bot-office-app/releases)
 
@@ -28,11 +28,11 @@ irm https://raw.githubusercontent.com/Hoseinkhan1998/bot-office-app/main/install
 
 [The script](install.ps1) loads the newest installer from this repository's releases, compares its SHA-256 with the published one, and starts it. Windows normally shows no warning this way.
 
-**With the installer.** [Download it](https://github.com/Hoseinkhan1998/bot-office-app/releases/download/v1.3.0/Bot-Office-Setup-1.3.0.exe) (123 MB) and run it. It is [not signed yet](docs/CODE-SIGNING.md), so Windows will probably say "Windows protected your PC". Choose **More info**, then **Run anyway**.
+**With the installer.** [Download it](https://github.com/Hoseinkhan1998/bot-office-app/releases/download/v1.3.1/Bot-Office-Setup-1.3.1.exe) (123 MB) and run it. It is [not signed yet](docs/CODE-SIGNING.md), so Windows will probably say "Windows protected your PC". Choose **More info**, then **Run anyway**.
 
 If Smart App Control is on in Windows 11, it may block the app either way until it is signed.
 
-For real work you need at least one of these tools with your own account: [Codex](https://learn.chatgpt.com/docs/codex/cli), [Claude Code](https://code.claude.com/docs/en/setup) or [Google Antigravity](https://antigravity.google/docs/cli). Install it from its official page, then press **Connect** under **Accounts**. The tool's own sign-in opens; Bot Office never sees your password.
+For real work you need at least one of these tools with your own account: [Codex](https://learn.chatgpt.com/docs/codex/cli), [Claude Code](https://code.claude.com/docs/en/setup) or [Google Antigravity](https://antigravity.google/docs/cli). The version you have is fine: the office looks for it and works with older ones too. If nothing is installed, **Accounts** offers a separate copy for the office with one click, straight from the maker. Then press **Connect**. The tool's own sign-in opens; Bot Office never sees your password.
 
 ## Try it without an account
 

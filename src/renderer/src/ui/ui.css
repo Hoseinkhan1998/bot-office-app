@@ -257,6 +257,11 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 .app .swatches button { width: 26px; min-height: 26px; padding: 0; border: 2px solid var(--raised); border-radius: 50%; box-shadow: 0 0 0 1px var(--edge); }
 .app .swatches button[aria-pressed='true'] { box-shadow: 0 0 0 2.5px var(--ink); }
 .account { display: grid; gap: 8px; padding: 14px 0; border-top: 1px solid var(--line); }
+.account .warn { display: grid; gap: 8px; }
+.ways summary { width: fit-content; color: var(--soft); font-size: 13px; cursor: pointer; }
+.ways[open] summary { margin-bottom: 8px; }
+.account .warn p { margin: 0; }
+.account .warn button, .account .warn .command { color: var(--ink); }
 .whose { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; }
 .newer { padding: 6px 10px; border-radius: 10px; background: var(--wash); font-size: 13px; }
 .newer p { margin: 0; }
@@ -474,7 +479,8 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 .window .intro { margin: 18px 0 22px; font-size: 16px; line-height: 1.8; text-align: center; text-wrap: balance; }
 .sample-day { display: flex; align-items: center; gap: 18px; margin-top: 6px; padding: 14px 18px; border-radius: 14px; background: var(--wash); }
 /* the second way in is seen without scrolling, however many tools are listed */
-dialog .sample-day:last-child { position: sticky; bottom: 0; box-shadow: 0 0 0 20px var(--paper); }
+/* a low window has no room for it above the tools */
+@media (min-height: 700px) { dialog .sample-day:last-child { position: sticky; bottom: 0; box-shadow: 0 0 0 20px var(--paper); } }
 .sample-day h3, .sample-day p { margin: 0; }
 .app .sample-day button.main { flex: none; min-height: 40px; font-weight: 600; }
 .app .sample-day button:not(.main) { flex: none; min-height: 40px; border-color: var(--accent); color: var(--accent-dark); font-weight: 600; }
