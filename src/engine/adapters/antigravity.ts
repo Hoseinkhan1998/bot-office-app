@@ -56,7 +56,11 @@ export class AntigravityAdapter implements Adapter {
       if (!(await describe(this.program, probe))) return probe;
       told(probe, await this.status());
       if (!(await this.program.able()).usage) probe.without = ['quota'];
-      else if (probe.signedIn) probe.quota = quotaOf((await this.program.run(['usage'])).out);
+      else if (probe.signedIn) {
+        // it takes no folder of settings, and with the user's own it would start their personal servers. The sign-in is kept by Windows, not there.
+        mkdirSync(this.home, { recursive: true });
+        probe.quota = quotaOf((await this.program.run(['usage'], undefined, { USERPROFILE: this.home, HOME: this.home })).out);
+      }
     } catch (error) {
       limits(probe, error as Error);
     }

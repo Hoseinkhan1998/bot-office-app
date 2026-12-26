@@ -138,9 +138,9 @@ export class Program<A = unknown> {
   get owner(): Kind | null { return this.found && (this.found.kind === 'copy' ? 'copy' : kindOf(this.found.path, this.found.kind)); }
 
   way(): Promise<Way> { return wayFor(this.tool); }
-  async run(args: string[], ms?: number): ReturnType<typeof runOnce> {
+  async run(args: string[], ms?: number, env: Record<string, string> = {}): ReturnType<typeof runOnce> {
     const line = await this.line(args);
-    const answer = await runOnce(line.exe, line.args, ms, line.env);
+    const answer = await runOnce(line.exe, line.args, ms, { ...line.env, ...env });
     this.codes[args.filter((one) => /^[a-z-]+$/.test(one)).join(' ')] = answer.code;
     return answer;
   }

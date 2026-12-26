@@ -182,7 +182,10 @@ function notify(engine: Engine, event: EngineEvent, office: () => BrowserWindow 
 function tools(folder: string): Own {
   const get: Own['get'] = (url, options) => net.fetch(url, options as Parameters<typeof net.fetch>[1]) as unknown as Promise<Response>;
   if (app.isPackaged || process.env['BOT_OFFICE_DEBUG'] !== '1' || process.env['BOT_OFFICE_MADE_UP'] !== '1') return { folder, get };
-  return { folder, get: (url, options) => fetch(`${process.env['BOT_OFFICE_SHOP']}/${encodeURIComponent(url)}`, options), drives: [process.env['USERPROFILE'] ?? folder], isMakers: async (_tool, path) => !/strange/i.test(path) };
+  const drives = [process.env['USERPROFILE'] ?? folder];
+  // without a shop of its own it asks the real makers
+  if (!process.env['BOT_OFFICE_SHOP']) return { folder, get, drives };
+  return { folder, drives, get: (url, options) => fetch(`${process.env['BOT_OFFICE_SHOP']}/${encodeURIComponent(url)}`, options), isMakers: async (_tool, path) => !/strange/i.test(path) };
 }
 
 export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, web: WebTabs, office: () => BrowserWindow | null): Promise<Engine> {
