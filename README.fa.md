@@ -4,7 +4,7 @@
 
 **شما رئیس هستید. ایجنت‌های هوش مصنوعی شما یک دفتر دارند و می‌توانید کارشان را تماشا کنید.**
 
-[![دانلود برای ویندوز](docs/media/download-fa.svg)](https://github.com/Hoseinkhan1998/bot-office-app/releases/download/v1.5.0/Bot-Office-Setup-1.5.0.exe)
+[![دانلود برای ویندوز](docs/media/download-fa.svg)](https://github.com/Hoseinkhan1998/bot-office-app/releases/download/v1.6.0/Bot-Office-Setup-1.6.0.exe)
 
 [English](README.md) · [چطور کار می‌کند](docs/HOW-IT-WORKS.md) (انگلیسی) · [فیلم](docs/media/film.mp4) · [همهٔ نسخه‌ها](https://github.com/Hoseinkhan1998/bot-office-app/releases)
 
@@ -34,7 +34,7 @@ irm https://raw.githubusercontent.com/Hoseinkhan1998/bot-office-app/main/install
 
 [این اسکریپت](install.ps1) تازه‌ترین نصب‌کننده را از همین مخزن می‌گیرد، هش SHA-256 آن را با هش منتشرشده مقایسه می‌کند و اجرایش می‌کند. از این راه معمولاً ویندوز هشداری نشان نمی‌دهد.
 
-**با فایل نصب.** [آن را دانلود](https://github.com/Hoseinkhan1998/bot-office-app/releases/download/v1.5.0/Bot-Office-Setup-1.5.0.exe) (۱۲۳ مگابایت) و اجرا کنید. فایل [هنوز امضای دیجیتال ندارد](docs/CODE-SIGNING.md)، پس ویندوز احتمالاً پیام <bdi>Windows protected your PC</bdi> را نشان می‌دهد. <bdi>**More info**</bdi> و بعد <bdi>**Run anyway**</bdi> را بزنید.
+**با فایل نصب.** [آن را دانلود](https://github.com/Hoseinkhan1998/bot-office-app/releases/download/v1.6.0/Bot-Office-Setup-1.6.0.exe) (۱۲۳ مگابایت) و اجرا کنید. فایل [هنوز امضای دیجیتال ندارد](docs/CODE-SIGNING.md)، پس ویندوز احتمالاً پیام <bdi>Windows protected your PC</bdi> را نشان می‌دهد. <bdi>**More info**</bdi> و بعد <bdi>**Run anyway**</bdi> را بزنید.
 
 اگر <bdi>Smart App Control</bdi> در ویندوز ۱۱ روشن باشد، تا وقتی برنامه امضا نشده ممکن است در هر دو راه جلویش را بگیرد.
 
@@ -59,6 +59,7 @@ irm https://raw.githubusercontent.com/Hoseinkhan1998/bot-office-app/main/install
 ## چه کار می‌کند
 
 - **یک گفت‌وگو.** خواسته‌تان را فارسی یا انگلیسی می‌نویسید. مدیر آن را به کارهای روشن با معیار پذیرش تبدیل می‌کند و در آخر یک جواب با مدرک می‌گیرید.
+- **کار را زنده می‌بینید.** قدم‌ها یکی‌یکی تیک می‌خورند و زیرشان فکرها، حرف‌ها و کارهای هر نفر به ترتیب می‌آید. بعد از جواب همه در یک خط جمع می‌شود.
 - **خودتان می‌کشید چه کسی به چه کسی کار بدهد.** خط‌ها شرط، سقف تکرار و تأیید دارند. کار هیچ‌وقت از راهی نمی‌رود که شما نکشیده‌اید.
 - **گزارش‌ها بررسی می‌شوند.** دفتر حرف ایجنت را با اتفاق واقعی مقایسه می‌کند: فایل‌های عوض‌شده، دستورها و نتیجه‌شان. ادعای بی‌مدرک علامت می‌خورد.
 - **مرورگر داخلی.** پروژه را اجرا کنید، روی یک بخش صفحه بزنید یا روی خود صفحه خط بکشید و کنارش یک کلمه بنویسید، بعد بفرستید. کارمندها هم صفحه‌ای را که می‌سازند می‌بینند.

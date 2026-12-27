@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { unpack, type Told } from '../../shared/problem';
-import type { Conversation, EngineEvent, EngineState, Hookup, Attachment, Memory, ModelInfo, Probe, Provider, SkillList, Task, Work } from '../../shared/engine-types';
+import type { Conversation, CourseHead, CoursePatch, EngineEvent, EngineState, Hookup, Attachment, Memory, ModelInfo, Part, Probe, Provider, SkillList, Task, Work } from '../../shared/engine-types';
 
 export type Window =
   | { kind: 'person'; id?: string; desk?: string }
@@ -24,6 +24,8 @@ export interface Passing { key: number; from: string; to: string }
 /** The last thing a person was seen doing. */
 export interface Doing { kind: string; title: string }
 
+export type LiveCourse = CourseHead & { parts?: Part[] };
+
 export interface Office {
   state: EngineState;
   projectId: string | null;
@@ -33,6 +35,8 @@ export interface Office {
   reading: boolean;
   /** Answers of this conversation while they are being written, by who writes them. */
   streams: Record<string, string>;
+  /** How the work of this conversation went and goes, by its own name; only what goes on now has its parts here. */
+  courses: Record<string, LiveCourse>;
   /** Whom a conversation that has not begun goes to. */
   to: string;
   /** By person and by `workKey`. */
@@ -71,7 +75,7 @@ const EMPTY: EngineState = {
 };
 
 export const useOffice = create<Office>()(() => ({
-  state: EMPTY, projectId: null, conversationId: null, timeline: [], reading: false, streams: {}, to: 'pm', doing: {}, accounts: {}, chat: 'closed', window: null, flow: false, browser: false, seen: true, covered: false, dialogs: 0, passing: [], joined: [], card: null, cardWorks: false, draft: '', cargo: NOTHING, skills: {}, failure: null,
+  state: EMPTY, projectId: null, conversationId: null, timeline: [], reading: false, streams: {}, courses: {}, to: 'pm', doing: {}, accounts: {}, chat: 'closed', window: null, flow: false, browser: false, seen: true, covered: false, dialogs: 0, passing: [], joined: [], card: null, cardWorks: false, draft: '', cargo: NOTHING, skills: {}, failure: null,
 }));
 const { setState: set, getState: get } = useOffice;
 export const engine = window.engine;
@@ -82,7 +86,7 @@ const PASSING = 2400;
 const JOINED = 9000;
 
 /** What the chat shows; everything else belongs to the reports. */
-const SHOWN = ['direct-ended', 'message', 'task', 'question', 'problem', 'needs-ceo', 'slept', 'unguarded', 'turn-ended', 'note', 'taken-back', 'compacted'];
+const SHOWN = ['direct-ended', 'course', 'message', 'task', 'question', 'problem', 'needs-ceo', 'slept', 'unguarded', 'turn-ended', 'note', 'taken-back', 'compacted'];
 const inChat = (event: EngineEvent): boolean =>
   SHOWN.includes(event.type)
   && (event.type !== 'task' || event.data['title'] !== undefined)
@@ -130,6 +134,24 @@ export async function act<T>(work: () => Promise<T>): Promise<T | undefined> {
 
 let waiting: Record<string, string> = {};
 let frame = 0;
+
+/** Takes what is new into what is known. Parts that did not change stay the same objects, so nothing of them is drawn again. */
+export function follow(old: Record<string, LiveCourse>, patches: CoursePatch[]): Record<string, LiveCourse> {
+  const courses = { ...old };
+  for (const { head, parts, from } of patches) {
+    const known = courses[head.id];
+    if (known && known.version >= head.version) continue;
+    // what has ended is read again when somebody opens it
+    if (head.ended) { courses[head.id] = head; continue; }
+    const fresh = new Map(parts.map((part) => [part.n, part]));
+    const kept = (known?.parts ?? []).filter((part) => part.n >= from).map((part) => { const now = fresh.get(part.n); fresh.delete(part.n); return now ?? part; });
+    courses[head.id] = { ...head, parts: [...kept, ...fresh.values()].filter((part) => part.what === 'act' || part.text) };
+  }
+  return courses;
+}
+/** Came while the courses of a conversation were still being read. */
+let early: CoursePatch[] | null = null;
+
 function hear(event: EngineEvent): void {
   const { conversationId } = get();
   const here = event.conversationId === conversationId;
@@ -139,6 +161,17 @@ function hear(event: EngineEvent): void {
     waiting[speaks] = (waiting[speaks] ?? '') + String(event.data['text']);
     // at most one drawing per frame, however fast the words come
     frame ||= requestAnimationFrame(() => { frame = 0; const more = waiting; waiting = {}; set((old) => ({ streams: { ...old.streams, ...Object.fromEntries(Object.entries(more).map(([who, text]) => [who, (old.streams[who] ?? '') + text])) } })); });
+    return;
+  }
+  if (event.type === 'course' && event.seq === null) {
+    const patches = (event.data['patches'] as CoursePatch[]).filter((one) => one.head.conversationId === conversationId);
+    if (early) early.push(...patches); else if (patches.length) set((old) => ({ courses: follow(old.courses, patches) }));
+    return;
+  }
+  if (event.type === 'remark') {
+    if (!here || !speaks) return;
+    delete waiting[speaks];
+    set((old) => { const { [speaks]: _said, ...streams } = old.streams; return { streams }; });
     return;
   }
   if (event.type === 'activity') {
@@ -188,7 +221,7 @@ function hear(event: EngineEvent): void {
   if (event.employeeId && event.type === 'turn-started') set((old) => { const { [event.employeeId!]: _gone, [workKey(event)]: _too, ...doing } = old.doing; return { doing }; });
   if (here && speaks && (event.type === 'message' || event.type === 'turn-ended')) { delete waiting[speaks]; set((old) => { const { [speaks]: _said, ...streams } = old.streams; return { streams }; }); }
   if (here && inChat(event)) set((old) => ({ timeline: [...old.timeline, event] }));
-  if (!['message', 'tool', 'permission', 'settings', 'tools'].includes(event.type)) refresh();
+  if (!['message', 'tool', 'permission', 'settings', 'tools', 'course'].includes(event.type)) refresh();
 }
 
 /** What was being written in each conversation. */
@@ -205,15 +238,25 @@ export async function openConversation(id: string | null, project = get().state.
     set(drafts.get(to) ?? { draft: '', to: 'pm', cargo: { ...NOTHING, plan: get().state.conversations.find((one) => one.id === id)?.plan ?? false } });
     for (const move of onMove) move(from, to);
   }
-  set((old) => ({ projectId: project, conversationId: id, timeline: [], reading: id !== null, streams: {}, state: facing(old.state, id) }));
+  set((old) => ({ projectId: project, conversationId: id, timeline: [], reading: id !== null, streams: {}, courses: {}, state: facing(old.state, id) }));
   // asked for first, so that the words do not wait for anything else
   const reading = id ? engine.events({ conversationId: id, types: SHOWN, limit: 2000 }) : null;
-  void watch().then(refresh);
+  void watch().then(() => { refresh(); if (id) void readCourses(id); });
   if (!reading) return;
   const events = await reading.catch((error: unknown) => { fail(error); return []; });
   if (get().conversationId !== id) return;
   // events that came while reading are already there
   set((old) => ({ reading: false, timeline: [...events.filter(inChat), ...old.timeline.filter((event) => event.seq! > (events.at(-1)?.seq ?? 0))] }));
+}
+
+/** Asked for once the engine knows what is open, so that nothing falls between this answer and the first news. */
+async function readCourses(id: string): Promise<void> {
+  if (get().conversationId !== id) return;
+  const mine: CoursePatch[] = early = [];
+  const found = await engine.courses(id).catch((error: unknown) => { fail(error); return []; });
+  if (early === mine) early = null;
+  if (get().conversationId !== id) return;
+  set({ courses: follow(Object.fromEntries(found.map((one) => [one.id, one])), mine) });
 }
 
 /** Tells the engine what is open here, so that it knows what was seen and which finished tasks this window needs. */
@@ -285,7 +328,7 @@ export async function conversationFor(text: string): Promise<Conversation['id'] 
   if (conversationId) return conversationId;
   if (!projectId) return null;
   const { id } = await engine.newConversation(projectId, text.replace(/\s+/g, ' ').slice(0, 60));
-  set({ state: await engine.state(), conversationId: id, timeline: [] });
+  set({ state: await engine.state(), conversationId: id, timeline: [], courses: {} });
   await watch();
   return id;
 }

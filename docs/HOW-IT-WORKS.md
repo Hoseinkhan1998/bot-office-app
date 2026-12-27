@@ -87,6 +87,16 @@ One-shot calls such as `codex exec` would have been simpler, but they cannot ask
 
 What it took in practice was mostly unglamorous: personal plugins that leak into every agent, a sandbox that does not start, a tool that reports success after its command was refused, text broken by a wrong code page. The 34 traps found are written down in [ENGINE.md](ENGINE.md).
 
+## Watching the work
+
+While somebody works, the conversation shows their list of steps and below it, in order, what they think, say and do. Three rules keep it honest:
+
+- **Only the agent ticks.** It gets one small tool, `set_steps`, and sends the whole list each time. The office never ticks by itself: work that was stopped or left something out keeps its open steps.
+- **Thoughts are shown as they come.** They are the summaries the tool sends, neither translated nor shortened. Claude Code sends them when asked with an option that is missing in its help, so the office finds out by giving a wrong value and reading the complaint; versions before that option (seen: 2.1.89) work as before, without thoughts. Antigravity sends them by itself. Codex has the messages for it, but sent only empty ones in our tries; then only "thinks" and the time are shown.
+- **What is a remark and what is the answer** no tool says in time. Words are a remark once work follows them, and the answer when nothing does.
+
+All of it stays on this computer beside the conversation, with passwords and keys taken out, and no other agent and no later session gets it.
+
 ## Evidence instead of trust
 
 Language models report things that did not happen, usually without bad intent. So a report has two halves: what the agent says, and what the office saw.

@@ -4,7 +4,7 @@ import type { Attachment, Identity, ModelInfo, Probe, Quota } from '../../shared
 import { signIn, type Outcome, type Watch } from '../login';
 import { LineProcess } from '../process';
 import type { Ask } from '../rules';
-import { askVersion, describe, limits, list, reasonOf, record, remember, runUpdater, text, told, unknown, updaterOf, version } from './common';
+import { askVersion, describe, limits, list, reasonOf, record, remember, runUpdater, Speech, text, told, unknown, updaterOf, version } from './common';
 import { Program, type Status } from './program';
 import { AgentError, type Adapter, type AgentEvent, type EndReason, type OpenOptions, type Session } from './types';
 
@@ -20,16 +20,21 @@ const HANDS = ['Bash', 'PowerShell', 'Edit', 'Write', 'NotebookEdit'];
 export class ClaudeAdapter implements Adapter {
   readonly provider = 'claude';
 
-  readonly program = new Program('claude', (out) => (/\(Claude Code\)/.test(out) ? version(out) : null), async (run) => claudeCan((await run(['--help'])).out));
+  readonly program = new Program('claude', (out) => (/\(Claude Code\)/.test(out) ? version(out) : null), async (run) => {
+    const can = claudeCan((await run(['--help'])).out);
+    // it does not stand in the help; asked wrongly, the tool names its choices or says that it has no such option, and no model hears of it
+    return can && { ...can, thoughts: /choices are[^\n]*\bsummarized\b/i.test((await run(['-p', '--thinking-display', 'nonsense'])).out) };
+  });
 
   async probe(): Promise<Probe> {
     const probe: Probe = { provider: 'claude', installed: false, version: null, signedIn: false, quota: [], problem: null };
     try {
       if (!(await describe(this.program, probe))) return probe;
+      if (!(await this.program.able()).thoughts) probe.without = ['thinking'];
       told(probe, await this.status());
       if (probe.signedIn) {
         const usage = await this.asked(async (control) => { await control({ subtype: 'initialize' }); return control({ subtype: 'get_usage' }).catch((error: Error) => { if (unasked(error)) return null; throw error; }); });
-        if (usage) probe.quota = usageOf(usage); else probe.without = ['quota'];
+        if (usage) probe.quota = usageOf(usage); else probe.without = [...(probe.without ?? []), 'quota'];
       }
     } catch (error) {
       limits(probe, error as Error);
@@ -155,6 +160,7 @@ export class ClaudeAdapter implements Adapter {
       '--tools', allowed.join(','),
       ...(options.model ? ['--model', options.model] : []),
       ...(options.effort && able.effort ? ['--effort', options.effort] : []),
+      ...(able.thoughts ? ['--thinking-display', 'summarized'] : []),
       ...(options.resume ? ['--resume', id] : ['--session-id', id]),
       // the token travels in the environment, so it does not show in the process list
       '--mcp-config', JSON.stringify({ mcpServers: { office: { type: 'http', url: options.office.url, headers: { Authorization: 'Bearer ${BOT_OFFICE_TOKEN}' } } } }),
@@ -243,11 +249,13 @@ export class ClaudeReader {
   private limit: { resetsAt: number | null } | null = null;
   private problem = '';
   private told = '';
+  private thinking = false;
   /** Something was said into this turn, so after its result another one may follow. */
   private more = false;
   private waiting: NodeJS.Timeout | null = null;
+  private readonly speech: Speech;
 
-  constructor(private readonly emit: (event: AgentEvent) => void, private readonly tools: string[]) {}
+  constructor(private readonly emit: (event: AgentEvent) => void, private readonly tools: string[]) { this.speech = new Speech(emit); }
 
   steered(): void { this.more = true; }
 
@@ -262,6 +270,8 @@ export class ClaudeReader {
     if (this.waiting) clearTimeout(this.waiting);
     this.waiting = null;
     this.more = false;
+    // what was said before a stop stays to be seen
+    this.speech.works();
     this.emit({ type: 'ended', reason, message, resetsAt: reason === 'limit' ? (this.limit?.resetsAt ?? null) : null });
     this.stopping = false;
     this.problem = '';
@@ -278,20 +288,24 @@ export class ClaudeReader {
         else if (message['subtype'] === 'api_retry' && message['error_status'] === null) this.emit({ type: 'offline', message: `Attempt ${Number(message['attempt'])} of ${Number(message['max_retries'])} got no answer.` });
         break;
       case 'stream_event': {
-        const delta = record(record(message['event'])['delta']);
+        const event = record(message['event']);
+        const delta = record(event['delta']);
         if (message['parent_tool_use_id']) break;
+        if (event['type'] === 'content_block_stop' && this.thinking) { this.thinking = false; this.emit({ type: 'thinking', text: '\n\n' }); }
         if (delta['type'] === 'text_delta') this.emit({ type: 'delta', text: text(delta['text']) });
-        else if (delta['type'] === 'thinking_delta') this.emit({ type: 'thinking' });
+        else if (delta['type'] === 'thinking_delta') { this.thinking ||= Boolean(delta['thinking']); this.emit({ type: 'thinking', text: text(delta['thinking']) }); }
         break;
       }
       case 'assistant': {
         if (message['error']) this.problem = text(message['error']);
         for (const block of list(record(message['message'])['content'])) {
+          if (block['type'] === 'text' && !message['parent_tool_use_id'] && !message['error']) this.speech.said(text(block['text']));
           if (block['type'] !== 'tool_use') continue;
           const name = text(block['name']);
+          this.speech.works(name.replace('mcp__office__', ''));
           const ask = claudeAsk({ tool_name: name, input: block['input'] }, '');
           const event: Extract<AgentEvent, { type: 'tool' }> = {
-            type: 'tool', phase: 'start', id: text(block['id']), paths: ask.paths, exitCode: null, ran: false, ...(['Grep', 'Glob'].includes(name) && { searched: true }),
+            type: 'tool', phase: 'start', id: text(block['id']), paths: ask.paths, exitCode: null, ran: false, ...(['Grep', 'Glob'].includes(name) && { searched: true, names: [text(record(block['input'])['pattern'])].filter(Boolean) }),
             kind: name.startsWith('mcp__office__') ? 'office' : ask.kind,
             title: name.startsWith('mcp__office__') ? name.slice('mcp__office__'.length) : ask.what,
           };
@@ -330,7 +344,9 @@ export class ClaudeReader {
         // "success" alone proves nothing: a signed-out Claude also ends with it
         if (this.stopping) this.end('stopped', '');
         else if (message['subtype'] === 'success' && message['is_error'] !== true) {
-          if (out) this.emit({ type: 'message', text: out });
+          // the result has only the last piece of what was said
+          const said = this.speech.answer(true);
+          if (said || out) this.emit({ type: 'message', text: said.includes(out) ? said : out });
           this.settle();
         } else this.end(this.limit || this.problem === 'rate_limit' || this.problem === 'billing_error' ? 'limit' : this.problem === 'authentication_failed' ? 'signed-out' : reasonOf(out), out);
         break;
@@ -359,7 +375,7 @@ export class ClaudeReader {
 }
 
 /** What this version can do, read from its own help. */
-export interface ClaudeCan { /** The name of the way in which it asks before everything. */ asks: 'manual' | 'default'; pieces: boolean; chrome: boolean; /** Can be told to leave a tool out: one starts work in the cloud under the user's account, whatever `--tools` says. */ deny: boolean; fleeting: boolean; effort: boolean }
+export interface ClaudeCan { /** The name of the way in which it asks before everything. */ asks: 'manual' | 'default'; pieces: boolean; chrome: boolean; /** Can be told to leave a tool out: one starts work in the cloud under the user's account, whatever `--tools` says. */ deny: boolean; fleeting: boolean; effort: boolean; /** Sends its thoughts in words when it is asked to. */ thoughts: boolean }
 /** Without one of these it could reach personal servers, settings or skills, or act without asking. */
 const GUARDS = ['input-format', 'output-format', 'permission-mode', 'setting-sources', 'mcp-config', 'strict-mcp-config', 'disable-slash-commands', 'tools', 'session-id', 'resume'];
 export function claudeCan(help: string): ClaudeCan | null {
@@ -368,7 +384,7 @@ export function claudeCan(help: string): ClaudeCan | null {
   const asks = /"manual"/.test(modes) ? 'manual' : /"default"/.test(modes) ? 'default' : null;
   // from before `auth` came, it also leaves questions of ours without an answer, such as whether the office tools are ready
   if (!asks || !/^\s+auth\b/m.test(help) || !GUARDS.every(has) || (has('chrome') && !has('no-chrome'))) return null;
-  return { asks, pieces: has('include-partial-messages'), chrome: has('no-chrome'), deny: has('disallowedTools'), fleeting: has('no-session-persistence'), effort: has('effort') };
+  return { asks, pieces: has('include-partial-messages'), chrome: has('no-chrome'), deny: has('disallowedTools'), fleeting: has('no-session-persistence'), effort: has('effort'), thoughts: false };
 }
 /** It does not know the question, which is no fault. */
 const unasked = (error: Error): boolean => /unsupported control request/i.test(error.message);

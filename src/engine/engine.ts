@@ -4,16 +4,17 @@ import { basename, dirname, isAbsolute, join } from 'node:path';
 import {
   CEO, isFree, LEVELS, MOST_EMPLOYEES, MOST_NOTES, PM, type Activity, type Apart, type Approval, type Clash, type NoPlaces, type Note, type NoteInput, type ApprovalAnswer, type Attachment, type Cause, type CauseCode, type Conversation, type Employee, type EmployeeInput, type EngineEvent,
   type EngineState, type Damage, Evidence, type FileDiff, type Identity, type ModelInfo, type Newest, type Probe, type Project, type Provider, type Report, type Route, type SeenCommand, type SeenPage, type Tried,
-  type Backward, type Extras, type HumanReason, type KeptFile, type Level, MOST_KEPT, type Queued, type SentFile, type Settings, type SkillList, type Task, type TaskKind, type Work,
+  type Backward, type ActKind, type Course, type CourseEnd, type CourseHead, type CoursePatch, type Part, type Step, type Extras, type HumanReason, type KeptFile, type Level, MOST_KEPT, type Queued, type SentFile, type Settings, type SkillList, type Task, type TaskKind, type Work,
 } from '../shared/engine-types';
 import type { CopyOffer } from '../shared/engine-types';
 import { PORTS } from '../shared/chrome-link';
-import { Accounts, type Own } from './accounts';
+import { Accounts, THINKS, type Own } from './accounts';
 import { AgentError, type Adapter, type AgentEvent, type EndReason, type Session } from './adapters/types';
 import { OfficeServer } from './mcp';
 import { TaskPages, type Eyes, type Shown } from './pages';
 import { guarded, isInside, projectProblem, realPath } from './paths';
 import { checked, clean, full, looksSecret, notesText } from './memory';
+import { Recorder } from './course';
 import { Places } from './places';
 import { accessOf, accessNews, employeeInstructions, readingRule } from './prompts/employee';
 import { pmInstructions, pmNews } from './prompts/pm';
@@ -48,6 +49,9 @@ const PATIENCE = 20_000;
 /** How long a colleague may take over an approval before the CEO is asked. */
 const COLLEAGUE_MINUTES = 5;
 const MOST_OPEN_TASKS = 20;
+/** So long small pieces of thoughts wait for each other, and so long what is not finished may be missing after a crash. */
+const TOGETHER = 150;
+const KEEP = 3000;
 /** How often a join waits for files that somebody holds or keeps changing. The clock comes every few seconds. */
 const MOST_JOINS = 24;
 
@@ -172,6 +176,8 @@ interface Run {
   skills: Set<string>;
   /** What the open tool was started with and cannot learn later. */
   opened: string;
+  /** What the CEO sees of this work, until its answer or report. */
+  course: Recorder | null;
 }
 
 /** What was seen in one round of a task; a new round begins with nothing. */
@@ -182,6 +188,8 @@ const round = () => ({
 
 /** So often a round goes on after its tool lost the office; then it counts like any end without a report. */
 const MOST_CUTS = 3;
+/** The words of the button and what people write instead of it. */
+const GO_ON = /^(?:(?:please\s+)?(?:go on|continue|carry on)|(?:لطفاً?\s+)?ادامه\s*(?:بده|بدهید|بدین))\s*[.!]?$/iu;
 /** Begins what the PM hears about direct work. */
 const DIRECT = 'Directly with the CEO: ';
 /** So many of those lines are worth their tokens. */
@@ -189,6 +197,8 @@ const MOST_DIRECT = 6;
 /** Work that ended so short a time ago may still move in the office and in the drawing. */
 const JUST = 60_000;
 const OPEN: Task['status'][] = ['waiting', 'running', 'returned'];
+/** How the course of a task ends with it. */
+const ENDS: Partial<Record<Task['status'], CourseEnd>> = { reported: 'done', accepted: 'done', stopped: 'stopped', interrupted: 'interrupted', failed: 'failed', blocked: 'failed' };
 
 export interface EngineOptions {
   file: string;
@@ -266,6 +276,9 @@ export class Engine {
   private readonly silent = new Set<string>();
   /** How notes were before the PM changed them. Only here and never on disk, so that a deleted text is really gone. */
   private readonly undos = new Map<string, { before: Note | null; after: Note | null; conversationId: string }>();
+  /** Talks in which the CEO wrote something new since the last turn; whoever goes on keeps the list of steps. */
+  private readonly anew = new Set<string>();
+  private telling: NodeJS.Timeout | null = null;
   private readonly now: () => number;
   private readonly timer: NodeJS.Timeout;
   /** Last known text of the files of each folder. */
@@ -316,6 +329,11 @@ export class Engine {
     const open = this.store.all('tasks').filter((task) => ['waiting', 'running', 'returned'].includes(task.status) && !this.held(task));
     for (const task of open) this.change(task, 'interrupted', 'The app was closed while this was open.', { code: 'interrupted' });
     this.noteFor(open, 'The app was closed in the middle of');
+    for (const one of this.store.course({ open: true })) {
+      const parts = one.parts.map((part): Part => (part.what === 'act' ? { ...part, acts: part.acts.map((act) => (act.state === 'on' ? { ...act, state: 'not' } : act)) } : part));
+      this.store.putCourse({ ...one, parts, version: one.version + 1, ended: 'interrupted' });
+      if (!one.key.startsWith('task:')) this.log('course', { conversationId: one.conversationId, employeeId: one.employeeId, taskId: null }, { id: one.id });
+    }
     this.chore(this.recoverPlaces());
     this.sweepFiles();
     // messages in line and people who may look up skills need to know them before anybody opens the list
@@ -697,6 +715,8 @@ export class Engine {
     const text = [...(plan ? [planWords(to === PM ? (handy(this.store.get('employees', PM)!) ? 'works' : 'sends') : null)] : conversation.plan ? ['From the office: the time of planning is over. You may work again, within the usual rules.'] : []), ...said.map((one) => one.text)].join('\n\n');
     const images = said.flatMap((one) => one.images);
     const log = (task: string | null): void => { for (const { message } of said) this.log('message', { conversationId, employeeId: null, taskId: null }, { from: CEO, ...(to !== PM && { to }), text: message.text, ...carried(message), ...(task && { task }) }); };
+    // "go on" is about the same work, and so is its list
+    if (!messages.every((one) => GO_ON.test(one.text.trim()))) this.anew.add(to === PM ? `pm:${conversationId}` : `direct:${conversationId}:${to}`);
     if (to === PM) {
       const run = this.pmRun(conversationId);
       run.images.push(...images);
@@ -1223,6 +1243,23 @@ export class Engine {
     this.log('compacted', { conversationId, employeeId: to, taskId: null }, {});
   }
 
+  courses(conversationId: string): (CourseHead & { parts?: Part[] })[] {
+    const running = new Map([...this.runs.values()].flatMap((run) => (run.course && !run.course.empty && run.conversationId === conversationId ? [[run.course.id, run.course.whole()] as const] : [])));
+    const known = this.store.courses(conversationId).filter((one) => !running.has(one.id));
+    return [...known, ...[...running.values()].map(({ key: _k, simulated: _s, ...one }) => one)];
+  }
+
+  course(id: string): Course | null {
+    const running = [...this.runs.values()].find((run) => run.course?.id === id)?.course;
+    return running?.whole() ?? this.store.course({ id })[0] ?? null;
+  }
+
+  coursesOf(taskId: string): Course[] {
+    const course = this.runOf(taskId)?.course;
+    const now = course && !course.empty ? course.whole() : null;
+    return [...this.store.course({ task: taskId }).filter((one) => one.id !== now?.id), ...(now ? [now] : [])];
+  }
+
   diff(taskId: string): FileDiff[] {
     return this.store.files(taskId);
   }
@@ -1280,7 +1317,7 @@ export class Engine {
 
   private toolsOf(run: Run): ToolName[] {
     if (run.role === 'approver') return ['answer_approval'];
-    const skills = this.skillsOf(run).length ? SKILL_TOOLS : [];
+    const skills = ['set_steps' as const, ...(this.skillsOf(run).length ? SKILL_TOOLS : [])];
     if (run.role === 'pm') return ['team_list', 'assign_task', 'review_result', 'read_report', 'ask_ceo', 'save_note', 'remove_note', ...(handy(run.employee) && this.eyes ? PAGE_TOOLS : []), ...(handy(run.employee) && this.web ? WEB_TOOLS : []), ...skills];
     if (run.role === 'direct') return [...(this.eyes ? PAGE_TOOLS : []), ...(this.web ? WEB_TOOLS : []), ...skills];
     return ['submit_report', ...skills, ...(this.eyes ? PAGE_TOOLS : []), ...(this.web ? WEB_TOOLS : []), ...(this.canAssign(run) ? (['team_list', 'assign_task', 'review_result'] as const) : [])];
@@ -1298,9 +1335,44 @@ export class Engine {
   }
 
   private callTool(run: Run, name: ToolName, args: Record<string, unknown>): unknown {
+    const act = this.actOf(run, name, args);
+    if (!act || !run.course) return this.carryOut(run, name, args);
+    const { course } = run, id = newId('A');
+    const end = (state: 'ok' | 'bad'): void => { course.end(id, state); this.tellCourses(); };
+    course.begin(id, act.kind, act.names);
+    this.tellCourses();
+    let answer: unknown;
+    try { answer = this.carryOut(run, name, args); } catch (error) { end('bad'); throw error; }
+    if (answer instanceof Promise) return answer.then((value: unknown) => { end('ok'); return value; }, (error: unknown) => { end('bad'); throw error; });
+    end('ok');
+    return answer;
+  }
+
+  /** What the CEO reads of a call to the office. Its own bookkeeping is nothing to read. */
+  private actOf(run: Run, name: ToolName, args: Record<string, unknown>): { kind: ActKind; names: string[] } | null {
+    const said = (key: string): string => String(args[key] ?? '').trim();
+    switch (name) {
+      case 'page_open': return { kind: 'page', names: [said('path')] };
+      case 'page_look': case 'page_act': return { kind: 'page', names: [] };
+      case 'web_open': return { kind: 'site', names: [siteOf(said('address')) ?? ''].filter(Boolean) };
+      case 'web_look': case 'web_read': case 'web_act': return { kind: 'site', names: [] };
+      case 'assign_task': { const who = this.store.get('employees', said('to')); return who ? { kind: 'hand', names: [`${who.name}: ${said('title')}`] } : null; }
+      case 'read_skill': return { kind: 'skill', names: [this.skillsOf(run).find((one) => one.id === said('skill'))?.name ?? ''].filter(Boolean) };
+      default: return null;
+    }
+  }
+
+  private carryOut(run: Run, name: ToolName, args: Record<string, unknown>): unknown {
     if (!run.turn || run.turn.cut) throw new Error('Your turn is over. This was not recorded.');
     if (run.role === 'pm' && this.plans(run) && (name === 'assign_task' || (name === 'review_result' && args['decision'] === 'return'))) throw new Error('Refused: the CEO wants only a plan now. Hand out nothing. Show the plan and end your turn; when the CEO says to do it, you hear of it.');
     switch (name) {
+      case 'set_steps': {
+        const steps = args['steps'] as Step[];
+        if (steps.filter((one) => one.state === 'now').length > 1) throw new Error('Only one step can be "now". Send the list again.');
+        run.course?.list(steps);
+        this.tellCourses();
+        return { ok: true };
+      }
       case 'find_skill': case 'read_skill': return this.useSkill(run, name, args);
       case 'team_list': return this.teamList(run);
       case 'assign_task': return this.assign(run, args);
@@ -1884,7 +1956,7 @@ export class Engine {
     if (!project) throw new Problem('no-project', 'This project was removed.');
     const run: Run = {
       key, role, employee, conversationId, project, folder: project.folder, taskId, inbox: [], images: [], session: null, token: null, cutOff: false, moves: false, turn: null, closing: null,
-      idleSince: this.now(), activity: 'idle', waits: null, since: this.now(), opened: '', ...round(),
+      idleSince: this.now(), activity: 'idle', waits: null, since: this.now(), opened: '', course: null, ...round(),
     };
     this.runs.set(key, run);
     return run;
@@ -1897,6 +1969,7 @@ export class Engine {
 
   private drop(run: Run | undefined): void {
     if (!run) return;
+    this.closeCourse(run, 'stopped');
     this.runs.delete(run.key);
     this.endPages(run);
     void this.closeSession(run);
@@ -2250,6 +2323,7 @@ export class Engine {
     for (const other of this.runs.values()) {
       if (other !== run && other.turn && this.active(other) && this.active(run) && other.folder === run.folder) other.shared = run.shared = true;
     }
+    this.openCourse(run);
     this.show(run.employee.id, 'thinking', run);
     this.log('turn-started', run, { ...(run.role === 'direct' && { direct: true }) });
     void this.speak(run, turn, text);
@@ -2383,9 +2457,23 @@ export class Engine {
         this.show(run.employee.id, 'thinking', run);
         this.live('delta', run, { text: event.text, ...(run.role === 'direct' && { direct: true }) });
         break;
-      case 'thinking': this.show(run.employee.id, 'thinking', run); break;
+      case 'thinking':
+        this.show(run.employee.id, 'thinking', run);
+        if (!event.text) break;
+        run.course?.think(event.text);
+        if (run.employee.provider === 'codex' && !this.thinks) { this.thinks = true; this.store.keep(THINKS, true); }
+        this.tellCourses();
+        break;
+      case 'remark':
+        run.course?.remark(event.text);
+        this.tellCourses(true);
+        // the words that were being written were no answer
+        this.live('remark', run, { ...(run.role === 'direct' && { direct: true }) });
+        break;
+      case 'steps': run.course?.list(event.steps); this.tellCourses(); break;
       case 'message':
         turn.text = event.text;
+        run.course?.answer(event.text);
         // what an employee says to the CEO stands in the chat, not in the log of a task
         if (run.role === 'direct') this.log('message', { ...run, taskId: null }, { from: run.employee.id, to: CEO, text: event.text, task: run.taskId, ...(this.plans(run) && { plan: true }) });
         else this.log('message', run, { from: run.employee.id, text: event.text, ...(this.plans(run) && { plan: true }) });
@@ -2399,6 +2487,64 @@ export class Engine {
       case 'ended': this.finish(run, turn, event.reason, event.message, event.resetsAt); break;
     }
   }
+
+  /** Codex sends its thoughts to some accounts and not to others; known once one came. */
+  private thinks = false;
+
+  // ---------------------------------------------------------------- what the CEO sees of the work
+
+  /** One course lasts until an answer or a report, over all turns that belong to it. */
+  private openCourse(run: Run): void {
+    if (run.role === 'approver') return;
+    if (run.course) return run.course.setTask(run.taskId);
+    const before = this.store.lastCourse(run.key);
+    const same = before !== null && before.taskId !== null && before.taskId === run.taskId && before.ended !== 'done';
+    const goesOn = run.role === 'task' || same || !this.anew.has(run.key);
+    this.anew.delete(run.key);
+    const steps = before && goesOn && before.steps.some((one) => one.state !== 'done') ? before.steps : [];
+    run.course = new Recorder({ id: newId('K'), key: run.key, conversationId: run.conversationId, employeeId: run.employee.id, taskId: run.taskId, simulated: run.employee.provider === 'fake' }, this.now(), steps);
+    this.tellCourses();
+  }
+
+  /** Ends it as the work ended; open steps stay open. Its name when there is something to see. */
+  private closeCourse(run: Run, how: CourseEnd, line = run.role !== 'task'): string | null {
+    const { course } = run;
+    if (!course) return null;
+    run.course = null;
+    course.close(how, this.now());
+    const { empty } = course;
+    if (!empty) this.store.putCourse(course.whole());
+    const patch = course.take();
+    if (patch && run.conversationId === this.watched) this.live('course', run, { patches: [patch] });
+    if (empty) return null;
+    if (line) this.log('course', { conversationId: run.conversationId, employeeId: run.employee.id, taskId: null }, { id: course.id });
+    return course.id;
+  }
+
+  /** Small pieces wait a moment for each other, those of everybody together; the window gets them a few times in a second. */
+  private tellCourses(soon = false): void {
+    if (soon && this.telling) { clearTimeout(this.telling); this.telling = null; }
+    this.telling ??= setTimeout(() => {
+      this.telling = null;
+      if (this.closed) return;
+      const patches: CoursePatch[] = [];
+      for (const run of this.runs.values()) {
+        const { course } = run;
+        if (!course || course.empty) continue;
+        const now = this.now();
+        if (course.urgent || now - (this.keptAt.get(course) ?? 0) > KEEP) {
+          course.urgent = false;
+          this.keptAt.set(course, now);
+          if (course.changes) this.store.putCourse(course.whole());
+        }
+        // whoever looks at another talk reads this one from the beginning when they come back
+        const patch = course.take();
+        if (patch && run.conversationId === this.watched) patches.push(patch);
+      }
+      if (patches.length) this.live('course', { conversationId: this.watched, taskId: null }, { patches });
+    }, soon ? 0 : TOGETHER);
+  }
+  private readonly keptAt = new WeakMap<Recorder, number>();
 
   /** The CEO was told once that agents may outlive the app here. */
   private toldUnguarded = false;
@@ -2415,6 +2561,7 @@ export class Engine {
     else if (tool.kind === 'command') this.show(run.employee.id, this.workOf(run), run);
     const data = { kind: tool.kind, title: tool.title.slice(0, 4000), paths: tool.paths, exitCode: tool.exitCode, ran: tool.ran };
     this.reads(run, tool);
+    this.follow(run, tool);
     // its own search and reader bring in the same kind of words
     if (tool.kind === 'web' && onTask(run)) this.goOnline(run);
     if (tool.phase === 'start') return this.live('tool-started', run, data);
@@ -2444,6 +2591,30 @@ export class Engine {
         void this.cut(run, 'outside');
       }
     }
+  }
+
+  /** What the CEO reads of it: paths as they stand in the project, and never a tool's own name for what it does. */
+  private follow(run: Run, tool: Extract<AgentEvent, { type: 'tool' }>): void {
+    if (!run.course || tool.kind === 'office' || tool.kind === 'other') return;
+    // Antigravity looks up what the office tools are in files of its own, which is no part of the work
+    if (tool.paths.length && tool.paths.every((path) => /[\\/]mcp[\\/]office[\\/]/.test(path))) return;
+    if (tool.phase === 'end') {
+      // a tool that refuses says it only at the end, and some never say when they begin
+      run.course.begin(tool.id, ...this.actNames(run, tool));
+      run.course.end(tool.id, !tool.ran ? 'not' : tool.kind === 'command' && (tool.exitCode ?? 0) !== 0 ? 'bad' : 'ok', tool.kind === 'command' ? tool.exitCode : null);
+    } else run.course.begin(tool.id, ...this.actNames(run, tool));
+    this.tellCourses();
+  }
+
+  private actNames(run: Run, tool: Extract<AgentEvent, { type: 'tool' }>): [ActKind, string[]] {
+    const kind = tool.kind === 'read' && tool.searched ? 'search' : (tool.kind as ActKind);
+    const short = (path: string): string => {
+      const full = isAbsolute(path) ? path : join(run.folder, path);
+      return isInside(run.folder, full) ? realPath(full).slice(realPath(run.folder).length + 1).replaceAll('\\', '/') || '.' : path;
+    };
+    if (tool.names?.length) return [kind, tool.names.map((name) => (kind === 'search' ? name : short(name)))];
+    if (tool.paths.length && kind !== 'command') return [kind, tool.paths.map(short)];
+    return [kind, [kind === 'command' ? unwrapShell(this.asProject(run.taskId, tool.title)) : this.asProject(run.taskId, tool.title)]];
   }
 
   /** Looks for destroyed letters while the work goes on: at the end a guess may stand where they were. */
@@ -2544,6 +2715,7 @@ export class Engine {
   }
 
   private settlePm(run: Run, reason: EndReason, why: string, resetsAt: number | null): void {
+    this.closeCourse(run, reason === 'completed' ? 'done' : reason === 'stopped' ? 'stopped' : 'failed');
     if (reason !== 'completed') {
       if (reason !== 'stopped') this.log('problem', run, { reason, message: why, resetsAt });
       return;
@@ -2688,7 +2860,12 @@ export class Engine {
     const acted = !looked && (run.acted || run.denied.size > 0 || files.length > 0 || Boolean(outside?.length) || Boolean(pages?.length) || Boolean(sites?.length) || Boolean(skills?.length) || Boolean(this.rootOf(task).apart));
     const cut = reason === 'stopped' || reason === 'outside';
     task.quiet = task.quiet !== false && !acted;
+    // the next answer takes the same task, and this one is no part of what will be done under it
+    if (run.role === 'pm' && task.quiet) run.course?.setTask(null);
     if (reason === 'completed') task.pictures = [];
+    const facts = run.role !== 'pm' || acted;
+    // one line below the answer: with what the office saw, where there is that
+    const course = this.closeCourse(run, damaged.length && !cut ? 'failed' : reason === 'completed' ? 'done' : reason === 'stopped' ? endAs : 'failed', !facts);
     if (damaged.length && !cut) {
       this.change(task, 'failed', `Letters in ${[...new Set(damaged.map((one) => one.path))].join(', ')} were destroyed and are still wrong after the work was sent back once.`, { code: 'damaged' });
       this.log('needs-ceo', run, { why: 'damaged', reason: task.reason });
@@ -2697,7 +2874,7 @@ export class Engine {
       if (acted) this.show(run.employee.id, 'done', run);
     } else this.change(task, reason === 'stopped' ? endAs : 'failed', why, { code: reason === 'stopped' ? endAs : reason, resetsAt });
     // an answer of the PM is an answer and nothing more
-    if (run.role !== 'pm' || acted) this.log('direct-ended', { ...run, taskId: null }, { task: task.id, acted, status: task.status, files, ...(outside && { outside }), commands: commands.slice(0, 200), ms, tokens, warnings: warnings ?? [], ...(skills?.length && { skills }), said: (task.report?.summary ?? '').slice(0, 200) });
+    if (facts) this.log('direct-ended', { ...run, taskId: null }, { task: task.id, ...(course && { course }), acted, status: task.status, files, ...(outside && { outside }), commands: commands.slice(0, 200), ms, tokens, warnings: warnings ?? [], ...(skills?.length && { skills }), said: (task.report?.summary ?? '').slice(0, 200) });
     if (run.role !== 'pm' && reason !== 'completed' && reason !== 'stopped') this.log('problem', { ...run, taskId: null }, { reason, message: why, resetsAt, direct: true });
     const said = task.report?.summary && reason === 'completed' ? `${this.nameOf(task.to)} answered: "${clean(task.report.summary).slice(0, acted ? 400 : 200)}"` : `it ended as ${task.status}`;
     const brief = `"${clean(task.brief).slice(0, 200)}". ${said}.${files.length ? ` Changed files: ${files.slice(0, 10).map((one) => one.path).join(', ')}${files.length > 10 ? ' and more' : ''}.` : ''}${outside?.length ? ` Outside the project: ${outside.slice(0, 10).map((one) => `${one.path} (${one.change})`).join(', ')}.` : ''}`;
@@ -3301,6 +3478,9 @@ ${sides.join('\n\n')}`;
 
   private change(task: StoredTask, status: Task['status'], reason: string | null, cause: Cause | null = null): void {
     task.status = status;
+    const ended = ENDS[status];
+    const mine = ended && this.runOf(task.id);
+    if (mine) this.closeCourse(mine, ended);
     task.reason = reason;
     task.cause = cause;
     task.updatedAt = this.now();

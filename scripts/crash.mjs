@@ -29,7 +29,7 @@ try {
     const made = [];
     for (const name of ['Sara', 'Amir']) made.push(await engine.saveEmployee({ name, title: 'Writer', job: '', provider: 'fake', model: 'fake', effort: null, level: 'ask', approver: 'ceo', extra: '', role: 'writer', desk: null, projects: null, look }));
     await engine.setRoutes(made.map((one) => ({ from: 'pm', to: one.id, together: true })));
-    await engine.sendToPm((await engine.state()).conversations[0].id, 'write a note beside each other');
+    await engine.sendToPm((await engine.state()).conversations[0].id, 'write a note beside each other until the crash');
   });
   await untilState(page, (s) => s.tasks.length === 2 && s.tasks.every((one) => one.apart?.state === 'separate' && one.status === 'running'));
   await page.waitForTimeout(1200);

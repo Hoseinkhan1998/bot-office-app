@@ -4,7 +4,7 @@
 
 **You are the boss. Your AI agents have an office, and you can watch them work.**
 
-[![Download for Windows](docs/media/download.svg)](https://github.com/Hoseinkhan1998/bot-office-app/releases/download/v1.5.0/Bot-Office-Setup-1.5.0.exe)
+[![Download for Windows](docs/media/download.svg)](https://github.com/Hoseinkhan1998/bot-office-app/releases/download/v1.6.0/Bot-Office-Setup-1.6.0.exe)
 
 [فارسی](README.fa.md) · [How it works](docs/HOW-IT-WORKS.md) · [Film (61 s)](docs/media/film.mp4) · [All versions](https://github.com/Hoseinkhan1998/bot-office-app/releases)
 
@@ -28,7 +28,7 @@ irm https://raw.githubusercontent.com/Hoseinkhan1998/bot-office-app/main/install
 
 [The script](install.ps1) loads the newest installer from this repository's releases, compares its SHA-256 with the published one, and starts it. Windows normally shows no warning this way.
 
-**With the installer.** [Download it](https://github.com/Hoseinkhan1998/bot-office-app/releases/download/v1.5.0/Bot-Office-Setup-1.5.0.exe) (123 MB) and run it. It is [not signed yet](docs/CODE-SIGNING.md), so Windows will probably say "Windows protected your PC". Choose **More info**, then **Run anyway**.
+**With the installer.** [Download it](https://github.com/Hoseinkhan1998/bot-office-app/releases/download/v1.6.0/Bot-Office-Setup-1.6.0.exe) (123 MB) and run it. It is [not signed yet](docs/CODE-SIGNING.md), so Windows will probably say "Windows protected your PC". Choose **More info**, then **Run anyway**.
 
 If Smart App Control is on in Windows 11, it may block the app either way until it is signed.
 
@@ -45,6 +45,7 @@ The [film](docs/media/film.mp4) (61 s) shows a real team instead, recorded befor
 | | |
 |---|---|
 | ![Chat beside the office](docs/media/chat.jpg) | **One conversation.** You write what you want, in Persian or English. The manager turns it into tasks with clear criteria, and you get one answer with proof. |
+| ![A list of steps with ticks, thoughts and actions below it](docs/media/steps.jpg) | **Watch the work.** Longer work shows its steps, and each gets its tick when it is done. Below them stands live what the agent is thinking, saying and doing. Later it is one line that a click opens. |
 | ![Chats of several projects, a chat and the browser side by side](docs/media/projects.jpg) | **Several projects, one team.** Your chats stand on the left under their projects, the browser on the right. The same people can work in two projects at once, and a mark shows which chat works, waits for you or has something new. |
 | ![The workflow drawing](docs/media/workflow.jpg) | **You draw who may give work to whom.** Lines with conditions, retry limits and approvals. Work never takes a way you did not draw. |
 | ![A report](docs/media/report.jpg) | **Reports are checked, not believed.** The office compares what an agent says with what really happened: changed files, commands and their results. A claim without proof is marked. |

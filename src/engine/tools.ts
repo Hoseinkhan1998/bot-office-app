@@ -1,9 +1,9 @@
-import { NOTE_LENGTH, TASK_KINDS } from '../shared/engine-types';
+import { MOST_STEPS, NOTE_LENGTH, TASK_KINDS } from '../shared/engine-types';
 import { WIDTH } from './pages';
 import type { Schema } from './check';
 
 export interface Tool { name: string; description: string; inputSchema: Schema }
-export type ToolName = 'team_list' | 'assign_task' | 'submit_report' | 'review_result' | 'read_report' | 'ask_ceo' | 'save_note' | 'remove_note' | 'answer_approval' | 'page_open' | 'page_look' | 'page_act' | 'web_open' | 'web_look' | 'web_read' | 'web_act' | 'find_skill' | 'read_skill';
+export type ToolName = 'team_list' | 'assign_task' | 'submit_report' | 'review_result' | 'read_report' | 'ask_ceo' | 'save_note' | 'remove_note' | 'answer_approval' | 'page_open' | 'page_look' | 'page_act' | 'web_open' | 'web_look' | 'web_read' | 'web_act' | 'find_skill' | 'read_skill' | 'set_steps';
 export const SKILL_TOOLS = ['find_skill', 'read_skill'] as const satisfies ToolName[];
 export const PAGE_TOOLS = ['page_open', 'page_look', 'page_act'] as const satisfies ToolName[];
 export const WEB_TOOLS = ['web_open', 'web_look', 'web_read', 'web_act'] as const satisfies ToolName[];
@@ -14,6 +14,19 @@ const lines: Schema = { type: 'array', items: { type: 'string', maxLength: 2000 
 
 /** The only way agents act on the office. The server knows who calls; agents never say who they are. */
 export const TOOLS: Record<ToolName, Tool> = {
+  set_steps: {
+    name: 'set_steps',
+    description: 'Shows the CEO the list of steps of your work, live. For work of three steps or more write it before your first action; a question or a small thing gets no list. Always send the whole list. The CEO watches the ticks, so work on one step at a time and never act for two steps in one message. When a step is really done, call this in the same message as the first action of the next step; do not save ticks up for the end. Tick the last one before your answer. When the plan changes, change the list.',
+    inputSchema: {
+      type: 'object', required: ['steps'],
+      properties: {
+        steps: {
+          type: 'array', minItems: 2, maxItems: MOST_STEPS,
+          items: { type: 'object', required: ['text', 'state'], properties: { text: { type: 'string', minLength: 1, maxLength: 200, description: 'A few plain words, in the language of the CEO.' }, state: { type: 'string', enum: ['open', 'now', 'done'] } } },
+        },
+      },
+    },
+  },
   team_list: {
     name: 'team_list',
     description: 'The people you may give work to, with their role and what they are doing now.',
