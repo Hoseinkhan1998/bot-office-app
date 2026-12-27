@@ -1244,13 +1244,14 @@ export class Engine {
   }
 
   courses(conversationId: string): (CourseHead & { parts?: Part[] })[] {
-    const running = new Map([...this.runs.values()].flatMap((run) => (run.course && run.conversationId === conversationId ? [[run.course.id, run.course.whole()] as const] : [])));
+    const running = new Map([...this.runs.values()].flatMap((run) => (run.course && !run.course.empty && run.conversationId === conversationId ? [[run.course.id, run.course.whole()] as const] : [])));
     const known = this.store.courses(conversationId).filter((one) => !running.has(one.id));
     return [...known, ...[...running.values()].map(({ key: _k, simulated: _s, ...one }) => one)];
   }
 
   course(id: string): Course | null {
-    return this.store.course({ id })[0] ?? null;
+    const running = [...this.runs.values()].find((run) => run.course?.id === id)?.course;
+    return running?.whole() ?? this.store.course({ id })[0] ?? null;
   }
 
   coursesOf(taskId: string): Course[] {
@@ -2595,6 +2596,8 @@ export class Engine {
   /** What the CEO reads of it: paths as they stand in the project, and never a tool's own name for what it does. */
   private follow(run: Run, tool: Extract<AgentEvent, { type: 'tool' }>): void {
     if (!run.course || tool.kind === 'office' || tool.kind === 'other') return;
+    // Antigravity looks up what the office tools are in files of its own, which is no part of the work
+    if (tool.paths.length && tool.paths.every((path) => /[\\/]mcp[\\/]office[\\/]/.test(path))) return;
     if (tool.phase === 'end') {
       // a tool that refuses says it only at the end, and some never say when they begin
       run.course.begin(tool.id, ...this.actNames(run, tool));

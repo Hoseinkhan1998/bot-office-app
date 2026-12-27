@@ -56,7 +56,8 @@ export class Recorder {
   }
 
   get id(): string { return this.where.id; }
-  get empty(): boolean { return !this.parts.length && !this.steps.length; }
+  /** Nothing to show: also when work was only handed out, for the tasks stand in the talk themselves. */
+  get empty(): boolean { return !this.steps.length && this.parts.every((part) => part.what === 'act' && part.kind === 'hand'); }
   get changes(): boolean { return this.dirty; }
 
   setTask(taskId: string | null): void { this.where.taskId = taskId; }

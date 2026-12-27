@@ -55,7 +55,7 @@ function Acts({ kind, acts }: { kind: ActKind; acts: Act[] }) {
   if (!names.length) return <p className="act" data-on={on}>{line}{end}</p>;
   return (
     <details className="act" data-on={on} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>{line}{end}</summary>
+      <summary>{line}{end}<Icon name="down" /></summary>
       {open && <ul>{acts.filter((act) => act.name).map((act, i) => <li key={i}><code dir="ltr">{act.name}</code>{result(act, kind, text)}</li>)}</ul>}
     </details>
   );
@@ -66,7 +66,7 @@ const Piece = memo(({ part }: { part: Part }) => (part.what === 'act' ? <Acts ki
 /** So much of the end is drawn; the rest is one click away. */
 const SOME = 40;
 
-/** A window onto the course, at its end while the reader is there. */
+/** A window onto the course, at its end while the reader is there. There has to be something in it. */
 function Stream({ parts, left, live = false }: { parts: Part[]; left: number; live?: boolean }) {
   const text = useText().course;
   const ref = useRef<HTMLDivElement>(null);
@@ -84,7 +84,6 @@ function Stream({ parts, left, live = false }: { parts: Part[]; left: number; li
     watch.observe(ref.current!);
     return () => watch.disconnect();
   }, []);
-  if (!parts.length) return null;
   const shown = parts.slice(-count);
   return (
     <div className="course" ref={ref} tabIndex={0} role="region" aria-label={text.title} aria-live="off" onScroll={() => { const box = ref.current!; follow.current = live && box.scrollHeight - box.scrollTop - box.clientHeight < 30; }}>
@@ -106,11 +105,11 @@ export function LiveWork({ course, alone }: { course: LiveCourse; alone: boolean
   const parts = course.parts ?? [];
   if (!parts.length && !course.steps.length) return null;
   return (
-    <div className="working">
+    <div className="working" aria-live="off">
       <Steps steps={course.steps} />
       <Ticks steps={course.steps} />
-      {parts.length > 0 && <button type="button" className="text unfold" aria-expanded={open} onClick={() => { folds.set(course.id, !open); choose(!open); }}><Icon name="down" />{text.title}</button>}
-      {open && <Stream parts={parts} left={course.left} live />}
+      {parts.length > 0 && <button type="button" className="text unfold" aria-expanded={open} onClick={() => { folds.set(course.id, !open); choose(!open); }}><Icon name="down" />{text.live}</button>}
+      {open && parts.length > 0 && <Stream parts={parts} left={course.left} live />}
     </div>
   );
 }
@@ -142,7 +141,7 @@ function Whole({ load, stamp }: { load: () => Promise<Course[]>; stamp: string }
   if (!rounds) return <p className="soft">{text.reading}</p>;
   return <>{rounds.map((one) => <div key={one.id} className="working">
     <Steps steps={one.steps} />
-    <Stream parts={one.parts} left={one.left} />
+    {one.parts.length > 0 && <Stream parts={one.parts} left={one.left} />}
     {one.ended && one.ended !== 'done' && <p className="soft">{text.ends[one.ended]}</p>}
   </div>)}</>;
 }

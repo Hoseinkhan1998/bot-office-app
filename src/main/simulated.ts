@@ -8,7 +8,7 @@ const wait = (agent: FakeAgent, ms: number): Promise<void> => Promise.race([new 
  * A scripted team for tests of the screens. Only a developer switch starts it, and everything it does is labelled as simulated.
  * Words in the message choose what happens: "table", "ask", "fail", "offline", "limit", "slow", "three", "flow" (no commands), "loop" (the reviewer finds a fault the first time),
  * "always" (the PM writes down a wish of the CEO), "learn" (a fact about the project), "outdated" (removes its newest note about the project),
- * "beside" (everyone who writes works at once), "clash" (the same, and all change the same line),
+ * "beside" (everyone who writes works at once; with "until the crash" they wait until they are let go on), "clash" (the same, and all change the same line),
  * To someone directly: "change" (writes a file and runs a command), "slow" (takes its time and tells what was said meanwhile), anything else is only answered.
  * "steps" (whoever works shows a list of four steps, thinks, says something on the way and ticks as it goes; "steps slow" stays at the second one),
  * "yourself" (the PM writes a file and runs a command itself), "both of you" (it hands out a note and then does the same).
@@ -24,6 +24,8 @@ async function stepped(agent: FakeAgent, folder: string, fa: boolean, name: stri
   void agent.stopped.then(() => { over = true; });
   const think = async (words: string): Promise<void> => { for (const word of words.split(/(?<= )/)) { if (over) return; agent.think(word); await wait(agent, 25); } agent.think('\n\n'); };
   await agent.steps(steps, 0);
+  // for a moment there is only the list
+  await wait(agent, 500);
   await think(fa ? 'اول باید بدانم **فروشگاه** چه فایل‌هایی دارد و قیمت‌ها کجا نوشته شده‌اند. بعد یادداشت را کنار همان‌ها می‌گذارم تا کسی دنبالش نگردد.' : 'First I need to know which files the **shop** has and where the prices are. Then the note goes beside them, so that nobody has to look for it.');
   for (const file of ['shop.js', 'teas.js', 'index.html']) { agent.read(join(folder, file)); await wait(agent, 200); }
   agent.remark(fa ? 'فایل‌ها را دیدم. حالا یادداشت را می‌نویسم.' : 'I have seen the files. Now I write the note.');
@@ -31,7 +33,7 @@ async function stepped(agent: FakeAgent, folder: string, fa: boolean, name: stri
   for (let i = 0; i < long; i++) await think(fa ? 'یادداشت باید کوتاه باشد و بگوید قیمت‌ها در `teas.js` هستند. چای بدون قیمت هم هست؛ آن را جدا می‌نویسم.' : 'The note should be short and say that the prices are in `teas.js`. There is also a tea without a price; I write that down apart.');
   if (/slow|آهسته/.test(agent.text)) await wait(agent, 60_000);
   if (over) return false;
-  await wait(agent, 900);
+  await wait(agent, 2500);
   await agent.edit(join(folder, `${name}.md`), () => writeFileSync(join(folder, `${name}.md`), '# Note\n\nsimulated\n'));
   await agent.steps(steps, 2);
   await wait(agent, 900);
@@ -130,6 +132,8 @@ export const simulatedTeam = (): FakeAdapter => new FakeAdapter(async (agent, { 
     const file = clash ? 'note.md' : `note-${agent.history.length}-${name}.md`;
     // the second one ends later, so that the clash is always theirs
     const later = /\bT\d*[02468]\b/.test(agent.text) || /T\d*[02468]$/.test(folder);
+    // a check that ends the app in the middle needs them to be in the middle, however slow or quick the computer is
+    if (/until the crash/.test(agent.text) && !/interrupted/.test(agent.text)) await wait(agent, 600_000);
     await wait(agent, later ? 5200 : 3200);
     await agent.edit(join(folder, file), () => writeFileSync(join(folder, file), agent.history.length > 1 ? '# Note\n\nboth\n' : `# Note\n\n${name}\n`));
     await wait(agent, 800);

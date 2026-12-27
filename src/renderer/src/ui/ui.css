@@ -184,6 +184,10 @@ html, body, #root { font: 400 14px/1.75 'Vazirmatn Variable', 'Segoe UI', sans-s
 .app details.act { display: block; }
 .app .act > summary { cursor: pointer; list-style: none; }
 .app .act > summary:hover { color: var(--ink); }
+.act > summary > .icon { flex: none; align-self: center; width: 12px; height: 12px; opacity: .6; rotate: -90deg; }
+[dir='rtl'] .act > summary > .icon { rotate: 90deg; }
+.act[open] > summary > .icon { rotate: none; }
+[dir='rtl'] .act[open] > summary > .icon { rotate: none; }
 .act > span, .act > summary > span, .act small { flex: none; }
 .act > summary > code { min-width: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .act[data-on='true'] > summary > span, .act[data-on='true'] > span { color: var(--accent); }

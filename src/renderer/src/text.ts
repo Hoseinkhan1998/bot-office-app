@@ -156,7 +156,7 @@ const en = {
   pmLevel: 'This counts for what the PM does itself. With “only read” the PM only hands out work.',
   levelNotes: { read: 'Changes nothing. Every command needs your yes.', ask: 'May change files in the project. Every command needs your yes.', trusted: 'May change files and run commands in the project. Going outside needs your yes.', full: 'Does everything on this computer without asking, also outside the project and on websites. Only money comes to you.' } as Record<Level, string>,
   course: {
-    title: 'How it went', steps: 'Steps', states: { open: 'Not yet', now: 'Now', done: 'Done' } as Record<Step['state'], string>, earlier: 'Show earlier', reading: 'Reading…',
+    title: 'How it went', live: 'How it goes', steps: 'Steps', states: { open: 'Not yet', now: 'Now', done: 'Done' } as Record<Step['state'], string>, earlier: 'Show earlier', reading: 'Reading…',
     left: (n: string) => `This became very long, so its first ${n} parts were left out.`, nSteps: (done: string, all: string) => `${done} of ${all} steps`,
     ends: { stopped: 'The work was stopped here.', failed: 'The work broke off here.', interrupted: 'The app was closed here.' } as Record<Exclude<CourseEnd, 'done'>, string>,
     good: 'ok', failed: 'failed', not: 'not done', nFailed: (n: string) => `${n} did not work`,
@@ -399,7 +399,7 @@ const fa: typeof en = {
   pmLevel: 'این برای کاری است که مدیر پروژه خودش انجام می‌دهد. با سطح «فقط خواندن» فقط کار را به بقیه می‌سپارد.',
   levelNotes: { read: 'چیزی را تغییر نمی‌دهد. هر فرمان اجازهٔ شما را می‌خواهد.', ask: 'فایل‌های پروژه را تغییر می‌دهد. هر فرمان اجازهٔ شما را می‌خواهد.', trusted: 'فایل‌ها را تغییر می‌دهد و در پروژه فرمان اجرا می‌کند. برای بیرون از پروژه اجازه می‌گیرد.', full: 'همه‌کار را در این رایانه بدون پرسیدن انجام می‌دهد، بیرون از پروژه و در سایت‌ها هم. فقط پول با شماست.' },
   course: {
-    title: 'روند کار', steps: 'قدم‌ها', states: { open: 'مانده', now: 'الان', done: 'انجام شد' }, earlier: 'نمایش قبلی‌ها', reading: 'در حال خواندن…',
+    title: 'روند کار', live: 'روند کار', steps: 'قدم‌ها', states: { open: 'مانده', now: 'الان', done: 'انجام شد' }, earlier: 'نمایش قبلی‌ها', reading: 'در حال خواندن…',
     left: (n) => `این روند خیلی طولانی شد و ${n} بخش اولش نگه داشته نشد.`, nSteps: (done, all) => `${done} از ${all} قدم`,
     ends: { stopped: 'کار همین‌جا متوقف شد.', failed: 'کار همین‌جا قطع شد.', interrupted: 'برنامه همین‌جا بسته شد.' },
     good: 'درست', failed: 'ناموفق', not: 'انجام نشد', nFailed: (n) => `${n} مورد نشد`,
