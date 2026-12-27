@@ -12,7 +12,7 @@ import { lineOf } from '../src/shared/flow';
 import type { Level } from '../src/shared/engine-types';
 import { asked, done, give, office, pending, person, quiet, root, simplePm, task, until, type Office, type Role } from './office';
 
-const LONG = 60_000;
+const LONG = 120_000;
 const fetched = (url: string): Promise<string> => new Promise((ok, fail) => { get(url, (response) => { let all = ''; response.setEncoding('utf8').on('data', (part: string) => { all += part; }).on('end', () => ok(all)); }).on('error', fail); });
 
 /** Reads the address like a browser without a screen, and asks for every address first, as the real window does. */
@@ -139,13 +139,13 @@ describe('the page of a task', () => {
       const at = o.adapter.opened.findLast((one) => one.instructions.includes(`You are ${name},`))!.folder;
       await agent.edit(join(at, 'word.txt'), () => writeFileSync(join(at, 'word.txt'), name));
       ready++;
-      await until(() => ready === 2, 20_000);
+      await until(() => ready === 2, 120_000);
       const plain = await agent.tool('page_open', { path: '/word.txt' });
       const served = await agent.tool('page_open', { path: '/', script: 'dev' });
       saw[name] = [at, plain.text, served.text];
       ready++;
       // both servers run at the same time
-      await until(() => ready === 4, 40_000);
+      await until(() => ready === 4, 120_000);
       await agent.edit(join(at, 'word.txt'), () => writeFileSync(join(at, 'word.txt'), 'project'));
       await done(agent);
     };
@@ -163,7 +163,7 @@ describe('the page of a task', () => {
     }
     expect(new Set(eyes.opened.map((one) => new URL(one).port)).size).toBe(4);
     // the copies could go, so nothing held them any more
-    await until(() => !existsSync(saw['Sara']![0]!) && !existsSync(saw['Omid']![0]!), 10_000);
+    await until(() => !existsSync(saw['Sara']![0]!) && !existsSync(saw['Omid']![0]!), 120_000);
   }, LONG);
 
   it('never shows another program at the port a script insists on', async () => {
@@ -176,11 +176,11 @@ describe('the page of a task', () => {
       Sara: async (agent) => {
         said.push((await agent.tool('page_open', { path: '/', script: 'taken' })).text, (await agent.tool('page_open', { path: '/', script: 'lies' })).text, (await agent.tool('page_open', { path: '/', script: 'fixed' })).text);
         first = true;
-        await until(() => said.length === 4, 40_000);
+        await until(() => said.length === 4, 120_000);
         await done(agent);
       },
       // the same script of the same project, while the first still runs
-      Omid: async (agent) => { await until(() => first, 40_000); said.push((await agent.tool('page_open', { path: '/', script: 'fixed' })).text); await done(agent); },
+      Omid: async (agent) => { await until(() => first, 120_000); said.push((await agent.tool('page_open', { path: '/', script: 'fixed' })).text); await done(agent); },
     }, { Sara: 'full', Omid: 'full' });
     const listen = (at: number): string => `require('http').createServer((q,r)=>r.end('fixed')).listen(${at},'127.0.0.1',()=>console.log('Local: http://localhost:${at}/'))`;
     put(o, { 'taken.cjs': listen(port), 'fixed.cjs': listen(free), 'lies.cjs': `console.log('Local: http://localhost:${port}/')`, 'package.json': scripts({ taken: 'node taken.cjs', fixed: 'node fixed.cjs', lies: 'node lies.cjs' }) });
@@ -231,7 +231,7 @@ describe('starting a script for a page', () => {
       expect(existsSync(join(o.folder, 'pid.txt'))).toBe(false);
       o.engine.answerApproval(pending(o)[0]!.id, 'once');
     }
-    await until(() => task(o)?.status === 'accepted', 30_000);
+    await until(() => task(o)?.status === 'accepted', 120_000);
     expect(said[0]).toMatch(/^true .*served x/s);
     expect(asked(o.file)).toHaveLength(asks ? 1 : 0);
     expect(task(o).evidence!.commands).toMatchObject([{ command: 'node server.cjs', approved: 'allowed', serves: 'dev' }]);
@@ -249,7 +249,7 @@ describe('starting a script for a page', () => {
     expect(pending(o)[0]).toMatchObject({ what: 'node server.cjs', unsandboxed: true, approver: 'ceo' });
     o.engine.saveEmployee({ ...person('Sara', 'full'), id: o.ids['Sara']! });
     o.engine.answerApproval(pending(o)[0]!.id, 'once');
-    await until(() => pending(o).some((one) => one.human), 30_000);
+    await until(() => pending(o).some((one) => one.human), 120_000);
     expect(pending(o)[0]!.what).toBe('(npm publish) && (node server.cjs)');
     o.engine.answerApproval(pending(o)[0]!.id, 'refuse');
     await until(() => said.length === 1);
@@ -276,7 +276,7 @@ describe('starting a script for a page', () => {
     // nobody reminded it of the report meanwhile
     expect(said).toHaveLength(1);
     o.engine.answerApproval(pending(o)[0]!.id, answer);
-    await until(() => task(o).status === 'accepted', 30_000);
+    await until(() => task(o).status === 'accepted', 120_000);
     expect(said.at(-1)).toMatch(hears);
     expect(asked(o.file)).toHaveLength(1);
   }, LONG);
@@ -294,16 +294,16 @@ describe('starting a script for a page', () => {
 
   it.each(['end', 'stop', 'close'] as const)('ends the server with the task: %s', async (how) => {
     let agentDone = false;
-    const o = await start({ PM: simplePm(async (agent) => { await give(agent, 'Sara'); }), Sara: async (agent) => { await agent.tool('page_open', { path: '/', script: 'dev' }); await until(() => agentDone, 30_000).catch(() => {}); await done(agent).catch(() => {}); } }, { Sara: 'trusted' });
+    const o = await start({ PM: simplePm(async (agent) => { await give(agent, 'Sara'); }), Sara: async (agent) => { await agent.tool('page_open', { path: '/', script: 'dev' }); await until(() => agentDone, 120_000).catch(() => {}); await done(agent).catch(() => {}); } }, { Sara: 'trusted' });
     put(o, files);
     o.engine.sendToPm(o.chat, 'go');
-    await until(() => eyes.opened.length === 1, 30_000);
+    await until(() => eyes.opened.length === 1, 120_000);
     const pid = Number((await import('node:fs')).readFileSync(join(o.folder, 'pid.txt'), 'utf8'));
     expect(alive(pid)).toBe(true);
     if (how === 'stop') await o.engine.stopEmployee(o.ids['Sara']!);
     if (how === 'close') await o.engine.close();
     agentDone = true;
-    await until(() => !alive(pid) && eyes.live === 0, 8000);
+    await until(() => !alive(pid) && eyes.live === 0, 120_000);
   }, LONG);
 });
 

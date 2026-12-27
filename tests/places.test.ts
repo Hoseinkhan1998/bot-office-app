@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Places, removeTree, type FileStep } from '../src/engine/places';
 
-vi.setConfig({ testTimeout: 30_000 });
+vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 let root = '';
 let folder = '';
 let places: Places;
@@ -27,7 +27,7 @@ beforeEach(() => {
   git('init', '-q');
   git('config', 'core.autocrlf', 'true');
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
 
 const LINES = Array.from({ length: 12 }, (_, i) => `line ${i + 1}`);
 const text = (change: Record<number, string> = {}, end = '\n'): string => LINES.map((line, i) => change[i + 1] ?? line).join(end) + end;

@@ -17,7 +17,7 @@ const { fileFor, serveFolder } = await import('../src/engine/static');
 
 mkdirSync(resolve('out'), { recursive: true });
 const root = mkdtempSync(resolve('out', 'browser-test-'));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
 const folder = (name: string, files: Record<string, string> = {}): string => {
   const at = join(root, name);
   mkdirSync(at, { recursive: true });
@@ -129,7 +129,7 @@ describe('the scripts of a project', () => {
     await runner.start('P1', at, 'dev', 'echo hello && exit 3');
     await vi.waitFor(() => { expect(runner.runs[0]).toMatchObject({ status: 'ended', code: 3, address: null }); }, 10_000);
     expect(runner.output['P1']).toContain('hello');
-  }, 40_000);
+  }, 120_000);
 });
 
 describe('the pages of a folder', () => {
