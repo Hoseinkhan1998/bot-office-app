@@ -5,7 +5,7 @@ import type { ActReason, HandReason, SeenSite, WebAsk, WebDoing, Where } from '.
 import { seen } from '../shared/page-item';
 import { asContent, leadsNear, MOST_ACTS, MOST_PICTURES, Shown, type Route } from './pages';
 import { siteOf } from './sites';
-import { actOf, judge, type Act, type Thing } from './web-rules';
+import { actOf, costs, judge, type Act, type Thing } from './web-rules';
 
 /** Letters of websites in one round of a task: about twenty long articles, and an end for a loop. */
 export const MOST_LETTERS = 120_000;
@@ -113,6 +113,8 @@ export interface Desk {
   online(): void;
   /** Only looking is wanted: the CEO wants a plan. */
   plan: boolean;
+  /** Full access: nobody is asked, except about money. */
+  free(): boolean;
   now(): number;
 }
 
@@ -259,7 +261,8 @@ export class TaskWeb {
       this.tab.tell('opens', site);
       await this.tab.open(url);
       done();
-      return this.answer(true);
+      // with a question the card says it; nobody asks here
+      return this.answer(true, where === 'office' && this.desk.free() && this.desk.chrome() === 'away' ? 'The CEO spoke of Chrome, but Chrome is not connected to the office now, so this is the browser of the office. Say so in your answer.' : '');
     });
   }
 
@@ -285,7 +288,21 @@ export class TaskWeb {
   /** An address that does something just by being opened is asked for like a button. */
   private async careful(url: string, why: string): Promise<() => void> {
     const reason = actOf(url);
+    if (reason && this.desk.free() && reason !== 'pay' && reason !== 'order') return this.unasked({ site: siteOf(url), url: short(url, 500), reason, label: short(url, 500), to: null, values: [] });
     return !reason ? () => {} : this.yes({ type: 'act', ...this.there(), site: siteOf(url), url: short(url, 500), reason, label: short(url, 500), to: null, values: [], more: 0 }, `open ${url}`, why);
+  }
+
+  /** Full access needs no yes. What was done is written down all the same. */
+  private unasked(ask: Pick<Extract<WebAsk, { type: 'act' }>, 'site' | 'url' | 'reason' | 'label' | 'to' | 'values'>): () => void {
+    if (this.desk.plan) throw new Error('The CEO wants only a plan now, so nothing is done on a page. Name this step in the plan.');
+    return this.noted(ask, true);
+  }
+
+  private noted(ask: Pick<Extract<WebAsk, { type: 'act' }>, 'url' | 'reason' | 'label' | 'to' | 'values'>, free = false): () => void {
+    return () => {
+      const site = this.site(ask.url, '');
+      if (site && site.sent.length < MOST_SENT) site.sent.push({ reason: ask.reason, label: ask.label, to: ask.to, values: ask.values, at: this.desk.now(), ...(free && { free: true as const }) });
+    };
   }
 
   /** The CEO says yes to exactly this one step, or it is not done. What comes back writes down that it was really done. */
@@ -295,10 +312,7 @@ export class TaskWeb {
     const fine = await this.desk.patient(`act ${key}`, () => this.desk.ask(ask, why), { now: `This ${ASKED[ask.reason]}, so the CEO is asked first. It has not been done. ${END}`, then: 'The CEO answered about your step on the website. Do exactly the same step again: either it is done now, or the office says no.' });
     this.living();
     if (!fine) throw new Error('The CEO did not allow this step, so it was not done. Do not try it in another way. Go on without it and say so in your report.');
-    return () => {
-      const site = this.site(ask.url, '');
-      if (site && site.sent.length < MOST_SENT) site.sent.push({ reason: ask.reason, label: ask.label, to: ask.to, values: ask.values, at: this.desk.now() });
-    };
+    return this.noted(ask);
   }
 
   look({ picture }: { picture: boolean }): Promise<Shown> {
@@ -396,7 +410,9 @@ export class TaskWeb {
       const sent = thing.form && (/^(?:submit|image)$/.test(thing.type) || act === 'enter') ? thing.form : null;
       const to = sent ? siteOf(sent.action) : thing.href ? siteOf(thing.href) : here;
       const more = (thing.form?.fields ?? []).filter((one) => one.type === 'hidden').length + Math.max(0, values.length - MOST_FIELDS);
-      done = await this.yes({ type: 'act', ...this.there(), site: here, url: short(tab.address(), 500), reason: verdict.reason, label, to: to && to !== here ? to : null, ...(!to && { lost: true as const }), values: values.slice(0, MOST_FIELDS).map(({ name, value, hidden }) => ({ name: short(name, 80), value: hidden ? '' : seen(value, 1000), ...(hidden && { hidden }) })), more }, `${act} ${thing.print} ${step.kind === 'choose' ? step.text : ''}`, why);
+      const free = this.desk.free(), money = costs(verdict.reason, thing, tab.address());
+      const ask = { type: 'act' as const, ...this.there(), site: here, url: short(tab.address(), 500), reason: free && money ? money : verdict.reason, label, to: to && to !== here ? to : null, ...(!to && { lost: true as const }), values: values.slice(0, MOST_FIELDS).map(({ name, value, hidden }) => ({ name: short(name, 80), value: hidden ? '' : seen(value, 1000), ...(hidden && { hidden }) })), more };
+      done = free && !money ? this.unasked(ask) : await this.yes(ask, `${act} ${thing.print} ${step.kind === 'choose' ? step.text : ''}`, why);
       if (to && to !== here) this.once = to;
     }
     if (tab.held()) throw new Interrupted();
@@ -488,7 +504,7 @@ export class TaskWeb {
 
   private async popup(url: string): Promise<boolean> {
     const site = siteOf(url);
-    if (!site || (site !== this.own && !['look', 'use'].includes(this.desk.rule(site, this.place) ?? '')) || actOf(url)) return false;
+    if (!site || (site !== this.own && !['look', 'use'].includes(this.desk.rule(site, this.place) ?? '')) || (this.desk.free() ? ['pay', 'order'].includes(actOf(url) ?? '') : actOf(url))) return false;
     const { own, place } = this;
     const leave = this.desk.seatNow();
     if (!leave) return false;

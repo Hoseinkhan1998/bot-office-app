@@ -28,6 +28,8 @@ export interface Employee {
   model: string;
   effort: string | null;
   level: Level;
+  /** The CEO was told what full access means and wants it for this person. Without it the level still asks as it did before. */
+  agreed?: boolean;
   /** `ceo`, or the id of an employee with a higher level. */
   approver: string;
   extra: string;
@@ -41,6 +43,9 @@ export interface Employee {
   skills?: 'all' | string[];
   removed: boolean;
 }
+
+/** Reaches the whole computer, and nobody is asked, except about money. */
+export const isFree = (who: Pick<Employee, 'level' | 'agreed'>): boolean => who.level === 'full' && who.agreed === true;
 
 export type SkillOrigin = 'project' | 'claude' | 'codex' | 'agents' | 'gemini' | 'commands';
 /** A text on this computer that says how to do something. */
@@ -154,6 +159,8 @@ export interface Evidence {
   files: { path: string; change: 'added' | 'changed' | 'deleted' }[];
   /** Files changed while someone else also worked, so they may not all be this task's. */
   shared: boolean;
+  /** Files outside the project that this work touched, by their full paths. The office cannot take them back. */
+  outside?: Evidence['files'];
   commands: SeenCommand[];
   ms: number;
   tokens: number;

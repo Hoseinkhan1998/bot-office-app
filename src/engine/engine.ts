@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import {
-  CEO, LEVELS, MOST_EMPLOYEES, MOST_NOTES, PM, type Activity, type Apart, type Approval, type Clash, type NoPlaces, type Note, type NoteInput, type ApprovalAnswer, type Attachment, type Cause, type CauseCode, type Conversation, type Employee, type EmployeeInput, type EngineEvent,
+  CEO, isFree, LEVELS, MOST_EMPLOYEES, MOST_NOTES, PM, type Activity, type Apart, type Approval, type Clash, type NoPlaces, type Note, type NoteInput, type ApprovalAnswer, type Attachment, type Cause, type CauseCode, type Conversation, type Employee, type EmployeeInput, type EngineEvent,
   type EngineState, type Damage, Evidence, type FileDiff, type Identity, type ModelInfo, type Newest, type Probe, type Project, type Provider, type Report, type Route, type SeenCommand, type SeenPage, type Tried,
   type Backward, type Extras, type HumanReason, type KeptFile, type Level, MOST_KEPT, type Queued, type SentFile, type Settings, type SkillList, type Task, type TaskKind, type Work,
 } from '../shared/engine-types';
@@ -14,13 +14,14 @@ import { TaskPages, type Eyes, type Shown } from './pages';
 import { guarded, isInside, projectProblem, realPath } from './paths';
 import { checked, clean, full, looksSecret, notesText } from './memory';
 import { Places } from './places';
-import { ACCESS, employeeInstructions, readingRule } from './prompts/employee';
+import { accessOf, accessNews, employeeInstructions, readingRule } from './prompts/employee';
 import { pmInstructions } from './prompts/pm';
 import { Problem } from '../shared/problem';
 import { founders } from '../shared/office/demo';
 import { lineId, lineOf, limitOf, workOf, type RouteInput } from '../shared/flow';
 import type { Look } from '../shared/office/types';
-import { humanOnly } from './human';
+import { humanOnly, pays } from './human';
+import { changesOffice, namedIn } from './own';
 import { unguarded } from './process';
 import { startsPages } from './scripts';
 import { decide, isReading, leaves, unwrapShell, type Ask, type Beyond } from './rules';
@@ -131,6 +132,8 @@ interface Run {
   commands: SeenCommand[];
   edits: Evidence['files'];
   allowedEdits: Set<string>;
+  /** Files outside its folder that were named in an edit or a command: how they stood when last looked at, and what became of them. */
+  beyond: Map<string, { path: string; mark: string | null; change: Evidence['files'][number]['change'] | null }>;
   /** The files of the project's own Git that can start programs, as they were when this round began. */
   gitFiles: Snapshot | null;
   /** Commands that were allowed to run without the tool's sandbox. */
@@ -167,7 +170,7 @@ interface Run {
 
 /** What was seen in one round of a task; a new round begins with nothing. */
 const round = () => ({
-  reminded: false, mended: false, broken: [], looked: new Map(), pointed: new Map(), acted: false, before: null, texts: new Map(), commands: [], edits: [], allowedEdits: new Set<string>(), gitFiles: null, unsandboxed: new Set<string>(), denied: new Map(), walls: new Set<string>(),
+  reminded: false, mended: false, broken: [], looked: new Map(), pointed: new Map(), acted: false, before: null, texts: new Map(), commands: [], edits: [], allowedEdits: new Set<string>(), beyond: new Map(), gitFiles: null, unsandboxed: new Set<string>(), denied: new Map(), walls: new Set<string>(),
   read: new Map(), opening: new Map(), walled: null, shared: false, ms: 0, tokens: 0, report: null, pages: null, held: null, granted: new Set<string>(), web: null, came: new Map<string, unknown>(), skills: new Set<string>(),
 });
 
@@ -198,6 +201,8 @@ export interface EngineOptions {
   web?: WebTabs;
   /** How long a page waits for an answer. For tests. */
   patience?: number;
+  /** The office's own data and program, which nobody here may change. */
+  own?: string[];
   /** For tests. */
   now?: () => number;
   tick?: number;
@@ -241,6 +246,7 @@ export class Engine {
   /** Tabs the CEO handed over in a chat. */
   private readonly given = new Map<string, { tabId: string; url: string; own: boolean; where: Where }[]>();
   private readonly patience: number;
+  private readonly own: string[];
   /** Servers of ended tasks that are still going away. */
   private readonly ending = new Set<Promise<void>>();
   /** Projects in which a copy is being made, or work is being joined. */
@@ -271,6 +277,7 @@ export class Engine {
     this.eyes = options.eyes ?? null;
     this.web = options.web ?? null;
     this.patience = options.patience ?? PATIENCE;
+    this.own = options.own ?? [];
     this.now = options.now ?? Date.now;
     this.lastTick = this.now();
     this.timer = setInterval(() => this.tick(), options.tick ?? TICK);
@@ -457,7 +464,7 @@ export class Engine {
     if (!this.adapters[input.provider]) throw new Problem('no-tool', 'This tool is not available.');
     if (!old && this.store.all('employees').filter((one) => !one.removed && one.id !== PM).length >= MOST_EMPLOYEES) throw new Problem('desks-full', `All ${MOST_EMPLOYEES} desks are taken.`, { most: MOST_EMPLOYEES });
     const employee: Employee = {
-      role: old?.role ?? 'developer', look: old?.look ?? PLAIN, desk: old?.desk ?? null, projects: old?.projects ?? null, ...input, id, removed: false, ...(id === PM && { level: 'read' as const, approver: CEO, role: 'pm' as const, projects: null }) };
+      role: old?.role ?? 'developer', look: old?.look ?? PLAIN, desk: old?.desk ?? null, projects: old?.projects ?? null, ...input, id, removed: false, ...(input.agreed === undefined && old?.agreed && { agreed: true }), ...(id === PM && { level: 'read' as const, approver: CEO, role: 'pm' as const, projects: null }) };
     this.checkApprover(employee);
     this.store.put('employees', employee);
     // changes count from the next task on; a colleague who lost the higher level no longer approves
@@ -1397,6 +1404,16 @@ export class Engine {
     const wanted = (): boolean => this.wantsChrome(conversationId);
     /** What the CEO decided about a site, and for which browser. A yes for Chrome is worth nothing while Chrome is away. */
     const choice = (site: string): { rule: SiteRule; where: Where } | undefined => {
+      const said = decided(site);
+      if (!isFree(run.employee) || said?.rule === 'never') return said;
+      // full access uses every site, and stays in the browser it began with
+      const before = begun.get(site);
+      const where = said?.where ?? (before && (before === 'office' || ready()) ? before : wanted() && ready() ? 'chrome' : 'office');
+      begun.set(site, where);
+      return { rule: 'use', where };
+    };
+    const begun = new Map<string, Where>();
+    const decided = (site: string): { rule: SiteRule; where: Where } | undefined => {
       const known = this.rulesOf(run).get(site);
       if (known && (known.rule === 'never' || known.where === 'office' || ready())) return known;
       const tab = given().findLast((one) => siteOf(one.url) === site && (one.where === 'office' || ready()));
@@ -1417,7 +1434,7 @@ export class Engine {
       seat: () => this.seats.take(), seatNow: () => this.seats.now(),
       given: (site) => given().findLast((one) => site === null || siteOf(one.url) === site) ?? null,
       online: () => this.goOnline(run),
-      plan: this.plans(run), now: this.now,
+      plan: this.plans(run), free: () => isFree(run.employee), now: this.now,
     });
   }
 
@@ -1525,6 +1542,7 @@ export class Engine {
         may_edit_files: employee.level !== 'read' ? 'yes' : 'no, give only research or review',
         may_run_commands: employee.level === 'read' || employee.level === 'ask' ? 'yes, each one after approval' : 'yes',
         may_work_outside_the_project: { read: 'no', ask: 'no', trusted: 'only after approval', full: 'yes' }[employee.level],
+        ...(isFree(employee) && { full_access: 'Reaches every file and folder of this computer, runs every command and uses every website without asking anyone; only spending money goes to the CEO. Pass on paths and addresses as the CEO wrote them.' }),
         state: this.stateOf(employee.id, tasks),
         ...(this.nextOf(employee.id, lines).length && { then_by_itself: this.nextOf(employee.id, lines) }),
         ...(mine.get(employee.id)!.approval && { needs_approval: 'The CEO is asked before each task to this person starts.' }),
@@ -1903,7 +1921,7 @@ export class Engine {
   /** An open tool knows its folder and its person from its start; when one of them is another now, it is opened again. */
   private stale(run: Run): boolean {
     const employee = this.store.get('employees', run.employee.id) ?? run.employee;
-    const changed = ['provider', 'model', 'effort', 'level', 'name', 'title', 'job', 'extra'].some((key) => employee[key as keyof Employee] !== run.employee[key as keyof Employee]);
+    const changed = ['provider', 'model', 'effort', 'level', 'agreed', 'name', 'title', 'job', 'extra'].some((key) => employee[key as keyof Employee] !== run.employee[key as keyof Employee]);
     const folder = run.role === 'direct' ? this.folderOf(run) : run.folder;
     if (run.role !== 'task') run.employee = employee;
     if (!run.session || (!changed && folder === run.folder && run.opened === this.openedAs(run)) || run.role === 'task') return false;
@@ -2166,7 +2184,7 @@ export class Engine {
     const instructions = (run.role === 'pm' ? pmInstructions(employee, project, this.pmNotes(project.id), this.store.session(run.key) ? [] : this.earlier(run))
       : run.role === 'approver' ? APPROVER
       : employeeInstructions(employee, project, { kind: task!.kind, reading, from: this.nameOf(task!.from), direct: run.role === 'direct', notes: notesText('What the team knows about this project:', this.notesOf(project.id)), walled: this.store.walled(project.id), next: this.nextOf(employee.id, this.linesOf(run)), pages: this.eyes !== null, web: this.web !== null, apart: run.folder === run.project.folder ? null : { missing: await this.places.missing(run.project.id, run.project.folder).catch(() => []) } }, this.canAssign(run))) + more;
-    run.token = this.server.admit({ tools: this.toolsOf(run), call: (name, args) => this.callTool(run, name, args), refused: (tool, why) => this.log('call-refused', run, { tool, why }) });
+    run.token = this.server.admit({ tools: this.toolsOf(run), call: (name, args) => this.callTool(run, name, args), refused: (tool, why) => this.log('call-refused', run, { tool, why }) }, adapter.keepsToken);
     // a copy of the project is another place, and some tools find a conversation only where it was held
     const key = run.role === 'direct' && run.folder !== run.project.folder ? `${run.key}@${run.folder}` : run.key;
     const old = run.role === 'approver' ? undefined : this.store.session(key);
@@ -2176,7 +2194,7 @@ export class Engine {
       sandbox: reading ? 'read-only' as const : 'project' as const,
       office: { url: this.server.url, token: run.token },
       onEvent: (event: AgentEvent) => this.hear(run, event),
-      onAsk: async (ask: Ask) => this.toPage(run, ask) ?? this.planned(run, ask, await this.asked(run, ask)),
+      onAsk: async (ask: Ask) => this.atOffice(run, ask) ?? this.toPage(run, ask) ?? this.planned(run, ask, await this.asked(run, ask)),
     };
     let lost = !old && run.role === 'direct' && this.saidBefore(run).length > 0;
     if (old?.provider === employee.provider) {
@@ -2188,7 +2206,15 @@ export class Engine {
       }
     } else lost ||= old !== undefined;
     run.session ??= await adapter.open({ ...options, resume: null });
-    if (run.role !== 'approver') this.store.setSession(key, employee.provider, run.session.id);
+    const access = isFree(employee) ? 'free' : employee.level;
+    const told = this.store.kept<string>(`told ${key}`);
+    // an old talk still has its old rules and answers in it; what it was told before this was written down is not known
+    const news = run.role !== 'pm' && run.role !== 'approver' && (old || lost) && (told ? told !== access : access === 'free') ? accessNews(employee) : '';
+    if (run.role !== 'approver') {
+      this.store.setSession(key, employee.provider, run.session.id);
+      if (told !== access) this.store.keep(`told ${key}`, access);
+    }
+    if (news) text = `${news}\n\n${text}`;
     this.log('agent-opened', run, { provider: employee.provider, resumed: old !== undefined && !lost, tools: run.session.tools });
     return lost ? `${this.recap(run)}\n\n${text}` : text;
   }
@@ -2276,6 +2302,8 @@ export class Engine {
     if (tool.kind === 'web' && onTask(run)) this.goOnline(run);
     if (tool.phase === 'start') return this.live('tool-started', run, data);
     this.log('tool', run, data);
+    if (tool.kind === 'edit' && tool.ran) for (const path of tool.paths) this.watchBeyond(run, isAbsolute(path) ? path : join(run.folder, path));
+    if (tool.kind === 'edit' || tool.kind === 'command') this.lookBeyond(run);
     if (tool.sandboxed && !run.unsandboxed.has(tool.title)) {
       run.walled = tool.title;
       this.store.addWalled(run.project.id, unwrapShell(this.asProject(run.taskId, tool.title)));
@@ -2497,14 +2525,15 @@ export class Engine {
     const earlier = task.evidence?.sites ?? [];
     const sites = run.web ? run.web.seen(earlier, (name, data) => { const id = newId('F'); this.store.attach(id, { name: `${name}.jpg`, mime: 'image/jpeg', data }); return id; }) : earlier;
     for (const { picture } of earlier) if (picture && !sites.some((one) => one.picture === picture)) this.store.detach(picture);
+    const outside = joinRounds(task.evidence?.outside ?? [], this.lookBeyond(run));
     const before = [
       ...guesses.map((one) => `"${one.right}" in ${one.path} was destroyed during this work, and now ${one.broken ? `"${one.broken}" stands there` : 'it is missing'}${run.mended ? '. The office asked for the right word back and it did not come; the report should say why' : ''}`),
       ...(run.report ? knownBefore(run.report, round, run.texts, texts) : []),
     ];
     task.evidence = {
-      ...(pages.length && { pages }), ...(sites.length && { sites }), ...((run.skills.size || task.evidence?.skills?.length) && { skills: [...new Set([...(task.evidence?.skills ?? []), ...run.skills])] }), ...(damaged.length && { damaged }), ...(before.length && { before }), files, shared: run.shared || (task.evidence?.shared ?? false), commands: run.commands, warnings,
+      ...(outside.length && { outside }), ...(pages.length && { pages }), ...(sites.length && { sites }), ...((run.skills.size || task.evidence?.skills?.length) && { skills: [...new Set([...(task.evidence?.skills ?? []), ...run.skills])] }), ...(damaged.length && { damaged }), ...(before.length && { before }), files, shared: run.shared || (task.evidence?.shared ?? false), commands: run.commands, warnings,
       ms: (task.evidence?.ms ?? 0) + run.ms, tokens: (task.evidence?.tokens ?? 0) + run.tokens,
-      unproven: run.report ? unproven(run.report, { files, commands: run.commands }, this.writes(run), (id) => this.nameOf(id), this.lookedAt(run, round.length ? [] : known), { paths: new Set([...run.read].filter(([path, mark]) => now.get(path) === mark).map(([path]) => path)), folders: [run.folder, run.project.folder] }) : [],
+      unproven: run.report ? unproven(run.report, { files, outside, commands: run.commands }, this.writes(run), (id) => this.nameOf(id), this.lookedAt(run, round.length ? [] : known), { paths: new Set([...run.read].filter(([path, mark]) => now.get(path) === mark).map(([path]) => path)), folders: [run.folder, run.project.folder] }) : [],
     };
     task.report = run.report ?? task.report;
     if (run.report) task.word = null;
@@ -2527,8 +2556,8 @@ export class Engine {
 
   /** The end of one direct message. Its lines do not count, nobody reviews it, and the PM hears of it later. */
   private settleDirect(run: Run, task: StoredTask, reason: EndReason, why: string, endAs: Turn['endAs'], resetsAt: number | null, damaged: Damage[]): void {
-    const { files, commands, ms, tokens, pages, sites, warnings, skills } = task.evidence!;
-    const acted = run.acted || run.denied.size > 0 || files.length > 0 || Boolean(pages?.length) || Boolean(sites?.length) || Boolean(skills?.length) || Boolean(this.rootOf(task).apart);
+    const { files, outside, commands, ms, tokens, pages, sites, warnings, skills } = task.evidence!;
+    const acted = run.acted || run.denied.size > 0 || files.length > 0 || Boolean(outside?.length) || Boolean(pages?.length) || Boolean(sites?.length) || Boolean(skills?.length) || Boolean(this.rootOf(task).apart);
     const cut = reason === 'stopped' || reason === 'outside';
     task.quiet = task.quiet !== false && !acted;
     if (reason === 'completed') task.pictures = [];
@@ -2539,10 +2568,10 @@ export class Engine {
       this.change(task, 'accepted', null);
       if (acted) this.show(run.employee.id, 'done', run);
     } else this.change(task, reason === 'stopped' ? endAs : 'failed', why, { code: reason === 'stopped' ? endAs : reason, resetsAt });
-    this.log('direct-ended', { ...run, taskId: null }, { task: task.id, acted, status: task.status, files, commands: commands.slice(0, 200), ms, tokens, warnings: warnings ?? [], ...(skills?.length && { skills }), said: (task.report?.summary ?? '').slice(0, 200) });
+    this.log('direct-ended', { ...run, taskId: null }, { task: task.id, acted, status: task.status, files, ...(outside && { outside }), commands: commands.slice(0, 200), ms, tokens, warnings: warnings ?? [], ...(skills?.length && { skills }), said: (task.report?.summary ?? '').slice(0, 200) });
     if (reason !== 'completed' && reason !== 'stopped') this.log('problem', { ...run, taskId: null }, { reason, message: why, resetsAt, direct: true });
     const said = task.report?.summary && reason === 'completed' ? `${this.nameOf(task.to)} answered: "${clean(task.report.summary).slice(0, acted ? 400 : 200)}"` : `it ended as ${task.status}`;
-    const brief = `"${clean(task.brief).slice(0, 200)}". ${said}.${files.length ? ` Changed files: ${files.slice(0, 10).map((one) => one.path).join(', ')}${files.length > 10 ? ' and more' : ''}.` : ''}`;
+    const brief = `"${clean(task.brief).slice(0, 200)}". ${said}.${files.length ? ` Changed files: ${files.slice(0, 10).map((one) => one.path).join(', ')}${files.length > 10 ? ' and more' : ''}.` : ''}${outside?.length ? ` Outside the project: ${outside.slice(0, 10).map((one) => `${one.path} (${one.change})`).join(', ')}.` : ''}`;
     this.store.addNote(run.conversationId, `${DIRECT}to ${this.nameOf(task.to)}: ${brief}${acted ? ` (${task.id})` : ''}`);
     if (run.folder !== run.project.folder) this.store.addNote(run.key, `The CEO wrote: ${brief}`);
     this.tellAssigners();
@@ -2608,7 +2637,10 @@ export class Engine {
     const task = this.store.get('tasks', run.taskId!)!;
     const judged = decide(run.employee.level, isReading(task.kind, run.employee.level), ask, run.folder, this.beyond(run));
     const { outside, unsandboxed, looking } = judged;
-    const human: HumanReason | null = (judged.decision === 'refuse' || looking ? null : ask.kind === 'command' ? humanOnly(ask.what) : ask.kind === 'edit' ? this.guardedEdit(ask, run.employee.level) : null)
+    const free = isFree(run.employee), reading = isReading(task.kind, run.employee.level);
+    if (free && reading && !looking && judged.decision === 'allow' && ask.kind === 'command' && ['delete', 'git'].includes(humanOnly(ask.what) ?? '')) judged.decision = 'refuse'; // a reading task changes no file
+    // full access asks only about money
+    const human: HumanReason | null = free ? (judged.decision === 'allow' && ask.kind === 'command' && pays(ask.what) ? 'pay' : null) : (judged.decision === 'refuse' || looking ? null : ask.kind === 'command' ? humanOnly(ask.what) : ask.kind === 'edit' ? this.guardedEdit(ask, run.employee.level) : null)
       // whoever read a website may have been talked into something there
       ?? (judged.decision !== 'refuse' && !looking && ask.kind !== 'web' && this.online(run) && (leaves(ask, [run.folder, ...(this.beyond(run).folders ?? []), ...(this.beyond(run).files ?? [])]) || (ask.kind === 'command' && !ask.page && reachesOut(ask.what))) ? 'online' as const : null);
     // a click can make the server of a script write, so whoever may only read needs somebody's yes for it
@@ -2658,14 +2690,43 @@ export class Engine {
   }
 
   private remember(run: Run, ask: Ask): void {
+    const named = ask.kind === 'edit' ? ask.paths : ask.kind === 'command' ? namedIn(ask.what) : [];
+    for (const path of named.slice(0, 200)) this.watchBeyond(run, isAbsolute(path) ? path : join(ask.folder, path));
     if (ask.unsandboxed) run.unsandboxed.add(ask.what);
     if (ask.kind === 'edit') for (const path of ask.paths) run.allowedEdits.add((isAbsolute(path) ? path : join(ask.folder, path)).toLowerCase());
+  }
+
+  /** Remembers how a file outside the folder of the work stands before something happens to it. */
+  private watchBeyond(run: Run, full: string): void {
+    const key = full.toLowerCase();
+    if (!run.beyond.has(key) && run.beyond.size < 1000 && !isInside(run.folder, full)) run.beyond.set(key, { path: full, mark: standing(full), change: null });
+  }
+
+  /** What became of the files outside, looked at after each step, so that one made and deleted again is seen too. */
+  private lookBeyond(run: Run): Evidence['files'] {
+    for (const one of run.beyond.values()) {
+      const mark = standing(one.path);
+      if (mark === one.mark) continue;
+      one.change = mark === null ? 'deleted' : one.mark === null || one.change === 'added' ? 'added' : 'changed';
+      one.mark = mark;
+    }
+    return [...run.beyond.values()].flatMap(({ path, change }) => (change ? [{ path, change }] : []));
+  }
+
+  /** Nobody changes the office itself, whatever their level is. */
+  private atOffice(run: Run, ask: Ask): string | null {
+    if (!onTask(run) || !run.turn || run.turn.cut || !changesOffice(ask, this.own, [run.folder, run.project.folder])) return null;
+    run.turn.lastSign = this.now();
+    this.log('permission', run, { decision: 'refused', kind: ask.kind, what: ask.what, folder: ask.folder, by: 'office' });
+    run.walls.add(ask.what);
+    if (ask.kind === 'command') run.denied.set(ask.what, 'office');
+    return 'From the office: this was not done. It would change the files of the office itself, or the office cannot tell that it does not. Nobody may do that, whatever their level is. Looking at files there is free, with your reading tool. Do not look for another way, and mention it in your answer.';
   }
 
   private askColleague(approval: Approval, asker: Run, task: Task): void {
     const run = this.run(`approver:${approval.id}`, 'approver', approval.approver, asker.conversationId, asker.project.id, null);
     run.folder = asker.folder;
-    run.inbox.push(`${asker.employee.name} (${asker.employee.title}) asks for permission.\nApproval id: ${approval.id}\nKind: ${approval.kind}\nExact request:\n${approval.what}${approval.page ? `\nThis is the script "${approval.page}" of the project. The office runs it beside the task to show its page, and ends it with the task.` : ''}\nReason given: ${approval.why || 'none'}\nFolder: ${approval.folder}\nLeaves the project: ${approval.outside ? 'yes' : 'no'}\nTheir level is "${asker.employee.level}": ${ACCESS[asker.employee.level]}\nTheir task: ${task.title}\n${task.brief.slice(0, 3000)}\n\nCall answer_approval once.`);
+    run.inbox.push(`${asker.employee.name} (${asker.employee.title}) asks for permission.\nApproval id: ${approval.id}\nKind: ${approval.kind}\nExact request:\n${approval.what}${approval.page ? `\nThis is the script "${approval.page}" of the project. The office runs it beside the task to show its page, and ends it with the task.` : ''}\nReason given: ${approval.why || 'none'}\nFolder: ${approval.folder}\nLeaves the project: ${approval.outside ? 'yes' : 'no'}\nTheir level is "${asker.employee.level}": ${accessOf(asker.employee)}\nTheir task: ${task.title}\n${task.brief.slice(0, 3000)}\n\nCall answer_approval once.`);
   }
 
   private settle(approval: Approval, status: 'allowed' | 'refused' | 'expired', scope: Approval['scope'], by: string, reason: string): void {
@@ -3228,6 +3289,9 @@ const tabWords = (tab: NonNullable<Queued['tab']>, toPm: boolean): string => `Fr
 
 const planWords = (toPm: boolean): string => `From the office: the CEO wants only a plan now. Look at whatever you need, change nothing${toPm ? ' and hand out nothing' : ' and run nothing that is more than looking'}: the office refuses it. Reading files, also attached ones, is looking. Answer with the plan, short and plain: the steps in their order, ${toPm ? 'who does each of them, ' : ''}which files they touch, how it will be checked, and what is unclear or risky. Do not ask whether to begin; the CEO has a button for that.`;
 
+/** How a file or folder stands: a folder is only there or not. */
+const standing = (path: string): string | null => { try { return statSync(path).isDirectory() ? 'folder' : markOf(path); } catch { return null; } };
+
 const newId = (letter: string): string => letter + randomBytes(5).toString('hex');
 
 /** Asks for the right letters back. */
@@ -3249,9 +3313,10 @@ function reportText(task: Task, name: string): string {
   } else if (task.status !== 'accepted') lines.push('There is no report.');
   if (evidence) {
     lines.push(`Seen by the office: files ${evidence.files.slice(0, 40).map((file) => `${file.path} (${file.change})`).join(', ') || 'unchanged'}${evidence.shared ? ', while others also worked' : ''}`);
-    for (const seen of evidence.commands.slice(-15)) lines.push(`Seen by the office: ${seen.approved === 'refused' ? `REFUSED${seen.by ? ` ${{ ceo: 'by the CEO', level: 'by the rules of their level', nobody: 'because nobody answered in time' }[seen.by] ?? 'by a colleague'}` : ' or not run'}` : seen.serves ? 'ran beside the task to show its page' : `exit code ${seen.exitCode ?? 'unknown'}`}: ${seen.command.slice(0, 300)}`);
+    if (evidence.outside?.length) lines.push(`Seen by the office: files OUTSIDE the project, which cannot be taken back: ${evidence.outside.slice(0, 40).map((file) => `${file.path} (${file.change})`).join(', ')}`);
+    for (const seen of evidence.commands.slice(-15)) lines.push(`Seen by the office: ${seen.approved === 'refused' ? `REFUSED${seen.by ? ` ${{ ceo: 'by the CEO', level: 'by the rules of their level', office: 'because it would change the office itself', nobody: 'because nobody answered in time' }[seen.by] ?? 'by a colleague'}` : ' or not run'}` : seen.serves ? 'ran beside the task to show its page' : `exit code ${seen.exitCode ?? 'unknown'}`}: ${seen.command.slice(0, 300)}`);
     if (evidence.pages?.length) lines.push(`Seen by the office: looked at ${evidence.pages.map((one) => `${one.path} at ${one.width} wide${one.old ? ' (before the last change)' : ''}`).join(', ')}. The CEO has the pictures.`);
-    for (const one of evidence.sites ?? []) lines.push(`Seen by the office: used the website ${one.site}.${one.sent.length ? ` With the CEO's yes, each one alone: ${one.sent.slice(0, 10).map((sent) => `${sent.reason} (${JSON.stringify(sent.label.slice(0, 80))})`).join(', ')}.` : ' Nothing was sent there.'}`);
+    for (const one of evidence.sites ?? []) lines.push(`Seen by the office: used the website ${one.site}.${one.sent.length ? ` ${one.sent.some((sent) => sent.free) ? 'Done there with full access or with the CEO\'s yes' : 'With the CEO\'s yes, each one alone'}: ${one.sent.slice(0, 10).map((sent) => `${sent.reason} (${JSON.stringify(sent.label.slice(0, 80))})`).join(', ')}.` : ' Nothing was sent there.'}`);
     for (const one of evidence.damaged ?? []) lines.push(`DESTROYED TEXT, seen by the office: ${one.path}${one.line ? ` line ${one.line} had "${one.right.slice(0, 200)}" before this task and now has "${one.broken.slice(0, 200)}"` : ' is no longer UTF-8'}. It was right before this work.`);
     for (const one of evidence.before ?? []) lines.push(`Compared by the office: ${one}.`);
     for (const claim of evidence.unproven) lines.push(`NOT PROVEN: ${claim}`);

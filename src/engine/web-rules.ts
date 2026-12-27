@@ -83,6 +83,27 @@ const ACTS: [ActReason, string][] = [
 ];
 const actIn = (text: string, only?: ActReason[]): ActReason | null => ACTS.find(([reason, words]) => (!only || only.includes(reason)) && has(text, words))?.[0] ?? null;
 
+const CARD = 'card ?(?:number|no|num|holder|expiry)|cc ?(?:number|num|exp|csc|name)|credit ?card|debit ?card|cvv2?|cvc2?|csc|iban|شماره کارت|شماره شبا|شبا|تاریخ انقضا(?:ی کارت)?';
+const PRICE = /[$€£¥₹]\s?\d|\d[\d.,٬٫]*\s?(?:[$€£¥₹]|usd\b|eur\b|gbp\b|تومان|تومن|ریال)/iu;
+const TILL = /(?:^|[.-])(?:pay|payments?|checkout|paypal|stripe|shaparak|zarinpal|idpay|zibal|nextpay|sadad|behpardakht)(?:[.-]|$)/;
+const TILLS = 'pay|payments?|checkout|check out|billing|orders?|purchase|cart|basket|subscribe|پرداخت|تسویه(?: حساب)?|خرید|سبد خرید|سفارش';
+
+/**
+ * Whether a step that would be asked about is about money. With full access that is all that is left to ask, so a plain
+ * "Continue" counts too when a price stands on it, a card is in its form, or its page is a till.
+ */
+export function costs(reason: ActReason, thing: Pick<Thing, 'text' | 'type' | 'role' | 'form'>, url: string): ActReason | null {
+  if (reason === 'pay' || reason === 'order') return reason;
+  if (!['send', 'terms', 'account', 'unsure'].includes(reason) || /^(?:checkbox|radio|switch|option)$/.test(thing.type || thing.role)) return null;
+  if (thing.form?.fields.some((one) => has(spread(one.name), CARD) || has(plain(one.name), CARD)) || PRICE.test(thing.text.normalize('NFKC'))) return 'pay';
+  return [url, thing.form?.action ?? ''].some((one) => {
+    try {
+      const { hostname, pathname } = new URL(one);
+      return TILL.test(hostname) || pathname.split('/').some((part) => { let word = part; try { word = decodeURIComponent(part); } catch { /* as it stands */ } return new RegExp(`^(?:${TILLS})$`).test(plain(word.replace(/\.\w{2,5}$/, ''))); });
+    } catch { return false; }
+  }) ? 'pay' : null;
+}
+
 /** Buttons that only change what is shown. */
 const SHOWS = 'next|next page|previous|previous page|prev|back|more|show more|load more|read more|see more|view more|show|show all|view|view all|see all|expand|collapse|open|open menu|close|hide|dismiss|cancel|no|no thanks|not now|skip|reject|reject all|decline|deny|only necessary|menu|navigation|search|find|filters?|sort|details|play|pause|stop|zoom in|zoom out|up|down|left|right|today|copy|print|tab|language|dark mode|light mode|table of contents|contents|بعدی|صفحه بعد|قبلی|صفحه قبل|بازگشت|بیشتر|نمایش|نمایش بیشتر|موارد بیشتر|مشاهده|مشاهده همه|مشاهده بیشتر|همه|باز کردن|بستن|پنهان کردن|انصراف|خیر|نه|بعدا|رد|رد کردن|رد همه|نمی پذیرم|منو|فهرست|جستجو|جست و جو|یافتن|فیلتر(?: ?ها)?|مرتب سازی|جزئیات|جزییات|پخش|توقف|بزرگ نمایی|بالا|پایین|امروز|کپی|چاپ|زبان|حالت شب';
 /** "Show the map": what comes after the verb is only shown. Words that name an act are judged before. */
