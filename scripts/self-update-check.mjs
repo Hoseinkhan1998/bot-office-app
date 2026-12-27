@@ -147,7 +147,7 @@ try {
   await page.evaluate(() => window.engine.setSettings({ lookForUpdates: true }));
   await until(page, (one) => one.phase === 'found');
   check('switched on, it finds the new one by itself', (await state(page)).offer?.version === newer, await state(page));
-  check('a quiet sign says so', await page.locator('button.fresh').isVisible());
+  check('a quiet sign says so', await page.locator('button.fresh:not(.full-sign)').isVisible());
   await close(page);
   wish();
   page = await open(persian);
@@ -218,7 +218,7 @@ try {
   await wait(3000);
   page = await look();
   await still(page, 'an installer that may not start: the old one comes back and says so', 'installer');
-  check('with a sign over the office', await page.locator('button.fresh').isVisible());
+  check('with a sign over the office', await page.locator('button.fresh:not(.full-sign)').isVisible());
   execFileSync('icacls', [barred, '/remove:d', '*S-1-1-0'], { stdio: 'ignore' });
   await page.evaluate(() => window.updates.seen());
 
@@ -233,7 +233,7 @@ try {
   const heading = () => page.evaluate(() => JSON.parse(sessionStorage.getItem('kept') ?? '{}'));
   await wait(500);
   const opened = await heading();
-  await page.click('button.fresh');
+  await page.click('button.fresh:not(.full-sign)');
   await page.locator('dialog .main').click();
   await until(page, (now) => now.phase === 'ready');
   await page.evaluate(async (talk) => { await window.engine.sendToPm(talk, 'slow please'); }, opened.conversationId);
