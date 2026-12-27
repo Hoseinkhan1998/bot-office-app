@@ -250,11 +250,14 @@ async function run(language) {
     await page.locator('.enter').click();
 
     // ---- restart: everything is still there
-    const before = await state();
+    // the state holds only what is open or ended a moment ago, so a slow restart would shorten it: all work is asked for
+    const works = () => page.evaluate(async () => (await window.engine.tasks()).map((one) => `${one.id} ${one.status}`).sort().join());
+    const before = await works();
     await app.close();
     ({ app, page, problems } = await start({ data, fresh: false, size: [1366, 768] }));
     now = await state();
-    check('after a restart everything is there', now.employees.length === 2 && now.tasks.length === before.tasks.length && now.settings.language === language && !(await page.locator('dialog').count()), JSON.stringify({ people: now.employees.length, tasks: [now.tasks.length, before.tasks.length], language: now.settings.language, dialog: await page.locator('dialog').allInnerTexts() }).slice(0, 400));
+    const after = await works();
+    check('after a restart everything is there', now.employees.length === 2 && before.includes('T5') && after === before && now.settings.language === language && !(await page.locator('dialog').count()), JSON.stringify({ people: now.employees.length, tasks: [after, before], language: now.settings.language, dialog: await page.locator('dialog').allInnerTexts() }).slice(0, 400));
     check('people already sit at their desks', await page.evaluate((id) => window.officeDebug.office.world.actors.get(id)?.arriving !== true, ada.id));
 
     // ---- the direct talk goes on after the restart

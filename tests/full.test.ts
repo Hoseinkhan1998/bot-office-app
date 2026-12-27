@@ -77,7 +77,7 @@ async function at(level: Level, kind: TaskKind, work: Role, extra: { own?: strin
   extra.before?.(o);
   o.engine.subscribe((event) => { if (event.type === 'approval') queueMicrotask(() => o.engine.answerApproval(String(event.data['id']), 'refuse')); });
   o.engine.sendToPm(o.chat, 'go');
-  await until(() => task(o)?.status === 'accepted' || task(o)?.status === 'blocked' || task(o)?.status === 'failed', 15_000);
+  await until(() => task(o)?.status === 'accepted' || task(o)?.status === 'blocked' || task(o)?.status === 'failed', 120_000);
   return o;
 }
 

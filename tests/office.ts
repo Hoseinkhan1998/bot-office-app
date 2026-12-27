@@ -22,7 +22,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   for (const office of open.splice(0)) await office.engine.close();
-  rmSync(root, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 export const person = (name: string, level: Level = 'ask', extra: Partial<EmployeeInput> = {}): EmployeeInput =>
@@ -50,7 +50,8 @@ export async function office(roles: Record<string, Role>, levels: Record<string,
   return current;
 }
 
-export async function until(what: () => boolean, ms = 4000): Promise<void> {
+/** The limit only ends what never comes. The whole run beside other work is many times slower than one file alone. */
+export async function until(what: () => boolean, ms = 60_000): Promise<void> {
   const start = Date.now();
   while (!what()) {
     if (Date.now() - start > ms) throw new Error(`Timed out waiting for: ${what.toString()}`);

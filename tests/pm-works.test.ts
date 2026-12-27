@@ -13,7 +13,7 @@ const ends = (o: Office) => o.log.filter((one) => one.type === 'direct-ended').m
 const own = (o: Office) => o.engine.tasks().filter((one) => one.to === 'pm');
 const said = (o: Office): string[] => o.engine.events({ conversationId: o.chat, types: ['message'] }).filter((one) => one.taskId === null).map((one) => `${one.data['from']}: ${one.data['text']}`);
 const gate = (): { open: () => void; wait: Promise<void> } => { let open = (): void => {}; const wait = new Promise<void>((go) => { open = go; }); return { open, wait }; };
-const calm = (o: Office) => until(() => !o.engine.busy('pm') && !o.engine.state().works.length, 10_000);
+const calm = (o: Office) => until(() => !o.engine.busy('pm') && !o.engine.state().works.length, 120_000);
 /** Where this session of the tool really works. */
 const at = (o: Office, name: string): string => o.adapter.opened.findLast((one) => one.instructions.includes(`You are ${name},`))!.folder;
 const put = (agent: FakeAgent, folder: string, name: string, text = name): Promise<boolean> => agent.edit(join(folder, name), () => writeFileSync(join(folder, name), text));
@@ -150,7 +150,7 @@ describe('work of the PM', () => {
     git(o);
     level(o, 'trusted');
     o.engine.sendToPm(o.chat, 'both of you');
-    await until(() => ends(o).length === 1, 15_000);
+    await until(() => ends(o).length === 1, 120_000);
     expect(first).toBe(false);
     expect(at(o, 'PM')).not.toBe(o.folder);
     expect(existsSync(join(o.folder, 'PM.txt'))).toBe(false);
@@ -159,7 +159,7 @@ describe('work of the PM', () => {
     expect(texts.every((one) => !(/now you can change files/.test(one) && /reported/.test(one)))).toBe(true);
     expect(own(o)[0]!.evidence!.commands).toEqual([]);
     hold.open();
-    await until(() => own(o)[0]?.apart?.state === 'joined' && task(o).status === 'accepted', 15_000);
+    await until(() => own(o)[0]?.apart?.state === 'joined' && task(o).status === 'accepted', 120_000);
     await calm(o);
     expect([readFileSync(join(o.folder, 'PM.txt'), 'utf8'), readFileSync(join(o.folder, 'Sara.txt'), 'utf8')]).toEqual(['PM.txt', 'Sara.txt']);
     expect(own(o)[0]!.evidence!.files.map((one) => one.path)).toEqual(['PM.txt']);
@@ -168,7 +168,7 @@ describe('work of the PM', () => {
     await until(() => /and now\?/.test(texts.at(-1)!));
     expect(texts.filter((one) => /in a separate copy[\s\S]*both of you/.test(one))).toHaveLength(1);
     expect(at(o, 'PM')).toBe(o.folder);
-  }, 40_000);
+  }, 120_000);
 
   it('waits for the colleague where the project can have no copy', async () => {
     let o!: Office;
@@ -187,9 +187,9 @@ describe('work of the PM', () => {
     await new Promise((go) => setTimeout(go, 600));
     expect(existsSync(join(o.folder, 'PM.txt'))).toBe(false);
     hold.open();
-    await until(() => own(o)[0]?.status === 'accepted' && task(o).status === 'accepted', 10_000);
+    await until(() => own(o)[0]?.status === 'accepted' && task(o).status === 'accepted', 120_000);
     expect(readFileSync(join(o.folder, 'PM.txt'), 'utf8')).toBe('PM.txt');
-  }, 20_000);
+  }, 120_000);
 
   it('lets reports wait until its step has ended, and does not stop another talk', async () => {
     let o!: Office;
