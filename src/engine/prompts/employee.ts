@@ -48,7 +48,7 @@ ${who.provider === 'codex' ? '- From a script, take a page tool like this, or yo
 ${who.provider === 'codex' ? '- The web tools answer in the same way: text(r.content[0].text); if (r.content[1]) image(r.content[1]);\n' : ''}` : ''}`;
 
 /** The list the CEO watches; the tool itself says the rest. */
-export const STEPS = `- When work has three steps or more, first show the CEO its steps with the office tool set_steps, in words the CEO understands, and tick each one as soon as it is really done, together with your next action. When you carry out a plan you showed before, begin with its steps. A question or a small thing gets no list.
+export const STEPS = `- When work has three steps or more, first show the CEO its steps with the office tool set_steps, in words the CEO understands. Then do one step after the other: actions for different steps go into different messages, never into one. Finish a step, then tick it in the same message as the first action of the next step. Only reading for all steps may stay together at the start. When you carry out a plan you showed before, begin with its steps. A question or a small thing gets no list.
 `;
 
 /** Everything an employee is told before a task. */
