@@ -5,7 +5,7 @@ import { unwrapShell } from '../../../shared/shell';
 import { NoteLine } from './Notes';
 import { SAMPLE_WAIT } from '../../../shared/sample';
 import { sample } from '../sample';
-import { closeList, toggleList, useColumns } from '../columns';
+import { closeList, fillWindow, toggleList, useColumns } from '../columns';
 import { act, addProject, addressee, engine, openConversation, startConversation, useOffice, workKey, writeTo } from '../store';
 import { openBrowser } from '../web';
 import { Chats } from './Chats';
@@ -82,8 +82,9 @@ function From({ chat: id }: { chat: string | undefined }) {
   return <button type="button" className="text from" title={text.openChat} onClick={() => goTo(chat.id)}><Icon name="folder" /><bdi>{projects.find((one) => one.id === chat.projectId)?.name}</bdi></button>;
 }
 
-/** Opens a conversation from the office, also when the browser stands where the talk belongs. */
-function goTo(chat: string | undefined): void {
+/** Opens a conversation from the office or the browser, also when the browser stands where the talk belongs. */
+export function goTo(chat: string | undefined): void {
+  fillWindow(false);
   if (chat && chat !== useOffice.getState().conversationId) void openConversation(chat);
   if (useOffice.getState().chat === 'closed') useOffice.setState({ chat: 'beside' });
   if (useColumns.getState().layout.covers === 'talk') openBrowser(false);
@@ -418,8 +419,11 @@ export function Chat() {
   const over = useColumns((now) => now.over);
   const { list, talk, covers } = useColumns((now) => now.layout);
   const full = chat === 'full';
+  // out of sight it keeps its width, so that it comes back at the same line
+  const last = useRef(talk);
+  if (talk) last.current = talk;
   return (
-    <aside className="chat" data-away={covers === 'talk'} inert={covers === 'talk'} style={covers === 'talk' ? undefined : { width: talk }} aria-label={text.chatWithPm} onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); useOffice.setState({ chat: 'closed' }); } }}>
+    <aside className="chat" data-away={covers === 'talk'} inert={covers === 'talk'} style={{ width: talk || last.current || undefined }} aria-label={text.chatWithPm} onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); useOffice.setState({ chat: 'closed' }); } }}>
       <header>
         {!list && <IconButton icon="panel" data-do="list" label={text.chats} aria-expanded={over} onClick={toggleList} />}
         <div className="grow name">

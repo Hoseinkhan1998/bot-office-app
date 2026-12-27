@@ -254,7 +254,7 @@ async function run(language) {
     await app.close();
     ({ app, page, problems } = await start({ data, fresh: false, size: [1366, 768] }));
     now = await state();
-    check('after a restart everything is there', now.employees.length === 2 && now.tasks.length === before.tasks.length && now.settings.language === language && !(await page.locator('dialog').count()));
+    check('after a restart everything is there', now.employees.length === 2 && now.tasks.length === before.tasks.length && now.settings.language === language && !(await page.locator('dialog').count()), JSON.stringify({ people: now.employees.length, tasks: [now.tasks.length, before.tasks.length], language: now.settings.language, dialog: await page.locator('dialog').allInnerTexts() }).slice(0, 400));
     check('people already sit at their desks', await page.evaluate((id) => window.officeDebug.office.world.actors.get(id)?.arriving !== true, ada.id));
 
     // ---- the direct talk goes on after the restart

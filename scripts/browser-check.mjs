@@ -250,7 +250,7 @@ await loaded('/hostile');
 await go(`${site.at}/second`);
 await loaded('/second');
 const open = (await state()).tabs.length;
-await page.locator('.tabs > .quiet:not(.home)').click();
+await page.locator('.tabs > .quiet:not(.home, [data-do])').click();
 await page.waitForFunction(() => document.querySelector('.address').value === '');
 await go(`${site.at}/second`);
 await loaded('/second');

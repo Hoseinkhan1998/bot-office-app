@@ -10,6 +10,8 @@ interface Now extends Omit<Kept, 'browser'> {
   over: boolean;
   /** Things of ours that lie over the page now; it must make room for each of them. */
   above: number;
+  /** The browser fills the window. The columns behind it stay as they are and come back; a restart begins with them. */
+  whole: boolean;
   layout: Columns;
 }
 
@@ -23,8 +25,8 @@ function read(): Kept {
 }
 
 const { browser: wasOpen, ...kept } = read();
-const measure = (now: Pick<Now, 'sizes' | 'folded'>): Columns => { const { chat, browser } = useOffice.getState(); return columns(window.innerWidth, { chat, browser, ...now }); };
-export const useColumns = create<Now>()(() => ({ ...kept, over: false, above: 0, layout: measure(kept) }));
+const measure = (now: Pick<Now, 'sizes' | 'folded' | 'whole'>): Columns => { const { chat, browser } = useOffice.getState(); return columns(window.innerWidth, { chat, browser, ...now }); };
+export const useColumns = create<Now>()(() => ({ ...kept, over: false, above: 0, whole: false, layout: measure({ ...kept, whole: false }) }));
 const { setState: set, getState: get } = useColumns;
 
 const keep = (): void => { const { sizes, folded, folds } = get(); localStorage.setItem(KEPT, JSON.stringify({ sizes, folded, folds, browser: useOffice.getState().browser } satisfies Kept)); };
@@ -33,7 +35,9 @@ const again = (): void => {
   set({ layout });
   // nobody sees the office behind the browser or beside the large chat
   const seen = layout.office > 0;
-  if (seen !== useOffice.getState().seen) useOffice.setState({ seen });
+  const covered = layout.covers === 'talk';
+  const now = useOffice.getState();
+  if (seen !== now.seen || covered !== now.covered) useOffice.setState({ seen, covered });
 };
 
 window.addEventListener('resize', again);
@@ -42,8 +46,17 @@ export function startColumns(): void {
   useOffice.setState({ browser: wasOpen });
   useOffice.subscribe((now, old) => {
     if (now.chat !== old.chat) set({ over: false });
+    // whoever goes to a chat or puts something into its box wants to see it
+    if (!now.browser || now.chat !== old.chat || now.conversationId !== old.conversationId || now.cargo !== old.cargo) fillWindow(false);
     if (now.chat !== old.chat || now.browser !== old.browser) { again(); keep(); }
   });
+  again();
+}
+
+/** Lets the browser fill the window, or brings back the columns from before. */
+export function fillWindow(whole: boolean): void {
+  if (whole === get().whole) return;
+  set({ whole, over: false });
   again();
 }
 

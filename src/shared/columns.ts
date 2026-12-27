@@ -17,7 +17,7 @@ export interface Columns {
   talk: number;
   office: number;
   browser: number;
-  /** The browser took the place of the office or of the talk, because there is no room for both. */
+  /** The browser took the place of the office or of the talk, because there is no room for both or the user let it fill the window. */
   covers: 'office' | 'talk' | null;
   /** There is room for the list as a column of its own. */
   roomy: boolean;
@@ -27,8 +27,8 @@ export interface Columns {
 
 const clamp = (value: number, min: number, max: number): number => Math.round(Math.max(min, Math.min(max, value)));
 
-export function columns(width: number, now: { chat: 'closed' | 'beside' | 'full'; browser: boolean; folded: boolean; sizes: Sizes }): Columns {
-  const { chat, browser: open, folded, sizes } = now;
+export function columns(width: number, now: { chat: 'closed' | 'beside' | 'full'; browser: boolean; folded: boolean; sizes: Sizes; /** The browser fills the window because the user wants it so. */ whole?: boolean }): Columns {
+  const { chat, browser: open, folded, sizes, whole = false } = now;
   const usual = { list: 264, talk: Math.max(LEAST.talk, Math.min(540, width * 0.31)), browser: Math.max(LEAST.browser, Math.min(900, width * 0.36)) };
   const want = (which: Which): number => sizes[which] ?? usual[which];
   const found: Columns = { list: 0, talk: 0, office: 0, browser: 0, covers: null, roomy: false, edges: {} };
@@ -41,7 +41,7 @@ export function columns(width: number, now: { chat: 'closed' | 'beside' | 'full'
   };
 
   // last of all the browser covers the talk
-  if (open && width < (chat === 'closed' ? LEAST.office : LEAST.talk) + LEAST.browser) return { ...found, browser: width, covers: chat === 'closed' ? 'office' : 'talk' };
+  if (open && (whole || width < (chat === 'closed' ? LEAST.office : LEAST.talk) + LEAST.browser)) return { ...found, browser: width, covers: chat === 'closed' ? 'office' : 'talk' };
 
   if (chat === 'full') {
     found.roomy = width >= LEAST.list + LEAST.talk + (open ? LEAST.browser : 0);

@@ -26,6 +26,16 @@ describe('columns', () => {
     expect(at(700, 'closed', true)).toMatchObject({ browser: 700, covers: 'office' });
   });
 
+  it('lets the browser fill the window over every arrangement', () => {
+    for (const chat of ['closed', 'beside', 'full'] as const) {
+      const one = columns(1600, { chat, browser: true, folded: false, sizes: NONE, whole: true });
+      expect(shown(one)).toBe('browser');
+      expect(one).toMatchObject({ browser: 1600, edges: {}, covers: chat === 'closed' ? 'office' : 'talk' });
+      // nothing to fill it with
+      expect(columns(1600, { chat, browser: false, folded: false, sizes: NONE, whole: true })).toEqual(at(1600, chat, false));
+    }
+  });
+
   it('fills every window exactly and never makes a column too narrow, whatever was dragged', () => {
     const wild = [{}, { list: 5000, talk: 5000, browser: 5000 }, { list: 1, talk: 1, browser: 1 }, { browser: 5000 }, { talk: 5000 }];
     for (let width = 780; width <= 3840; width += 7) for (const chat of ['closed', 'beside', 'full'] as const) for (const browser of [true, false]) for (const folded of [true, false]) for (const sizes of wild) {

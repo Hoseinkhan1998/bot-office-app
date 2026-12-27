@@ -46,6 +46,8 @@ export interface Office {
   browser: boolean;
   /** The office has a place in the window now; the columns decide it. */
   seen: boolean;
+  /** The browser lies over the talk, so nobody reads what comes in. */
+  covered: boolean;
   /** Open windows over the office; a page of the browser must make room for each of them. */
   dialogs: number;
   passing: Passing[];
@@ -69,7 +71,7 @@ const EMPTY: EngineState = {
 };
 
 export const useOffice = create<Office>()(() => ({
-  state: EMPTY, projectId: null, conversationId: null, timeline: [], reading: false, streams: {}, to: 'pm', doing: {}, accounts: {}, chat: 'closed', window: null, flow: false, browser: false, seen: true, dialogs: 0, passing: [], joined: [], card: null, cardWorks: false, draft: '', cargo: NOTHING, skills: {}, failure: null,
+  state: EMPTY, projectId: null, conversationId: null, timeline: [], reading: false, streams: {}, to: 'pm', doing: {}, accounts: {}, chat: 'closed', window: null, flow: false, browser: false, seen: true, covered: false, dialogs: 0, passing: [], joined: [], card: null, cardWorks: false, draft: '', cargo: NOTHING, skills: {}, failure: null,
 }));
 const { setState: set, getState: get } = useOffice;
 export const engine = window.engine;
@@ -216,8 +218,8 @@ export async function openConversation(id: string | null, project = get().state.
 
 /** Tells the engine what is open here, so that it knows what was seen and which finished tasks this window needs. */
 async function watch(): Promise<void> {
-  const { conversationId, chat } = get();
-  await engine.watching(conversationId, chat !== 'closed').catch(() => {});
+  const { conversationId, chat, covered } = get();
+  await engine.watching(conversationId, chat !== 'closed' && !covered).catch(() => {});
 }
 
 /** By the latest word of anybody. */
@@ -324,7 +326,7 @@ export async function boot(): Promise<void> {
   const state = await engine.state();
   set({ state, window: state.settings.welcomed ? null : { kind: 'welcome' }, ...before });
   useOffice.subscribe(({ chat, draft, conversationId }) => sessionStorage.setItem(KEPT, JSON.stringify({ chat, draft, conversationId })));
-  useOffice.subscribe((now, old) => { if (now.chat !== old.chat) void watch().then(refresh); });
+  useOffice.subscribe((now, old) => { if (now.chat !== old.chat || now.covered !== old.covered) void watch().then(refresh); });
   const last = state.conversations.find((one) => one.id === conversationId)
     ?? newest(state.conversations.filter((one) => !one.archived && state.projects.some((project) => project.id === one.projectId)))[0];
   if (last) {

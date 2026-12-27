@@ -37,6 +37,7 @@ const project = async ({ app, page, folder }, name) => { const path = join(folde
 async function layout(language) {
   const data = `out/side-check-${language}`;
   let run = await start({ data, size: [1700, 900] });
+  const { app } = run;
   let { page } = run, t = tools(run);
   await page.evaluate((said) => window.engine.setSettings({ welcomed: true, language: said }), language);
   const id = await project(run, 'shop');
@@ -111,6 +112,45 @@ async function layout(language) {
   await page.waitForTimeout(150);
   check(say('a click opens the chat and the cursor is in the box'), await page.evaluate(() => document.activeElement?.matches('.composer textarea') && document.activeElement.value === ''));
   await page.locator('.chats .open').first().click(); await same('another chat and back');
+  // ---- the browser fills the window
+  const filled = page.locator('.browser [data-do=whole]');
+  for (const from of ['full', 'beside', 'closed']) {
+    if (from === 'beside') await t.press('full');
+    if (from === 'closed') await t.press('close');
+    await page.waitForTimeout(300);
+    const [columnsBefore, lines] = [await t.where(), from === 'closed' ? null : await spot()];
+    await filled.click(); await page.waitForTimeout(300);
+    check(say(`the browser fills the window: ${from}`), order(await t.where()) === 'browser' && (await t.where()).browser[1] === 1700, await t.where());
+    await fits(say(`filling the window, ${from}`), t);
+    if (from === 'full') {
+      // Escape in the page is the page's, and in its frame it does nothing either
+      await app.evaluate(({ BrowserWindow }) => { const own = BrowserWindow.getAllWindows()[0]; const { webContents } = own.contentView.children.find((one) => one.webContents && one.webContents !== own.webContents && one.getVisible()); webContents.focus(); webContents.executeJavaScript("addEventListener('keydown', (event) => { document.title = event.key; }); 0"); });
+      await page.waitForTimeout(150);
+      await app.evaluate(({ BrowserWindow }) => { const own = BrowserWindow.getAllWindows()[0]; const { webContents } = own.contentView.children.find((one) => one.webContents && one.webContents !== own.webContents && one.getVisible()); for (const type of ['keyDown', 'keyUp']) webContents.sendInputEvent({ type, keyCode: 'Escape' }); });
+      await page.waitForTimeout(400);
+      check(say('Escape reaches the page'), (await page.evaluate(() => window.browser.state())).tabs.some((one) => one.title === 'Escape'), (await page.evaluate(() => window.browser.state())).tabs);
+      await filled.focus(); await page.keyboard.press('Escape'); await page.waitForTimeout(150);
+      check(say('and leaves the window filled'), order(await t.where()) === 'browser');
+      // something new in the open chat is not read while nobody sees it, and a question comes to the front
+      const chat = await page.evaluate(async () => { const { conversations } = await window.engine.state(); return conversations.find((one) => one.title === 'chat 7').id; });
+      await page.evaluate((to) => window.engine.sendToPm(to, 'ask'), chat);
+      await untilState(page, (s) => s.questions.length > 0);
+      await page.waitForTimeout(400);
+      check(say('what waits is to be seen while the browser fills the window'), await page.locator('.browser .doorway .card').isVisible());
+      await fits(say('with a card below it'), t);
+      const [asked] = (await page.evaluate(() => window.engine.state())).questions;
+      await page.evaluate((one) => window.engine.answerQuestion(one, 'a'), asked.id);
+      await untilState(page, (s) => !s.questions.length && !s.works.length);
+      await page.waitForTimeout(300);
+    }
+    await filled.click(); await page.waitForTimeout(300);
+    check(say(`the same columns come back: ${from}`), JSON.stringify(await t.where()) === JSON.stringify(columnsBefore), [columnsBefore, await t.where()]);
+    if (lines) check(say(`at the same line: ${from}`), JSON.stringify(await spot()) === JSON.stringify(lines) && (await page.locator('.composer textarea').inputValue()) === 'half a sentence', [lines, await spot()]);
+  }
+  await filled.click(); await page.locator('.browser [data-do=chat]').click(); await page.waitForTimeout(300);
+  check(say('one click to the chat, with the cursor in the box'), order(await t.where()) === 'talk office browser' && await page.evaluate(() => document.activeElement?.matches('.composer textarea')), await t.where());
+  await t.press('full'); await page.waitForTimeout(300);
+  // ---- more of the list
   await page.locator('.chats .rest').first().click();
   await page.locator('.chats .open').nth(8).click();
   await page.locator('.chats .rest').first().click();

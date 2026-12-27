@@ -2,12 +2,12 @@
 // so everything here lies beside it and never on it; when a window of the office opens, the page makes room.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Runnable, Tab } from '../../../shared/browser-types';
-import { useColumns } from '../columns';
+import { fillWindow, useColumns } from '../columns';
 import { openProject, useOffice } from '../store';
 import { number, useText } from '../text';
 import { attach, browser, openBrowser, startMarking, useWeb, web } from '../web';
 import { MarkSheet, MarkTools } from './Marks';
-import { Doorway } from './Chat';
+import { Doorway, goTo } from './Chat';
 import { HoldBar } from './Web';
 import { Face, Icon, IconButton, Trouble } from './parts';
 
@@ -16,10 +16,12 @@ function Tabs({ tabs, active, children }: { tabs: Tab[]; active: string; childre
   const all = useText();
   const people = useOffice((office) => office.state.employees);
   const covers = useColumns((now) => now.layout.covers);
+  const whole = useColumns((now) => now.whole);
   return (
     <div className="tabs">
       {/* where it stands in the place of something else, the way back says what that is */}
-      {covers && <button type="button" className="home" onClick={() => openBrowser(false)}><Icon name={covers === 'talk' ? 'chat' : 'home'} />{covers === 'talk' ? all.toChat : text.toOffice}</button>}
+      {whole ? <button type="button" className="home" data-do="chat" onClick={() => goTo(undefined)}><Icon name="chat" />{all.toChat}</button>
+        : covers && <button type="button" className="home" onClick={() => openBrowser(false)}><Icon name={covers === 'talk' ? 'chat' : 'home'} />{covers === 'talk' ? all.toChat : text.toOffice}</button>}
       <div className="list" role="tablist" aria-label={text.tabs}>
         {tabs.map((tab) => {
           const holder = tab.held && people.find((one) => one.id === tab.held!.employeeId);
@@ -35,7 +37,8 @@ function Tabs({ tabs, active, children }: { tabs: Tab[]; active: string; childre
       <IconButton icon="plus" label={text.newTab} onClick={() => void web(browser.newTab()).then(() => document.querySelector<HTMLInputElement>('.address')?.focus())} />
       <span className="grow" />
       {children}
-      {!covers && <IconButton icon="close" className="quiet home" label={all.hideBrowser} onClick={() => openBrowser(false)} />}
+      <IconButton icon={whole ? 'side' : 'full'} data-do="whole" label={whole ? all.besideBrowser : all.fullChat} onClick={() => fillWindow(!whole)} />
+      {(whole || !covers) && <IconButton icon="close" className="quiet home" label={all.hideBrowser} onClick={() => openBrowser(false)} />}
     </div>
   );
 }
@@ -222,6 +225,7 @@ export function Browser({ children }: { children?: ReactNode }) {
   const runOpen = useWeb((now) => now.runOpen);
   const marking = useWeb((now) => now.marking !== null);
   const { browser: wide, covers } = useColumns((now) => now.layout);
+  const whole = useColumns((now) => now.whole);
   const chat = useOffice((office) => office.chat);
   const [clearing, setClearing] = useState(false);
   const tab = tabs.find((one) => one.id === active);
@@ -232,7 +236,7 @@ export function Browser({ children }: { children?: ReactNode }) {
   const errors = async (): Promise<void> => { const found = await web(browser.errors()); if (found?.errors.length) attach({ kind: 'errors', ...found }); };
   return (
     <section className="browser" style={{ width: wide }} aria-label={text.browser}>
-      <Tabs tabs={tabs} active={active}>{covers && chat === 'closed' && children}</Tabs>
+      <Tabs tabs={tabs} active={active}>{covers && (whole || chat === 'closed') && children}</Tabs>
       <div className="bar">
         <IconButton icon="back" label={text.back} disabled={!tab.canBack} onClick={() => void web(browser.back())} />
         <IconButton icon="forward" label={text.forward} disabled={!tab.canForward} onClick={() => void web(browser.forward())} />
@@ -257,7 +261,7 @@ export function Browser({ children }: { children?: ReactNode }) {
       <HoldBar tab={tab} />
       <Strips clearing={clearing} onCleared={() => setClearing(false)} />
       <Screen tab={tab} />
-      {covers === 'office' && chat === 'closed' ? <Doorway /> : covers === 'talk' && <Doorway only />}
+      {covers === 'office' && chat === 'closed' && !whole ? <Doorway /> : (whole || covers === 'talk') && <Doorway only />}
     </section>
   );
 }
