@@ -259,10 +259,10 @@ try {
   const now = await kept(page);
   check('with the same people, notes and conversations', JSON.stringify({ ...now, talks: now.talks }) === JSON.stringify(whole), now);
   check('the same conversation is open, with the same half written words', (await page.locator('textarea').first().inputValue()) === 'half a thought' && (await heading()).conversationId === opened.conversationId && whole.talks.length === 2, { opened, now: await heading() });
-  check('it says once that it was updated', (await page.locator('.fresh.told').innerText()).includes(newer), await page.locator('.fresh').allInnerTexts());
+  check('it says once that it was updated', (await page.locator('.fresh.told').innerText()).includes(newer), await page.locator('.fresh:not(.full-sign)').allInnerTexts());
   await page.locator('.fresh.told button').click();
   await wait(500);
-  check('and not again', (await page.locator('.fresh').count()) === 0);
+  check('and not again', (await page.locator('.fresh:not(.full-sign)').count()) === 0);
   await close(page);
   // the usual way of reading a shortcut shows Persian letters as question marks, so its bytes are looked at
   check('the shortcuts lead to it', links().length === 2 && links().every((link) => readFileSync(link.file).includes(Buffer.from(join(home, EXE), 'utf16le'))), links());
