@@ -166,19 +166,17 @@ export function PersonForm({ id, desk, onClose }: { id?: string; desk?: string; 
           <ModelFields key={person.provider} provider={person.provider} model={person.model} effort={person.effort} onChange={(model, effort) => change({ model, effort })} />
         </div>
         {accounts[person.provider]?.signedIn === false && <p className="warn">{text.causes['signed-out']} <button type="button" className="text" onClick={() => useOffice.setState({ window: { kind: 'accounts' } })}>{text.openAccounts}</button></p>}
-        {!pm && <>
-          <label>{text.permission}
-            <select value={person.level} onChange={(event) => { const level = event.target.value as Level; if (level === 'full' && !person.agreed) setSure(true); else change({ level }); }}>{LEVELS.map((level) => <option key={level} value={level}>{text.levels[level]}</option>)}</select>
-          </label>
-          <label>{text.approver}
-            <select value={approver} onChange={(event) => change({ approver: event.target.value })}>
-              <option value="ceo">{text.approverYou}</option>
-              {above.map((one) => <option key={one.id} value={one.id}>{one.name} · {one.title}</option>)}
-            </select>
-          </label>
-          <p className="soft">{approver === 'ceo' ? (above.length ? '' : text.approverNobody) : text.approverNote} {isFree(person) ? text.full.only : text.alwaysYou}</p>
-          <p className="soft">{text.levelNotes[person.level]} {person.level === 'full' ? !person.agreed && text.full.until : text.webNote}{person.provider !== 'codex' && person.level !== 'full' && <> {text.noSandboxNote}</>}</p>
-        </>}
+        <label>{text.permission}
+          <select value={person.level} onChange={(event) => { const level = event.target.value as Level; if (level === 'full' && !person.agreed) setSure(true); else change({ level }); }}>{LEVELS.map((level) => <option key={level} value={level}>{text.levels[level]}</option>)}</select>
+        </label>
+        {!pm && <label>{text.approver}
+          <select value={approver} onChange={(event) => change({ approver: event.target.value })}>
+            <option value="ceo">{text.approverYou}</option>
+            {above.map((one) => <option key={one.id} value={one.id}>{one.name} · {one.title}</option>)}
+          </select>
+        </label>}
+        <p className="soft">{pm ? text.pmLevel : approver === 'ceo' ? (above.length ? '' : text.approverNobody) : text.approverNote} {isFree(person) ? text.full.only : text.alwaysYou}</p>
+        <p className="soft">{text.levelNotes[person.level]} {person.level === 'full' ? !person.agreed && text.full.until : text.webNote}{person.provider !== 'codex' && person.level !== 'full' && <> {text.noSandboxNote}</>}</p>
         <details>
           <summary>{text.look}</summary>
           <div className="choices">
@@ -247,7 +245,7 @@ export function PersonCard({ id, brief = false }: { id: string; brief?: boolean 
         <dt>{text.tool}</dt><dd><bdi>{TOOLS[person.provider]}</bdi></dd>
         {person.model && <><dt>{text.model}</dt><dd><bdi>{person.model}</bdi></dd></>}
         {person.effort && <><dt>{text.effort}</dt><dd><bdi>{person.effort}</bdi></dd></>}
-        {!pm && <><dt>{text.permission}</dt><dd>{text.levels[person.level]}</dd></>}
+        <dt>{text.permission}</dt><dd>{text.levels[person.level]}</dd>
         {approver && <><dt>{text.approver}</dt><dd><bdi>{approver}</bdi></dd></>}
       </dl>
       {mine.slice(0, 3).map((task) => <button key={task.id} type="button" className="line" onClick={() => useOffice.setState({ window: { kind: 'reports', task: task.id } })}><span className="grow"><bdi>{task.title}</bdi></span><Chip status={task.status} /></button>)}
@@ -256,7 +254,7 @@ export function PersonCard({ id, brief = false }: { id: string; brief?: boolean 
           {!pm && <button type="button" className="main" disabled={barred} title={barred ? text.notInProject : undefined} onClick={() => { writeTo(id); useOffice.setState((old) => ({ card: null, chat: old.chat === 'closed' ? 'beside' : old.chat })); setTimeout(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus(), 50); }}>{text.message}</button>}
           {works.length > 0 && <button type="button" onClick={() => void act(() => engine.stopEmployee(id))}>{text.stop}</button>}
           {pm && <button type="button" className="main" onClick={() => { writeTo('pm'); useOffice.setState({ card: null, chat: 'beside' }); }}>{text.chatWithPm}</button>}
-          {!pm && <button type="button" onClick={() => useOffice.setState({ window: { kind: 'reports', person: id } })}>{text.reports}</button>}
+          {(!pm || mine.length > 0) && <button type="button" onClick={() => useOffice.setState({ window: { kind: 'reports', person: id } })}>{text.reports}</button>}
           <button type="button" onClick={() => useOffice.setState({ window: { kind: 'person', id } })}>{text.edit}</button>
           {!pm && <button type="button" className="text" onClick={() => setSure(true)}>{text.remove}</button>}
         </div>}

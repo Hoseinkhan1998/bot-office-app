@@ -369,7 +369,7 @@ export function Welcome({ onClose }: { onClose: () => void }) {
   const steps = [
     { title: text.stepAccounts, done: tools.length > 0, body: <><p className="soft">{text.accountsNote}</p><AccountList /><button type="button" onClick={() => checkAccounts(true)}>{text.checkAgain}</button>{!tools.length && Object.keys(accounts).length > 0 && <p className="soft">{text.noConnected}</p>}<SampleDay lead={text.sample.or} main={!tools.length && Object.keys(accounts).length > 0} /></> },
     { title: text.stepProject, done: projects.length > 0, body: <><p className="soft">{text.stepProjectNote}</p>{projects.map((one) => <p key={one.id}><b><bdi>{one.name}</bdi></b> <code dir="ltr">{one.folder}</code></p>)}<button type="button" className={projects.length ? '' : 'main'} onClick={() => void addProject()}>{projects.length ? text.addProject : text.pickProject}</button></> },
-    { title: text.stepTeam, done: employees.length > 1, body: <>
+    { title: text.stepTeam, done: employees.length > 1 || tools.length > 0, body: <>
       <p className="soft">{text.stepTeamNote}</p>
       {!tools.length ? <p className="warn">{text.noConnected}</p> : <>
         <div className="row"><Face look={pm!.look} size={48} /><b>{text.pm}</b></div>
@@ -388,7 +388,7 @@ export function Welcome({ onClose }: { onClose: () => void }) {
                 </div>
               </li>);
           })}</ul>
-        {employees.length === 1 && <button type="button" className="main" disabled={busy || team.some((one) => !one.model)} onClick={() => void hireThree()}>{busy ? text.loading : text.teamOffer}</button>}
+        {employees.length === 1 && <button type="button" disabled={busy || team.some((one) => !one.model)} onClick={() => void hireThree()}>{busy ? text.loading : text.teamOffer}</button>}
       </>}</> },
     { title: text.stepReady, done: true, body: <><p className="soft">{text.stepReadyNote}</p><button type="button" className="example" onClick={() => { useOffice.setState({ draft: text.example, chat: 'beside' }); finish(); }}>{text.example}</button></> },
   ];

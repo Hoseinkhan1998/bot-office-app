@@ -394,7 +394,7 @@ function Board() {
           {places.length > 0 && <button type="button" className="text" onClick={() => void change({ places: [] })}>{text.tidy}</button>}
           <span className="soft">{text.howTo}</span>
         </div>
-        {employees.length < 2 && <div className="empty"><p>{text.noTeam}</p><button type="button" className="main" onClick={() => useOffice.setState({ window: { kind: 'person' } })}>{text.hire}</button></div>}
+        {employees.length < 2 && <div className="empty"><p>{text.noTeam}</p><button type="button" onClick={() => useOffice.setState({ window: { kind: 'person' } })}>{text.hire}</button></div>}
       </div>
       <Side odd={odd} />
     </div>

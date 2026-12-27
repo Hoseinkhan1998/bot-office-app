@@ -16,7 +16,7 @@ export function FullSure({ name, onYes, onClose }: { name: string; onYes: () => 
 }
 
 /** Who had the level before it meant everything, and still works by the old questions. */
-const before = (people: Person[]): Person[] => people.filter((one) => one.id !== 'pm' && one.level === 'full' && !isFree(one));
+const before = (people: Person[]): Person[] => people.filter((one) => one.level === 'full' && !isFree(one));
 
 /** Quiet, and there until it is answered. */
 export function FullSign({ line = false }: { line?: boolean }) {

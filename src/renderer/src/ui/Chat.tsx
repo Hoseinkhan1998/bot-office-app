@@ -370,9 +370,9 @@ function Timeline() {
             <Icon name="chat" />
             {project && <p className="soft">{text.emptyIn} <b><bdi>{project}</bdi></b></p>}
             <p>{projects ? to === 'pm' ? text.emptyChat : text.emptyDirect(name) : text.noProject}</p>
-            {projects && to !== 'pm' ? null : projects ? people.length > 1
-              ? <button type="button" className="example" onClick={() => useOffice.setState({ draft: text.example })}>{text.example}</button>
-              : <><p className="soft">{text.noTeam}</p><button type="button" className="main" onClick={() => useOffice.setState({ window: { kind: 'person' } })}>{text.hire}</button></>
+            {projects && to !== 'pm' ? null : projects
+              ? <><button type="button" className="example" onClick={() => useOffice.setState({ draft: text.example })}>{text.example}</button>
+                {people.length < 2 && <><p className="soft">{text.noTeam}</p><button type="button" className="text" onClick={() => useOffice.setState({ window: { kind: 'person' } })}>{text.hire}</button></>}</>
               : <button type="button" className="main" onClick={() => void addProject()}>{text.pickProject}</button>}
           </div>
         )}

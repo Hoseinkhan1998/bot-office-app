@@ -166,14 +166,14 @@ export function Reports({ task: first, person: only, onClose }: { task?: string;
   const list = tasks.filter((task) => (!person || task.to === person) && (!status || task.status === status) && (!project || task.projectId === project)
     && (!wanted || [task.id, task.title, task.brief, task.report?.summary ?? ''].some((one) => one.toLowerCase().includes(wanted)))).toReversed();
   const shown = tasks.find((task) => task.id === chosen) ?? list[0];
-  const people = [...state.employees.filter((one) => one.id !== 'pm'), ...state.former.filter((one) => tasks.some((task) => task.to === one.id))];
+  const people = [...state.employees.filter((one) => one.id !== 'pm' || tasks.some((task) => task.to === 'pm')), ...state.former.filter((one) => tasks.some((task) => task.to === one.id))];
   return (
     <Dialog title={text.reports} wide onClose={onClose}>
       {!tasks.length ? <div className="empty"><Icon name="report" /><p>{text.noReports}</p><p className="soft">{text.noReportsNote}</p></div> : <div className="reports">
         <div className="side">
           <label className="search"><Icon name="search" /><input type="search" dir="auto" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={text.search} aria-label={text.search} /></label>
           <div className="filters">
-            <select aria-label={text.allPeople} value={person} onChange={(event) => setPerson(event.target.value)}><option value="">{text.allPeople}</option>{people.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}</select>
+            <select aria-label={text.allPeople} value={person} onChange={(event) => setPerson(event.target.value)}><option value="">{text.allPeople}</option>{people.map((one) => <option key={one.id} value={one.id}>{nameOf(state, one.id, text)}</option>)}</select>
             <select aria-label={text.allStates} value={status} onChange={(event) => setStatus(event.target.value)}><option value="">{text.allStates}</option>{[...new Set(tasks.map((one) => one.status))].map((one) => <option key={one} value={one}>{text.states[one]}</option>)}</select>
             {state.projects.length > 1 && <select aria-label={text.allProjectsFilter} value={project} onChange={(event) => setProject(event.target.value)}><option value="">{text.allProjectsFilter}</option>{state.projects.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}</select>}
           </div>
