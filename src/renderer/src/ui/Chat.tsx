@@ -371,6 +371,12 @@ function Timeline() {
       if (spot && spot.bottom > top) { places.set(conversationId, { seq: one.dataset['seq']!, top: spot.top - top }); return; }
     }
   };
+  /** Who opens a fold wants to read from its first line, so the end does not pull them away. Closed again, it counts where they are. */
+  const unfolding = (event: { target: EventTarget }): void => {
+    const fold = (event.target as Element).closest('summary')?.parentElement;
+    if (!fold?.matches('.facts-seen')) return;
+    if ((fold as HTMLDetailsElement).open) requestAnimationFrame(look); else follow.current = false;
+  };
   useLayoutEffect(() => { follow.current = !conversationId || !places.has(conversationId); settle(); }, [conversationId, reading]);
   // new words at the end
   useLayoutEffect(() => { if (follow.current) settle(); });
@@ -388,7 +394,7 @@ function Timeline() {
   const example = people.length > 1 ? text.example : text.exampleAlone;
   const planner = said?.data['plan'] === true && said.data['from'] !== 'ceo' && said.employeeId && !busy.some((one) => one.employeeId === said.employeeId) && people.some((one) => one.id === said.employeeId) ? said.employeeId : null;
   return (
-    <div className="timeline" ref={ref} tabIndex={0} role="log" aria-label={text.chatWithPm} onScroll={look}>
+    <div className="timeline" ref={ref} tabIndex={0} role="log" aria-label={text.chatWithPm} onScroll={look} onClickCapture={unfolding}>
       <div className="flow">
         {!timeline.length && !streams.length && !reading && (
           <div className="empty">

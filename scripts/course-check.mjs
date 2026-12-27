@@ -56,17 +56,22 @@ async function run(language) {
     check('it has time, steps, files and commands', [say('۴ از ۴ قدم', '4 of 4 steps'), say('۱ فایل', '1 file'), say('۲ دستور', '2 commands')].every((one) => line.includes(one)), line);
     await page.locator('.facts-seen > summary').click();
     await soon('a click opens everything', () => document.querySelectorAll('.facts-seen .todo [data-state=done]').length === 4 && document.querySelectorAll('.facts-seen .course .act').length === 4 && document.querySelector('.facts-seen .files, .facts-seen .diff'));
+    const line1 = () => page.evaluate(() => { const box = document.querySelector('.timeline').getBoundingClientRect(), one = document.querySelector('.facts-seen > summary').getBoundingClientRect(); return one.top >= box.top - 1 && one.bottom <= box.bottom + 1; });
+    await page.waitForTimeout(400);
+    check('and its first line stays in sight', await line1());
     check('a failed command is seen as failed', (await page.locator('.facts-seen .course [data-bad]').count()) === 1);
     check('the remark is there and the answer is not there again', await page.evaluate(() => { const all = document.querySelector('.facts-seen .course').textContent; return document.querySelectorAll('.facts-seen .course .remark').length === 1 && !all.includes('note.md`') && !all.includes(document.querySelector('article.pm:last-of-type .rich')?.textContent ?? '#'); }));
     check('commands are left to right', await page.evaluate(() => getComputedStyle(document.querySelector('.course .act code')).direction === 'ltr'));
     check('nothing widens the chat', await narrow());
     await page.locator('.facts-seen > summary').click();
 
+    await page.waitForTimeout(300);
     // ---- a long one: the view follows only a reader at the end
     await send('sara', say('با قدم، بلند، آهسته', 'long and slow, in steps'));
     await soon('a long course has its own height', () => { const box = document.querySelector('.lively .course'); return box && box.scrollHeight > box.clientHeight + 300; }, null, 60000);
     const at = () => page.evaluate(() => { const box = document.querySelector('.lively .course'); return [Math.round(box.scrollHeight - box.scrollTop - box.clientHeight), Math.round(box.scrollTop), box.scrollHeight]; });
     check('it is at its end', (await at())[0] < 30, String(await at()));
+    check('and the talk went along after the fold was closed', await page.evaluate(() => { const box = document.querySelector('.timeline'); return box.scrollHeight - box.scrollTop - box.clientHeight < 60; }));
     await page.evaluate(() => { document.querySelector('.lively .course').scrollTop = 60; });
     await page.waitForTimeout(300);
     const [, top, height] = await at();
@@ -89,6 +94,8 @@ async function run(language) {
     const before = await page.evaluate(async () => { const { engine } = window; const all = await engine.courses((await engine.state()).conversations[0].id); return all.length; });
 
     // ---- the app is closed in the middle, and everything is there again
+    await untilState(page, (s) => s.works.length === 3);
+    await page.waitForTimeout(3000);
     await app.close();
     ({ app, page, problems } = await start({ ...setup, fresh: false }));
     await untilState(page, (s) => s.tasks.length >= 3);
@@ -102,6 +109,7 @@ async function run(language) {
     await page.locator('.flow .step button', { hasText: say('گزارش', 'Report') }).first().click();
     await page.locator('.report .facts-seen > summary').first().click();
     await soon('the report has the same course', () => document.querySelectorAll('.report .todo li').length > 2 && document.querySelector('.report .course'));
+    await page.screenshot({ path: `out/course-report-${language}.png` });
     check('no errors in the window', problems.length === 0, problems.join(' | ').slice(0, 400));
   } catch (error) {
     check('ran to the end', false, error.message.slice(0, 700));

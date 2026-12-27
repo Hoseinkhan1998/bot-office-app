@@ -176,7 +176,7 @@ html, body, #root { font: 400 14px/1.75 'Vazirmatn Variable', 'Segoe UI', sans-s
 .unfold .icon { width: 14px; height: 14px; }
 .unfold[aria-expanded='false'] .icon { rotate: -90deg; }
 [dir='rtl'] .unfold[aria-expanded='false'] .icon { rotate: 90deg; }
-.course { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 9px; max-height: 320px; padding: 2px 0 4px; padding-inline-end: 8px; overflow: hidden auto; overscroll-behavior: contain; overflow-anchor: none; }
+.course { contain: content; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 9px; max-height: 320px; padding: 2px 0 4px; padding-inline-end: 8px; overflow: hidden auto; overscroll-behavior: contain; overflow-anchor: none; }
 .course > button { justify-self: start; }
 .course .thought { color: var(--soft); font-size: 13px; }
 .course .rich { gap: 6px; }
