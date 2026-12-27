@@ -1,0 +1,70 @@
+// Which columns the window shows now and how wide they are. What the user chose here outlives the app.
+import { create } from 'zustand';
+import { columns, type Columns, type Sizes, type Which } from '../../shared/columns';
+import { useOffice } from './store';
+
+const KEPT = 'columns';
+interface Kept { sizes: Sizes; /** The list beside the large chat is folded away. */ folded: boolean; /** Projects of which only the heading is shown. */ folds: string[]; browser: boolean }
+interface Now extends Omit<Kept, 'browser'> {
+  /** The list lies over the talk: always beside the office, and in the large chat when it has no column of its own. */
+  over: boolean;
+  /** Things of ours that lie over the page now; it must make room for each of them. */
+  above: number;
+  layout: Columns;
+}
+
+const NONE: Sizes = { list: null, talk: null, browser: null };
+function read(): Kept {
+  try {
+    const { sizes = {}, folded, folds, browser } = JSON.parse(localStorage.getItem(KEPT) ?? '{}') as Partial<Kept>;
+    const width = (which: Which): number | null => { const one = (sizes as Partial<Sizes>)[which]; return typeof one === 'number' && one > 0 ? one : null; };
+    return { sizes: { list: width('list'), talk: width('talk'), browser: width('browser') }, folded: folded === true, folds: Array.isArray(folds) ? folds.filter((one) => typeof one === 'string') : [], browser: browser === true };
+  } catch { return { sizes: NONE, folded: false, folds: [], browser: false }; }
+}
+
+const { browser: wasOpen, ...kept } = read();
+const measure = (now: Pick<Now, 'sizes' | 'folded'>): Columns => { const { chat, browser } = useOffice.getState(); return columns(window.innerWidth, { chat, browser, ...now }); };
+export const useColumns = create<Now>()(() => ({ ...kept, over: false, above: 0, layout: measure(kept) }));
+const { setState: set, getState: get } = useColumns;
+
+const keep = (): void => { const { sizes, folded, folds } = get(); localStorage.setItem(KEPT, JSON.stringify({ sizes, folded, folds, browser: useOffice.getState().browser } satisfies Kept)); };
+const again = (): void => {
+  const layout = measure(get());
+  set({ layout });
+  // nobody sees the office behind the browser or beside the large chat
+  const seen = layout.office > 0;
+  if (seen !== useOffice.getState().seen) useOffice.setState({ seen });
+};
+
+window.addEventListener('resize', again);
+/** Before the first picture. */
+export function startColumns(): void {
+  useOffice.setState({ browser: wasOpen });
+  useOffice.subscribe((now, old) => {
+    if (now.chat !== old.chat) set({ over: false });
+    if (now.chat !== old.chat || now.browser !== old.browser) { again(); keep(); }
+  });
+  again();
+}
+
+export function resize(which: Which, width: number | null): void {
+  set((old) => ({ sizes: { ...old.sizes, [which]: width === null ? null : Math.round(width) } }));
+  again();
+  keep();
+}
+
+/** Shows or hides the list, in the way there is room for. */
+export function toggleList(): void {
+  const { layout, folded, over } = get();
+  if (over) return set({ over: false });
+  if (useOffice.getState().chat !== 'full' || !layout.roomy) return set({ over: true });
+  set({ folded: !folded });
+  again();
+  keep();
+}
+export const closeList = (): void => set({ over: false });
+
+export function foldProject(id: string): void {
+  set((old) => ({ folds: old.folds.includes(id) ? old.folds.filter((one) => one !== id) : [...old.folds, id] }));
+  keep();
+}

@@ -1,11 +1,14 @@
 // The conversation with the PM: messages, live lines, what waits for the user, and the box to write in.
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { type Approval, type ApprovalAnswer, type CauseCode, type Conversation, type EngineEvent, type EngineState, type Evidence, type Question, type SentFile, type TaskStatus, type Work } from '../../../shared/engine-types';
+import { memo, startTransition, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type Approval, type ApprovalAnswer, type CauseCode, type EngineEvent, type EngineState, type Evidence, type Question, type SentFile, type TaskStatus, type Work } from '../../../shared/engine-types';
 import { unwrapShell } from '../../../shared/shell';
 import { NoteLine } from './Notes';
 import { SAMPLE_WAIT } from '../../../shared/sample';
 import { sample } from '../sample';
-import { act, addProject, addressee, engine, grouped, newest, openConversation, openProject, startConversation, useOffice, workKey, writeTo } from '../store';
+import { closeList, toggleList, useColumns } from '../columns';
+import { act, addProject, addressee, engine, openConversation, startConversation, useOffice, workKey, writeTo } from '../store';
+import { openBrowser } from '../web';
+import { Chats } from './Chats';
 import { Composer, focusBox, sayAgain } from './Composer';
 import { clock, duration, number, sizeOf, useText, type Words } from '../text';
 import { flyTo } from './Labels';
@@ -28,7 +31,7 @@ export function ApprovalCard({ approval, small = false }: { approval: Approval; 
   const state = useOffice((office) => office.state);
   const name = person ? nameOf(state, person.id, text) : '';
   // at the bottom of the office it may come from any project
-  const from = small && state.projects.length > 1 && <p className="where"><bdi>{state.projects.find((one) => one.id === state.conversations.find((chat) => chat.id === chatOf(approval, state))?.projectId)?.name}</bdi></p>;
+  const from = small && <From chat={chatOf(approval, state)} />;
   if (approval.kind === 'handover') {
     const task = state.tasks.find((one) => one.id === approval.taskId);
     return (
@@ -68,6 +71,23 @@ export function ApprovalCard({ approval, small = false }: { approval: Approval; 
       </div>
     </section>
   );
+}
+
+/** Which project something comes from, and the way to its conversation. */
+function From({ chat: id }: { chat: string | undefined }) {
+  const text = useText();
+  const { projects, conversations } = useOffice((office) => office.state);
+  const chat = conversations.find((one) => one.id === id);
+  if (!chat || projects.length < 2) return null;
+  return <button type="button" className="text from" title={text.openChat} onClick={() => goTo(chat.id)}><Icon name="folder" /><bdi>{projects.find((one) => one.id === chat.projectId)?.name}</bdi></button>;
+}
+
+/** Opens a conversation from the office, also when the browser stands where the talk belongs. */
+function goTo(chat: string | undefined): void {
+  if (chat && chat !== useOffice.getState().conversationId) void openConversation(chat);
+  if (useOffice.getState().chat === 'closed') useOffice.setState({ chat: 'beside' });
+  if (useColumns.getState().layout.covers === 'talk') openBrowser(false);
+  focusBox();
 }
 
 /** In the sample a question does not hold up the day for ever. */
@@ -267,6 +287,12 @@ const Entry = memo(({ event, last }: { event: EngineEvent; last: boolean }) => {
   return null;
 });
 
+/** Where the user stood in each conversation: the first entry in sight and how far it was from the top. Nothing means at the end. */
+const places = new Map<string, { seq: string; top: number }>();
+/** So many entries are drawn at once; the ones above follow a moment later, so that a long conversation opens as quickly as a short one. */
+const FIRST = 20;
+const MORE = 40;
+
 function Timeline() {
   const text = useText();
   const timeline = useOffice((office) => office.timeline);
@@ -275,6 +301,8 @@ function Timeline() {
   const state = useOffice((office) => office.state);
   const people = state.employees;
   const projects = useOffice((office) => office.state.projects.length);
+  const project = useOffice((office) => office.state.projects.find((one) => one.id === office.projectId)?.name);
+  const reading = useOffice((office) => office.reading);
   const { approvals, questions } = useWaiting('here');
   const works = useOffice((office) => office.state.works);
   const to = useOffice(addressee);
@@ -283,12 +311,45 @@ function Timeline() {
   const follow = useRef(true);
   const busy = conversationId ? works.filter((one) => one.conversationId === conversationId) : [];
 
-  useEffect(() => { follow.current = true; }, [conversationId]);
-  // stays at the end while the user is there, and never pulls them back when they read above
-  useLayoutEffect(() => { const box = ref.current; if (box && follow.current) box.scrollTop = box.scrollHeight; });
+  const place = conversationId ? places.get(conversationId) : undefined;
+  const [drawn, setDrawn] = useState({ of: conversationId, count: FIRST });
+  const reached = place ? timeline.findIndex((event) => String(event.seq) === place.seq) : -1;
+  // as far up as the user had read
+  const count = Math.max(drawn.of === conversationId ? drawn.count : FIRST, reached < 0 ? 0 : timeline.length - reached + 5);
+  const more = count < timeline.length;
+  useEffect(() => {
+    if (!more) return;
+    const timer = setTimeout(() => startTransition(() => setDrawn({ of: conversationId, count: count + MORE })), 60);
+    return () => clearTimeout(timer);
+  }, [more, count, conversationId]);
+
+  /** To the end while the user is there; otherwise what they read stays where it was, whatever changes above it. */
+  const settle = (): void => {
+    const box = ref.current!;
+    if (follow.current) { box.scrollTop = box.scrollHeight; return; }
+    const { conversationId: open } = useOffice.getState();
+    const kept = open ? places.get(open) : undefined;
+    const entry = kept && box.querySelector(`[data-seq="${kept.seq}"]`)?.firstElementChild;
+    if (entry) box.scrollTop += entry.getBoundingClientRect().top - box.getBoundingClientRect().top - kept.top;
+  };
+  const look = (): void => {
+    const box = ref.current!;
+    // an emptied box says nothing about where the user was
+    if (!conversationId || reading || !timeline.length) return;
+    follow.current = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+    if (follow.current) { places.delete(conversationId); return; }
+    const { top } = box.getBoundingClientRect();
+    for (const one of box.querySelectorAll<HTMLElement>('[data-seq]')) {
+      const spot = one.firstElementChild?.getBoundingClientRect();
+      if (spot && spot.bottom > top) { places.set(conversationId, { seq: one.dataset['seq']!, top: spot.top - top }); return; }
+    }
+  };
+  useLayoutEffect(() => { follow.current = !conversationId || !places.has(conversationId); settle(); }, [conversationId, reading]);
+  // new words at the end
+  useLayoutEffect(() => { if (follow.current) settle(); });
   useEffect(() => {
     const box = ref.current!;
-    const watch = new ResizeObserver(() => { if (follow.current) box.scrollTop = box.scrollHeight; });
+    const watch = new ResizeObserver(settle);
     watch.observe(box);
     watch.observe(box.firstElementChild!);
     return () => watch.disconnect();
@@ -299,11 +360,12 @@ function Timeline() {
   const said = timeline.findLast((event) => event.type === 'message');
   const planner = said?.data['plan'] === true && said.data['from'] !== 'ceo' && said.employeeId && !busy.some((one) => one.employeeId === said.employeeId) && people.some((one) => one.id === said.employeeId) ? said.employeeId : null;
   return (
-    <div className="timeline" ref={ref} tabIndex={0} role="log" aria-label={text.chatWithPm} onScroll={(event) => { const box = event.currentTarget; follow.current = box.scrollHeight - box.scrollTop - box.clientHeight < 60; }}>
+    <div className="timeline" ref={ref} tabIndex={0} role="log" aria-label={text.chatWithPm} onScroll={look}>
       <div className="flow">
-        {!timeline.length && !streams.length && (
+        {!timeline.length && !streams.length && !reading && (
           <div className="empty">
             <Icon name="chat" />
+            {project && <p className="soft">{text.emptyIn} <b><bdi>{project}</bdi></b></p>}
             <p>{projects ? to === 'pm' ? text.emptyChat : text.emptyDirect(name) : text.noProject}</p>
             {projects && to !== 'pm' ? null : projects ? people.length > 1
               ? <button type="button" className="example" onClick={() => useOffice.setState({ draft: text.example })}>{text.example}</button>
@@ -311,7 +373,7 @@ function Timeline() {
               : <button type="button" className="main" onClick={() => void addProject()}>{text.pickProject}</button>}
           </div>
         )}
-        {timeline.map((event) => <Entry key={event.seq} event={event} last={event.seq === lastKey} />)}
+        {(more ? timeline.slice(-count) : timeline).map((event) => <div key={event.seq} className="entry" data-seq={event.seq}><Entry event={event} last={event.seq === lastKey} /></div>)}
         {streams.map(([who, said]) => <article key={who} className="pm" aria-busy="true">{who !== 'pm' && <Speaker id={who} />}<Rich text={said} /></article>)}
         {planner && <section className="card planned" aria-label={text.box.plan}><p>{text.box.planned(nameOf(state, planner, text))}</p><div className="buttons">
           <button type="button" className="main" onClick={() => { useOffice.setState((old) => ({ cargo: { ...old.cargo, plan: false } })); goOn(text.box.doItText, planner); }}>{text.box.doIt}</button>
@@ -328,90 +390,53 @@ function Timeline() {
   );
 }
 
-// ------------------------------------------------------------- old conversations
-
-function ChatRow({ one, onPick }: { one: Conversation; onPick: () => void }) {
-  const text = useText();
-  const current = useOffice((office) => office.conversationId);
-  const [name, setName] = useState<string | null>(null);
-  const change = (some: Parameters<typeof engine.changeConversation>[1]): void => void act(() => engine.changeConversation(one.id, some));
-  const save = (): void => { if (name?.trim() && name !== one.title) change({ title: name }); setName(null); };
-  if (name !== null) return <li><input autoFocus dir="auto" maxLength={200} value={name} aria-label={text.rename} onChange={(event) => setName(event.target.value)} onBlur={save} onKeyDown={(event) => { if (event.key === 'Enter') save(); if (event.key === 'Escape') { event.stopPropagation(); setName(null); } }} /></li>;
-  return (
-    <li>
-      <button type="button" className="open" aria-current={one.id === current} onClick={() => { void openConversation(one.id); onPick(); }}>
-        <span dir={dirOf(one.title)}>{one.title}</span><small>{one.state ? <b data-state={one.state}><i aria-hidden="true" />{text.chatStates[one.state]}</b> : clock(one.lastAt ?? one.createdAt)}</small>
-      </button>
-      <IconButton icon="pencil" label={text.rename} onClick={() => setName(one.title)} />
-      <IconButton icon={one.archived ? 'undo' : 'box'} label={one.archived ? text.unarchive : text.archive} onClick={() => change({ archived: !one.archived })} />
-    </li>
-  );
-}
-
-function Conversations({ onPick }: { onPick: () => void }) {
+/** What waits in another conversation, in one line, while the office that shows it is not to be seen. */
+function Elsewhere() {
   const text = useText();
   const state = useOffice((office) => office.state);
-  const [query, setQuery] = useState('');
-  const [found, setFound] = useState<string[]>([]);
-  useEffect(() => {
-    let here = true;
-    const timer = setTimeout(() => void engine.search(query).then((ids) => { if (here) setFound(ids); }, () => {}), 150);
-    return () => { here = false; clearTimeout(timer); };
-  }, [query]);
-  const wanted = query.trim().toLowerCase();
-  const fits = (one: Conversation): boolean => !wanted || one.title.toLowerCase().includes(wanted) || found.includes(one.id);
-  const groups = grouped(state).map(({ project, list }) => ({ project, list: list.filter(fits) })).filter(({ list }) => list.length || !wanted);
-  const old = newest(state.conversations.filter((one) => one.archived && fits(one)));
+  // over the drawing a card would hide what is being drawn
+  const shown = useOffice((office) => office.seen && !office.flow);
+  const { approvals, questions } = useWaiting('elsewhere');
+  const [first, ...others] = [...approvals.map((one) => chatOf(one, state)), ...questions.map((one) => one.conversationId)].filter((one) => one !== undefined);
+  if (shown || !first) return null;
+  const chat = state.conversations.find((one) => one.id === first);
   return (
-    <div className="chats">
-      <label className="search"><Icon name="search" /><input type="search" dir="auto" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={text.search} aria-label={text.search} /></label>
-      {!groups.some(({ list }) => list.length) && !old.length && <p className="soft">{wanted ? text.nothingFound : text.noChats}</p>}
-      {groups.map(({ project, list }) => (
-        <section key={project.id} aria-label={project.name}>
-          <header><h3><bdi>{project.name}</bdi></h3><IconButton icon="plus" label={text.newIn(project.name)} onClick={() => { startConversation(project.id); onPick(); }} /></header>
-          <ul>{list.map((one) => <ChatRow key={one.id} one={one} onPick={onPick} />)}</ul>
-        </section>))}
-      {old.length > 0 && <details open={wanted !== '' || undefined}><summary>{text.archived} ({number(old.length)})</summary><ul>{old.map((one) => <ChatRow key={one.id} one={one} onPick={onPick} />)}</ul></details>}
-    </div>
-  );
-}
-
-export function ProjectPicker() {
-  const text = useText();
-  const projects = useOffice((office) => office.state.projects);
-  const projectId = useOffice((office) => office.projectId);
-  if (!projects.length) return <button type="button" className="text" onClick={() => void addProject()}>{text.pickProject}</button>;
-  return (
-    <select aria-label={text.project} title={projects.find((one) => one.id === projectId)?.folder} value={projectId ?? ''}
-      onChange={(event) => { if (event.target.value === '+') void addProject(); else openProject(event.target.value); }}>
-      {projects.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}
-      {!sample && <option value="+">{text.addProject}</option>}
-    </select>
+    <button type="button" className="elsewhere-waits" onClick={() => { void openConversation(first); focusBox(); }}>
+      <i className="pulse" data-waiting="true" /><span><b><bdi>{state.projects.find((one) => one.id === chat?.projectId)?.name}</bdi></b> · <bdi>{chat?.title}</bdi> · {text.chatStates.waits}{others.length > 0 && ` · ${text.more(number(others.length))}`}</span>
+    </button>
   );
 }
 
 export function Chat() {
   const text = useText();
   const chat = useOffice((office) => office.chat);
-  const projectId = useOffice((office) => office.projectId);
+  const seen = useOffice((office) => office.seen);
+  const browser = useOffice((office) => office.browser);
+  const project = useOffice((office) => office.state.projects.find((one) => one.id === office.projectId));
   const title = useOffice((office) => office.state.conversations.find((one) => one.id === office.conversationId)?.title);
-  const [list, setList] = useState(false);
+  const simulated = useOffice((office) => office.state.providers.includes('fake'));
+  const over = useColumns((now) => now.over);
+  const { list, talk, covers } = useColumns((now) => now.layout);
   const full = chat === 'full';
   return (
-    <aside className="chat" aria-label={text.chatWithPm} onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); if (list) setList(false); else useOffice.setState({ chat: 'closed' }); } }}>
+    <aside className="chat" data-away={covers === 'talk'} inert={covers === 'talk'} style={covers === 'talk' ? undefined : { width: talk }} aria-label={text.chatWithPm} onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); useOffice.setState({ chat: 'closed' }); } }}>
       <header>
-        <h2 title={title} dir={title ? dirOf(title) : undefined}>{title ?? text.newChat}</h2>
-        {sample && chat === 'full' && <span className="chip sampled">{text.sample.badge}</span>}
-        <ProjectPicker />
-        {projectId && <IconButton icon="note" label={text.notes} onClick={() => useOffice.setState({ window: { kind: 'notes', project: projectId } })} />}
-        <span className="grow" />
-        <IconButton icon="plus" label={text.newChat} onClick={() => { setList(false); startConversation(); }} />
-        {!full && <IconButton icon="list" label={text.chats} aria-expanded={list} onClick={() => setList(!list)} />}
-        <IconButton icon={chat === 'full' ? 'side' : 'full'} label={chat === 'full' ? text.besideChat : text.fullChat} onClick={() => useOffice.setState({ chat: chat === 'full' ? 'beside' : 'full' })} />
-        <IconButton icon="close" label={text.close} onClick={() => useOffice.setState({ chat: 'closed' })} />
+        {!list && <IconButton icon="panel" data-do="list" label={text.chats} aria-expanded={over} onClick={toggleList} />}
+        <div className="grow name">
+          <h2 title={title} dir={title ? dirOf(title) : undefined}>{title ?? text.newChat}</h2>
+          {project && <small title={project.folder}><bdi>{project.name}</bdi></small>}
+        </div>
+        {!seen && (sample || simulated) && <span className="chip sampled" title={text.simulatedNote}>{sample ? text.sample.badge : text.simulated}</span>}
+        {project && <IconButton icon="note" data-do="notes" label={text.notes} onClick={() => useOffice.setState({ window: { kind: 'notes', project: project.id } })} />}
+        {!list && <IconButton icon="plus" data-do="new" label={text.newChat} onClick={() => { startConversation(); focusBox(); }} />}
+        {full && <IconButton icon="globe" data-do="web" label={text.web.browser} aria-expanded={browser} onClick={() => openBrowser(!browser)} />}
+        <IconButton icon={full ? 'side' : 'full'} data-do="full" label={full ? text.besideChat : text.fullChat} onClick={() => useOffice.setState({ chat: full ? 'beside' : 'full' })} />
+        <IconButton icon="close" data-do="close" label={text.close} onClick={() => useOffice.setState({ chat: 'closed' })} />
       </header>
-      {full ? <div className="wide-chat"><Conversations onPick={() => {}} /><div className="talk"><Timeline /><Composer /></div></div>
-        : list ? <Conversations onPick={() => setList(false)} /> : <><Timeline /><Composer /></>}
+      <Elsewhere />
+      <Timeline />
+      <Composer />
+      {over && <><div className="veil" onClick={closeList} /><Chats /></>}
     </aside>
   );
 }
@@ -423,18 +448,13 @@ export function Doorway({ only = false, elsewhere = false }: { only?: boolean; e
   const state = useOffice((office) => office.state);
   const { approvals, questions } = useWaiting(elsewhere ? 'elsewhere' : 'all');
   const working = state.works.length;
-  const show = (): void => {
-    const [question] = questions;
-    const chat = approvals[0] ? chatOf(approvals[0], state) : question?.conversationId;
-    if (chat && chat !== useOffice.getState().conversationId) void openConversation(chat);
-    useOffice.setState({ chat: 'beside' });
-  };
+  const show = (): void => goTo(approvals[0] ? chatOf(approvals[0], state) : questions[0]?.conversationId);
   const more = approvals.length + questions.length - 1;
   if (only && more < 0) return null;
   return (
     <div className="doorway" data-only={only}>
       {approvals[0] ? <ApprovalCard key={approvals[0].id} approval={approvals[0]} small />
-        : questions[0] && <button type="button" className="card ask" onClick={show}><b>{text.pmAsks}</b><p dir={dirOf(questions[0].text)}>{questions[0].text}</p></button>}
+        : questions[0] && <section className="card ask"><b>{text.pmAsks}</b><From chat={questions[0].conversationId} /><p dir={dirOf(questions[0].text)}>{questions[0].text}</p><div className="buttons"><button type="button" className="main" onClick={show}>{text.answerIt}</button></div></section>}
       {(more > 0 || (elsewhere && approvals[0])) && <button type="button" className="pill" onClick={show}>{more > 0 ? text.more(number(more)) : text.openChat}</button>}
       {!only && <button type="button" className="enter" onClick={show}><Icon name="chat" /><span>{text.composer}</span>{working > 0 && <i className="pulse" />}</button>}
     </div>

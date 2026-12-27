@@ -38,8 +38,10 @@ export const LIMITS = {
   /** How far beyond the reference framing the lens may move, in reference pixels. */
   panU: 80,
   panV: 50,
+  /** A window higher than the picture shows more of the room above it, up to the beams, and the rest below: only floor. */
+  above: 185,
   /** Narrower or wider windows than this are cropped instead of showing more. */
-  aspectMin: 1.35,
+  aspectMin: 0.5,
   aspectMax: 1.8,
 } as const;
 
@@ -64,6 +66,11 @@ export function visibleSize(viewportWidth: number, viewportHeight: number, zoom:
     height = width / aspect;
   }
   return { width: width / zoom, height: height / zoom };
+}
+
+/** How much lower than the picture's middle a high, narrow window looks, in reference pixels, so that nothing above the room is seen. */
+export function drop(viewportWidth: number, viewportHeight: number): number {
+  return Math.max(0, (visibleSize(viewportWidth, viewportHeight, 1).height - REF.height) / 2 - LIMITS.above);
 }
 
 /** How far the lens may move either way at a zoom: more the further in. */
@@ -130,7 +137,7 @@ export function frustum(view: View, viewportWidth: number, viewportHeight: numbe
   const k = near / REF.focal;
   // The middle of the picture is `shift` below the lens axis.
   const left = (view.u - size.width / 2) * k;
-  const top = -(view.v + shift * REF.focal - size.height / 2) * k;
+  const top = -(view.v + drop(viewportWidth, viewportHeight) + shift * REF.focal - size.height / 2) * k;
   return { position, yaw, pitch, left, right: left + size.width * k, top, bottom: top - size.height * k };
 }
 
@@ -160,7 +167,7 @@ export function project(view: View, point: readonly [number, number, number]) {
 export function screenOf(view: View, width: number, height: number, point: readonly [number, number, number]) {
   const at = project(view, point);
   const size = visibleSize(width, height, view.zoom);
-  return { x: (at.u - view.u) / size.width + 0.5, y: (at.v - view.v) / size.height + 0.5 };
+  return { x: (at.u - view.u) / size.width + 0.5, y: (at.v - view.v - drop(width, height)) / size.height + 0.5 };
 }
 
 /** Moves the picture by a pointer movement in CSS pixels: what was grabbed stays under the pointer. */

@@ -21,8 +21,8 @@ export const flights = new Flights(world);
 if (demo) demo.onPassed = (passed) => flights.send(passed);
 else engine.subscribe((event) => { const passed = passedBy(event); if (passed) flights.send(passed); });
 useOffice.subscribe((now, before) => {
-  world.calm = now.flow || now.browser;
-  if (now.flow !== before.flow || now.browser !== before.browser || now.chat !== before.chat) flights.watch(demo !== null || !(now.flow || now.browser || now.chat === 'full'));
+  world.calm = now.flow || !now.seen;
+  if (now.flow !== before.flow || now.seen !== before.seen) flights.watch(demo !== null || (now.seen && !now.flow));
 });
 query.addEventListener('change', () => (world.reduced = query.matches));
 

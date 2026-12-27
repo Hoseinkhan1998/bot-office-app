@@ -59,5 +59,5 @@ export async function startWeb(): Promise<void> {
 
 export function openBrowser(open: boolean): void {
   if (!open) { void browser.pick(false); stopMarking(); }
-  useOffice.setState({ browser: open, ...(open && { card: null }) });
+  useOffice.setState({ browser: open });
 }

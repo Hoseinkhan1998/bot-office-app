@@ -95,6 +95,8 @@ export interface Conversation {
   id: string; projectId: string; title: string; createdAt: number;
   /** When something was last said here. */
   lastAt?: number;
+  /** When the CEO last wrote here; the list is in this order. */
+  askedAt?: number;
   /** Whom the next message goes to; the PM when missing. */
   to?: string;
   archived?: boolean;
