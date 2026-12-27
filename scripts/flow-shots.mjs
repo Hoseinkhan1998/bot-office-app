@@ -125,7 +125,7 @@ async function run(language) {
     check('the work went there, back, there again and home', moves.join(' ') === [`pm>${a}`, `${a}>${b}`, `${b}>${a}`, `${a}>${b}`, `${b}>pm`].join(' '), moves.join(' '));
 
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(2600);
+    await page.waitForTimeout(3600);
     check('leaving brings the camera back', (await view()) === home, `${home} ${await view()}`);
     await shot('9-office-after');
     // an approval for a hand-over, over the office

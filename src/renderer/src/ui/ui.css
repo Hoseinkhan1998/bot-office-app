@@ -227,7 +227,8 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 .app .chats .rest { width: 100%; min-height: 28px; color: var(--soft); font-size: 12.5px; }
 .app .chats :is(.fresh-chat, .rest):hover { background: var(--touch); }
 .chats .search { margin: 0 8px 6px; padding-inline-start: 8px; border-radius: 8px; color: var(--soft); }
-.chats .search:focus-within { background: var(--touch-soft); }
+.chats .search:focus-within { background: var(--touch-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.app .chats .search input:focus-visible { outline: 0; }
 .app .chats .search input { min-height: 32px; padding: 0 0 0 4px; border: 0; background: none; color: var(--ink); }
 .chats .lines { flex: 1; min-height: 0; padding: 0 8px 14px; overflow: hidden auto; }
 .chats .lines > .soft { padding: 8px; }
@@ -251,7 +252,7 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 /* the other direction would put a title at the far side of its line */
 [dir='rtl'] .chats li .open > span { text-align: right; }
 [dir='ltr'] .chats li .open > span { text-align: left; }
-.chats li time { display: none; color: var(--soft); font-size: 11.5px; white-space: nowrap; }
+.chats li time { display: none; color: var(--chip-ink); font-size: 11.5px; white-space: nowrap; }
 .chats li:is(:hover, :focus-within) time { display: block; }
 .app .chats :is(li, header) > .quiet { display: none; flex: none; width: 26px; min-height: 26px; margin-inline-end: 2px; }
 .app .chats :is(li, header):is(:hover, :focus-within) > .quiet, .app .chats :is(li, header) > .quiet[aria-expanded='true'] { display: inline-flex; }
@@ -520,6 +521,8 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
   .browser .bar > form { min-width: 90px; }
   .app .browser .bar { gap: 3px; }
 }
+/* the address in a line of its own, before it gets too short to read */
+@container browser (max-width: 470px) { .browser .bar:not(.tell) > form { order: -1; flex-basis: 100%; } .browser .bar:not(.tell) > .group { margin-inline-start: auto; } }
 .browser .room { display: flex; justify-content: center; flex: 1; min-height: 0; background: var(--room); }
 .browser .screen { position: relative; display: flex; width: 100%; overflow: auto; background: var(--paper); }
 .browser .screen[data-width='phone'] { max-width: 390px; }

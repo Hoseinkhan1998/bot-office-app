@@ -71,7 +71,7 @@ async function run(language) {
     check('a message outlives the window it was shown in', await page.locator('.toast').isVisible());
     check('the window closes with Escape', (await page.locator('dialog.window').count()) === 0);
     await page.keyboard.press('Escape');
-    await page.locator('.menu button').last().click();
+    await page.locator('.menu button').nth(-2).click();
     if (await page.locator('.toast').count()) await page.locator('.toast button').last().click();
     await page.locator('dialog .notes').scrollIntoViewIfNeeded();
     await shot('8-settings');

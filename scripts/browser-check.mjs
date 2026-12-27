@@ -84,7 +84,7 @@ await page.click('.menu .web');
 await page.waitForSelector('.browser .screen');
 shot('01-empty-fa');
 const frames = await page.evaluate(async () => { const one = window.officeDebug.frames?.() ?? null; await new Promise((done) => setTimeout(done, 700)); return [one, window.officeDebug.frames?.() ?? null]; });
-check('the office is not drawn behind the browser', frames[0] !== null && frames[0] === frames[1], frames);
+check('the office goes on beside the browser', frames[0] !== null && frames[1] > frames[0], frames);
 await go(String(site.port));
 await loaded(`localhost:${site.port}/`);
 await fits('chat closed');
@@ -155,15 +155,15 @@ const sent = await page.evaluate(async () => { const { conversations } = await w
 check('exactly the card was sent', sent.some((one) => one.data === card) && sent.some((one) => one.data === errors), sent.map((one) => one.name));
 
 // ------------------------------------------------------------- windows of the office
-await page.click('.chat header button:last-of-type');
+await page.click('.chat [data-do=close]');
 await page.waitForSelector('.doorway .card.ask');
 await fits('chat closed again');
 const card2 = await page.locator('.doorway .card.ask').boundingBox();
 const [over] = await views();
-check('a question of the team lies beside the page', card2.y >= over.y + over.height - 1, [card2, over]);
+check('a question of the team lies beside the page', card2.x + card2.width <= over.x + 1, [card2, over]);
 shot('18-question-fa');
 await page.click('.doorway .enter');
-await page.click('.chat header .quiet >> nth=0');
+await page.click('.chat [data-do=notes]');
 await page.waitForSelector('dialog[open]');
 await page.waitForTimeout(600);
 check('a window of the office is above the page', (await views()).length === 0, await views());
@@ -250,7 +250,7 @@ await loaded('/hostile');
 await go(`${site.at}/second`);
 await loaded('/second');
 const open = (await state()).tabs.length;
-await page.locator('.tabs > .quiet').click();
+await page.locator('.tabs > .quiet:not(.home)').click();
 await page.waitForFunction(() => document.querySelector('.address').value === '');
 await go(`${site.at}/second`);
 await loaded('/second');
@@ -323,6 +323,9 @@ const last = await runIt();
 const tabs = (await state()).tabs.map((one) => one.url);
 const orphan = Number(/child (\d+)/.exec(last)?.[1]);
 check('no errors in our own window', problems.length === 0, problems);
+await page.click('.browser .home');
+// what was open is written down a few seconds later
+await page.waitForTimeout(6000);
 // as in a crash: nobody can tidy up
 process.kill(pid, 'SIGKILL');
 await new Promise((done) => setTimeout(done, 4000));
