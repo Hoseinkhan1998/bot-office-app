@@ -362,6 +362,7 @@ describe('the office itself', () => {
     expect(pays('npm install')).toBe(false);
     expect(pays('rg "stripe" src')).toBe(false);
     expect(namedIn('del "C:\\My Files\\a b.txt" ; copy x D:\\y.txt')).toEqual(['C:\\My Files\\a b.txt', 'D:\\y.txt']);
+    expect(namedIn("Remove-Item -LiteralPath 'D:\\\\My Files\\\\a b.txt'")).toEqual(['D:\\My Files\\a b.txt']);
   });
 });
 

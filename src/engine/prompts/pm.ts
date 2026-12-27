@@ -1,9 +1,9 @@
-import type { Employee, Project } from '../../shared/engine-types';
-import { accessOf, apartText, eyesText, mayText, type Hands } from './employee';
+import { isFree, type Employee, type Project } from '../../shared/engine-types';
+import { accessNews, accessOf, apartText, eyesText, mayText, type Hands } from './employee';
 
 /** Said once in a talk in which the PM learned earlier that it cannot work itself. */
 export const pmNews = (pm: Employee, may: boolean): string => (may
-  ? `From the office: the CEO changed what you may do. Whatever was said earlier here about you not editing files, not running commands or not using websites no longer holds. You can now do work yourself, like an employee: ${accessOf(pm)}`
+  ? `From the office: the CEO changed what you may do. Whatever was said earlier here about you not editing files, not running commands or not using websites no longer holds. You can now do work yourself, like an employee: ${accessOf(pm)}${isFree(pm) ? `\n${accessNews(pm)}` : ''}`
   : 'From the office: the CEO changed what you may do. From now on you only read the project and hand out work: you edit no files, run no commands and use no websites yourself.');
 
 /** How the PM works itself, and when. */

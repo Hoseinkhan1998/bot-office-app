@@ -66,9 +66,9 @@ export function changesOffice(ask: Ask, own: string[], open: string[]): boolean 
   }));
 }
 
-/** Whole paths written in a command, as far as they can be read from it, to see afterwards what became of them. */
+/** Whole paths written in a command, as far as they can be read from it (Codex shows them with doubled separators), to see afterwards what became of them. */
 export function namedIn(command: string): string[] {
   const body = unwrapShell(command).replace(/%(\w+)%|\$env:(\w+)/gi, (whole, a?: string, b?: string) => process.env[(a ?? b)!.toUpperCase()] ?? whole).replace(/(^|[\s"'=(])(?:~|\$HOME)(?=[\\/])/g, (_, before: string) => before + homedir());
-  return [...body.matchAll(/"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s"'`;|&<>(),]+)/g)].map((one) => (one[1] ?? one[2] ?? one[3])!.trim().replace(/^\/([a-z])\//i, '$1:/'))
+  return [...body.matchAll(/"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s"'`;|&<>(),]+)/g)].map((one) => (one[1] ?? one[2] ?? one[3])!.trim().replace(/^\/([a-z])\//i, '$1:/').replace(/^([a-z]:|\.\.)[^]*/i, (path) => path.replace(/\\{2,}/g, '\\')))
     .filter((one) => /^[a-z]:[\\/][^*?"<>|:]+$/i.test(one) || /^\.\.[\\/][^*?"<>|:]+$/.test(one));
 }
