@@ -1,21 +1,27 @@
 // The frame around the pages: tabs, address, tools and our own pages. A page is drawn by the system above this window,
 // so everything here lies beside it and never on it; when a window of the office opens, the page makes room.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Runnable, Tab } from '../../../shared/browser-types';
+import { fillWindow, useColumns } from '../columns';
 import { openProject, useOffice } from '../store';
 import { number, useText } from '../text';
 import { attach, browser, openBrowser, startMarking, useWeb, web } from '../web';
 import { MarkSheet, MarkTools } from './Marks';
-import { Doorway } from './Chat';
+import { Doorway, goTo } from './Chat';
 import { HoldBar } from './Web';
 import { Face, Icon, IconButton, Trouble } from './parts';
 
-function Tabs({ tabs, active }: { tabs: Tab[]; active: string }) {
+function Tabs({ tabs, active, children }: { tabs: Tab[]; active: string; children?: ReactNode }) {
   const text = useText().web;
+  const all = useText();
   const people = useOffice((office) => office.state.employees);
+  const covers = useColumns((now) => now.layout.covers);
+  const whole = useColumns((now) => now.whole);
   return (
     <div className="tabs">
-      <button type="button" className="home" onClick={() => openBrowser(false)}><Icon name="home" />{text.toOffice}</button>
+      {/* where it stands in the place of something else, the way back says what that is */}
+      {whole ? <button type="button" className="home" data-do="chat" onClick={() => goTo(undefined)}><Icon name="chat" />{all.toChat}</button>
+        : covers && <button type="button" className="home" onClick={() => openBrowser(false)}><Icon name={covers === 'talk' ? 'chat' : 'home'} />{covers === 'talk' ? all.toChat : text.toOffice}</button>}
       <div className="list" role="tablist" aria-label={text.tabs}>
         {tabs.map((tab) => {
           const holder = tab.held && people.find((one) => one.id === tab.held!.employeeId);
@@ -29,6 +35,10 @@ function Tabs({ tabs, active }: { tabs: Tab[]; active: string }) {
         })}
       </div>
       <IconButton icon="plus" label={text.newTab} onClick={() => void web(browser.newTab()).then(() => document.querySelector<HTMLInputElement>('.address')?.focus())} />
+      <span className="grow" />
+      {children}
+      <IconButton icon={whole ? 'side' : 'full'} data-do="whole" label={whole ? all.besideBrowser : all.fullChat} onClick={() => fillWindow(!whole)} />
+      {(whole || !covers) && <IconButton icon="close" className="quiet home" label={all.hideBrowser} onClick={() => openBrowser(false)} />}
     </div>
   );
 }
@@ -167,8 +177,10 @@ function Screen({ tab }: { tab: Tab }) {
   const width = useWeb((now) => now.width);
   const marking = useWeb((now) => now.marking !== null);
   const under = useOffice((office) => office.window !== null || office.dialogs > 0);
-  const covered = under || marking;
-  const away = useOffice((office) => office.chat === 'full');
+  const above = useColumns((now) => now.above > 0);
+  const covered = under || marking || above;
+  // the columns move it without changing its size
+  const layout = useColumns((now) => now.layout);
   const place = useRef<HTMLDivElement>(null);
   const [still, setStill] = useState<string | null>(null);
   const empty = !tab.url;
@@ -177,7 +189,7 @@ function Screen({ tab }: { tab: Tab }) {
 
   useLayoutEffect(() => {
     const box = place.current!;
-    if (covered || away) {
+    if (covered) {
       let here = true;
       void browser.still().then((picture) => { if (here) setStill(picture); }, () => {});
       return () => { here = false; };
@@ -189,8 +201,9 @@ function Screen({ tab }: { tab: Tab }) {
     const watch = new ResizeObserver(tell);
     watch.observe(box);
     watch.observe(box.parentElement!);
-    return () => watch.disconnect();
-  }, [covered, away, width, edge]);
+    window.addEventListener('resize', tell);
+    return () => { watch.disconnect(); window.removeEventListener('resize', tell); };
+  }, [covered, layout, width, edge]);
   useEffect(() => () => void browser.place(null).catch(() => {}), []);
 
   return (
@@ -205,23 +218,25 @@ function Screen({ tab }: { tab: Tab }) {
   );
 }
 
-export function Browser() {
+export function Browser({ children }: { children?: ReactNode }) {
   const text = useText().web;
   const { tabs, active, picking, runs } = useWeb((now) => now.state);
   const width = useWeb((now) => now.width);
   const runOpen = useWeb((now) => now.runOpen);
   const marking = useWeb((now) => now.marking !== null);
+  const { browser: wide, covers } = useColumns((now) => now.layout);
+  const whole = useColumns((now) => now.whole);
   const chat = useOffice((office) => office.chat);
   const [clearing, setClearing] = useState(false);
   const tab = tabs.find((one) => one.id === active);
 
-  if (!tab) return <section className="browser" />;
+  if (!tab) return <section className="browser" style={{ width: wide }} />;
   const live = Boolean(tab.url) && !tab.fault;
   const picture = async (whole: boolean): Promise<void> => { const made = await web(browser.picture(whole)); if (made) attach({ kind: 'picture', ...made }); };
   const errors = async (): Promise<void> => { const found = await web(browser.errors()); if (found?.errors.length) attach({ kind: 'errors', ...found }); };
   return (
-    <section className="browser" aria-label={text.browser}>
-      <Tabs tabs={tabs} active={active} />
+    <section className="browser" style={{ width: wide }} aria-label={text.browser}>
+      <Tabs tabs={tabs} active={active}>{covers && (whole || chat === 'closed') && children}</Tabs>
       <div className="bar">
         <IconButton icon="back" label={text.back} disabled={!tab.canBack} onClick={() => void web(browser.back())} />
         <IconButton icon="forward" label={text.forward} disabled={!tab.canForward} onClick={() => void web(browser.forward())} />
@@ -232,21 +247,21 @@ export function Browser() {
           {(['phone', 'tablet', 'full'] as const).map((one) => <IconButton key={one} icon={one === 'full' ? 'wide' : one} label={text.widths[one]} aria-pressed={width === one} onClick={() => useWeb.setState({ width: one })} />)}
         </span>
         <IconButton icon="bin" label={text.clear} onClick={() => setClearing(true)} />
-        <button type="button" aria-pressed={runOpen} onClick={() => useWeb.setState({ runOpen: !runOpen })}>{runs.some((one) => ['starting', 'running'].includes(one.status)) ? <i className="pulse" /> : <Icon name="play" />}{text.run}</button>
+        <button type="button" title={text.run} aria-pressed={runOpen} onClick={() => useWeb.setState({ runOpen: !runOpen })}>{runs.some((one) => ['starting', 'running'].includes(one.status)) ? <i className="pulse" /> : <Icon name="play" />}<span>{text.run}</span></button>
       </div>
       {marking ? <MarkTools /> : <div className="bar tell">
         <span className="soft">{text.tell}</span>
-        <button type="button" className="pick" aria-pressed={picking} disabled={!live} onClick={() => void web(browser.pick(!picking))}><Icon name="point" />{picking ? text.picking : text.pick}</button>
-        <button type="button" disabled={!live} onClick={() => void startMarking()}><Icon name="draw" />{text.marks.start}</button>
-        <button type="button" disabled={!live} onClick={() => void picture(false)}><Icon name="camera" />{text.visible}</button>
-        <button type="button" disabled={!live} onClick={() => void picture(true)}><Icon name="camera" />{text.whole}</button>
+        <button type="button" className="pick" title={text.pick} aria-pressed={picking} disabled={!live} onClick={() => void web(browser.pick(!picking))}><Icon name="point" /><span>{picking ? text.picking : text.pick}</span></button>
+        <button type="button" title={text.marks.start} disabled={!live} onClick={() => void startMarking()}><Icon name="draw" /><span>{text.marks.start}</span></button>
+        <button type="button" title={text.visible} disabled={!live} onClick={() => void picture(false)}><Icon name="camera" /><span>{text.visible}</span></button>
+        <button type="button" title={text.whole} disabled={!live} onClick={() => void picture(true)}><Icon name="whole" /><span>{text.whole}</span></button>
         {tab.errors > 0 && <button type="button" className="errors" onClick={() => void errors()}>{text.errors(number(tab.errors), tab.errors)}</button>}
       </div>}
       {runOpen && <RunPanel />}
       <HoldBar tab={tab} />
       <Strips clearing={clearing} onCleared={() => setClearing(false)} />
       <Screen tab={tab} />
-      {chat === 'closed' && <Doorway />}
+      {covers === 'office' && chat === 'closed' && !whole ? <Doorway /> : (whole || covers === 'talk') && <Doorway only />}
     </section>
   );
 }

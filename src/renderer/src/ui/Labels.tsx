@@ -2,7 +2,7 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { create } from 'zustand';
-import { clampView, DEFAULT_VIEW, project, screenOf } from '../../../shared/camera';
+import { clampView, DEFAULT_VIEW, drop, project, screenOf } from '../../../shared/camera';
 import { EMPLOYEE_DESKS } from '../../../shared/office/spots';
 import type { Actor } from '../../../shared/office/world';
 import { demo, world } from '../office';
@@ -104,7 +104,7 @@ export function flyTo(id: string): void {
   const actor = world.actors.get(id);
   if (!actor) return;
   const { u, v } = project(DEFAULT_VIEW, [actor.x, 0.95, actor.z]);
-  useView.getState().change(() => clampView({ ...DEFAULT_VIEW, zoom: 2.3, u, v }, size.width, size.height), FOLLOW.glide);
+  useView.getState().change(() => clampView({ ...DEFAULT_VIEW, zoom: 2.3, u, v: v - drop(size.width, size.height) }, size.width, size.height), FOLLOW.glide);
 }
 
 function open(hit: Hit | null): void {

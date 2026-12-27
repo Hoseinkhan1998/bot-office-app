@@ -1,5 +1,5 @@
 :root { --paper: #fffaf2; --raised: #ffffff; --line: #eadfce; --ink: #2f2a25; --soft: #6f6458; --accent: #0d7570; --fill: #0d7570; --on: #ffffff; --wash: #e3f1ee; --red: #a93224; --amber: #fff0d2; --amber-line: #e9c47c; color-scheme: light; }
-@media (prefers-color-scheme: dark) { :root { --paper: #211914; --raised: #2c221b; --line: #46382d; --ink: #f3e9dc; --soft: #bbab99; --accent: #62c8be; --fill: #167a74; --wash: #1b3a37; --red: #ae3a2b; --amber: #43311a; --amber-line: #7c5c2b; color-scheme: dark; } }
+@media (prefers-color-scheme: dark) { :root { --paper: #181818; --raised: #212121; --line: #383838; --ink: #f3f3f2; --soft: #b0b0ad; --accent: #62c8be; --fill: #167a74; --wash: #173532; --red: #ae3a2b; --amber: #382a14; --amber-line: #725527; color-scheme: dark; } }
 * { box-sizing: border-box; }
 body { width: 340px; margin: 0; background: var(--paper); color: var(--ink); font: 14px/1.6 'Segoe UI', Tahoma, sans-serif; }
 html.page { background: var(--paper); }

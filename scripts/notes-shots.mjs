@@ -45,7 +45,7 @@ async function run(language) {
     check('undo brings it back and is gone itself', (await page.locator('.noted button').count()) === 1, String(await page.locator('.noted button').count()));
     await shot('3-chat-undone');
 
-    await page.locator('.chat > header .quiet').first().click();
+    await page.locator('.chat [data-do=notes]').click();
     const field = page.locator('dialog .notes > .notefield textarea');
     await field.fill(fa ? 'به جای Postgres از SQLite استفاده می‌کنیم، چون برنامه باید بدون اینترنت کار کند.' : 'We use SQLite and not Postgres, because the app must work offline.');
     await page.keyboard.press('Enter');
@@ -71,7 +71,7 @@ async function run(language) {
     check('a message outlives the window it was shown in', await page.locator('.toast').isVisible());
     check('the window closes with Escape', (await page.locator('dialog.window').count()) === 0);
     await page.keyboard.press('Escape');
-    await page.locator('.menu button').last().click();
+    await page.locator('.menu button').nth(-2).click();
     if (await page.locator('.toast').count()) await page.locator('.toast button').last().click();
     await page.locator('dialog .notes').scrollIntoViewIfNeeded();
     await shot('8-settings');

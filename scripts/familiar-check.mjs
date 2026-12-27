@@ -112,7 +112,7 @@ for (const [language, theme] of [['fa', 'light'], ['en', 'dark']]) {
 
     // ---- drafts stay with their conversation
     const text = await box.inputValue();
-    await page.locator('.chat header .quiet').nth(1).click();
+    await page.locator('.chat [data-do=new]').click();
     await page.waitForTimeout(200);
     check('a chat that has not begun keeps its words', await box.inputValue() === text, await box.inputValue());
     check('and whom it is for', (await page.locator('.recipient .to').innerText()).includes(sara.name));
@@ -150,10 +150,10 @@ for (const [language, theme] of [['fa', 'light'], ['en', 'dark']]) {
     await page.keyboard.press('ArrowUp');
     await soon('arrow up brings the last message', () => document.querySelector('.composer textarea').value.length > 3);
     await box.fill('first words');
-    await page.locator('.chat header .quiet').nth(1).click();
+    await page.locator('.chat [data-do=new]').click();
     await soon('a new chat begins empty', () => document.querySelector('.composer textarea').value === '');
     await box.fill('second words');
-    await page.locator('.chat header .quiet').nth(2).click();
+    await page.locator('.chat [data-do=list]').click();
     await page.locator('.chats li .open').first().click();
     await soon('the first chat still has its draft', () => document.querySelector('.composer textarea').value === 'first words');
     await box.fill('');
@@ -181,7 +181,7 @@ for (const [language, theme] of [['fa', 'light'], ['en', 'dark']]) {
     check('the attached file is still where it was', existsSync(big));
 
     // ---- which of them a person may look up
-    await page.evaluate(() => { document.querySelector('.chat header .quiet:last-of-type').click(); });
+    await page.evaluate(() => { document.querySelector('.chat [data-do=close]').click(); });
     await page.locator('.label, .tag', { hasText: fa ? 'برنامه‌نویس' : 'Developer' }).first().click({ force: true }).catch(() => {});
     if (!(await page.locator('.person').count())) { const at = await page.evaluate((id) => { const actor = window.officeDebug.office.world.actors.get(id); return window.officeDebug.screenOf([actor.x, 0.9, actor.z]); }, sara.id); await page.mouse.click(...at); }
     await page.locator('.person .buttons button', { hasText: fa ? 'ویرایش' : 'Edit' }).click();

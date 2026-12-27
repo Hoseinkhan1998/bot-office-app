@@ -2,6 +2,7 @@
 import { create } from 'zustand';
 import type { Drawn } from './ui/Marks';
 import type { BrowserState, Frozen, Mark, Notice, PageItem } from '../../shared/browser-types';
+import { fillWindow } from './columns';
 import { fail, onMove, useOffice } from './store';
 
 interface Web {
@@ -35,6 +36,7 @@ export async function web<T>(work: Promise<T>): Promise<T | undefined> {
 /** Puts something of the page into the message box and opens the chat, so that the user sees what would be sent. */
 export function attach(item: PageItem): void {
   set((old) => ({ items: [...old.items, item] }));
+  fillWindow(false);
   if (useOffice.getState().chat === 'closed') useOffice.setState({ chat: 'beside' });
   // the keyboard was in the page
   setTimeout(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus(), 50);
@@ -59,5 +61,5 @@ export async function startWeb(): Promise<void> {
 
 export function openBrowser(open: boolean): void {
   if (!open) { void browser.pick(false); stopMarking(); }
-  useOffice.setState({ browser: open, ...(open && { card: null }) });
+  useOffice.setState({ browser: open });
 }

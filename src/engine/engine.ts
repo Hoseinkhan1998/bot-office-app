@@ -501,7 +501,7 @@ export class Engine {
 
   newConversation(projectId: string, title: string): Conversation {
     if (!this.store.get('projects', projectId)) throw new Problem('no-project', 'This project does not exist.');
-    const conversation = { id: newId('C'), projectId, title: title.trim() || 'New conversation', createdAt: this.now(), lastAt: this.now() };
+    const conversation = { id: newId('C'), projectId, title: title.trim() || 'New conversation', createdAt: this.now(), lastAt: this.now(), askedAt: this.now() };
     this.store.put('conversations', conversation);
     return conversation;
   }
@@ -3144,7 +3144,7 @@ ${sides.join('\n\n')}`;
     if (event.conversationId && ['message', 'problem', 'needs-ceo'].includes(type)) {
       const answer = type === 'message' && event.taskId === null && (event.employeeId === PM || event.data['to'] === CEO);
       this.patch(event.conversationId, {
-        ...(event.data['from'] === CEO && { trouble: false, lastAt: event.at, archived: false }), ...(answer && { answered: event.at, lastAt: event.at }),
+        ...(event.data['from'] === CEO && { trouble: false, lastAt: event.at, askedAt: event.at, archived: false }), ...(answer && { answered: event.at, lastAt: event.at }),
         ...(type !== 'message' && { trouble: true }), ...(this.isSeen(event.conversationId) && { seen: event.at }),
       });
     }

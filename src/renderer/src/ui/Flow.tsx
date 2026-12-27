@@ -351,7 +351,7 @@ function Board() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (event.target instanceof Element && event.target.closest('input, textarea, select, dialog, .chat')) return;
+      if (event.target instanceof Element && event.target.closest('input, textarea, select, dialog, .chat, .chats, .browser, .edge')) return;
       const { line: chosen } = useChosen.getState();
       // by the place of the key, so that it works on a Persian keyboard too
       if (event.ctrlKey && event.code === 'KeyZ') { event.preventDefault(); void step(!event.shiftKey); }

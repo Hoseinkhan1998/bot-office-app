@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, Menu, net, protocol, screen, session } from 'electron';
+import { app, BrowserWindow, dialog, Menu, nativeTheme, net, protocol, screen, session } from 'electron';
 import { join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Engine } from '../engine/engine';
@@ -13,7 +13,7 @@ import { Hands, testSites } from './browser/hands';
 import { startEngine } from './engine';
 import { introduce } from './installed';
 import { SAMPLE, sampleReady, tidySamples } from './sample';
-import { wearStored } from './theme';
+import { ground, wearStored } from './theme';
 
 // Laptops with two GPUs: ask for the fast one.
 app.commandLine.appendSwitch('force_high_performance_gpu');
@@ -75,7 +75,7 @@ function createWindow(): BrowserWindow {
     minHeight: Math.min(520, height),
     useContentSize: true,
     title: 'Bot Office',
-    backgroundColor: '#1b1410',
+    backgroundColor: ground(),
     show: false,
     webPreferences: {
       contextIsolation: true,
@@ -85,6 +85,9 @@ function createWindow(): BrowserWindow {
     },
   });
 
+  const follow = (): void => window.setBackgroundColor(ground());
+  nativeTheme.on('updated', follow);
+  window.once('closed', () => nativeTheme.off('updated', follow));
   window.once('ready-to-show', () => { window.show(); if (SAMPLE) sampleReady(); });
 
   const url = new URL(DEV_URL ?? 'app://office/index.html');

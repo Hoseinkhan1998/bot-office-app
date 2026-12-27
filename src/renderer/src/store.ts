@@ -29,6 +29,8 @@ export interface Office {
   projectId: string | null;
   conversationId: string | null;
   timeline: EngineEvent[];
+  /** The timeline is still on its way, so an empty one says nothing. */
+  reading: boolean;
   /** Answers of this conversation while they are being written, by who writes them. */
   streams: Record<string, string>;
   /** Whom a conversation that has not begun goes to. */
@@ -40,8 +42,12 @@ export interface Office {
   window: Window | null;
   /** The drawing of how work moves is open. */
   flow: boolean;
-  /** The browser lies over the office. */
+  /** The browser stands on the right. */
   browser: boolean;
+  /** The office has a place in the window now; the columns decide it. */
+  seen: boolean;
+  /** The browser lies over the talk, so nobody reads what comes in. */
+  covered: boolean;
   /** Open windows over the office; a page of the browser must make room for each of them. */
   dialogs: number;
   passing: Passing[];
@@ -65,7 +71,7 @@ const EMPTY: EngineState = {
 };
 
 export const useOffice = create<Office>()(() => ({
-  state: EMPTY, projectId: null, conversationId: null, timeline: [], streams: {}, to: 'pm', doing: {}, accounts: {}, chat: 'closed', window: null, flow: false, browser: false, dialogs: 0, passing: [], joined: [], card: null, cardWorks: false, draft: '', cargo: NOTHING, skills: {}, failure: null,
+  state: EMPTY, projectId: null, conversationId: null, timeline: [], reading: false, streams: {}, to: 'pm', doing: {}, accounts: {}, chat: 'closed', window: null, flow: false, browser: false, seen: true, covered: false, dialogs: 0, passing: [], joined: [], card: null, cardWorks: false, draft: '', cargo: NOTHING, skills: {}, failure: null,
 }));
 const { setState: set, getState: get } = useOffice;
 export const engine = window.engine;
@@ -199,28 +205,33 @@ export async function openConversation(id: string | null, project = get().state.
     set(drafts.get(to) ?? { draft: '', to: 'pm', cargo: { ...NOTHING, plan: get().state.conversations.find((one) => one.id === id)?.plan ?? false } });
     for (const move of onMove) move(from, to);
   }
-  set((old) => ({ projectId: project, conversationId: id, timeline: [], streams: {}, state: facing(old.state, id) }));
-  await watch();
-  refresh();
-  if (!id) return;
-  const events = await engine.events({ conversationId: id, types: SHOWN, limit: 2000 });
+  set((old) => ({ projectId: project, conversationId: id, timeline: [], reading: id !== null, streams: {}, state: facing(old.state, id) }));
+  // asked for first, so that the words do not wait for anything else
+  const reading = id ? engine.events({ conversationId: id, types: SHOWN, limit: 2000 }) : null;
+  void watch().then(refresh);
+  if (!reading) return;
+  const events = await reading.catch((error: unknown) => { fail(error); return []; });
   if (get().conversationId !== id) return;
   // events that came while reading are already there
-  set((old) => ({ timeline: [...events.filter(inChat), ...old.timeline.filter((event) => event.seq! > (events.at(-1)?.seq ?? 0))] }));
+  set((old) => ({ reading: false, timeline: [...events.filter(inChat), ...old.timeline.filter((event) => event.seq! > (events.at(-1)?.seq ?? 0))] }));
 }
 
 /** Tells the engine what is open here, so that it knows what was seen and which finished tasks this window needs. */
 async function watch(): Promise<void> {
-  const { conversationId, chat } = get();
-  await engine.watching(conversationId, chat !== 'closed').catch(() => {});
+  const { conversationId, chat, covered } = get();
+  await engine.watching(conversationId, chat !== 'closed' && !covered).catch(() => {});
 }
 
+/** By the latest word of anybody. */
 export const newest = (list: Conversation[]): Conversation[] => list.toSorted((a, b) => (b.lastAt ?? b.createdAt) - (a.lastAt ?? a.createdAt));
 
-/** Conversations as the list shows them: by project, the one with the latest word first. */
+/** When the CEO last wrote there. Only that moves a conversation in the list, so nothing jumps while people work. */
+const askedIn = (one: Conversation | undefined): number => one?.askedAt ?? one?.createdAt ?? 0;
+
+/** Conversations as the list shows them: by project, the one the CEO wrote in last first. */
 export function grouped({ conversations, projects }: EngineState): { project: EngineState['projects'][number]; list: Conversation[] }[] {
-  const at = (list: Conversation[]): number => list[0]?.lastAt ?? list[0]?.createdAt ?? 0;
-  return projects.map((project) => ({ project, list: newest(conversations.filter((one) => one.projectId === project.id && !one.archived)) })).toSorted((a, b) => at(b.list) - at(a.list));
+  const at = (list: Conversation[]): number => askedIn(list[0]);
+  return projects.map((project) => ({ project, list: conversations.filter((one) => one.projectId === project.id && !one.archived).toSorted((a, b) => askedIn(b) - askedIn(a)) })).toSorted((a, b) => at(b.list) - at(a.list));
 }
 
 /** The next conversation of the list, or the one before. */
@@ -310,12 +321,12 @@ export const forgetModels = (provider: Provider): void => void models.delete(pro
 const KEPT = 'kept';
 
 export async function boot(): Promise<void> {
-  const { conversationId = null, ...before } = JSON.parse(sessionStorage.getItem(KEPT) ?? '{}') as Partial<Pick<Office, 'chat' | 'draft' | 'conversationId' | 'browser'>>;
+  const { conversationId = null, ...before } = JSON.parse(sessionStorage.getItem(KEPT) ?? '{}') as Partial<Pick<Office, 'chat' | 'draft' | 'conversationId'>>;
   engine.subscribe(hear);
   const state = await engine.state();
   set({ state, window: state.settings.welcomed ? null : { kind: 'welcome' }, ...before });
-  useOffice.subscribe(({ chat, draft, conversationId, browser }) => sessionStorage.setItem(KEPT, JSON.stringify({ chat, draft, conversationId, browser })));
-  useOffice.subscribe((now, old) => { if (now.chat !== old.chat) void watch().then(refresh); });
+  useOffice.subscribe(({ chat, draft, conversationId }) => sessionStorage.setItem(KEPT, JSON.stringify({ chat, draft, conversationId })));
+  useOffice.subscribe((now, old) => { if (now.chat !== old.chat || now.covered !== old.covered) void watch().then(refresh); });
   const last = state.conversations.find((one) => one.id === conversationId)
     ?? newest(state.conversations.filter((one) => !one.archived && state.projects.some((project) => project.id === one.projectId)))[0];
   if (last) {

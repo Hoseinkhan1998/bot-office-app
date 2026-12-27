@@ -1,5 +1,5 @@
 import { Canvas } from '@react-three/fiber';
-import { Component, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { Component, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { PCFShadowMap } from 'three';
 import { Panel } from './Panel';
@@ -8,12 +8,15 @@ import { Pace } from './scene/Pace';
 import { Office } from './scene/Office';
 import { beginDay, sample } from './sample';
 import { act, engine, startConversation, step, useOffice } from './store';
+import { useColumns } from './columns';
 import { useText } from './text';
 import { useDark } from './theme';
 import { openBrowser } from './web';
 import { Browser } from './ui/Browser';
 import { Flow, openFlow } from './ui/Flow';
 import { Chat, Doorway } from './ui/Chat';
+import { Chats } from './ui/Chats';
+import { Edge } from './ui/Edge';
 import { Labels } from './ui/Labels';
 import { Icon, IconButton, Trouble } from './ui/parts';
 import { PersonCard, PersonForm } from './ui/People';
@@ -51,7 +54,7 @@ function Simulated() {
 }
 
 /** Keys that belong to a field or a window must not move the camera. */
-const typing = (target: EventTarget | null): boolean => target instanceof Element && target.closest('input, textarea, select, dialog, .chat, [contenteditable]') !== null;
+const typing = (target: EventTarget | null): boolean => target instanceof Element && target.closest('input, textarea, select, dialog, .chat, .chats, .browser, .edge, [contenteditable]') !== null;
 
 function Windows() {
   const open = useOffice((office) => office.window);
@@ -100,7 +103,12 @@ export function App() {
   const card = useOffice((office) => office.card);
   const cardWorks = useOffice((office) => office.cardWorks);
   const flow = useOffice((office) => office.flow);
-  const browser = useOffice((office) => office.browser);
+  const browser = useOffice((office) => office.browser) && !demo;
+  const seen = useOffice((office) => office.seen);
+  const { list, office } = useColumns((now) => now.layout);
+  // out of sight it keeps the size it had, so that nothing is built anew when it comes back
+  const last = useRef(1000);
+  if (office) last.current = office;
   const simulated = useOffice((office) => office.state.providers.includes('fake'));
 
   useEffect(() => {
@@ -126,7 +134,7 @@ export function App() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (typing(event.target) || useOffice.getState().browser) return;
+      if (typing(event.target) || !useOffice.getState().seen) return;
       if ((event.key === 'Home' || event.key === '0') && !useOffice.getState().flow) reset();
       if (event.key === 'Escape') useOffice.setState({ card: null });
     };
@@ -136,7 +144,12 @@ export function App() {
 
   return (
     <div className="app" data-chat={demo ? 'closed' : chat}>
-      <main className="stage" data-flow={flow} data-browser={browser}>
+      {/* the sides are the same in every language: chats left, browser right */}
+      {list > 0 && <div className="side-list" style={{ width: list }}><Chats /></div>}
+      {list > 0 && <Edge which="list" />}
+      {!demo && chat !== 'closed' && <Chat />}
+      {!demo && chat === 'beside' && <Edge which="talk" />}
+      <main className="stage" data-flow={flow} data-away={!seen} inert={!seen} style={seen ? undefined : { width: last.current }}>
         <SceneBoundary>
           <Canvas
             // Pace draws it
@@ -147,33 +160,34 @@ export function App() {
             gl={{ antialias: false, powerPreference: 'high-performance' }}
           >
             {/* nobody sees the office behind the browser or the large chat */}
-            <Pace drawn={!browser && (demo !== null || chat !== 'full')} />
+            <Pace drawn={demo !== null || seen} />
             <Suspense fallback={null}>
               <Office />
             </Suspense>
           </Canvas>
         </SceneBoundary>
         <Labels />
-        {flow && !browser && <Flow />}
-        {demo ? <Panel /> : browser ? <><Browser />{simulated && <Simulated />}</> : <>
+        {flow && <Flow />}
+        {demo ? <Panel /> : <>
           <nav className="menu" aria-label="Bot Office">
-            <button type="button" onClick={() => useOffice.setState({ window: { kind: 'person' } })}><Icon name="hire" />{text.hire}</button>
-            <button type="button" aria-pressed={flow} onClick={() => openFlow(!flow)}><Icon name={flow ? 'home' : 'flow'} />{flow ? text.toOffice : text.flow}</button>
-            <button type="button" className="web" onClick={() => openBrowser(true)}><Icon name="globe" />{text.web.browser}</button>
-            <button type="button" onClick={() => useOffice.setState({ window: { kind: 'reports' } })}><Icon name="report" />{text.reports}</button>
-            <button type="button" onClick={() => useOffice.setState({ window: { kind: 'accounts' } })}><Icon name="plug" />{text.accounts}</button>
-            <button type="button" onClick={() => useOffice.setState({ window: { kind: 'settings' } })}><Icon name="gear" />{text.settings}</button>
+            <button type="button" title={text.hire} onClick={() => useOffice.setState({ window: { kind: 'person' } })}><Icon name="hire" /><span>{text.hire}</span></button>
+            <button type="button" aria-pressed={flow} title={flow ? text.toOffice : text.flow} onClick={() => openFlow(!flow)}><Icon name={flow ? 'home' : 'flow'} /><span>{flow ? text.toOffice : text.flow}</span></button>
+            <button type="button" className="web" aria-pressed={browser} title={text.web.browser} onClick={() => openBrowser(!browser)}><Icon name="globe" /><span>{text.web.browser}</span></button>
+            <button type="button" title={text.reports} onClick={() => useOffice.setState({ window: { kind: 'reports' } })}><Icon name="report" /><span>{text.reports}</span></button>
+            <button type="button" title={text.accounts} onClick={() => useOffice.setState({ window: { kind: 'accounts' } })}><Icon name="plug" /><span>{text.accounts}</span></button>
+            <button type="button" title={text.settings} onClick={() => useOffice.setState({ window: { kind: 'settings' } })}><Icon name="gear" /><span>{text.settings}</span></button>
             <button type="button" className="theme" aria-label={dark ? text.toLight : text.toDark} title={dark ? text.toLight : text.toDark} onClick={() => void act(() => engine.setSettings({ theme: dark ? 'light' : 'dark' }))}><Icon name={dark ? 'sun' : 'moon'} /></button>
           </nav>
           {simulated && <Simulated />}
           <UpdateSign />
           <WebSigns />
           {card && <PersonCard key={`${card}${cardWorks}`} id={card} brief={cardWorks} />}
-          {chat !== 'full' && <Doorway key={chat} only={flow || chat !== 'closed'} elsewhere={chat !== 'closed'} />}
+          {seen && !(flow && chat !== 'closed') && <Doorway key={chat} only={flow || chat !== 'closed'} elsewhere={chat !== 'closed'} />}
         </>}
-        {!flow && !browser && <div className="views"><IconButton icon="home" label={`${text.homeView} (Home)`} aria-pressed={atDefault} onClick={reset} /></div>}
+        {!flow && <div className="views"><IconButton icon="home" label={`${text.homeView} (Home)`} aria-pressed={atDefault} onClick={reset} /></div>}
       </main>
-      {!demo && chat !== 'closed' && <Chat />}
+      {browser && <Edge which="browser" />}
+      {browser && <Browser>{simulated && <Simulated />}</Browser>}
       {!demo && <Windows />}
       <Failure />
     </div>

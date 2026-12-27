@@ -24,6 +24,9 @@ export async function start({ data = 'out/e2e', fresh = true, simulated = true, 
   const page = await app.firstWindow();
   const problems = [];
   page.on('pageerror', (error) => problems.push(error.message));
+  // a renderer that ended by itself: why
+  await app.evaluate(({ app: own }) => { globalThis.gone = []; own.on('render-process-gone', (_event, _contents, why) => globalThis.gone.push(why)); own.on('child-process-gone', (_event, why) => globalThis.gone.push(why)); });
+  page.on('crash', () => void app.evaluate(() => globalThis.gone).then((why) => console.log('the window crashed', data, JSON.stringify(why)), () => {}));
   page.on('console', (message) => { if (message.type() === 'error') problems.push(message.text()); });
   await app.evaluate(({ BrowserWindow, dialog }, { folder: picked, size: [w, h] }) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [picked] });

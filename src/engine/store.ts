@@ -36,6 +36,7 @@ const MIGRATIONS = [
   `CREATE TABLE kept (key TEXT PRIMARY KEY, data TEXT NOT NULL);
    UPDATE settings SET data = json_set(data, '$.maxAgents', 6) WHERE json_extract(data, '$.maxAgents') = 3;
    UPDATE conversations SET data = json_set(data, '$.lastAt', coalesce((SELECT max(at) FROM events WHERE conversation = conversations.id AND type = 'message'), json_extract(data, '$.createdAt')));`,
+  `UPDATE conversations SET data = json_set(data, '$.askedAt', coalesce((SELECT max(at) FROM events WHERE conversation = conversations.id AND type = 'message' AND json_extract(data, '$.from') = 'ceo'), json_extract(data, '$.createdAt')));`,
 ];
 
 /** What the engine also remembers about a task and does not show. */

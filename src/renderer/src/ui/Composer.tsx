@@ -4,6 +4,7 @@ import type { PageItem } from '../../../shared/browser-types';
 import { LEVELS, MOST_ATTACHED, type Attachment, type EmployeeInput, type SentFile } from '../../../shared/engine-types';
 import { itemFiles, itemText, markWords } from '../../../shared/page-item';
 import { Problem } from '../../../shared/problem';
+import { useColumns } from '../columns';
 import { sample } from '../sample';
 import { act, addressee, conversationFor, engine, loadSkills, mates, NOTHING, startConversation, useOffice, writeTo, type Cargo } from '../store';
 import { number, percent, sizeOf, TOOLS, useText } from '../text';
@@ -208,6 +209,7 @@ export function Composer() {
   const [found, setFound] = useState<{ path: string; folder: boolean }[]>([]);
   const [trouble, setTrouble] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const talk = useColumns((now) => now.layout.talk);
   const area = useRef<HTMLTextAreaElement>(null);
   const mirror = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -227,7 +229,7 @@ export function Composer() {
     const box = area.current!;
     box.style.height = 'auto';
     box.style.height = `${Math.min(box.scrollHeight, 180)}px`;
-  }, [draft]);
+  }, [draft, talk]);
 
   // ---- what is being typed just before the caret
   const before = draft.slice(0, Math.min(caret, draft.length));

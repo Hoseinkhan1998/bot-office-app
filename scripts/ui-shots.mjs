@@ -88,7 +88,7 @@ async function visit(language, { app, page }) {
   await say(fa ? 'یک یادداشت دربارهٔ README.md بنویسید و note.md را بسازید.' : 'Write a note about the project and create note.md.');
   await page.waitForSelector('.card.ask');
   await shot('11-chat-approval');
-  await page.locator('.chat > header button').last().click();
+  await page.locator('.chat [data-do=close]').click();
   await shot('12-approval-closed-chat');
   await page.locator('.doorway .main').click();
   await quiet();
@@ -103,14 +103,14 @@ async function visit(language, { app, page }) {
   await say('limit');
   await page.waitForFunction(() => document.querySelectorAll('.card.trouble').length === 2);
   await shot('14-chat-trouble');
-  await page.locator('.chat > header button').nth(2).click();
+  await page.locator('.chat > header [data-do=list], .chats [data-do=list]').last().click();
   await shot('16-conversations');
-  await page.locator('.chat > header button').nth(2).click();
+  await page.locator('.chat > header [data-do=list], .chats [data-do=list]').last().click();
   // the full chat always shows the list beside it
-  await page.locator('.chat > header button').nth(3).click();
-  await page.waitForSelector('.wide-chat .chats li');
+  await page.locator('.chat [data-do=full]').click();
+  await page.waitForSelector('.side-list .chats li');
   await shot('15-chat-full');
-  await page.locator('.chat > header button').last().click();
+  await page.locator('.chat [data-do=close]').click();
 
   await menu(3);
   await page.waitForSelector('.report');
