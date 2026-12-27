@@ -36,11 +36,17 @@ export async function start({ data = 'out/e2e', fresh = true, simulated = true, 
   return { app, page, problems, work, folder };
 }
 
+/** The state with all work: by itself it names only what is open or ended in the last minute, so on a slow computer the list gets shorter. */
+export const wholeState = (page) => page.evaluate(async () => { const state = await window.engine.state(); return { ...state, tasks: (await window.engine.tasks?.()) ?? state.tasks }; });
+/** The work that was not there when `known` was taken, whatever else ended or left the list since. */
+export const idsOf = (state) => new Set(state.tasks.map((one) => one.id));
+export const newIn = (state, known) => state.tasks.find((one) => !known.has(one.id));
+
 /** Waits until the engine's state passes a test. Playwright's own `waitForFunction` does not wait for a promise. */
 export async function untilState(page, test, ms = 30000) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
-    if (test(await page.evaluate(() => window.engine.state()))) return;
+    if (test(await wholeState(page))) return;
     await page.waitForTimeout(150);
   }
   throw new Error(`The office did not get there: ${test}`);

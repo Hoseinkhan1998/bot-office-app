@@ -2,7 +2,7 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { plain } from './plain.mjs';
-import { start } from './shell.mjs';
+import { idsOf, newIn, start, wholeState } from './shell.mjs';
 
 const data = resolve('out/plain-eyes'), project = join(data, 'shop');
 rmSync(data, { recursive: true, force: true });
@@ -23,11 +23,11 @@ let bad = 0;
 const check = (what, fine, seen) => { if (!fine) bad++; console.log(fine ? 'ok  ' : 'BAD ', what, fine ? '' : JSON.stringify(seen)); };
 const { page, show, close } = await plain({ data });
 const run = async (steps) => {
-  const before = (await page.evaluate(() => window.engine.state())).tasks.length;
+  const before = idsOf(await wholeState(page));
   await page.evaluate(async (text) => { const { projects } = await window.engine.state(); await window.engine.sendToPm((await window.engine.newConversation(projects[0].id, 'eyes')).id, text); }, `eyes ${JSON.stringify(steps)} end`);
   const began = Date.now();
   for (; Date.now() - began < 120_000; await new Promise((done) => setTimeout(done, 100))) {
-    const task = (await page.evaluate(() => window.engine.state())).tasks[before];
+    const task = newIn(await wholeState(page), before);
     if (task?.report) return { said: JSON.parse(task.report.summary), ms: Date.now() - began };
   }
   throw new Error('The task did not end.');
