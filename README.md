@@ -44,7 +44,8 @@ The [film](docs/media/film.mp4) (61 s) shows a real team instead, recorded befor
 
 | | |
 |---|---|
-| ![Chat beside the office](docs/media/chat.jpg) | **One conversation.** You write what you want, in Persian or English. The manager turns it into tasks with clear criteria, and you get one answer with proof. Meanwhile you watch the steps being ticked, what each agent is thinking and what it does. |
+| ![Chat beside the office](docs/media/chat.jpg) | **One conversation.** You write what you want, in Persian or English. The manager turns it into tasks with clear criteria, and you get one answer with proof. |
+| ![A list of steps with ticks, thoughts and actions below it](docs/media/steps.jpg) | **Watch the work.** Longer work shows its steps, and each gets its tick when it is done. Below them stands live what the agent is thinking, saying and doing. Later it is one line that a click opens. |
 | ![Chats of several projects, a chat and the browser side by side](docs/media/projects.jpg) | **Several projects, one team.** Your chats stand on the left under their projects, the browser on the right. The same people can work in two projects at once, and a mark shows which chat works, waits for you or has something new. |
 | ![The workflow drawing](docs/media/workflow.jpg) | **You draw who may give work to whom.** Lines with conditions, retry limits and approvals. Work never takes a way you did not draw. |
 | ![A report](docs/media/report.jpg) | **Reports are checked, not believed.** The office compares what an agent says with what really happened: changed files, commands and their results. A claim without proof is marked. |
