@@ -45,7 +45,7 @@ async function run(language) {
     check('undo brings it back and is gone itself', (await page.locator('.noted button').count()) === 1, String(await page.locator('.noted button').count()));
     await shot('3-chat-undone');
 
-    await page.locator('.chat > header .quiet').first().click();
+    await page.locator('.chat [data-do=notes]').click();
     const field = page.locator('dialog .notes > .notefield textarea');
     await field.fill(fa ? 'به جای Postgres از SQLite استفاده می‌کنیم، چون برنامه باید بدون اینترنت کار کند.' : 'We use SQLite and not Postgres, because the app must work offline.');
     await page.keyboard.press('Enter');

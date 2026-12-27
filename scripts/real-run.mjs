@@ -73,7 +73,7 @@ try {
   let quiet = 0;
   // the chat closes, and the drawing shows how the work moves; now and then a look at the office
   await page.waitForTimeout(3000);
-  await page.locator('.chat > header button').last().click();
+  await page.locator('.chat [data-do=close]').click();
   await page.locator('.menu button').nth(1).click();
   let seen = 0;
   while (quiet < 4 && Date.now() - began < 540000) {

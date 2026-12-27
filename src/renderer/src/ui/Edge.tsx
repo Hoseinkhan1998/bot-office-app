@@ -19,7 +19,7 @@ export function Edge({ which }: { which: Which }) {
       aria-valuenow={edge.value} aria-valuemin={edge.min} aria-valuemax={edge.max}
       onPointerDown={(event) => { if (event.button !== 0) return; event.preventDefault(); event.currentTarget.focus({ focusVisible: false } as FocusOptions); event.currentTarget.setPointerCapture(event.pointerId); setHeld({ x: event.clientX, width: edge.value }); }}
       onPointerMove={(event) => { if (!held) return; if (!(event.buttons & 1)) return setHeld(null); to(held.width + side * (event.clientX - held.x)); }}
-      onPointerUp={() => setHeld(null)} onLostPointerCapture={() => setHeld(null)}
+      onPointerUp={(event) => { if (held) to(held.width + side * (event.clientX - held.x)); setHeld(null); }} onLostPointerCapture={() => setHeld(null)}
       onDoubleClick={() => resize(which, null)}
       onKeyDown={(event) => {
         const way = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;

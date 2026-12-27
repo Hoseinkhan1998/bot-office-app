@@ -56,7 +56,7 @@ const CASES = {
   'visible, in front, three at work': async (app) => { await busy(app); },
   'visible beside another program, idle': async () => {},
   'visible beside another program, three at work': async (app) => { await busy(app); },
-  'large chat': async ({ page }) => { await page.locator('.enter').click(); await page.locator('.chat header button').nth(-2).click(); await page.waitForSelector("[data-chat='full']"); },
+  'large chat': async ({ page }) => { await page.locator('.enter').click(); await page.locator('.chat [data-do=full]').click(); await page.waitForSelector("[data-chat='full']"); },
   'covered by another window': async () => { cover = spawn('powershell.exe', ['-NoProfile', '-Command', "Add-Type -A System.Windows.Forms; $f=New-Object Windows.Forms.Form; $f.WindowState='Maximized'; $f.Add_Shown({$f.Activate()}); [Windows.Forms.Application]::Run($f)"], { windowsHide: false }); await wait(4000); },
   'minimised': async (app) => { app.show(6); await wait(1500); },
   'minimised, three at work': async (app) => { app.show(6); await wait(1500); await busy(app); },
