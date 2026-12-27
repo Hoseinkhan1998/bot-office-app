@@ -1,6 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, net, Notification, session, shell } from 'electron';
 import { existsSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { AntigravityAdapter } from '../engine/adapters/antigravity';
 import { ClaudeAdapter } from '../engine/adapters/claude';
 import { CodexAdapter } from '../engine/adapters/codex';
@@ -52,7 +52,7 @@ const employee: Schema = {
   type: 'object',
   required: ['name', 'title', 'job', 'provider', 'model', 'effort', 'level', 'approver', 'extra'],
   properties: {
-    id, name: { ...short, minLength: 1 }, title: { ...short, minLength: 1 }, job: long, provider, model: short, effort: short, level: { type: 'string', enum: LEVELS }, approver: id, extra: long,
+    id, name: { ...short, minLength: 1 }, title: { ...short, minLength: 1 }, job: long, provider, model: short, effort: short, level: { type: 'string', enum: LEVELS }, agreed: flag, approver: id, extra: long,
     role: { type: 'string', enum: ROLES }, skills: { type: 'array', items: id, maxItems: 5000 }, look, desk: short, projects: { type: 'array', items: id, maxItems: 1000 },
   },
 };
@@ -201,6 +201,8 @@ export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, web: 
   const starting = Engine.start(SAMPLE ? { file: join(data, 'sample.sqlite'), places: join(data, 'places'), stage: shop, adapters: { fake: sampleTeam(SAMPLE.language) } } : {
     // only for measuring what the eyes are worth
     ...(!(!app.isPackaged && process.env['BOT_OFFICE_DEBUG'] === '1' && process.env['BOT_OFFICE_BLIND'] === '1') && { eyes }), web,
+    // nobody changes the office itself: its data, its program and what the next update is installed from
+    own: [data, ...(app.isPackaged ? [dirname(process.execPath), join(process.env['LOCALAPPDATA'] ?? data, 'bot-office-updater')] : [])],
     file: join(data, SIMULATED ? 'simulated.sqlite' : 'office.sqlite'),
     // tests bring skills of their own and never see those of the user
     home: SIMULATED ? join(data, 'home') : app.getPath('home'),

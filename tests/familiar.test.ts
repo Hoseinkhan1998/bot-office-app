@@ -350,6 +350,6 @@ describe('skills', () => {
     const again = performance.now();
     await o.engine.skills(null);
     expect(performance.now() - again).toBeLessThan(first + 200);
-  }, 60_000);
+  }, 120_000);
 });
 

@@ -12,7 +12,8 @@ import { Chats } from './Chats';
 import { Composer, focusBox, sayAgain } from './Composer';
 import { clock, duration, number, sizeOf, useText, type Words } from '../text';
 import { flyTo } from './Labels';
-import { Commands, Files } from './Facts';
+import { Commands, Files, Outside } from './Facts';
+import { FullSign } from './Full';
 import { WebCard } from './Web';
 import { ApartLine, causeText, Chip, CopyButton, dirOf, Face, Finding, Icon, IconButton, nameOf, Rich, usePerson, type Person, Picture } from './parts';
 
@@ -186,18 +187,19 @@ export function Backwards({ task }: { task: string }) {
 /** Folded under a direct answer: what the office itself saw of the work. */
 function DirectFacts({ data }: { data: Record<string, unknown> }) {
   const text = useText();
-  const { task: id, acted, status, files, commands, ms, tokens, warnings, skills = [] } = data as unknown as Pick<Evidence, 'files' | 'commands' | 'ms' | 'tokens' | 'skills'> & { task: string; acted: boolean; status: TaskStatus; warnings: string[] };
+  const { task: id, acted, status, files, outside = [], commands, ms, tokens, warnings, skills = [] } = data as unknown as Pick<Evidence, 'files' | 'outside' | 'commands' | 'ms' | 'tokens' | 'skills'> & { task: string; acted: boolean; status: TaskStatus; warnings: string[] };
   const [open, setOpen] = useState(false);
   const task = useOffice((office) => office.state.tasks.find((one) => one.id === id));
   const spent = `${duration(ms)} · ${number(tokens)} ${text.tokens}`;
   if (!acted) return <p className="spent">{spent}</p>;
-  const counts = [files.length > 0 && text.nFiles(number(files.length), files.length === 1), commands.length > 0 && text.nCommands(number(commands.length), commands.length === 1), skills.length > 0 && `${text.box.skills}: ${skills.join(text.comma)}`, spent].filter(Boolean).join(' · ');
+  const counts = [files.length > 0 && text.nFiles(number(files.length), files.length === 1), outside.length > 0 && text.full.nOutside(text.nFiles(number(outside.length), outside.length === 1)), commands.length > 0 && text.nCommands(number(commands.length), commands.length === 1), skills.length > 0 && `${text.box.skills}: ${skills.join(text.comma)}`, spent].filter(Boolean).join(' · ');
   return (
     <>
       <details className="facts-seen" onToggle={(event) => { if (event.target === event.currentTarget) setOpen(event.currentTarget.open); }}>
         <summary>{text.saw} · {counts}{status !== 'accepted' && <> <Chip status={status} /></>}</summary>
         {open && <div>
           {files.length > 0 && <><h4>{text.files}</h4><Files task={id} files={files} stamp={task?.updatedAt} /></>}
+          {outside.length > 0 && <Outside files={outside} />}
           {commands.length > 0 && <><h4>{text.commands}</h4><Commands list={commands} /></>}
           {warnings.length > 0 && <><h4>{text.attention}</h4><ul>{warnings.map((one, i) => <li key={i}><Finding text={one} /></li>)}</ul></>}
           <button type="button" className="text" onClick={() => useOffice.setState({ window: { kind: 'reports', task: id } })}>{text.showReport}</button>
@@ -359,6 +361,7 @@ function Timeline() {
   const lastKey = timeline.at(-1)?.seq;
   // a plan waits for its answer as long as nothing was said after it
   const said = timeline.findLast((event) => event.type === 'message');
+  const example = people.length > 1 ? text.example : text.exampleAlone;
   const planner = said?.data['plan'] === true && said.data['from'] !== 'ceo' && said.employeeId && !busy.some((one) => one.employeeId === said.employeeId) && people.some((one) => one.id === said.employeeId) ? said.employeeId : null;
   return (
     <div className="timeline" ref={ref} tabIndex={0} role="log" aria-label={text.chatWithPm} onScroll={look}>
@@ -368,9 +371,9 @@ function Timeline() {
             <Icon name="chat" />
             {project && <p className="soft">{text.emptyIn} <b><bdi>{project}</bdi></b></p>}
             <p>{projects ? to === 'pm' ? text.emptyChat : text.emptyDirect(name) : text.noProject}</p>
-            {projects && to !== 'pm' ? null : projects ? people.length > 1
-              ? <button type="button" className="example" onClick={() => useOffice.setState({ draft: text.example })}>{text.example}</button>
-              : <><p className="soft">{text.noTeam}</p><button type="button" className="main" onClick={() => useOffice.setState({ window: { kind: 'person' } })}>{text.hire}</button></>
+            {projects && to !== 'pm' ? null : projects
+              ? <><button type="button" className="example" onClick={() => useOffice.setState({ draft: example })}>{example}</button>
+                {people.length < 2 && <><p className="soft">{people.find((one) => one.id === 'pm')?.level === 'read' ? text.noHands : text.noTeam}</p><button type="button" className="text" onClick={() => useOffice.setState({ window: { kind: 'person' } })}>{text.hire}</button></>}</>
               : <button type="button" className="main" onClick={() => void addProject()}>{text.pickProject}</button>}
           </div>
         )}
@@ -438,6 +441,7 @@ export function Chat() {
         <IconButton icon="close" data-do="close" label={text.close} onClick={() => useOffice.setState({ chat: 'closed' })} />
       </header>
       <Elsewhere />
+      {!seen && <FullSign line />}
       <Timeline />
       <Composer />
       {over && <><div className="veil" onClick={closeList} /><Chats /></>}

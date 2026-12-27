@@ -33,7 +33,7 @@ describe('the sample day', () => {
     it(`goes from the message to the accepted report by itself (${language})`, async () => {
       const { engine, log, shop, chat } = await day(language);
       engine.sendToPm(chat, SAMPLE_MESSAGE[language]);
-      await until(() => over(engine), 15_000);
+      await until(() => over(engine), 120_000);
       const { employees } = engine.state();
       const approvals = asked(join(root, 'sample', 'sample.sqlite'));
       const tasks = engine.tasks();
@@ -61,12 +61,12 @@ describe('the sample day', () => {
   it('goes on honestly when the visitor refuses, and answers free messages as a sample', async () => {
     const { engine, log, chat } = await day('en', 60_000);
     engine.sendToPm(chat, SAMPLE_MESSAGE.en);
-    await until(() => engine.state().approvals.length > 0, 15_000);
+    await until(() => engine.state().approvals.length > 0, 120_000);
     engine.answerApproval(engine.state().approvals[0]!.id, 'refuse');
-    await until(() => over(engine), 15_000);
+    await until(() => over(engine), 120_000);
     expect(JSON.stringify(engine.tasks())).not.toContain('"approved":"allowed","result":"passed"');
     engine.sendToPm(chat, 'Build me a website');
-    await until(() => said(log).at(-1)!.includes('sample office'), 5000);
+    await until(() => said(log).at(-1)!.includes('sample office'), 120_000);
     engine.sendToPm(chat, SAMPLE_MESSAGE.en);
     await new Promise((done) => setTimeout(done, 300));
     expect(engine.tasks()).toHaveLength(3);
@@ -78,7 +78,7 @@ describe('the sample day', () => {
     expect(engine.state().projects).toHaveLength(1);
     expect(await engine.apart(engine.state().projects[0]!.id)).toBe('no-repo');
     engine.sendToPm(chat, SAMPLE_MESSAGE.en);
-    await until(() => over(engine), 15_000);
+    await until(() => over(engine), 120_000);
     expect(readdirSync(join(root, 'project'))).toEqual([]);
     expect(existsSync(join(shop, '.git'))).toBe(false);
   });

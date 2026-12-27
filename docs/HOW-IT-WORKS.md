@@ -62,7 +62,7 @@ sequenceDiagram
   PM->>You: one answer, with proof
 ```
 
-The manager is the usual way and not the only one: the user can also write straight to one employee, without a line and without a review, and the manager hears of it afterwards. Several conversations in several projects run at the same time, and the same employee can work in more than one.
+The manager can also do the work itself, by the same rules and in a copy of its own when a colleague is writing. It is the usual way and not the only one: the user can also write straight to one employee, without a line and without a review, and the manager hears of it afterwards. Several conversations in several projects run at the same time, and the same employee can work in more than one.
 
 Agents never wait inside an open turn for somebody else. They end their turn, and the office wakes them with a message. That keeps usage down and makes every step survive a restart.
 

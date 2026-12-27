@@ -174,7 +174,7 @@ html, body, #root { font: 400 14px/1.75 'Vazirmatn Variable', 'Segoe UI', sans-s
 .kit .small bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kit .small b { min-width: 0; overflow: hidden; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; }
 .popper { display: flex; min-width: 0; }
-.popper:has(> .quiet), .kit > .round { flex: none; }
+.popper:has(> .quiet), .popper:has(> .small), .kit > .round { flex: none; }
 .pop { position: absolute; bottom: calc(100% + 6px); inset-inline-start: 0; z-index: 3; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; width: min(380px, 100%); max-height: min(430px, 60vh); padding: 14px; box-sizing: border-box; overflow: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--raised); box-shadow: var(--shadow-low); }
 .pop[data-pop='plus'] { gap: 0; padding: 6px; }
 .pop[data-pop='memory'] { inset-inline: auto 0; }
@@ -604,6 +604,14 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 .app .fresh.told { padding-inline-end: 4px; color: var(--ink); font-weight: 500; }
 .app .simulated ~ .fresh { top: 60px; }
 @container stage (max-width: 940px) { .app .stage > .fresh { top: 64px; } .app .stage > .simulated ~ .fresh { top: 104px; } }
+/* below the sign of a new version, when both are there */
+.app .stage > .fresh ~ .full-sign { margin-top: 42px; }
+.app .full-sign { border-color: var(--line); color: var(--ink); font-weight: 500; }
+.app .full-line { min-height: 32px; padding: 4px 14px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: var(--raised); color: var(--ink); text-align: start; }
+.full-access ul { display: grid; gap: 6px; margin: 0; padding-inline-start: 20px; }
+.app ul.outside { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.outside li { display: flex; justify-self: start; gap: 8px; direction: ltr; text-align: left; }
+.outside code { overflow-wrap: anywhere; }
 .update progress { width: 100%; height: 8px; accent-color: var(--accent); }
 .update ul { margin: 0; padding-inline-start: 20px; }
 

@@ -11,6 +11,8 @@ export interface Caller {
   call(name: ToolName, args: Record<string, unknown>): unknown;
   /** Hears about every call that was not accepted, so the log can explain it. */
   refused(name: string, why: string): void;
+  /** The tool wanted a second connection with a token that is good for one only. From now on it has no office tools. */
+  cutOff?(): void;
 }
 
 const LIMIT = 1_000_000;
@@ -18,6 +20,8 @@ const LIMIT = 1_000_000;
 /** The office tools as a local MCP server. Each running agent has its own random token. */
 export class OfficeServer {
   private readonly callers = new Map<string, Caller>();
+  /** Tokens that are good for one connection only, and the name that connection got; '' before it began. */
+  private readonly bound = new Map<string, string>();
   private server: Server | null = null;
   url = '';
 
@@ -33,18 +37,25 @@ export class OfficeServer {
     this.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`;
   }
 
-  admit(caller: Caller): string {
+  /**
+   * `once`: for a tool that writes its token into a file. The first connection takes it, and without the name given to that
+   * connection, which stands nowhere, whoever finds the token can do nothing with it.
+   */
+  admit(caller: Caller, once = false): string {
     const token = randomBytes(32).toString('hex');
     this.callers.set(token, caller);
+    if (once) this.bound.set(token, '');
     return token;
   }
 
   dismiss(token: string): void {
     this.callers.delete(token);
+    this.bound.delete(token);
   }
 
   async stop(): Promise<void> {
     this.callers.clear();
+    this.bound.clear();
     const server = this.server;
     this.server = null;
     if (!server) return;
@@ -55,8 +66,14 @@ export class OfficeServer {
   private async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     // web pages must not reach this server, whatever name they give it
     if (request.headers.origin || request.headers.host !== new URL(this.url).host) return void response.writeHead(403).end();
-    const caller = this.callers.get(/^Bearer ([0-9a-f]{64})$/.exec(request.headers.authorization ?? '')?.[1] ?? '');
+    const token = /^Bearer ([0-9a-f]{64})$/.exec(request.headers.authorization ?? '')?.[1] ?? '';
+    const caller = this.callers.get(token);
+    // before anybody has connected there is nothing to call yet
     if (!caller) return void response.writeHead(401).end();
+    if (this.bound.get(token) && request.headers['mcp-session-id'] !== this.bound.get(token)) {
+      caller.cutOff?.();
+      return void response.writeHead(401).end();
+    }
     if (request.url !== '/mcp') return void response.writeHead(404).end();
     if (request.method !== 'POST') return void response.writeHead(405, { allow: 'POST' }).end();
     const chunks: Buffer[] = [];
@@ -68,8 +85,16 @@ export class OfficeServer {
     }
     const message = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { id?: unknown; method?: string; params?: Record<string, unknown> };
     if (message.id === undefined) return void response.writeHead(202).end();
+    const head: Record<string, string> = { 'content-type': 'application/json' };
+    if (this.bound.get(token) === '') {
+      if (message.method === 'initialize') {
+        const name = randomBytes(32).toString('hex');
+        this.bound.set(token, name);
+        head['mcp-session-id'] = name;
+      } else if (message.method === 'tools/call') return void response.writeHead(401).end();
+    }
     const answer = await this.answer(caller, message.method ?? '', message.params ?? {});
-    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: message.id, ...answer }));
+    response.writeHead(200, head).end(JSON.stringify({ jsonrpc: '2.0', id: message.id, ...answer }));
   }
 
   private async answer(caller: Caller, method: string, params: Record<string, unknown>): Promise<object> {

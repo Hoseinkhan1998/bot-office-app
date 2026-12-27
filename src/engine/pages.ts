@@ -96,7 +96,7 @@ export async function leadsNear(host: string, find: (host: string) => Promise<st
   const found = await find(bare).catch(() => []);
   return !found.length || found.some((one) => isNear(one) || here(one));
 }
-const portOf = (url: URL): number => Number(url.port || (/^(https|wss):$/.test(url.protocol) ? 443 : 80));
+export const portOf = (url: URL): number => Number(url.port || (/^(https|wss):$/.test(url.protocol) ? 443 : 80));
 /** Words of a page can look like our marks. */
 export const asContent = (text: string): string => text.replace(/<(?=\s*\/?\s*(?:page|file)\b)/gi, '‹');
 const tail = (text: string): string => seen(text.slice(-600), 600);

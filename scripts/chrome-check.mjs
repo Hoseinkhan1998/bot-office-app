@@ -6,7 +6,7 @@ import { createServer as createSecure } from 'node:https';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { browser as open_, NAME, pair, pause, small, until, worker } from './chrome-shell.mjs';
-import { start } from './shell.mjs';
+import { idsOf, newIn, start, wholeState } from './shell.mjs';
 import { NAMES, sites } from './web-pages.mjs';
 
 const ID = /EXTENSION_ID = '(\w+)'/.exec(readFileSync('src/shared/chrome-link.ts', 'utf8'))[1];
@@ -92,11 +92,10 @@ const sara = await page.evaluate(async () => {
   await engine.setRoutes([{ from: 'pm', to: id }]);
   return id;
 });
-// the state itself names only the tasks of just now
-const stateOf = () => page.evaluate(async () => ({ ...(await window.engine.state()), tasks: await window.engine.tasks() }));
+const stateOf = () => wholeState(page);
 const chromeOf = () => page.evaluate(() => window.ownChrome.state());
 const run = async (steps, answers, meanwhile = async () => {}, words = '') => {
-  const before = (await stateOf()).tasks.length;
+  const before = idsOf(await stateOf());
   const cards = [];
   await page.evaluate(async (text) => window.engine.sendToPm((await window.engine.newConversation((await window.engine.state()).projects[0].id, 'web')).id, text), `${words}eyes ${JSON.stringify(steps)} end`);
   for (const end = Date.now() + 90_000; Date.now() < end;) {
@@ -107,7 +106,7 @@ const run = async (steps, answers, meanwhile = async () => {}, words = '') => {
       if (answer) await page.evaluate(([id, how, where]) => window.engine.answerApproval(id, how, where), [one.id, answer, one.web?.chrome ? 'chrome' : 'office']);
     }
     await meanwhile(state);
-    const task = state.tasks[before];
+    const task = newIn(state, before);
     if (task && !['waiting', 'running'].includes(task.status)) return { task, cards, said: task.report ? JSON.parse(task.report.summary) : [task.reason] };
     await pause(80);
   }
@@ -305,11 +304,11 @@ check('something typed would be lost, so it is asked first', (await popup.textCo
 await press('Give it anyway');
 await until(async () => page.evaluate(() => Boolean(document.querySelector('.file[data-kind=tab]'))));
 check('it waits in the message box', await page.evaluate(() => document.querySelector('.file[data-kind=tab]')?.textContent.includes('Small shop')));
-const count = (await stateOf()).tasks.length;
+const known = idsOf(await stateOf());
 await page.fill('.composer textarea', 'eyes [["web_look",{}],["web_act",{"action":"click","selector":"#more"}],["wait",500]] end');
 await page.click('.composer button[type=submit]');
-await until(async () => (await stateOf()).tasks[count]?.report);
-said = JSON.parse((await stateOf()).tasks[count]?.report?.summary ?? '["",""]');
+await until(async () => newIn(await stateOf(), known)?.report);
+said = JSON.parse(newIn(await stateOf(), known)?.report?.summary ?? '["",""]');
 check('it is used without a card', said[0].includes('Small shop') && said[1].includes('Rye, wheat'), said);
 check('and stays, without group and rule', !mine.isClosed() && (await rules()).length === 0 && (await ours.evaluate(async () => (await chrome.tabGroups.query({})).length)) === 0);
 

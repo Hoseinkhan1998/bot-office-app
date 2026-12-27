@@ -235,7 +235,7 @@ export class Places {
 
   /** Removes a copy, and never anything a link in it leads to. */
   async remove(project: string, name: string): Promise<void> {
-    if (!/^T\d+$/.test(name)) throw new Error(`"${name}" is not a copy of the office.`);
+    if (!/^[TP]\d+$/.test(name)) throw new Error(`"${name}" is not a copy of the office.`);
     await removeTree(this.home(project), this.folderOf(project, name));
     if (!existsSync(this.store(project))) return;
     if (existsSync(this.index(project, name))) unlinkSync(this.index(project, name));
@@ -248,7 +248,7 @@ export class Places {
     return readdirSync(this.root, { withFileTypes: true }).filter((one) => one.isDirectory()).flatMap(({ name: project }) => {
       if (!existsSync(this.store(project))) return [];
       return readdirSync(this.home(project), { withFileTypes: true })
-        .filter((one) => one.isDirectory() && /^T\d+$/.test(one.name) && existsSync(this.index(project, one.name)))
+        .filter((one) => one.isDirectory() && /^[TP]\d+$/.test(one.name) && existsSync(this.index(project, one.name)))
         .map((one) => ({ project, name: one.name }));
     });
   }

@@ -21,7 +21,7 @@ export type WebAsk = { site: string; url: string; /** It is about a tab in the u
   | { type: 'act'; reason: ActReason; label: string; /** The site it goes to, when that is another one. */ to: string | null; /** Where it goes cannot be told. */ lost?: true; values: SentField[]; more: number }
   | { type: 'hand'; reason: HandReason; label: string });
 
-/** The last picture of a site, and what was sent there with the CEO's yes. */
+/** The last picture of a site, and what was sent there. */
 export interface SeenSite {
   site: string;
   url: string;
@@ -29,7 +29,7 @@ export interface SeenSite {
   at: number;
   picture: string | null;
   where?: 'chrome';
-  sent: { reason: ActReason; label: string; to: string | null; values: SentField[]; at: number }[];
+  sent: { reason: ActReason; label: string; to: string | null; values: SentField[]; at: number; /** Nobody was asked: the person has full access. */ free?: true }[];
 }
 
 /** What an employee does on a page just now. */

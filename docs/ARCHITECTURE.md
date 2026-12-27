@@ -38,11 +38,17 @@ One event stream drives both the chat and the 3D scene. The engine must be testa
 - A download waits in our data folder, up to 50 MB, until the user answers.
 - Limits: width presets change only the width; inside a frame only the whole frame can be picked; HTTP password dialogs do not open.
 
+### The PM at work
+
+- Its own work is one step per turn, numbered P1, P2, beside the T numbers of the team. The step begins as looking only, so a PM that talks holds nobody up; the first change or command makes it a writer.
+- If somebody writes in the project then, the turn ends and the PM goes on in a copy, which the office joins like any other.
+- Reports that arrive during its own step wait until the step has ended. Text alone makes no report.
+
 ### Pages of employees
 
 `src/engine/pages.ts` knows no Electron; the window comes through the interface `Eyes` (`src/main/browser/eyes.ts`).
 
-- Three tools for employees, not for the PM: `page_open`, `page_look`, `page_act`. At most 12 pictures and 60 uses in one round, because Codex carries every picture through all later steps.
+- Three tools for everybody who works, the PM too unless its level is "only read": `page_open`, `page_look`, `page_act`. At most 12 pictures and 60 uses in one round, because Codex carries every picture through all later steps.
 - A task has its own server from its own folder, so a separate copy shows its own page. It runs in its own Windows job, is offered a free port through `PORT`, and Windows is asked who listens at a port, so a page of another program is never shown as the task's own. It ends with the task, a stop, and a crash.
 - Every page has storage in memory that nobody shares, and the refusals of the browser; downloads, dialogs and leaving the task's server are refused and told to the employee.
 - Starting a script follows the rules for commands. In a reading task it asks even at "trusted", not at "full". After 20 s without an answer the turn ends, and the answer arrives as a message.

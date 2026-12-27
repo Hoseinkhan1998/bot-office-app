@@ -12,7 +12,7 @@
 
 </div>
 
-Bot Office is a Windows desktop app. You talk to your project manager, or straight to any employee. The manager plans, gives work to a team of AI employees, checks what comes back and reports to you. The team consists of the coding agents you already use: **Codex, Claude Code and Google Antigravity**, side by side in one team.
+Bot Office is a Windows desktop app. You talk to your project manager, or straight to any employee. The manager does the work alone or shares it with a team of AI employees, as you say, checks what comes back and reports to you. Both run on the coding agents you already use: **Codex, Claude Code and Google Antigravity**, side by side in one team.
 
 The 3D office is not a decoration on top. Every robot shows what its agent is really doing at that moment: thinking, typing, testing, waiting for your permission, or drinking coffee because it has nothing to do.
 

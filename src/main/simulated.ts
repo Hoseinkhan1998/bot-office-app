@@ -10,6 +10,7 @@ const wait = (agent: FakeAgent, ms: number): Promise<void> => Promise.race([new 
  * "always" (the PM writes down a wish of the CEO), "learn" (a fact about the project), "outdated" (removes its newest note about the project),
  * "beside" (everyone who writes works at once), "clash" (the same, and all change the same line),
  * To someone directly: "change" (writes a file and runs a command), "slow" (takes its time and tells what was said meanwhile), anything else is only answered.
+ * "yourself" (the PM writes a file and runs a command itself), "both of you" (it hands out a note and then does the same).
  * "eyes [...]" (the employee uses the tools for pages as listed: [tool, input], ["write", file, text] or ["wait", ms], and reports the answers).
  */
 const BESIDE = /beside|clash|کنار|تداخل/;
@@ -61,6 +62,19 @@ export const simulatedTeam = (): FakeAdapter => new FakeAdapter(async (agent, { 
     if (/offline/.test(agent.text)) return agent.end('network', 'connect ECONNREFUSED');
     if (/limit/.test(agent.text)) return agent.end('limit', '', Date.now() + 3_600_000);
     if (/links/.test(agent.text)) return agent.say('See [the docs](https://docs.example.com/a/long/way/to/the/page), or [github.com](https://github.com.evil.example/login) and [github.com](https://github.com/x).\n\n```js\ncopied();\n```');
+    if (/yourself|خودت|both of you|هر دو/.test(agent.text)) {
+      // the second time it comes from the office, when the PM got its own copy
+      const again = /now you can change files/.test(agent.text);
+      if (/both of you|هر دو/.test(agent.text) && !again) {
+        const { people: team } = (await agent.tool('team_list')).data as { people: { id: string; may_edit_files: string }[] };
+        await agent.tool('assign_task', { to: team.find((one) => one.may_edit_files === 'yes')!.id, title: fa ? 'نوشتن یادداشت' : 'Write a note', brief: agent.text, acceptance_criteria: ['note.md exists'], kind: 'writing', why: fa ? 'نوشتن کار اوست.' : 'Writing is their job.' });
+        await wait(agent, 1200);
+      } else await wait(agent, 1500);
+      if (!(await agent.edit(join(folder, 'title.txt'), () => writeFileSync(join(folder, 'title.txt'), 'Tea shop\n')))) return agent.say(fa ? 'یادداشت را سپردم. سهم خودم را هم الان انجام می‌دهم.' : 'The note is handed out. I do my own part now.');
+      await wait(agent, 1500);
+      await agent.command('node --version');
+      return agent.say(fa ? 'خودم انجام دادم: عنوان را در `title.txt` نوشتم و نسخهٔ Node را بررسی کردم.' : 'I did it myself: the title stands in `title.txt`, and I looked at the version of Node.');
+    }
     if (/table/.test(agent.text)) {
       return agent.say('**Result**\n\n| File | State |\n|---|---|\n| `price.js` | done |\n\n```js\nexport const add = (a, b) => a + b;\n```');
     }

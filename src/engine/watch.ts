@@ -304,7 +304,7 @@ function sawRead(claim: string, { paths, folders }: Read, files: Evidence['files
 }
 
 /** Claims in a report that nothing the engine saw supports. */
-export function unproven(report: Report, evidence: Pick<Evidence, 'files' | 'commands'>, writes: boolean, nameOf: (id: string) => string = (id) => id, looked: Looked | null = null, read: Read | null = null): string[] {
+export function unproven(report: Report, evidence: Pick<Evidence, 'files' | 'commands' | 'outside'>, writes: boolean, nameOf: (id: string) => string = (id) => id, looked: Looked | null = null, read: Read | null = null): string[] {
   const found: string[] = [];
   const served = evidence.commands.flatMap((one) => (one.serves ? [one.serves] : []));
   for (const check of report.checks) {
@@ -319,6 +319,6 @@ export function unproven(report: Report, evidence: Pick<Evidence, 'files' | 'com
       found.push(`Reported as successful, but it ended with code ${proof.exitCode}: ${check.command}`);
     }
   }
-  if (writes && report.status === 'done' && report.changes.length > 0 && evidence.files.length === 0) found.push('Reported changes, but no file in the project changed');
+  if (writes && report.status === 'done' && report.changes.length > 0 && evidence.files.length === 0 && !evidence.outside?.length) found.push('Reported changes, but no file in the project changed');
   return found;
 }

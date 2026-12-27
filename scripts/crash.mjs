@@ -54,6 +54,22 @@ try {
   const home = join('out/crash', 'simulated-places');
   await page.waitForTimeout(1500);
   check('no copy is left', !existsSync(home) || readdirSync(home).every((one) => !readdirSync(join(home, one)).some((name) => /^T/.test(name))));
+
+  // the PM itself, in the middle of its own work
+  await page.evaluate(async () => { const { engine } = window; await engine.sendToPm((await engine.newConversation((await engine.state()).projects[0].id, 'own')).id, 'do it yourself'); });
+  await untilState(page, (s) => s.approvals.some((one) => one.status === 'pending' && one.employeeId === 'pm'));
+  const own = await app.evaluate(() => process.pid);
+  process.kill(own, 'SIGKILL');
+  for (let i = 0; i < 50 && alive(own); i++) await new Promise((done) => setTimeout(done, 100));
+  await app.close().catch(() => {});
+  ({ app, page } = await start({ ...setup, fresh: false }));
+  await untilState(page, (s) => s.works.length === 0 && s.conversations.some((one) => one.title === 'own' && one.state === 'failed'));
+  check('the work of the PM is broken off and nothing goes on by itself', true);
+  await page.evaluate(async () => { const { engine } = window; await engine.sendToPm((await engine.state()).conversations.find((one) => one.title === 'own').id, 'go on yourself'); });
+  await untilState(page, (s) => s.approvals.some((one) => one.status === 'pending' && one.employeeId === 'pm'));
+  await page.evaluate(async () => { const { engine } = window; await engine.answerApproval((await engine.state()).approvals.find((one) => one.status === 'pending').id, 'once'); });
+  await untilState(page, (s) => s.tasks.some((one) => one.to === 'pm' && one.status === 'accepted'));
+  check('after "go on" the PM finishes it', existsSync(join(work, 'title.txt')));
 } catch (error) { check(error.message.slice(0, 500), false); }
 await app.close().catch(() => {});
 process.exit(failed ? 1 : 0);

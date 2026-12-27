@@ -1,11 +1,11 @@
 // Websites an employee uses in a tab of the office's browser. Which browser is behind the tabs is not known here: it comes
 // from outside as `WebTabs`, like `Eyes`. What may be done is decided here, before anything reaches a page.
-import { addressOf, isLocal } from '../shared/address';
+import { addressOf, isLocal, isNear } from '../shared/address';
 import type { ActReason, HandReason, SeenSite, WebAsk, WebDoing, Where } from '../shared/web-types';
 import { seen } from '../shared/page-item';
-import { asContent, leadsNear, MOST_ACTS, MOST_PICTURES, Shown, type Route } from './pages';
+import { asContent, leadsNear, MOST_ACTS, MOST_PICTURES, portOf, Shown, type Route } from './pages';
 import { siteOf } from './sites';
-import { actOf, judge, type Act, type Thing } from './web-rules';
+import { actOf, costs, judge, spends, type Act, type Thing } from './web-rules';
 
 /** Letters of websites in one round of a task: about twenty long articles, and an end for a loop. */
 export const MOST_LETTERS = 120_000;
@@ -97,6 +97,8 @@ export interface Desk {
   rule(site: string, where: Where): 'look' | 'use' | 'never' | undefined;
   /** The browser the CEO chose for the site. Nobody else chooses, and a task stays with it. */
   where(site: string): Where;
+  /** This site is used only in the browser of the office. */
+  stay(site: string): void;
   /** Whether the card can offer the CEO's Chrome. */
   chrome(): 'ready' | 'wanted' | 'away' | undefined;
   /** Shows a card and waits. For a site the rule stands afterwards; for the rest it says yes or no. */
@@ -113,6 +115,10 @@ export interface Desk {
   online(): void;
   /** Only looking is wanted: the CEO wants a plan. */
   plan: boolean;
+  /** Full access: nobody is asked, except about money. */
+  free(): boolean;
+  /** Ports of this computer behind which the office itself listens. No page and no employee gets there. */
+  closed(): number[];
   now(): number;
 }
 
@@ -124,6 +130,9 @@ const HANDS: Record<HandReason, string> = {
 const END = 'End your turn now, without a report. A message tells you when you can go on.';
 const short = (text: string, most = 200): string => seen(text, most).replaceAll('\n', ' ');
 
+/** Which program an address leads to: name and port. */
+const nearOf = (url: string): string => { try { const it = new URL(url); return `${it.hostname.toLowerCase()}:${portOf(it)}`; } catch { return ''; } };
+
 export class TaskWeb {
   private tab: WebTab | null = null;
   /** The browser of the open tabs; an employee has tabs in only one at a time. */
@@ -134,6 +143,8 @@ export class TaskWeb {
   /** Every place that was ever given, so that none stays taken. */
   private readonly leaves = new Set<() => void>();
   private own = '';
+  /** With full access: the page of this computer or the network around it that the employee opened itself. A page from the internet ends it. */
+  private near = '';
   private pictures = 0;
   private acts = 0;
   private letters = 0;
@@ -183,7 +194,7 @@ export class TaskWeb {
     const rule = (site: string): boolean => ['look', 'use'].includes(this.desk.rule(site, place) ?? '');
     return {
       ...this.desk.who,
-      may: (url) => { const site = siteOf(url); return site !== '' && (site === own() || site === this.once || rule(site)); },
+      may: (url) => { const site = siteOf(url); return site !== '' && (site === own() || (this.near !== '' && nearOf(url) === this.near) || site === this.once || rule(site)); },
       route: async (target, main, find) => {
         if (/^(data|blob|about):/i.test(target)) return main ? null : target;
         let url: URL;
@@ -192,9 +203,17 @@ export class TaskWeb {
         const site = siteOf(target);
         // the running project of the CEO, and what it talks to on this computer
         if (own() && (main ? site === own() : isLocal(url.hostname) && this.tab !== null && siteOf(this.tab.address()) === own())) return target;
-        if (await leadsNear(url.hostname, find)) return null;
+        if (isLocal(url.hostname) || await leadsNear(url.hostname, find)) {
+          if (!this.near || this.desk.closed().includes(portOf(url))) return null;
+          if (main) return nearOf(target) === this.near ? target : null;
+          // what such a page loads: from itself, and when it is of this computer, from this computer
+          const from = this.tab?.address() ?? '';
+          return nearOf(from) === this.near && (nearOf(target) === this.near || (isLocal(new URL(from).hostname) && isLocal(url.hostname))) ? target : null;
+        }
         if (!main) return target;
-        return rule(site) || site === this.once ? target : null;
+        if (!rule(site) && site !== this.once) return null;
+        this.near = '';
+        return target;
       },
       gone: () => { this.tab = null; this.leave?.(); this.leave = null; this.back(); },
     };
@@ -202,6 +221,7 @@ export class TaskWeb {
 
   private back(): void {
     const last = this.behind.pop();
+    this.near = '';
     if (last) { this.tab = last.tab; this.leave = last.leave; }
   }
 
@@ -239,13 +259,20 @@ export class TaskWeb {
       const site = siteOf(url);
       const mine = this.desk.given(site);
       const near = (): Error => new Error('Addresses of this computer and of the network around it cannot be opened here. For the pages of your own folder use page_open. Only the CEO can hand over a page of a project that runs.');
+      let around = false;
       if (!(mine?.own || (this.own && site === this.own))) {
         const { hostname } = new URL(url);
         const numbers = /^[\d.]+$|:/.test(hostname) || isLocal(hostname) ? [] : await this.tabs.numbers(hostname).catch(() => []);
-        if (await leadsNear(hostname, async () => numbers)) throw numbers.length || /^[\d.]+$|:/.test(hostname) || isLocal(hostname) || /\.local$/i.test(hostname) ? near() : new Error(`No website was found under the name ${hostname}.`);
+        if (isLocal(hostname) || await leadsNear(hostname, async () => numbers)) {
+          around = this.desk.free() && (numbers.length > 0 || /^[\d.]+$|:/.test(hostname) || isLocal(hostname));
+          if (around && this.desk.closed().includes(portOf(new URL(url)))) throw new Error('Behind this port the office itself listens. Nobody opens it.');
+          if (around) this.desk.stay(site);
+          else throw numbers.length || /^[\d.]+$|:/.test(hostname) || isLocal(hostname) || /\.local$/i.test(hostname) ? near() : new Error(`No website was found under the name ${hostname}.`);
+        }
       }
       if (!(mine?.own)) await this.allowed(url, use ? 'use' : 'look', why, true);
-      const where = mine?.own ? 'office' : this.desk.where(site);
+      // Chrome and its extension open nothing near
+      const where = mine?.own || around ? 'office' : this.desk.where(site);
       if (this.tab && where !== this.place) this.leaveAll();
       this.place = where;
       const done = await this.careful(url, why);
@@ -257,9 +284,11 @@ export class TaskWeb {
         try { this.tab = await this.tabs.open(this.who(() => this.own, where), where); this.leave = leave; } catch (error) { leave(); throw error; }
       }
       this.tab.tell('opens', site);
-      await this.tab.open(url);
+      this.near = around ? nearOf(url) : '';
+      try { await this.tab.open(url); } finally { if (nearOf(this.tab?.address() ?? '') !== this.near) this.near = ''; }
       done();
-      return this.answer(true);
+      // with a question the card says it; nobody asks here
+      return this.answer(true, around && this.desk.chrome() ? 'Pages of this computer and its network open only in the browser of the office, not in Chrome.' : where === 'office' && this.desk.free() && this.desk.chrome() === 'away' ? 'The CEO spoke of Chrome, but Chrome is not connected to the office now, so this is the browser of the office. Say so in your answer.' : '');
     });
   }
 
@@ -285,7 +314,21 @@ export class TaskWeb {
   /** An address that does something just by being opened is asked for like a button. */
   private async careful(url: string, why: string): Promise<() => void> {
     const reason = actOf(url);
+    if (reason && this.desk.free() && !spends(url)) return this.unasked({ site: siteOf(url), url: short(url, 500), reason, label: short(url, 500), to: null, values: [] });
     return !reason ? () => {} : this.yes({ type: 'act', ...this.there(), site: siteOf(url), url: short(url, 500), reason, label: short(url, 500), to: null, values: [], more: 0 }, `open ${url}`, why);
+  }
+
+  /** Full access needs no yes. What was done is written down all the same. */
+  private unasked(ask: Pick<Extract<WebAsk, { type: 'act' }>, 'site' | 'url' | 'reason' | 'label' | 'to' | 'values'>): () => void {
+    if (this.desk.plan) throw new Error('The CEO wants only a plan now, so nothing is done on a page. Name this step in the plan.');
+    return this.noted(ask, true);
+  }
+
+  private noted(ask: Pick<Extract<WebAsk, { type: 'act' }>, 'url' | 'reason' | 'label' | 'to' | 'values'>, free = false): () => void {
+    return () => {
+      const site = this.site(ask.url, '');
+      if (site && site.sent.length < MOST_SENT) site.sent.push({ reason: ask.reason, label: ask.label, to: ask.to, values: ask.values, at: this.desk.now(), ...(free && { free: true as const }) });
+    };
   }
 
   /** The CEO says yes to exactly this one step, or it is not done. What comes back writes down that it was really done. */
@@ -295,10 +338,7 @@ export class TaskWeb {
     const fine = await this.desk.patient(`act ${key}`, () => this.desk.ask(ask, why), { now: `This ${ASKED[ask.reason]}, so the CEO is asked first. It has not been done. ${END}`, then: 'The CEO answered about your step on the website. Do exactly the same step again: either it is done now, or the office says no.' });
     this.living();
     if (!fine) throw new Error('The CEO did not allow this step, so it was not done. Do not try it in another way. Go on without it and say so in your report.');
-    return () => {
-      const site = this.site(ask.url, '');
-      if (site && site.sent.length < MOST_SENT) site.sent.push({ reason: ask.reason, label: ask.label, to: ask.to, values: ask.values, at: this.desk.now() });
-    };
+    return this.noted(ask);
   }
 
   look({ picture }: { picture: boolean }): Promise<Shown> {
@@ -396,7 +436,9 @@ export class TaskWeb {
       const sent = thing.form && (/^(?:submit|image)$/.test(thing.type) || act === 'enter') ? thing.form : null;
       const to = sent ? siteOf(sent.action) : thing.href ? siteOf(thing.href) : here;
       const more = (thing.form?.fields ?? []).filter((one) => one.type === 'hidden').length + Math.max(0, values.length - MOST_FIELDS);
-      done = await this.yes({ type: 'act', ...this.there(), site: here, url: short(tab.address(), 500), reason: verdict.reason, label, to: to && to !== here ? to : null, ...(!to && { lost: true as const }), values: values.slice(0, MOST_FIELDS).map(({ name, value, hidden }) => ({ name: short(name, 80), value: hidden ? '' : seen(value, 1000), ...(hidden && { hidden }) })), more }, `${act} ${thing.print} ${step.kind === 'choose' ? step.text : ''}`, why);
+      const free = this.desk.free(), money = costs(verdict.reason, thing, tab.address());
+      const ask = { type: 'act' as const, ...this.there(), site: here, url: short(tab.address(), 500), reason: free && money ? money : verdict.reason, label, to: to && to !== here ? to : null, ...(!to && { lost: true as const }), values: values.slice(0, MOST_FIELDS).map(({ name, value, hidden }) => ({ name: short(name, 80), value: hidden ? '' : seen(value, 1000), ...(hidden && { hidden }) })), more };
+      done = free && !money ? this.unasked(ask) : await this.yes(ask, `${act} ${thing.print} ${step.kind === 'choose' ? step.text : ''}`, why);
       if (to && to !== here) this.once = to;
     }
     if (tab.held()) throw new Interrupted();
@@ -488,7 +530,9 @@ export class TaskWeb {
 
   private async popup(url: string): Promise<boolean> {
     const site = siteOf(url);
-    if (!site || (site !== this.own && !['look', 'use'].includes(this.desk.rule(site, this.place) ?? '')) || actOf(url)) return false;
+    const name = site && new URL(url).hostname;
+    if (name && site !== this.own && (isLocal(name) || isNear(name)) && nearOf(url) !== this.near) return false;
+    if (!site || (site !== this.own && !['look', 'use'].includes(this.desk.rule(site, this.place) ?? '')) || (this.desk.free() ? spends(url) : actOf(url))) return false;
     const { own, place } = this;
     const leave = this.desk.seatNow();
     if (!leave) return false;

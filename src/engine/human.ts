@@ -1,4 +1,4 @@
-// Commands that always go to the CEO, whatever anybody's level is and whoever approves for them.
+// Commands that always go to the CEO, whoever approves for others. With full access only those that pay do.
 import type { HumanReason } from '../shared/engine-types';
 import { unwrapShell } from '../shared/shell';
 
@@ -124,6 +124,12 @@ function isSearch(command: string): boolean {
   return !rest.some((one) => { const plain = one.replaceAll('\\', ''); return plain === '--%' || STARTS[program]?.test(plain); });
 }
 
+/** A command that pays or orders. That asks at every level. */
+export const pays = (command: string): boolean => !isSearch(command) && [plain(command), plain(unwrapShell(command))].some((text) => LISTS.find(([reason]) => reason === 'pay')![1].some((test) => test.test(text)));
+
+// a caret or a backtick inside a word, and a line break after one, say the same command in another way
+const plain = (text: string): string => text.replace(/[\^`]\r?\n/g, ' ').replace(/(\w)[\^`](?=\w)/g, '$1').replace(/\\\r?\n/g, ' ');
+
 /** More files than this in one command count as many. */
 const MANY = 4;
 
@@ -133,8 +139,6 @@ const MANY = 4;
  */
 export function humanOnly(command: string): HumanReason | null {
   if (isSearch(command)) return null;
-  // a caret or a backtick inside a word, and a line break after one, say the same command in another way
-  const plain = (text: string): string => text.replace(/[\^`]\r?\n/g, ' ').replace(/(\w)[\^`](?=\w)/g, '$1').replace(/\\\r?\n/g, ' ');
   for (const text of [plain(command), plain(unwrapShell(command))]) {
     for (const [reason, tests] of LISTS) if (tests.some((test) => test.test(text))) return reason;
     if (touchesGit(text)) return 'git';

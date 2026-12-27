@@ -3,7 +3,7 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { plain } from './plain.mjs';
-import { start } from './shell.mjs';
+import { idsOf, newIn, start, wholeState } from './shell.mjs';
 import { NAMES, sites } from './web-pages.mjs';
 
 const data = resolve('out/web-plain'), project = join(data, 'shop'), env = { BOT_OFFICE_TEST_SITES: NAMES.join(',') };
@@ -27,13 +27,14 @@ const check = (what, fine, seen) => { if (!fine) bad++; console.log(fine ? 'ok  
 const { page, show, close } = await plain({ data, env });
 const steps = [['web_open', { address: web.shop, why: 'x', use: true }], ['web_act', { action: 'click', selector: '#more' }], ['web_act', { action: 'type', selector: '#q', text: 'rye', enter: true }], ['web_look', { picture: true }], ['web_open', { address: `${web.shop}about`, why: 'x' }], ['web_act', { action: 'scroll', text: 'down' }], ['web_read', {}]];
 const run = async () => {
-  const before = (await page.evaluate(() => window.engine.state())).tasks.length;
+  const before = idsOf(await wholeState(page));
   await page.evaluate(async (text) => { const { projects } = await window.engine.state(); await window.engine.sendToPm((await window.engine.newConversation(projects[0].id, 'web')).id, text); }, `eyes ${JSON.stringify(steps)} end`);
   const began = Date.now();
   for (; Date.now() - began < 120_000; await pause(80)) {
-    const state = await page.evaluate(() => window.engine.state());
+    const state = await wholeState(page);
     for (const one of state.approvals) if (one.status === 'pending') await page.evaluate((id) => window.engine.answerApproval(id, 'use'), one.id);
-    if (state.tasks[before]?.report) return { said: JSON.parse(state.tasks[before].report.summary), ms: Date.now() - began };
+    const task = newIn(state, before);
+    if (task?.report) return { said: JSON.parse(task.report.summary), ms: Date.now() - began };
   }
   throw new Error('The task did not end.');
 };

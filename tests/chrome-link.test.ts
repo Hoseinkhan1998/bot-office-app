@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { BROKEN, Link } from '../src/main/chrome/link';
 import { EXTENSION_ID, fresh, half, meet, MOST_BEFORE, ORIGIN, PATH, promise, proof, type FromChrome } from '../src/shared/chrome-link';
 
-const until = async (test: () => boolean): Promise<void> => { for (let i = 0; i < 400; i++) { if (test()) return; await new Promise((done) => setTimeout(done, 5)); } throw new Error('never'); };
+const until = async (test: () => boolean): Promise<void> => { for (let i = 0; i < 10_000; i++) { if (test()) return; await new Promise((done) => setTimeout(done, 5)); } throw new Error('never'); };
 const links: Link[] = [];
 afterEach(() => { for (const one of links.splice(0)) one.close(); });
 

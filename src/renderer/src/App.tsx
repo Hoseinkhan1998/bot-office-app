@@ -26,6 +26,7 @@ import { BackwardWindow } from './ui/Backward';
 import { SkillsWindow } from './ui/Skills';
 import { ChromeWindow } from './ui/Chrome';
 import { Accounts, SettingsWindow, Welcome } from './ui/Windows';
+import { FullSign, FullWindow } from './ui/Full';
 import { UpdateSign, UpdateWindow } from './ui/Updates';
 import { WebSigns } from './ui/Web';
 import { isDefaultView, useView } from './view';
@@ -68,6 +69,7 @@ function Windows() {
     case 'backward': return <BackwardWindow key={open.task} task={open.task} onClose={close} />;
     case 'chrome': return <ChromeWindow onClose={close} />;
     case 'settings': return <SettingsWindow onClose={close} />;
+    case 'full': return <FullWindow onClose={close} />;
     case 'update': return <UpdateWindow onClose={close} />;
     case 'welcome': return <Welcome onClose={close} />;
     default: return null;
@@ -180,6 +182,7 @@ export function App() {
           </nav>
           {simulated && <Simulated />}
           <UpdateSign />
+          <FullSign />
           <WebSigns />
           {card && <PersonCard key={`${card}${cardWorks}`} id={card} brief={cardWorks} />}
           {seen && !(flow && chat !== 'closed') && <Doorway key={chat} only={flow || chat !== 'closed'} elsewhere={chat !== 'closed'} />}
