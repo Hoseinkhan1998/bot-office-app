@@ -60,7 +60,7 @@ export const faults = (page) => page.evaluate(() => {
     const share = element.matches('.pulse') ? 1 : opacity(element);
     if (share < 0.05) continue;
     for (const ground of under(element.parentElement)) {
-      const ink = rgba(sign ? style.color : spot ? style.backgroundColor : style.borderTopColor);
+      const ink = rgba(sign ? style.color : spot && !parseFloat(style.borderTopWidth) ? style.backgroundColor : style.borderTopColor);
       const value = ratio(over([ink[0], ink[1], ink[2], ink[3] * share], ground), ground);
       if (value < 3) tell(element, sign ? 'sign' : spot ? 'mark' : 'border', value);
     }

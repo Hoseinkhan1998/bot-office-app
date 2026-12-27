@@ -54,6 +54,9 @@ async function run(language, theme) {
   await page.locator('.enter').click();
   await page.waitForTimeout(1200);
   await shot('2-office-talk-browser');
+  await page.locator('.browser [data-do=whole]').click();
+  await shot('10-browser-whole');
+  await page.locator('.browser [data-do=whole]').click();
   await press('list');
   await shot('3-office-list');
   await page.keyboard.press('Escape');
@@ -70,6 +73,10 @@ async function run(language, theme) {
   await shot('5-two-projects');
   await press('full');
   await shot('5-two-projects-office');
+  // ---- the browser fills the window while somebody waits
+  await page.locator('.browser [data-do=whole]').click();
+  await shot('10-browser-whole-waits');
+  await page.locator('.browser [data-do=whole]').click();
   // ---- the workflow beside the browser
   await page.locator('.menu button').nth(1).click();
   await shot('9-workflow');
@@ -89,6 +96,9 @@ async function run(language, theme) {
   await page.locator('.chats li').nth(1).click({ button: 'right', position: { x: 300, y: 14 } });
   await shot('8-menu-over-page');
   await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+  await page.locator('.browser [data-do=whole]').click();
+  await shot('7-880x520-browser-whole');
+  await page.locator('.browser [data-do=whole]').click();
   await page.click('.browser .home');
   await shot('7-880x520-office');
   await page.click('.menu .web');
