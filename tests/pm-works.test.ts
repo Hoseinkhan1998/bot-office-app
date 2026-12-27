@@ -154,7 +154,7 @@ describe('work of the PM', () => {
     expect(first).toBe(false);
     expect(at(o, 'PM')).not.toBe(o.folder);
     expect(existsSync(join(o.folder, 'PM.txt'))).toBe(false);
-    expect(texts[1]).toMatch(/both of you/);
+    expect(texts[1]).toMatch(/handed out T1 "work" \(Sara\)[\s\S]*both of you/);
     // whatever Sara reports meanwhile comes in a turn of its own
     expect(texts.every((one) => !(/now you can change files/.test(one) && /reported/.test(one)))).toBe(true);
     expect(own(o)[0]!.evidence!.commands).toEqual([]);
@@ -217,6 +217,16 @@ describe('work of the PM', () => {
     await until(() => task(o).status === 'accepted');
     expect(heard[2]).toMatch(/T1 "work"/);
     expect(own(o)).toHaveLength(1);
+  });
+
+  it('is no work when it only looks at that of others', async () => {
+    const o = await office({ PM: async (agent) => { await agent.command('Get-ChildItem -Name'); agent.say('looked'); } });
+    level(o, 'trusted');
+    o.engine.sendToPm(o.chat, 'how is it?');
+    await until(() => said(o).length === 2);
+    await calm(o);
+    expect(own(o)).toEqual([]);
+    expect(ends(o)).toEqual([]);
   });
 
   it('is stopped with the talk, and goes on when the CEO says so', async () => {

@@ -2039,7 +2039,9 @@ export class Engine {
     this.store.put('tasks', { ...task, kind: 'code' });
     this.endPages(run);
     run.before = null;
-    run.inbox.unshift(`From the office: now you can change files; the project folder in your instructions is the place for it. What you handed out stays handed out. Go on with your own part of this and finish it:\n\n${task.brief}`);
+    // the copy is a new talk for the tool, and it must know what it gave away
+    const given = this.childrenOf(run).filter((one) => !one.delivered).map((one) => `${one.id} "${one.title}" (${this.nameOf(one.to)})`);
+    run.inbox.unshift(`From the office: now you can change files; the project folder in your instructions is the place for it. ${given.length ? `You already handed out ${given.join(', ')}. That work is theirs: do not do it and do not hand it out again; its report reaches you afterwards. ` : ''}Go on with your own part of this and finish it:\n\n${task.brief}`);
     this.pump();
   }
 
@@ -2681,7 +2683,9 @@ export class Engine {
   /** The end of one direct message. Its lines do not count, nobody reviews it, and the PM hears of it later. */
   private settleDirect(run: Run, task: StoredTask, reason: EndReason, why: string, endAs: Turn['endAs'], resetsAt: number | null, damaged: Damage[]): void {
     const { files, outside, commands, ms, tokens, pages, sites, warnings, skills } = task.evidence!;
-    const acted = run.acted || run.denied.size > 0 || files.length > 0 || Boolean(outside?.length) || Boolean(pages?.length) || Boolean(sites?.length) || Boolean(skills?.length) || Boolean(this.rootOf(task).apart);
+    // when the PM only looked, for example at the work of others, that is no work of its own
+    const looked = run.role === 'pm' && task.kind === 'research' && !run.denied.size && !sites?.length && !outside?.length;
+    const acted = !looked && (run.acted || run.denied.size > 0 || files.length > 0 || Boolean(outside?.length) || Boolean(pages?.length) || Boolean(sites?.length) || Boolean(skills?.length) || Boolean(this.rootOf(task).apart));
     const cut = reason === 'stopped' || reason === 'outside';
     task.quiet = task.quiet !== false && !acted;
     if (reason === 'completed') task.pictures = [];

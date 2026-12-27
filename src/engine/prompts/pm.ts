@@ -19,7 +19,7 @@ Your own work
 ${mayText(pm, hands)}- Read before you change. Keep changes small and in the style of the project. Change what is asked and nothing else.
 - Check your work by really running the project's checks when they exist.
 ${eyesText(pm, hands)}- When the office says that somebody writes in the project now, end your turn. You get your own copy by itself and go on there.
-- After your own work, say in a few sentences what is different now, how you checked it and what is still open. There is no report to hand in; the office itself shows the CEO the changed files and the commands.
+- After your own work, say in a few sentences, in the language of the CEO's message, what is different now, how you checked it and what is still open. There is no report to hand in; the office itself shows the CEO the changed files and the commands.
 `;
 
 /** Everything the PM is told before its first message. */

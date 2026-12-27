@@ -361,6 +361,7 @@ function Timeline() {
   const lastKey = timeline.at(-1)?.seq;
   // a plan waits for its answer as long as nothing was said after it
   const said = timeline.findLast((event) => event.type === 'message');
+  const example = people.length > 1 ? text.example : text.exampleAlone;
   const planner = said?.data['plan'] === true && said.data['from'] !== 'ceo' && said.employeeId && !busy.some((one) => one.employeeId === said.employeeId) && people.some((one) => one.id === said.employeeId) ? said.employeeId : null;
   return (
     <div className="timeline" ref={ref} tabIndex={0} role="log" aria-label={text.chatWithPm} onScroll={look}>
@@ -371,7 +372,7 @@ function Timeline() {
             {project && <p className="soft">{text.emptyIn} <b><bdi>{project}</bdi></b></p>}
             <p>{projects ? to === 'pm' ? text.emptyChat : text.emptyDirect(name) : text.noProject}</p>
             {projects && to !== 'pm' ? null : projects
-              ? <><button type="button" className="example" onClick={() => useOffice.setState({ draft: text.example })}>{text.example}</button>
+              ? <><button type="button" className="example" onClick={() => useOffice.setState({ draft: example })}>{example}</button>
                 {people.length < 2 && <><p className="soft">{text.noTeam}</p><button type="button" className="text" onClick={() => useOffice.setState({ window: { kind: 'person' } })}>{text.hire}</button></>}</>
               : <button type="button" className="main" onClick={() => void addProject()}>{text.pickProject}</button>}
           </div>
