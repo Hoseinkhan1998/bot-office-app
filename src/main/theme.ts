@@ -15,6 +15,9 @@ export function wear(theme: Theme): void {
   try { writeFileSync(file(), theme); } catch { /* the engine has it too, and gives it back when it has started */ }
 }
 
+/** What a window shows before its page is drawn and at its edge while it is resized: `--unlit` of the page. */
+export const ground = (): string => (nativeTheme.shouldUseDarkColors ? '#181818' : '#1b1410');
+
 let given: Theme | null = null;
 /** The theme of the last time. The sample wears that of the office that opened it, and a check script may name one. */
 export function wearStored(named?: string): void {

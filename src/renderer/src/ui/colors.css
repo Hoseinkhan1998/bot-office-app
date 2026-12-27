@@ -21,20 +21,23 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
+    /* black, not brown; the four outer shadows begin with a thin light edge that keeps a surface apart from the office at night */
     --pen: #d93a0b; --pen-rim: #ffffff;
-    --paper: #211914; --raised: #2c221b; --line: #46382d; --edge: #8b7762; --ink: #f3e9dc; --soft: #bbab99; --accent: #62c8be; --accent-dark: #93ddd5; --fill: #167a74;
-    --fill-dark: #116660; --on-fill: #ffffff; --wash: #1b3a37; --wash-soft: #9fc4bf; --amber: #f2bd66; --amber-wash: #43311a; --amber-card: #32261a;
-    --amber-line: #7c5c2b; --red: #f59a87; --red-fill: #ae3a2b; --red-wash: #48241d; --red-card: #35201a; --red-line: #7d4236; --good: #a5d68d; --good-wash: #263a1e;
-    --hover: #392d24; --touch: rgb(255 226 188 / 11%); --touch-soft: rgb(255 226 188 / 8%); --chip: #3b2f26; --chip-ink: #d9cab8; --mark: #eda93a; --mark-still: #8f7e6c;
-    --faint: #77654f; --label: rgb(37 28 22 / 92%); --page: #ffffff; --command: #19130f; --word: #3a2e25; --head: #33281f; --code: #1b1410; --elsewhere: #3f2a1e;
-    --console: #140f0c; --on-console: #eadfce; --tell: #0f0b08; --on-tell: #f3e9dc; --on-dark: #fff7ea; --syntax-key: #e29ad8; --syntax-text: #a9d389;
-    --syntax-number: #f3ab6b; --syntax-name: #86c1f0; --syntax-comment: #a6967f; --plus: #b4dd9b; --plus-wash: #23351b; --minus: #f7ab9b; --minus-wash: #44231c;
-    --ground: #1a130f; --edge-warm: #8b7762; --tone-plain: #b9aa98; --tone-always: #83b6f0; --tone-success: #8ecb82; --tone-failure: #f2a068; --tone-back: #8f7e6c;
-    --on-tone: #1a130f; --folder: #f6c24a; --folder-edge: #a36c00; --folder-front: #e3a526; --tab: #2a201a; --room: #15100c; --behind: rgb(10 6 3 / 58%);
-    --shadow: 0 10px 34px rgb(0 0 0 / 48%); --shadow-low: 0 4px 16px rgb(0 0 0 / 40%); --shadow-label: 0 1px 5px rgb(0 0 0 / 45%);
-    --shadow-chat: 0 0 24px rgb(0 0 0 / 45%); --shadow-node: 0 5px 18px rgb(0 0 0 / 42%); --shadow-window: 0 24px 80px rgb(0 0 0 / 62%);
-    --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23bbab99' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='m5.500 8 4.500 4.500L14.500 8'/%3E%3C/svg%3E");
-    --bar: #6b5847 transparent;
+    --paper: #181818; --raised: #212121; --line: #383838; --edge: #7c7c7c; --ink: #f3f3f2; --soft: #b0b0ad; --accent: #62c8be; --accent-dark: #93ddd5; --fill: #167a74;
+    --fill-dark: #116660; --on-fill: #ffffff; --wash: #173532; --wash-soft: #9fc4bf; --amber: #f2bd66; --amber-wash: #382a14; --amber-card: #272015;
+    --amber-line: #725527; --red: #f59a87; --red-fill: #ae3a2b; --red-wash: #40201b; --red-card: #2c1b18; --red-line: #77402f; --good: #a5d68d; --good-wash: #22351b;
+    --hover: #2e2e2e; --touch: rgb(255 255 255 / 10%); --touch-soft: rgb(255 255 255 / 9%); --chip: #303030; --chip-ink: #cfcfcc; --mark: #eda93a; --mark-still: #8a8a88;
+    --faint: #6b6b6b; --label: rgb(28 28 28 / 92%); --page: #ffffff; --command: #131313; --word: #303030; --head: #2a2a2a; --code: #141414; --elsewhere: #33271a;
+    --console: #121212; --on-console: #e6e6e4; --tell: #363636; --on-tell: #f3f3f2; --on-dark: #f3f3f2; --syntax-key: #e29ad8; --syntax-text: #a9d389;
+    --syntax-number: #f3ab6b; --syntax-name: #86c1f0; --syntax-comment: #a6967f; --plus: #b4dd9b; --plus-wash: #1d3116; --minus: #f7ab9b; --minus-wash: #3d1e19;
+    --ground: #121212; --edge-warm: #7c7c7c; --tone-plain: #b0b0ad; --tone-always: #83b6f0; --tone-success: #8ecb82; --tone-failure: #f2a068; --tone-back: #8a8a88;
+    --on-tone: #181818; --folder: #f6c24a; --folder-edge: #a36c00; --folder-front: #e3a526; --tab: #1e1e1e; --room: #121212; --behind: rgb(0 0 0 / 60%);
+    --shadow: 0 0 0 1px rgb(255 255 255 / 12%), 0 10px 34px rgb(0 0 0 / 48%); --shadow-low: 0 0 0 1px rgb(255 255 255 / 12%), 0 4px 16px rgb(0 0 0 / 40%); --shadow-label: 0 1px 5px rgb(0 0 0 / 45%);
+    --shadow-chat: 0 0 0 1px rgb(255 255 255 / 12%), 0 0 24px rgb(0 0 0 / 45%); --shadow-node: 0 5px 18px rgb(0 0 0 / 42%); --shadow-window: 0 0 0 1px rgb(255 255 255 / 12%), 0 24px 80px rgb(0 0 0 / 62%);
+    --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23b0b0ad' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='m5.500 8 4.500 4.500L14.500 8'/%3E%3C/svg%3E");
+    /* seen for a moment before the office is drawn */
+    --unlit: #181818;
+    --bar: #5a5a5a transparent;
     color-scheme: dark;
   }
 }
