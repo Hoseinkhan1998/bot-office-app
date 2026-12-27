@@ -42,7 +42,7 @@ for (const [language, theme, size] of [['fa', 'light', [1536, 960]], ['en', 'dar
   await show({ from: '1.2.0', version: '1.3.0' }); await fits('updated'); await shot('updated');
   await show(states.failed); await fits('failed sign'); await shot('sign-failed');
   await show(states.found);
-  await page.locator('button.fresh').click();
+  await page.locator('button.fresh:not(.full-sign)').click();
   await page.waitForSelector('dialog[open]');
   for (const [name, state] of Object.entries(states)) { await show(state); await fits(name); await shot(`window-${name}`); }
   await page.keyboard.press('Escape');
