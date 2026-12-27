@@ -19,6 +19,7 @@ import { Chats } from './ui/Chats';
 import { Edge } from './ui/Edge';
 import { Labels } from './ui/Labels';
 import { Icon, IconButton, Trouble } from './ui/parts';
+import { Safe } from './ui/Safe';
 import { PersonCard, PersonForm } from './ui/People';
 import { Reports } from './ui/Reports';
 import { NotesWindow } from './ui/Notes';
@@ -107,7 +108,9 @@ export function App() {
   const flow = useOffice((office) => office.flow);
   const browser = useOffice((office) => office.browser) && !demo;
   const seen = useOffice((office) => office.seen);
-  const { list, office } = useColumns((now) => now.layout);
+  const { list, office, talk, browser: wide } = useColumns((now) => now.layout);
+  const conversation = useOffice((office) => office.conversationId);
+  const shown = useOffice((office) => JSON.stringify(office.window));
   // out of sight it keeps the size it had, so that nothing is built anew when it comes back
   const last = useRef(1000);
   if (office) last.current = office;
@@ -147,9 +150,9 @@ export function App() {
   return (
     <div className="app" data-chat={demo ? 'closed' : chat}>
       {/* the sides are the same in every language: chats left, browser right */}
-      {list > 0 && <div className="side-list" style={{ width: list }}><Chats /></div>}
+      {list > 0 && <div className="side-list" style={{ width: list }}><Safe what="chats"><Chats /></Safe></div>}
       {list > 0 && <Edge which="list" />}
-      {!demo && chat !== 'closed' && <Chat />}
+      {!demo && chat !== 'closed' && <Safe what="chat" of={conversation ?? ''} width={talk}><Chat /></Safe>}
       {!demo && chat === 'beside' && <Edge which="talk" />}
       <main className="stage" data-flow={flow} data-away={!seen} inert={!seen} style={seen ? undefined : { width: last.current }}>
         <SceneBoundary>
@@ -190,8 +193,8 @@ export function App() {
         {!flow && <div className="views"><IconButton icon="home" label={`${text.homeView} (Home)`} aria-pressed={atDefault} onClick={reset} /></div>}
       </main>
       {browser && <Edge which="browser" />}
-      {browser && <Browser>{simulated && <Simulated />}</Browser>}
-      {!demo && <Windows />}
+      {browser && <Safe what="browser" width={wide}><Browser>{simulated && <Simulated />}</Browser></Safe>}
+      {!demo && <Safe what="window" of={shown}><Windows /></Safe>}
       <Failure />
     </div>
   );

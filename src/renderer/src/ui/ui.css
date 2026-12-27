@@ -158,6 +158,12 @@ html, body, #root { font: 400 14px/1.75 'Vazirmatn Variable', 'Segoe UI', sans-s
 .live b { white-space: nowrap; }
 .live .at { overflow: hidden; color: var(--ink); text-overflow: ellipsis; }
 
+/* ---- a part that could not be drawn */
+.missing { display: grid; flex: 1; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; }
+.missing p, .missing-part p { margin: 0; }
+.missing-top { display: flex; padding: 8px 12px; }
+.missing-part { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 6px 0; color: var(--soft); font-size: 13px; }
+
 /* ---- how the work goes: the list, and below it what was thought, said and done */
 .aside { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
 .working { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 4px 0 8px; padding-inline-start: 26px; font-size: 13.5px; }

@@ -4,6 +4,7 @@ import type { Act, ActKind, Course, Part, Step, Work } from '../../../shared/eng
 import { engine, useOffice, type LiveCourse } from '../store';
 import { duration, number, useText, type Words } from '../text';
 import { Icon, Rich } from './parts';
+import { Safe } from './Safe';
 
 export const useRunning = (work: Pick<Work, 'employeeId'>): LiveCourse | undefined =>
   useOffice((office) => Object.values(office.courses).find((one) => !one.ended && one.employeeId === work.employeeId));
@@ -74,7 +75,15 @@ function Stream({ parts, left, live = false }: { parts: Part[]; left: number; li
   const [count, setCount] = useState(SOME);
   /** How far the end was away before older parts came in above. */
   const below = useRef<number | null>(null);
-  const settle = (): void => { const box = ref.current!; if (follow.current) box.scrollTop = box.scrollHeight; };
+  const put = useRef(0);
+  const settle = (): void => {
+    const box = ref.current!;
+    // moved up since the last time: on a busy computer new words can come before the news of the scrolling does
+    if (box.scrollTop < put.current - 2 && box.scrollHeight - box.scrollTop - box.clientHeight > 30) follow.current = false;
+    if (!follow.current) return;
+    box.scrollTop = box.scrollHeight;
+    put.current = box.scrollTop;
+  };
   useLayoutEffect(() => {
     const box = ref.current!;
     if (below.current !== null) { box.scrollTop = box.scrollHeight - below.current; below.current = null; } else settle();
@@ -86,7 +95,7 @@ function Stream({ parts, left, live = false }: { parts: Part[]; left: number; li
   }, []);
   const shown = parts.slice(-count);
   return (
-    <div className="course" ref={ref} tabIndex={0} role="region" aria-label={text.title} aria-live="off" onScroll={() => { const box = ref.current!; follow.current = live && box.scrollHeight - box.scrollTop - box.clientHeight < 30; }}>
+    <div className="course" ref={ref} tabIndex={0} role="region" aria-label={text.title} aria-live="off" onScroll={() => { const box = ref.current!; follow.current = live && box.scrollHeight - box.scrollTop - box.clientHeight < 30; if (follow.current) put.current = box.scrollTop; }}>
       {shown.length < parts.length ? <button type="button" className="text" onClick={() => { const box = ref.current!; below.current = box.scrollHeight - box.scrollTop; follow.current = false; setCount(count + SOME * 2); }}>{text.earlier}</button>
         : left > 0 && <p className="soft">{text.left(number(left))}</p>}
       {shown.map((part) => <Piece key={part.n} part={part} />)}
@@ -98,7 +107,8 @@ function Stream({ parts, left, live = false }: { parts: Part[]; left: number; li
 const folds = new Map<string, boolean>();
 
 /** Below the line of somebody who works. The list always stands there; the rest is open when nobody else works here. */
-export function LiveWork({ course, alone }: { course: LiveCourse; alone: boolean }) {
+export const LiveWork = (props: Parameters<typeof Working>[0]) => <Safe what="course"><Working {...props} /></Safe>;
+function Working({ course, alone }: { course: LiveCourse; alone: boolean }) {
   const text = useText().course;
   const [chosen, choose] = useState(folds.get(course.id));
   const open = chosen ?? alone;
@@ -150,7 +160,8 @@ function Whole({ load, stamp }: { load: () => Promise<Course[]>; stamp: string }
  * One line for what lies behind an answer or a task; a click opens all of it. Where the work broke off, its list stays in
  * sight until the same person goes on.
  */
-export function Folded({ rounds, task, seen, chip, children, plain = false }: { rounds: LiveCourse[]; /** Every round of this task, not only this one. */ task?: string; seen?: { files: number; commands: number }; chip?: ReactNode; children?: ReactNode; /** Without the list below the line. */ plain?: boolean }) {
+export const Folded = (props: Parameters<typeof Line>[0]) => <Safe what="course"><Line {...props} /></Safe>;
+function Line({ rounds, task, seen, chip, children, plain = false }: { rounds: LiveCourse[]; /** Every round of this task, not only this one. */ task?: string; seen?: { files: number; commands: number }; chip?: ReactNode; children?: ReactNode; /** Without the list below the line. */ plain?: boolean }) {
   const text = useText();
   const [open, setOpen] = useState(false);
   const last = rounds.at(-1);
