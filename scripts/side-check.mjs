@@ -188,6 +188,23 @@ async function layout(language) {
   check(say('the folded project too'), await t.press('list').then(async () => (await page.locator('.fold').getAttribute('aria-expanded')) === 'false'));
   await page.locator('.fold').click();
 
+  // ---- a restart while the browser fills the window
+  for (const from of ['full', 'beside', 'closed']) {
+    if (from === 'beside') await t.press('full');
+    if (from === 'closed') await t.press('close');
+    await page.waitForTimeout(300);
+    const behind = await t.where();
+    await page.locator('.browser [data-do=whole]').click(); await page.waitForTimeout(300);
+    await run.app.close();
+    run = await start({ data, fresh: false, size: [1700, 900] }); ({ page } = run); t = tools(run);
+    await page.waitForTimeout(800);
+    check(say(`filled again after a restart: ${from}`), order(await t.where()) === 'browser' && await page.locator('.browser [data-do=chat]').isVisible(), await t.where());
+    await fits(say(`filled after a restart, ${from}`), t);
+    await page.locator('.browser [data-do=whole]').click(); await page.waitForTimeout(300);
+    check(say(`the columns from before the restart: ${from}`), JSON.stringify(await t.where()) === JSON.stringify(behind), [behind, await t.where()]);
+  }
+  await page.locator('.enter').click(); await t.press('full'); await page.waitForTimeout(300);
+
   // ---- small windows
   await t.size(1000, 640);
   check(say('first the list gives way'), order(await t.where()) === 'list talk browser' || order(await t.where()) === 'talk browser', await t.where());

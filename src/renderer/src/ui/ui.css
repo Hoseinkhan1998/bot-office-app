@@ -260,9 +260,9 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 .app .chats li input { min-height: 30px; }
 .chats details > summary { padding: 4px 8px; color: var(--soft); cursor: pointer; font-size: 12.5px; }
 .state { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--accent); }
-.state[data-state='works'] { width: 6px; height: 6px; margin-inline: 1px; animation: at-work 1.5s ease-out infinite; }
-@keyframes at-work { from { box-shadow: 0 0 0 0 var(--accent); } to { box-shadow: 0 0 0 6px transparent; } }
-@media (prefers-reduced-motion: reduce) { .state[data-state='works'] { animation: none; box-shadow: 0 0 0 2px var(--wash), 0 0 0 3px var(--accent); } }
+.state[data-state='works'] { box-sizing: border-box; width: 11px; height: 11px; margin-inline: -1.5px; border: 2px solid var(--accent); border-inline-end-color: transparent; background: none; animation: at-work 1.1s linear infinite; }
+@keyframes at-work { to { rotate: 360deg; } }
+@media (prefers-reduced-motion: reduce) { .state[data-state='works'] { border-color: var(--accent); animation: none; } }
 .state[data-state='waits'] { background: var(--mark); box-shadow: 0 0 0 3px var(--amber-wash); }
 .state[data-state='failed'] { background: var(--red); }
 .little { position: fixed; inset: auto; width: max-content; min-width: 190px; max-width: 290px; margin: 0; padding: 5px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); box-shadow: var(--shadow); color: var(--ink); font-size: 13.5px; }
