@@ -328,7 +328,10 @@ await page.click('.browser .home');
 await page.waitForTimeout(6000);
 // as in a crash: nobody can tidy up
 process.kill(pid, 'SIGKILL');
-await new Promise((done) => setTimeout(done, 4000));
+// the helper has to notice it first, which takes longer on a busy computer
+const killed = Date.now();
+while (alive(orphan) && Date.now() - killed < 20_000) await new Promise((done) => setTimeout(done, 100));
+console.log(`the project ended ${((Date.now() - killed) / 1000).toFixed(1)}s after the app`);
 check('a crash of the app ends the project', !alive(orphan));
 await app.close().catch(() => {});
 ({ app, page, problems } = await launch(false));

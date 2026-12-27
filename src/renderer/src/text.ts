@@ -1,6 +1,6 @@
 // Every word on screen, in both languages.
 import type { FaultKind, NoticeKind } from '../../shared/browser-types';
-import type { Activity, CauseCode, HumanReason, Level, Route, SkillOrigin, TaskKind, TaskStatus, NoPlaces } from '../../shared/engine-types';
+import type { ActKind, Activity, CauseCode, CourseEnd, HumanReason, Level, Route, SkillOrigin, Step, TaskKind, TaskStatus, NoPlaces } from '../../shared/engine-types';
 import type { Drawing } from '../../shared/flow';
 import type { Hold, UpdateFault } from '../../shared/update-types';
 import type { ActReason, HandReason, SiteRule, WebDoing } from '../../shared/web-types';
@@ -33,7 +33,8 @@ const en = {
   asksPass: (from: string, to: string) => `May this go from ${from} to ${to}?`, asksBack: (from: string, to: string) => `May this go back from ${from} to ${to}?`, saysWhy: (name: string) => `${name} says:`, lateColleague: (name: string) => `${name} did not answer in time.`, asksColleague: (name: string) => `Asks ${name}`,
   handed: { task: 'handed over', return: 'sent back', report: 'reported back' },
   human: { delete: 'This may delete many files.', publish: 'This may publish or send something out.', push: 'This sends the project’s commits to another place.', pay: 'This may cost money.', install: 'This downloads and installs something.', system: 'This changes your computer or stops programs.', hidden: 'This hides what it really runs. Allow it only if you know it.', git: 'This changes Git’s own files. What stands there can run by itself at the next Git command.', packages: 'This changes installed packages. The report cannot show such changes.', online: 'This work has read a website, and this command reaches the internet or leaves the project. So you are asked.' } as Record<HumanReason, string>,
-  close: 'Close', cancel: 'Cancel', save: 'Save', back: 'Back', next: 'Next', loading: 'Loading…', retry: 'Try again', noScene: 'The 3D office could not be drawn. Chat and work go on without it. If trying again does not help, close Bot Office and open it again.', none: 'None', all: 'All', you: 'You', copy: 'Copy', copied: 'Copied', larger: 'Show larger',
+  close: 'Close', cancel: 'Cancel', save: 'Save', back: 'Back', next: 'Next', loading: 'Loading…', retry: 'Try again', missing: { chat: 'The chat could not be shown. The work goes on.', chats: 'The list of chats could not be shown.', window: 'This window could not be shown. The work goes on.', browser: 'The browser could not be shown. The work goes on.', course: 'How this work goes could not be shown.' },
+  noScene: 'The 3D office could not be drawn. Chat and work go on without it. If trying again does not help, close Bot Office and open it again.', none: 'None', all: 'All', you: 'You', copy: 'Copy', copied: 'Copied', larger: 'Show larger',
   simulated: 'Simulated', simulatedNote: 'A scripted team. Nothing here is real work.',
   sample: { badge: 'Sample · simulated', leave: 'Leave the sample', watch: 'Watch a sample day', note: 'No account needed, and nothing real happens. A prepared team shows you one small job in about a minute.', or: 'Or look first', opening: 'Opening…', goesOn: (n: string) => `Your turn. Without an answer the sample goes on by itself in ${n} s.` },
   pm: 'Project manager', ceo: 'CEO', ceoNote: 'That is you.', failure: 'This did not work',
@@ -155,6 +156,15 @@ const en = {
   levels: { read: 'Only read', ask: 'Work in the project, ask before commands', trusted: 'Work and run commands in the project', full: 'Full access' } as Record<Level, string>,
   pmLevel: 'This counts for what the PM does itself. With “only read” the PM only hands out work.',
   levelNotes: { read: 'Changes nothing. Every command needs your yes.', ask: 'May change files in the project. Every command needs your yes.', trusted: 'May change files and run commands in the project. Going outside needs your yes.', full: 'Does everything on this computer without asking, also outside the project and on websites. Only money comes to you.' } as Record<Level, string>,
+  course: {
+    title: 'How it went', live: 'How it goes', steps: 'Steps', states: { open: 'Not yet', now: 'Now', done: 'Done' } as Record<Step['state'], string>, earlier: 'Show earlier', reading: 'Reading…',
+    left: (n: string) => `This became very long, so its first ${n} parts were left out.`, nSteps: (done: string, all: string) => `${done} of ${all} steps`,
+    ends: { stopped: 'The work was stopped here.', failed: 'The work broke off here.', interrupted: 'The app was closed here.' } as Record<Exclude<CourseEnd, 'done'>, string>,
+    good: 'ok', failed: 'failed', not: 'not done', nFailed: (n: string) => `${n} did not work`,
+    one: { command: 'Ran', edit: 'Changed', read: 'Read', search: 'Searched for', web: 'Looked up', page: 'Looked at the page', site: 'Used the website', hand: 'Handed out to', skill: 'Read the skill' } as Record<ActKind, string>,
+    many: { command: (n) => `${n} commands`, edit: (n) => `${n} files changed`, read: (n) => `${n} files read`, search: (n) => `${n} searches`, web: (n) => `${n} things looked up`, page: (n) => `${n} pages looked at`, site: (n) => `${n} websites used`, hand: (n) => `${n} tasks handed out`, skill: (n) => `${n} skills read` } as Record<ActKind, (n: string) => string>,
+    noThoughts: 'Does not send its thoughts, so while it thinks you see only that and how long.',
+  },
   activities: { idle: 'Free', thinking: 'Thinking', coding: 'Writing code', designing: 'Designing', data: 'Working with data', writing: 'Writing', researching: 'Researching', reviewing: 'Reviewing', waiting: 'Waiting for you', done: 'Done', error: 'Something went wrong' } as Record<Activity, string>,
   states: { waiting: 'In line', running: 'Working', reported: 'Reported', accepted: 'Done', returned: 'Sent back', failed: 'Failed', blocked: 'Blocked', stopped: 'Stopped', interrupted: 'Interrupted' } as Record<TaskStatus, string>,
   kinds: { code: 'Code', design: 'Design', data: 'Data', writing: 'Writing', research: 'Research', review: 'Review' } as Record<TaskKind, string>,
@@ -255,7 +265,8 @@ const fa: typeof en = {
   asksPass: (from, to) => `این کار از ${from} به ${to} برسد؟`, asksBack: (from, to) => `این کار از ${from} به ${to} برگردد؟`, saysWhy: (name) => `${name} می‌گوید:`, lateColleague: (name) => `${name} به‌موقع جواب نداد.`, asksColleague: (name) => `از ${name} اجازه می‌خواهد`,
   handed: { task: 'تحویل داد', return: 'برگرداند', report: 'گزارش داد' },
   human: { delete: 'این ممکن است فایل‌های زیادی را حذف کند.', publish: 'این ممکن است چیزی را منتشر کند یا بیرون بفرستد.', push: 'این کامیت‌های پروژه را به جای دیگری می‌فرستد.', pay: 'این ممکن است هزینه داشته باشد.', install: 'این چیزی را دانلود و نصب می‌کند.', system: 'این رایانهٔ شما را تغییر می‌دهد یا برنامه‌ای را می‌بندد.', hidden: 'این پنهان می‌کند که واقعاً چه چیزی اجرا می‌شود. فقط اگر می‌شناسیدش اجازه بدهید.', git: 'این فایل‌های خود Git را تغییر می‌دهد. چیزی که آنجا نوشته شود ممکن است با فرمان بعدی Git خودبه‌خود اجرا شود.', packages: 'این بسته‌های نصب‌شده را تغییر می‌دهد. گزارش نمی‌تواند چنین تغییری را نشان بدهد.', online: 'این کار سایتی را خوانده است و این فرمان به اینترنت می‌رسد یا از پروژه بیرون می‌رود؛ برای همین از شما پرسیده می‌شود.' },
-  close: 'بستن', cancel: 'انصراف', save: 'ذخیره', back: 'قبلی', next: 'بعدی', loading: 'در حال خواندن…', retry: 'دوباره', noScene: 'دفتر سه‌بعدی نمایش داده نشد. چت و کارها بدون آن ادامه دارند. اگر تلاش دوباره کمک نکرد، Bot Office را ببندید و باز کنید.', none: 'هیچ', all: 'همه', you: 'شما', copy: 'کپی', copied: 'کپی شد', larger: 'بزرگ‌تر',
+  close: 'بستن', cancel: 'انصراف', save: 'ذخیره', back: 'قبلی', next: 'بعدی', loading: 'در حال خواندن…', retry: 'دوباره', missing: { chat: 'گفت‌وگو نمایش داده نشد. کارها ادامه دارند.', chats: 'فهرست گفت‌وگوها نمایش داده نشد.', window: 'این پنجره نمایش داده نشد. کارها ادامه دارند.', browser: 'مرورگر نمایش داده نشد. کارها ادامه دارند.', course: 'روند این کار نمایش داده نشد.' },
+  noScene: 'دفتر سه‌بعدی نمایش داده نشد. چت و کارها بدون آن ادامه دارند. اگر تلاش دوباره کمک نکرد، Bot Office را ببندید و باز کنید.', none: 'هیچ', all: 'همه', you: 'شما', copy: 'کپی', copied: 'کپی شد', larger: 'بزرگ‌تر',
   simulated: 'نمایشی', simulatedNote: 'این تیم از روی نوشته بازی می‌کند. هیچ‌چیز اینجا کار واقعی نیست.',
   sample: { badge: 'نمونه · شبیه‌سازی‌شده', leave: 'خروج از نمونه', watch: 'یک روز نمونه را ببین', note: 'حساب لازم ندارد و هیچ کار واقعی انجام نمی‌شود. یک تیم آماده در حدود یک دقیقه یک کار کوچک را از اول تا آخر نشان می‌دهد.', or: 'یا اول تماشا کنید', opening: 'در حال باز شدن…', goesOn: (n) => `نوبت شماست. اگر جواب ندهید، نمونه تا ${n} ثانیهٔ دیگر خودش ادامه می‌دهد.` },
   pm: 'مدیر پروژه', ceo: 'مدیرعامل', ceoNote: 'این خود شمایید.', failure: 'انجام نشد',
@@ -389,6 +400,15 @@ const fa: typeof en = {
   levels: { read: 'فقط خواندن', ask: 'کار در پروژه، پرسیدن پیش از فرمان', trusted: 'کار و اجرای فرمان در پروژه', full: 'دسترسی کامل' },
   pmLevel: 'این برای کاری است که مدیر پروژه خودش انجام می‌دهد. با سطح «فقط خواندن» فقط کار را به بقیه می‌سپارد.',
   levelNotes: { read: 'چیزی را تغییر نمی‌دهد. هر فرمان اجازهٔ شما را می‌خواهد.', ask: 'فایل‌های پروژه را تغییر می‌دهد. هر فرمان اجازهٔ شما را می‌خواهد.', trusted: 'فایل‌ها را تغییر می‌دهد و در پروژه فرمان اجرا می‌کند. برای بیرون از پروژه اجازه می‌گیرد.', full: 'همه‌کار را در این رایانه بدون پرسیدن انجام می‌دهد، بیرون از پروژه و در سایت‌ها هم. فقط پول با شماست.' },
+  course: {
+    title: 'روند کار', live: 'روند کار', steps: 'قدم‌ها', states: { open: 'مانده', now: 'الان', done: 'انجام شد' }, earlier: 'نمایش قبلی‌ها', reading: 'در حال خواندن…',
+    left: (n) => `این روند خیلی طولانی شد و ${n} بخش اولش نگه داشته نشد.`, nSteps: (done, all) => `${done} از ${all} قدم`,
+    ends: { stopped: 'کار همین‌جا متوقف شد.', failed: 'کار همین‌جا قطع شد.', interrupted: 'برنامه همین‌جا بسته شد.' },
+    good: 'درست', failed: 'ناموفق', not: 'انجام نشد', nFailed: (n) => `${n} مورد نشد`,
+    one: { command: 'اجرا کرد:', edit: 'تغییر داد:', read: 'خواند:', search: 'دنبال این گشت:', web: 'جست‌وجو کرد:', page: 'صفحه را نگاه کرد', site: 'با این سایت کار کرد:', hand: 'سپرد به', skill: 'این مهارت را خواند:' },
+    many: { command: (n) => `${n} دستور اجرا کرد`, edit: (n) => `${n} فایل را تغییر داد`, read: (n) => `${n} فایل خواند`, search: (n) => `${n} بار جست‌وجو کرد`, web: (n) => `${n} چیز را در اینترنت جست`, page: (n) => `${n} صفحه را نگاه کرد`, site: (n) => `با ${n} سایت کار کرد`, hand: (n) => `${n} کار سپرد`, skill: (n) => `${n} مهارت خواند` },
+    noThoughts: 'فکرهایش را نمی‌فرستد؛ پس وقتی فکر می‌کند فقط همین و زمانش دیده می‌شود.',
+  },
   activities: { idle: 'آزاد', thinking: 'فکر می‌کند', coding: 'کد می‌نویسد', designing: 'طراحی می‌کند', data: 'با داده کار می‌کند', writing: 'می‌نویسد', researching: 'پژوهش می‌کند', reviewing: 'بررسی می‌کند', waiting: 'منتظر شماست', done: 'تمام شد', error: 'مشکلی پیش آمد' },
   states: { waiting: 'در صف', running: 'در حال کار', reported: 'گزارش داد', accepted: 'تمام شد', returned: 'برگشت خورد', failed: 'ناموفق', blocked: 'گیر کرده', stopped: 'متوقف شد', interrupted: 'نیمه‌کاره' },
   kinds: { code: 'کد', design: 'طراحی', data: 'داده', writing: 'نوشتن', research: 'پژوهش', review: 'بررسی' },

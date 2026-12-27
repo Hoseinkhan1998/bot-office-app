@@ -77,7 +77,7 @@ test('an office with the old limit of three gets six, another choice stays', asy
     await first.close();
     // as 1.0.0 left it
     const db = new DatabaseSync(file);
-    db.exec('DROP TABLE kept; PRAGMA user_version = 6;');
+    db.exec('DROP TABLE kept; DROP TABLE courses; PRAGMA user_version = 6;');
     db.close();
     const next = await Engine.start({ file, adapters: {} });
     expect(next.settings().maxAgents).toBe(now);

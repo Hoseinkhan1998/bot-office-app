@@ -6,13 +6,14 @@ import { NoteLine } from './Notes';
 import { SAMPLE_WAIT } from '../../../shared/sample';
 import { sample } from '../sample';
 import { closeList, fillWindow, toggleList, useColumns } from '../columns';
-import { act, addProject, addressee, engine, openConversation, startConversation, useOffice, workKey, writeTo } from '../store';
+import { act, addProject, addressee, engine, type LiveCourse, openConversation, startConversation, useOffice, workKey, writeTo } from '../store';
 import { openBrowser } from '../web';
 import { Chats } from './Chats';
 import { Composer, focusBox, sayAgain } from './Composer';
 import { clock, duration, number, sizeOf, useText, type Words } from '../text';
 import { flyTo } from './Labels';
 import { Commands, Files, Outside } from './Facts';
+import { Folded, LiveWork, nowStep, useRunning } from './Course';
 import { FullSign } from './Full';
 import { WebCard } from './Web';
 import { ApartLine, causeText, Chip, CopyButton, dirOf, Face, Finding, Icon, IconButton, nameOf, Rich, usePerson, type Person, Picture } from './parts';
@@ -141,25 +142,30 @@ export const atWork = (person: Person): boolean => !['idle', 'done', 'error'].in
 /** The office's own tools for looking at something. */
 const looking = (doing: { kind: string; title: string }, text: Words): string | null => (doing.kind !== 'office' ? null : /page_(open|look|act)/.test(doing.title) ? text.looksAtPage : /web_(open|look|read|act)/.test(doing.title) ? text.sites.onWeb : null);
 
-function LiveLine({ work }: { work: Work }) {
+function LiveLine({ work, alone }: { work: Work; alone: boolean }) {
   const text = useText();
   const person = usePerson(work.employeeId);
   const doing = useOffice((office) => office.doing[workKey(work)]);
+  const course = useRunning(work);
   if (!person) return null;
   const { activity, since } = work;
+  const step = work.waits || activity === 'waiting' ? '' : nowStep(course);
   const now = work.waits ? text.waitsFor[work.waits] : activity === 'waiting' || !doing ? text.activities[activity === 'idle' ? 'thinking' : activity] : looking(doing, text) ?? text.doing[doing.kind] ?? text.doing['other'];
-  const what = !work.waits && activity !== 'waiting' && doing && doing.kind !== 'office' ? unwrapShell(doing.title).split('\n')[0]! : '';
+  const what = !step && !work.waits && activity !== 'waiting' && doing && doing.kind !== 'office' ? unwrapShell(doing.title).split('\n')[0]! : '';
   return (
+    <section className="lively" aria-label={person.id === 'pm' ? text.pm : person.name}>
     <div className="live">
       <button type="button" onClick={() => { flyTo(person.id); useOffice.setState((old) => ({ card: person.id, cardWorks: false, chat: old.chat === 'full' ? 'beside' : old.chat })); }}>
         <i className="pulse" data-waiting={activity === 'waiting' || work.waits !== null} />
         <b>{person.id === 'pm' ? text.pm : person.name}</b>
         {work.title && !work.direct && <span className="task">· <bdi>{work.title}</bdi></span>}
-        <span className="doing">· {now} {what && <code dir="ltr">{what}</code>}</span>
+        <span className="doing">· {step ? <bdi className="at">{step}</bdi> : now} {what && <code dir="ltr">{what}</code>}</span>
         <Elapsed since={since} />
       </button>
       <IconButton icon="stop" label={`${text.stop} · ${person.id === 'pm' ? text.pm : person.name}`} onClick={() => void act(() => engine.stopEmployee(person.id, work.conversationId))} />
     </div>
+    {course && <LiveWork key={course.id} course={course} alone={alone} />}
+    </section>
   );
 }
 
@@ -187,32 +193,48 @@ export function Backwards({ task }: { task: string }) {
 /** Folded under a direct answer: what the office itself saw of the work. */
 function DirectFacts({ data }: { data: Record<string, unknown> }) {
   const text = useText();
-  const { task: id, acted, status, files, outside = [], commands, ms, tokens, warnings, skills = [] } = data as unknown as Pick<Evidence, 'files' | 'outside' | 'commands' | 'ms' | 'tokens' | 'skills'> & { task: string; acted: boolean; status: TaskStatus; warnings: string[] };
+  const { task: id, acted, status, files, outside = [], commands, ms, tokens, warnings, skills = [], course } = data as unknown as Pick<Evidence, 'files' | 'outside' | 'commands' | 'ms' | 'tokens' | 'skills'> & { task: string; acted: boolean; status: TaskStatus; warnings: string[]; course?: string };
   const [open, setOpen] = useState(false);
   const task = useOffice((office) => office.state.tasks.find((one) => one.id === id));
+  const how = useOffice((office) => (course ? office.courses[course] : undefined));
   const spent = `${duration(ms)} · ${number(tokens)} ${text.tokens}`;
-  if (!acted) return <p className="spent">{spent}</p>;
+  if (!acted) return how ? <Folded rounds={[how]}><p className="soft">{spent}</p></Folded> : <p className="spent">{spent}</p>;
   const counts = [files.length > 0 && text.nFiles(number(files.length), files.length === 1), outside.length > 0 && text.full.nOutside(text.nFiles(number(outside.length), outside.length === 1)), commands.length > 0 && text.nCommands(number(commands.length), commands.length === 1), skills.length > 0 && `${text.box.skills}: ${skills.join(text.comma)}`, spent].filter(Boolean).join(' · ');
-  return (
-    <>
-      <details className="facts-seen" onToggle={(event) => { if (event.target === event.currentTarget) setOpen(event.currentTarget.open); }}>
-        <summary>{text.saw} · {counts}{status !== 'accepted' && <> <Chip status={status} /></>}</summary>
-        {open && <div>
+  const chip = status !== 'accepted' && <> <Chip status={status} /></>;
+  const seen = <>
           {files.length > 0 && <><h4>{text.files}</h4><Files task={id} files={files} stamp={task?.updatedAt} /></>}
           {outside.length > 0 && <Outside files={outside} />}
           {commands.length > 0 && <><h4>{text.commands}</h4><Commands list={commands} /></>}
           {warnings.length > 0 && <><h4>{text.attention}</h4><ul>{warnings.map((one, i) => <li key={i}><Finding text={one} /></li>)}</ul></>}
           <button type="button" className="text" onClick={() => useOffice.setState({ window: { kind: 'reports', task: id } })}>{text.showReport}</button>
-        </div>}
-      </details>
+  </>;
+  return (
+    <>
+      {how ? <Folded rounds={[how]} seen={{ files: files.length, commands: commands.length }} chip={chip}><h3>{text.saw}</h3>{seen}</Folded> : <details className="facts-seen" onToggle={(event) => { if (event.target === event.currentTarget) setOpen(event.currentTarget.open); }}>
+        <summary>{text.saw} · {counts}{chip}</summary>
+        {open && <div>{seen}</div>}
+      </details>}
       {files.length > 0 && <Backwards task={id} />}
       {task && <ApartLine task={task} />}
     </>
   );
 }
 
+/** The finished rounds of a task. */
+export function useRounds(id: string): LiveCourse[] {
+  const courses = useOffice((office) => office.courses);
+  return Object.values(courses).filter((one) => one.taskId === id && one.ended);
+}
+
+/** The course that ended where no other line stands below the answer. */
+function CourseLine({ id }: { id: string }) {
+  const course = useOffice((office) => office.courses[id]);
+  return course ? <Folded rounds={[course]} /> : null;
+}
+
 function TaskLine({ id }: { id: string }) {
   const text = useText();
+  const rounds = useRounds(id);
   const state = useOffice((office) => office.state);
   const task = state.tasks.find((one) => one.id === id);
   if (!task) return null;
@@ -230,6 +252,7 @@ function TaskLine({ id }: { id: string }) {
       </div>
       {task.why && <p className="why" dir={dirOf(task.why)}>{task.why}</p>}
       {canContinue(task.status) && (task.cause ? <p className="why">{causeText(text, task.cause)}</p> : task.reason && <p className="why" dir={dirOf(task.reason)}>{task.reason}</p>)}
+      {!['queued', 'running'].includes(task.status) && <Folded rounds={rounds} task={id} seen={task.evidence ? { files: task.evidence.files.length, commands: task.evidence.commands.length } : undefined} />}
       {!task.via && <ApartLine task={task} />}
       {(task.evidence?.files.length ?? 0) > 0 && !['queued', 'running'].includes(task.status) && <Backwards task={id} />}
       {page && <button type="button" className="glance" aria-label={text.lookedAt} onClick={open}><Picture id={page.picture} name={page.path} /></button>}
@@ -246,6 +269,7 @@ const Entry = memo(({ event, last }: { event: EngineEvent; last: boolean }) => {
   const whose = data['direct'] === true && event.employeeId ? event.employeeId : 'pm';
   const name = useOffice((office) => nameOf(office.state, whose, text));
   if (event.type === 'direct-ended') return <DirectFacts data={data} />;
+  if (event.type === 'course') return <CourseLine id={String(data['id'])} />;
   if (event.type === 'message') {
     const said = String(data['text']);
     if (data['from'] !== 'ceo') return <article className="pm">{data['from'] !== 'pm' && <Speaker id={String(data['from'])} />}<Rich text={said} /><div className="acts"><CopyButton small read={() => said} /></div></article>;
@@ -347,6 +371,12 @@ function Timeline() {
       if (spot && spot.bottom > top) { places.set(conversationId, { seq: one.dataset['seq']!, top: spot.top - top }); return; }
     }
   };
+  /** Who opens a fold wants to read from its first line, so the end does not pull them away. Closed again, it counts where they are. */
+  const unfolding = (event: { target: EventTarget }): void => {
+    const fold = (event.target as Element).closest('summary')?.parentElement;
+    if (!fold?.matches('.facts-seen')) return;
+    if ((fold as HTMLDetailsElement).open) requestAnimationFrame(look); else follow.current = false;
+  };
   useLayoutEffect(() => { follow.current = !conversationId || !places.has(conversationId); settle(); }, [conversationId, reading]);
   // new words at the end
   useLayoutEffect(() => { if (follow.current) settle(); });
@@ -364,7 +394,7 @@ function Timeline() {
   const example = people.length > 1 ? text.example : text.exampleAlone;
   const planner = said?.data['plan'] === true && said.data['from'] !== 'ceo' && said.employeeId && !busy.some((one) => one.employeeId === said.employeeId) && people.some((one) => one.id === said.employeeId) ? said.employeeId : null;
   return (
-    <div className="timeline" ref={ref} tabIndex={0} role="log" aria-label={text.chatWithPm} onScroll={look}>
+    <div className="timeline" ref={ref} tabIndex={0} role="log" aria-label={text.chatWithPm} onScroll={look} onClickCapture={unfolding}>
       <div className="flow">
         {!timeline.length && !streams.length && !reading && (
           <div className="empty">
@@ -378,6 +408,10 @@ function Timeline() {
           </div>
         )}
         {(more ? timeline.slice(-count) : timeline).map((event) => <div key={event.seq} className="entry" data-seq={event.seq}><Entry event={event} last={event.seq === lastKey} /></div>)}
+        {busy.length > 0 && <div className="lives">
+          {busy.map((work) => <LiveLine key={`${work.employeeId}${work.taskId}`} work={work} alone={busy.length === 1} />)}
+          {busy.length > 1 && <button type="button" className="text" title={text.stopHere} onClick={() => void act(() => engine.stopAll(conversationId!))}>{text.stopAll}</button>}
+        </div>}
         {streams.map(([who, said]) => <article key={who} className="pm" aria-busy="true">{who !== 'pm' && <Speaker id={who} />}<Rich text={said} /></article>)}
         {planner && <section className="card planned" aria-label={text.box.plan}><p>{text.box.planned(nameOf(state, planner, text))}</p><div className="buttons">
           <button type="button" className="main" onClick={() => { useOffice.setState((old) => ({ cargo: { ...old.cargo, plan: false } })); goOn(text.box.doItText, planner); }}>{text.box.doIt}</button>
@@ -385,10 +419,6 @@ function Timeline() {
         </div></section>}
         {questions.map((one) => <QuestionCard key={one.id} question={one} />)}
         {approvals.map((one) => <ApprovalCard key={one.id} approval={one} />)}
-        {busy.length > 0 && <div className="lives">
-          {busy.map((work) => <LiveLine key={`${work.employeeId}${work.taskId}`} work={work} />)}
-          {busy.length > 1 && <button type="button" className="text" title={text.stopHere} onClick={() => void act(() => engine.stopAll(conversationId!))}>{text.stopAll}</button>}
-        </div>}
       </div>
     </div>
   );

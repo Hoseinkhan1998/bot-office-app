@@ -336,7 +336,7 @@ export interface Probe {
   /** The version of the one that cannot be used. */
   unfit?: string;
   /** Works, but an old version cannot say this. */
-  without?: ('quota' | 'effort')[];
+  without?: ('quota' | 'effort' | 'thinking')[];
   /** Nobody can say now whether somebody is signed in; `signedIn` is what was known before. */
   unchecked?: Fault;
   /** Signed in, but the service could not be asked what is left. */
@@ -447,6 +447,38 @@ export type EmployeeInput = Omit<Employee, 'id' | 'removed' | Optional> & Partia
 export type Tried = { ok: true; answer: string; ms: number } | { ok: false; code: CauseCode; message: string };
 
 /** What the renderer may ask for. There is deliberately no general "run a command". */
+/** So many steps have room in a list that still says something. */
+export const MOST_STEPS = 10;
+/** One step of a list that somebody made for their own work. Only they tick it. */
+export interface Step { text: string; state: 'open' | 'now' | 'done' }
+export type ActKind = 'command' | 'edit' | 'read' | 'search' | 'web' | 'page' | 'site' | 'hand' | 'skill';
+/** `bad` ran and failed; `not` was refused or never came to its end. */
+export interface Act { name: string; state: 'on' | 'ok' | 'bad' | 'not'; exitCode?: number }
+/** What happened between a question and its answer, in its order. `n` only grows. */
+export type Part = { n: number } & ({ what: 'thought' | 'remark'; text: string } | { what: 'act'; kind: ActKind; acts: Act[] });
+export type CourseEnd = 'done' | 'stopped' | 'failed' | 'interrupted';
+/** One piece of work until its answer or report. */
+export interface CourseHead {
+  id: string;
+  conversationId: string;
+  employeeId: string;
+  taskId: string | null;
+  /** Grows with every change, so that nothing is taken twice. */
+  version: number;
+  startedAt: number;
+  endedAt: number | null;
+  /** Null while it goes on. */
+  ended: CourseEnd | null;
+  steps: Step[];
+  /** So many parts of the beginning were left out, because it became too long. */
+  left: number;
+  files: number;
+  commands: number;
+}
+export interface Course extends CourseHead { /** Whose work this is, for the one that follows it. */ key: string; simulated: boolean; parts: Part[] }
+/** New and changed parts; what stands before `from` is gone. */
+export interface CoursePatch { head: CourseHead; parts: Part[]; from: number }
+
 export interface EngineApi {
   state(): Promise<EngineState>;
   events(filter: { conversationId?: string; taskId?: string; types?: string[]; after?: number; before?: number; limit?: number }): Promise<EngineEvent[]>;
@@ -480,6 +512,11 @@ export interface EngineApi {
   changeConversation(id: string, change: { title?: string; to?: string; archived?: boolean; folders?: string[] }): Promise<void>;
   /** Every task there is, for the reports. */
   tasks(): Promise<Task[]>;
+  /** The courses of a conversation: of one that goes on with everything in it, of the others only the head. */
+  courses(conversationId: string): Promise<(CourseHead & { parts?: Part[] })[]>;
+  course(id: string): Promise<Course | null>;
+  /** Every round of a task, whole. */
+  coursesOf(taskId: string): Promise<Course[]>;
   attachment(id: string): Promise<Attachment | null>;
   /** Conversations with a message that contains this text. */
   search(text: string): Promise<string[]>;

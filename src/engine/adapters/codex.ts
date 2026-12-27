@@ -1,10 +1,10 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Identity, ModelInfo, Probe, Quota } from '../../shared/engine-types';
+import type { Identity, ModelInfo, Probe, Quota, Step } from '../../shared/engine-types';
 import { signIn, type Outcome, type Watch } from '../login';
 import { RpcProcess } from '../process';
-import { askVersion, describe, findExe, limits, list, reasonOf, record, remember, runUpdater, text, told, unknown, updaterOf, version } from './common';
+import { askVersion, describe, findExe, limits, list, reasonOf, record, remember, runUpdater, Speech, text, told, unknown, updaterOf, version } from './common';
 import { Program, type Run, type Status } from './program';
 import { AgentError, type Adapter, type AgentEvent, type EndReason, type OpenOptions, type Session } from './types';
 
@@ -161,15 +161,15 @@ export class CodexAdapter implements Adapter {
     const asked = new Set<string>();
     let turn: string | null = null;
     let busy = false;
-    let message = '';
+    const reader = new CodexReader(emit);
     /** Set while the session is summed up; that is a turn of the tool and none of ours. */
     let shrinking: ((why: string | null) => void) | null = null;
     const end = (reason: EndReason, why = '', resetsAt: number | null = null): void => {
       if (!busy) return;
       busy = false;
       turn = null;
+      const message = reader.speech.answer(reason === 'completed');
       if (message) emit({ type: 'message', text: message });
-      message = '';
       emit({ type: 'ended', reason, message: why, resetsAt });
     };
 
@@ -216,15 +216,9 @@ export class CodexAdapter implements Adapter {
       const item = record(params['item']);
       switch (method) {
         case 'turn/started': turn = text(record(params['turn'])['id']); break;
-        case 'item/agentMessage/delta': emit({ type: 'delta', text: text(params['delta']) }); break;
-        case 'item/reasoning/summaryTextDelta': case 'item/reasoning/textDelta': emit({ type: 'thinking' }); break;
         case 'item/started': case 'item/completed': {
-          const done = method === 'item/completed';
-          // remarks between steps are shown live; what counts as the message is the answer
-          if (item['type'] === 'agentMessage' && done && (item['phase'] !== 'commentary' || !message)) message = text(item['text']);
           if (item['type'] === 'fileChange') changed.set(text(item['id']), list(item['changes']).map((change) => text(change['path'])));
-          const event = toolEvent(item, done);
-          if (event) emit(event);
+          reader.read(method, params);
           break;
         }
         case 'thread/tokenUsage/updated': {
@@ -255,6 +249,7 @@ export class CodexAdapter implements Adapter {
           else end(codexReason(error), text(error['message']));
           break;
         }
+        default: reader.read(method, params);
       }
     };
 
@@ -295,7 +290,7 @@ export class CodexAdapter implements Adapter {
         tools,
         send: (input, images = []) => {
           busy = true;
-          rpc.call<Record<string, unknown>>('turn/start', { threadId: thread, input: [{ type: 'text', text: input }, ...images.map((image) => ({ type: 'image', url: `data:${image.mime};base64,${image.data}` }))], ...(options.effort && { effort: options.effort }) }, 60_000)
+          rpc.call<Record<string, unknown>>('turn/start', { threadId: thread, input: [{ type: 'text', text: input }, ...images.map((image) => ({ type: 'image', url: `data:${image.mime};base64,${image.data}` }))], ...(options.effort && { effort: options.effort }), summary: 'auto' }, 60_000)
             .catch((error: Error) => end(reasonOf(error.message), error.message));
         },
         steer: async (input, images = []) => {
@@ -354,8 +349,9 @@ function toolEvent(item: Record<string, unknown>, done: boolean): AgentEvent | n
   switch (item['type']) {
     case 'commandExecution': {
       const reads = list(item['commandActions']);
+      const looked = reads.map((action) => text(action['type'] === 'read' ? action['path'] || action['name'] : action['query'] || action['path'])).filter(Boolean);
       const exitCode = typeof item['exitCode'] === 'number' ? item['exitCode'] : null;
-      return { ...base, kind: reads.length > 0 && reads.every((action) => action['type'] !== 'unknown') ? 'read' : 'command', title: text(item['command']), exitCode, ran: exitCode !== null, ...(exitCode && /spawn(Sync)? \S* ?EPERM/.test(text(item['aggregatedOutput'])) && { sandboxed: true }) };
+      return { ...base, kind: reads.length > 0 && reads.every((action) => action['type'] !== 'unknown') ? 'read' : 'command', title: text(item['command']), exitCode, ran: exitCode !== null, ...(looked.length && { names: looked, ...(reads.every((action) => action['type'] !== 'read') && { searched: true }) }), ...(exitCode && /spawn(Sync)? \S* ?EPERM/.test(text(item['aggregatedOutput'])) && { sandboxed: true }) };
     }
     case 'fileChange': {
       const paths = list(item['changes']).map((change) => text(change['path']));
@@ -366,6 +362,34 @@ function toolEvent(item: Record<string, unknown>, done: boolean): AgentEvent | n
     case 'collabAgentToolCall': case 'dynamicToolCall': return { ...base, kind: 'other', title: text(item['tool']) };
     default: return null;
   }
+}
+
+/** What is said, thought, planned and done, in our words. Apart from the process so that recorded notes can test it. */
+export class CodexReader {
+  readonly speech: Speech;
+  constructor(private readonly emit: (event: AgentEvent) => void) { this.speech = new Speech(emit); }
+
+  read(method: string, params: Record<string, unknown>): void {
+    switch (method) {
+      case 'item/agentMessage/delta': return this.emit({ type: 'delta', text: text(params['delta']) });
+      case 'item/reasoning/summaryTextDelta': case 'item/reasoning/textDelta': return this.emit({ type: 'thinking', text: text(params['delta']) });
+      case 'item/reasoning/summaryPartAdded': return this.emit({ type: 'thinking', text: '\n\n' });
+      case 'turn/plan/updated': { const steps = planOf(params['plan']); return steps.length ? this.emit({ type: 'steps', steps }) : undefined; }
+      case 'item/started': case 'item/completed': {
+        const done = method === 'item/completed';
+        const item = record(params['item']);
+        if (item['type'] === 'agentMessage' && done) this.speech.said(text(item['text']), item['phase'] === 'commentary');
+        const event = toolEvent(item, done);
+        if (event?.type === 'tool' && !done) this.speech.works(event.title);
+        if (event) this.emit(event);
+      }
+    }
+  }
+}
+
+/** Its own plan, in our words. */
+function planOf(plan: unknown): Step[] {
+  return list(plan).map((one) => ({ text: text(one['step']), state: one['status'] === 'completed' ? 'done' as const : one['status'] === 'inProgress' ? 'now' as const : 'open' as const }));
 }
 
 function codexReason(error: Record<string, unknown>): EndReason {

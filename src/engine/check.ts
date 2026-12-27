@@ -9,6 +9,7 @@ export interface Schema {
   maxLength?: number;
   minLength?: number;
   maxItems?: number;
+  minItems?: number;
   minimum?: number;
   maximum?: number;
 }
@@ -39,6 +40,7 @@ export function problemWith(schema: Schema, value: unknown, at = 'input'): strin
   }
   if (Array.isArray(value)) {
     if (value.length > (schema.maxItems ?? 100)) return `${at} has too many items`;
+    if (value.length < (schema.minItems ?? 0)) return `${at} needs at least ${schema.minItems} items`;
     for (const [i, item] of value.entries()) {
       const problem = schema.items && problemWith(schema.items, item, `${at}[${i}]`);
       if (problem) return problem;

@@ -40,8 +40,29 @@ export function looksSecret(text: string): boolean {
   if (NEAR.test(plain) && words.some(odd)) return true;
   if (LOGIN.test(plain) && (words.some(strong) || [...plain.matchAll(PAIR)].some(([, given]) => odd(given!.replace(/[.,;!)]+$/, ''))))) return true;
   // a long run of mixed characters is a key, whatever is said about it
-  return words.some((one) => /^[0-9a-f]{32,}$/i.test(one) || (/^[A-Za-z0-9+/_=-]{24,}$/.test(one) && /[a-z]/.test(one) && /[A-Z]/.test(one) && (one.match(/\d/g)?.length ?? 0) >= 3));
+  return words.some(long);
 }
+const long = (one: string): boolean => /^[0-9a-f]{32,}$/i.test(one) || (/^[A-Za-z0-9+/_=-]{24,}$/.test(one) && /[a-z]/.test(one) && /[A-Z]/.test(one) && (one.match(/\d/g)?.length ?? 0) >= 3);
+
+/** The same rules for words that are kept as they came: only the secret itself is taken out, rather one word too many than one too few. */
+export function withoutSecrets(text: string): string {
+  if (!SUSPECT.test(text)) return text;
+  const given = (word: string): boolean => word.length >= 4 && !HARMLESS.test(word) && !/^(?:\$|%|process\.env|<)/.test(word) && !/^\.?[\w-]*(?:[\\/][\w.-]+)+$|^\.env/.test(word);
+  const bare = (word: string): string => word.replace(/^["'«`(]+|["'»`.,;!)]+$/g, '');
+  // a sign at its end may belong to it, so only what surely closes a sentence stays
+  const cover = (all: string, word: string): string => `${all.slice(0, all.lastIndexOf(word))}…${/["'»`.,;)]*$/.exec(all)![0]}`;
+  const out = EVERY.reduce((so, one) => so.replace(one, '…'), text)
+    .replace(GIVEN, (all: string, word: string) => (given(bare(word)) ? cover(all, bare(word)) : all));
+  return out.split('\n').map((line) => {
+    const near = NEAR.test(line), login = LOGIN.test(line);
+    const paired = login ? line.replace(PAIR, (all: string, word: string) => (odd(bare(word)) ? cover(all, bare(word)) : all)) : line;
+    return paired.replace(/[^\s"'`«»,;()]+/g, (word) => ((near && odd(word)) || (login && strong(word)) || long(word) ? '…' : word));
+  }).join('\n');
+}
+/** The known ones wherever they stand; of a key file everything up to its end. */
+const EVERY = KNOWN.map((one) => new RegExp(one.source.startsWith('-----') ? `${one.source}[\\s\\S]*?(?:-----END[^\\n]*|$)` : one.source, `${one.flags}g`));
+/** Most words have nothing of the kind, and then nothing has to be looked at closely. */
+const SUSPECT = new RegExp(String.raw`${WORD}|${LOGIN.source}|[A-Za-z0-9+/_=-]{12,}|:\/\/[^\s/]*@`, 'iu');
 
 /** The text as it is kept, or why it is not. */
 export function checked(raw: string): string {

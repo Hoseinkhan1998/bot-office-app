@@ -36,6 +36,9 @@ const alias = (): string => join(process.env['LOCALAPPDATA'] ?? '', 'Microsoft',
 const hasWinget = (): boolean => { try { return Boolean(lstatSync(alias())); } catch { return false; } };
 const installOf = (tool: Tool): string[] => ['install', '--id', WINGET[tool], '--exact'];
 
+/** Kept once Codex has sent a thought in words. */
+export const THINKS = 'codex thinks';
+
 export class Accounts {
   readonly doings: Partial<Record<Provider, Hookup>> = {};
   private readonly running = new Map<Provider, Running>();
@@ -87,6 +90,8 @@ export class Accounts {
     if (anew) adapter.program?.forget();
     const probe = await adapter.probe();
     if (this.closed) return probe;
+    // it is asked for them every time, and only what came shows whether this account gets them
+    if (provider === 'codex' && probe.installed && !this.store.kept<boolean>(THINKS)) probe.without = [...(probe.without ?? []), 'thinking'];
     // that nobody could be asked does not mean that the account is gone
     if (probe.unchecked) probe.signedIn = this.store.kept<boolean>(knownKey(provider)) ?? false;
     else if (probe.installed && !probe.problem) this.store.keep(knownKey(provider), probe.signedIn);

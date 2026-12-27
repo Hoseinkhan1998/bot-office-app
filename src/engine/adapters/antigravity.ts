@@ -1,14 +1,14 @@
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, normalize } from 'node:path';
-import type { Identity, ModelInfo, Probe, Quota } from '../../shared/engine-types';
+import type { Identity, ModelInfo, Probe, Quota, Step } from '../../shared/engine-types';
 import { signIn, type Outcome, type Watch } from '../login';
 import { RpcProcess } from '../process';
 import { faultIn } from '../words';
 import type { Ask } from '../rules';
-import { askVersion, describe, limits, list, reasonOf, record, remember, runUpdater, text, told, unknown, updaterOf, version } from './common';
+import { askVersion, describe, limits, LIST, list, reasonOf, record, remember, runUpdater, Speech, text, told, unknown, updaterOf, version } from './common';
 import { Program, type Status } from './program';
-import { AgentError, type Adapter, type EndReason, type OpenOptions, type Session } from './types';
+import { AgentError, type Adapter, type AgentEvent, type EndReason, type OpenOptions, type Session } from './types';
 
 /** Where the maker's own installer looks for the newest version. */
 const RELEASES = 'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests';
@@ -143,9 +143,8 @@ export class AntigravityAdapter implements Adapter {
   async open(options: OpenOptions): Promise<Session> {
     const emit = options.onEvent;
     let ready = false;
-    let message = '';
+    const reader = new AgyReader(emit, options.folder);
     let commands: string[] | null = null;
-    const started = new Set<string>();
 
     const onRequest = async (method: string, params: Record<string, unknown>): Promise<unknown> => {
       if (method !== 'session/request_permission') throw new Error(`${method} is not supported`);
@@ -166,39 +165,15 @@ export class AntigravityAdapter implements Adapter {
       if (kind === 'available_commands_update') commands = list(update['availableCommands']).map((command) => text(command['name']));
       // loading an old conversation replays it; only new events count
       if (!ready) return;
-      if (kind === 'agent_message_chunk') {
-        const chunk = text(record(update['content'])['text']);
-        message += chunk;
-        emit({ type: 'delta', text: chunk });
-      } else if (kind === 'agent_thought_chunk') emit({ type: 'thinking' });
-      else if (kind === 'tool_call' || kind === 'tool_call_update') {
-        const id = text(update['toolCallId']);
-        const status = text(update['status']);
-        const finished = status === 'completed' || status === 'failed';
-        if (!finished && started.has(id)) return;
-        started.add(id);
-        const ask = askOf(update, options.folder);
-        const name = text(update['name']);
-        const input = record(update['rawInput'] ?? update['args']);
-        const code = record(update['rawOutput'])['exit_code'];
-        const act = text(update['kind']);
-        emit({
-          type: 'tool', phase: finished ? 'end' : 'start', id,
-          kind: name === 'call_mcp_tool' ? (input['ServerName'] === 'office' ? 'office' : 'other')
-            : act === 'execute' ? 'command' : act === 'edit' || act === 'delete' || act === 'move' ? 'edit' : act === 'read' ? 'read' : act === 'search' || act === 'fetch' ? 'web' : 'other',
-          title: name === 'call_mcp_tool' ? text(input['ToolName']) : ask.what || name,
-          paths: ask.paths, exitCode: typeof code === 'number' ? code : null,
-          ran: status === 'completed',
-        });
-      }
+      reader.read(update);
     };
 
     let busy = false;
     const end = (reason: EndReason, why = ''): void => {
       if (!busy) return;
       busy = false;
-      if (message.trim()) emit({ type: 'message', text: message.trim() });
-      message = '';
+      const answer = reader.answer(reason === 'completed');
+      if (answer) emit({ type: 'message', text: answer });
       emit({ type: 'ended', reason, message: why, resetsAt: null });
     };
 
@@ -236,14 +211,14 @@ export class AntigravityAdapter implements Adapter {
         tools: ['read, edit and run commands in the project', 'web search', 'office tools', ...(commands as string[]).map((name) => `built-in: /${name}`)],
         send: (input, images = []) => {
           busy = true;
-          message = '';
+          reader.message = '';
           rpc.call<Record<string, unknown>>('session/prompt', { sessionId, prompt: [{ type: 'text', text: input }, ...images.map((image) => ({ type: 'image', mimeType: image.mime, data: image.data }))] }).then((result) => {
             const usage = record(result['usage']);
             if (busy) emit({ type: 'usage', input: Number(usage['inputTokens'] ?? 0) + Number(usage['cachedReadTokens'] ?? 0), cached: Number(usage['cachedReadTokens'] ?? 0), output: Number(usage['outputTokens'] ?? 0), total: Number(usage['totalTokens'] ?? 0) });
             const why = text(result['stopReason']);
             // it writes its own errors as an answer: a warning sign and no work done
-            const broken = why === 'end_turn' && !usage['totalTokens'] ? /^\s*⚠\s*([\s\S]+)/.exec(message)?.[1]?.trim() : undefined;
-            if (broken) { message = ''; return end(reasonOf(broken), broken); }
+            const broken = why === 'end_turn' && !usage['totalTokens'] ? /^\s*⚠\s*([\s\S]+)/.exec(reader.message)?.[1]?.trim() : undefined;
+            if (broken) { reader.message = ''; return end(reasonOf(broken), broken); }
             end(why === 'end_turn' ? 'completed' : why === 'cancelled' ? 'stopped' : 'failed', why === 'end_turn' ? '' : why);
           }, (error: Error) => end(reasonOf(error.message), error.message));
         },
@@ -264,6 +239,62 @@ export class AntigravityAdapter implements Adapter {
     const names = new Set(['.agents/skills', '.gemini/skills', '.gemini/antigravity-cli/skills', '.gemini/config/skills'].flatMap((path) => folders(join(user, path))));
     for (const name of folders(join(this.home, 'antigravity-cli', 'builtin', 'skills'))) names.delete(name);
     return names;
+  }
+}
+
+/** Turns its updates into our events. Apart from the process so that recorded updates can test it. */
+export class AgyReader {
+  /** What was written since the last step. */
+  message = '';
+  private readonly speech: Speech;
+  private readonly started = new Set<string>();
+  constructor(private readonly emit: (event: AgentEvent) => void, private readonly folder: string) { this.speech = new Speech(emit); }
+
+  answer(finished: boolean): string {
+    this.speech.said(this.message.trim());
+    this.message = '';
+    return this.speech.answer(finished);
+  }
+
+  read(update: Record<string, unknown>): void {
+    const kind = update['sessionUpdate'];
+    const said = text(record(update['content'])['text']);
+    if (kind === 'agent_message_chunk') {
+      this.message += said;
+      this.emit({ type: 'delta', text: said });
+    } else if (kind === 'agent_thought_chunk') this.emit({ type: 'thinking', text: said });
+    else if (kind === 'tool_call' || kind === 'tool_call_update') {
+      const id = text(update['toolCallId']);
+      const status = text(update['status']);
+      const finished = status === 'completed' || status === 'failed';
+      const first = !this.started.has(id);
+      if (!finished && !first) return;
+      this.started.add(id);
+      const name = text(update['name']);
+      const input = record(update['rawInput'] ?? update['args']);
+      if (first) {
+        this.speech.said(this.message.trim());
+        this.message = '';
+        this.speech.works(name === 'update_steps' ? LIST : text(input['ToolName']));
+      }
+      // its own list of steps is the list
+      if (name === 'update_steps') {
+        const steps = list(input['steps']).map((one): Step => ({ text: text(one['title']), state: one['status'] === 'done' ? 'done' : one['status'] === 'in_progress' ? 'now' : 'open' }));
+        if (first && steps.length) this.emit({ type: 'steps', steps });
+        return;
+      }
+      const ask = askOf(update, this.folder);
+      const code = record(update['rawOutput'])['exit_code'];
+      const act = text(update['kind']);
+      this.emit({
+        type: 'tool', phase: finished ? 'end' : 'start', id,
+        kind: name === 'call_mcp_tool' ? (input['ServerName'] === 'office' ? 'office' : 'other')
+          : act === 'execute' ? 'command' : act === 'edit' || act === 'delete' || act === 'move' ? 'edit' : act === 'read' ? 'read' : act === 'search' || act === 'fetch' ? 'web' : 'other',
+        title: name === 'call_mcp_tool' ? text(input['ToolName']) : ask.what || name,
+        paths: ask.paths, exitCode: typeof code === 'number' ? code : null,
+        ran: status === 'completed',
+      });
+    }
   }
 }
 

@@ -68,6 +68,8 @@ for (const [language, theme] of [['fa', 'light'], ['en', 'dark']]) {
     await untilState(page, (s) => s.employees.some((one) => one.level === 'ask'));
     check('the level changes the person', true);
     await page.locator('.levels button').nth(3).click();
+    // full access is asked for once
+    await page.locator('dialog[open] footer button').last().click();
     await untilState(page, (s) => s.employees.some((one) => one.level === 'full'));
     await page.keyboard.press('Escape');
     await page.locator('.kit .popper .small').first().click();
@@ -182,8 +184,8 @@ for (const [language, theme] of [['fa', 'light'], ['en', 'dark']]) {
 
     // ---- which of them a person may look up
     await page.evaluate(() => { document.querySelector('.chat [data-do=close]').click(); });
-    await page.locator('.label, .tag', { hasText: fa ? 'برنامه‌نویس' : 'Developer' }).first().click({ force: true }).catch(() => {});
-    if (!(await page.locator('.person').count())) { const at = await page.evaluate((id) => { const actor = window.officeDebug.office.world.actors.get(id); return window.officeDebug.screenOf([actor.x, 0.9, actor.z]); }, sara.id); await page.mouse.click(...at); }
+    await page.locator('.label', { hasText: fa ? 'برنامه‌نویس' : 'Developer' }).first().focus();
+    await page.keyboard.press('Enter');
     await page.locator('.person .buttons button', { hasText: fa ? 'ویرایش' : 'Edit' }).click();
     await page.waitForFunction(() => !document.querySelector('dialog button[form=person]')?.disabled);
     await page.locator('dialog details summary').last().click();

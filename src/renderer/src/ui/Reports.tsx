@@ -1,6 +1,6 @@
 // Every task with its brief, its report and what the office itself saw.
 import { useEffect, useState } from 'react';
-import type { Damage, Apart, EngineEvent, EngineState, FileDiff, SeenPage, Task, TaskStatus } from '../../../shared/engine-types';
+import type { CourseHead, Damage, Apart, EngineEvent, EngineState, FileDiff, SeenPage, Task, TaskStatus } from '../../../shared/engine-types';
 import { unwrapShell } from '../../../shared/shell';
 import { sample } from '../sample';
 import { act, engine, useOffice, useTasks } from '../store';
@@ -8,6 +8,7 @@ import { clock, duration, number, useText, type Words } from '../text';
 import { Backwards, canContinue } from './Chat';
 import { Commands, Diff, hunksOf, MARKS, Outside, refusal } from './Facts';
 import { Sites, sitesText } from './Web';
+import { Folded } from './Course';
 import { ApartLine, apartWords, causeText, Chip, Dialog, dirOf, Finding, Icon, nameOf, Picture, Rich } from './parts';
 
 /** A report as one Markdown file. */
@@ -92,6 +93,20 @@ function History({ task }: { task: Task }) {
   );
 }
 
+/** The steps, thoughts and actions of the task, from whichever conversation it is. While it goes on it is read again now and then. */
+function Way({ task }: { task: Task }) {
+  const [rounds, setRounds] = useState<CourseHead[]>([]);
+  const live = task.status === 'running';
+  useEffect(() => {
+    let here = true;
+    const read = (): void => void engine.coursesOf(task.id).then((found) => { if (here) setRounds(found); }, () => {});
+    read();
+    const timer = live ? setInterval(read, 2000) : undefined;
+    return () => { here = false; clearInterval(timer); };
+  }, [task.id, task.updatedAt, live]);
+  return <Folded rounds={rounds} task={task.id} seen={task.evidence && !live ? { files: task.evidence.files.length, commands: task.evidence.commands.length } : undefined} plain />;
+}
+
 function Detail({ task }: { task: Task }) {
   const text = useText();
   const state = useOffice((office) => office.state);
@@ -147,6 +162,7 @@ function Detail({ task }: { task: Task }) {
         {!evidence.commands.length && <p className="soft">{text.noCommands}</p>}
         <Commands list={evidence.commands} />
       </>}
+      <Way task={task} />
       <History task={task} />
       {canContinue(task.status) && state.employees.some((one) => one.id === task.to) && <div className="buttons"><button type="button" onClick={() => void act(() => engine.continueTask(task.id))}>{text.continueTask}</button></div>}
     </article>
