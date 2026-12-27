@@ -2,7 +2,7 @@
 // The scripted team does it, so it costs nothing, and the sites are our own. Usage: node scripts/web-check.mjs
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { start } from './shell.mjs';
+import { idsOf, newIn, start, wholeState } from './shell.mjs';
 import { NAMES, sites } from './web-pages.mjs';
 
 let bad = 0;
@@ -21,12 +21,12 @@ const sara = await page.evaluate(async () => {
   await engine.setRoutes([{ from: 'pm', to: id }]);
   return id;
 });
-const stateOf = () => page.evaluate(() => window.engine.state());
+const stateOf = () => wholeState(page);
 const tabs = async () => (await page.evaluate(() => window.browser.state())).tabs;
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 /** Starts the steps, answers every card with `answers`, and does `meanwhile` as often as it can. */
 const run = async (steps, answers = () => 'refuse', meanwhile = async () => {}) => {
-  const before = (await stateOf()).tasks.length;
+  const before = idsOf(await stateOf());
   const cards = [];
   await page.evaluate(async (text) => window.engine.sendToPm((await window.engine.newConversation(window.project, 'web')).id, text), `eyes ${JSON.stringify(steps)} end`);
   for (const end = Date.now() + 120_000; Date.now() < end;) {
@@ -37,7 +37,7 @@ const run = async (steps, answers = () => 'refuse', meanwhile = async () => {}) 
       if (answer) await page.evaluate(([id, how]) => window.engine.answerApproval(id, how), [one.id, answer]);
     }
     await meanwhile(state);
-    const task = state.tasks[before];
+    const task = newIn(state, before);
     if (task && !['waiting', 'running'].includes(task.status)) return { task, cards, said: task.report ? JSON.parse(task.report.summary) : [] };
     await pause(80);
   }
@@ -178,10 +178,10 @@ for (let i = 0; i < 150 && !address; i++) { await pause(100); address = (await p
 await page.evaluate(async (to) => { await window.browser.newTab(); await window.browser.go(to); }, address);
 await pause(1500);
 const mine = (await page.evaluate(() => window.browser.state())).active;
-const before = (await stateOf()).tasks.length;
+const before = idsOf(await stateOf());
 await page.evaluate(async (tab) => { const chat = await window.engine.newConversation(window.project, 'own'); await window.engine.send(chat.id, 'pm', 'eyes [["web_look",{}],["web_act",{"action":"click","selector":"#b"}]] end', [], { tab }); }, mine);
-for (let i = 0; i < 200 && !(await stateOf()).tasks[before]?.report; i++) await pause(100);
-said = JSON.parse((await stateOf()).tasks[before]?.report?.summary ?? '["",""]');
+for (let i = 0; i < 200 && !newIn(await stateOf(), before)?.report; i++) await pause(100);
+said = JSON.parse(newIn(await stateOf(), before)?.report?.summary ?? '["",""]');
 check('the running project the user handed over can be used', said[0].includes('My own project') && said[1].includes('"42"'), said);
 await page.evaluate(() => window.browser.stopRun(window.project));
 await page.evaluate((text) => window.engine.newConversation(window.project, 'crash').then((chat) => window.engine.sendToPm(chat.id, text)), `eyes ${JSON.stringify([open(`${web.other}story`), ['wait', 60_000]])} end`);

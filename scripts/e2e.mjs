@@ -2,7 +2,7 @@
 // Usage: node scripts/e2e.mjs
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { start } from './shell.mjs';
+import { start, wholeState } from './shell.mjs';
 
 let failed = 0;
 async function run(language) {
@@ -11,7 +11,7 @@ async function run(language) {
   const data = `out/e2e-${language}`;
   let { app, page, problems, work, folder } = await start({ data, size: [1366, 768] });
   try {
-    const state = () => page.evaluate(() => window.engine.state());
+    const state = () => wholeState(page);
     const until = async (name, test, ms = 20000) => {
       const end = Date.now() + ms;
       let now;

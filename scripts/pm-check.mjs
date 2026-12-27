@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { start, untilState } from './shell.mjs';
+import { start, untilState, wholeState } from './shell.mjs';
 
 const out = process.argv[2] ?? 'out/pm-shots';
 mkdirSync(out, { recursive: true });
@@ -15,7 +15,7 @@ for (const [language, theme] of [['fa', 'dark'], ['en', 'light']]) {
   const shot = async (name) => { await page.waitForTimeout(700); await page.screenshot({ path: join(out, `${name}-${language}-${theme}.jpg`), type: 'jpeg', quality: 86 }); };
   const next = () => page.locator('dialog footer button').last().click();
   const say = async (text) => { await page.locator('.composer textarea').fill(text); await page.keyboard.press('Enter'); };
-  const state = () => page.evaluate(() => window.engine.state());
+  const state = () => wholeState(page);
   const yes = async () => {
     await untilState(page, (s) => s.approvals.some((one) => one.status === 'pending' && one.employeeId === 'pm'));
     await page.evaluate(async () => { const { engine } = window; await engine.answerApproval((await engine.state()).approvals.find((one) => one.status === 'pending').id, 'once'); });

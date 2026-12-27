@@ -1,7 +1,7 @@
 // With full access an employee opens pages of this computer in the real browser; a page elsewhere may not send it there, and the doors of the office stay shut.
 // Usage: node scripts/near-check.mjs
 import { createServer } from 'node:http';
-import { start, untilState } from './shell.mjs';
+import { start, untilState, wholeState } from './shell.mjs';
 
 const api = createServer((_request, response) => response.writeHead(200, { 'access-control-allow-origin': '*' }).end('API ANSWERS')).listen(0, '127.0.0.1');
 await new Promise((done) => api.once('listening', done));
@@ -30,7 +30,7 @@ for (const level of ['full', 'trusted']) {
     const steps = [web(`localhost:${port}`), ['wait', 1200], ['web_look', {}], ['web_act', { action: 'click', selector: 'a', why: 'x' }], web(`http://localhost:${port}/bounce`), web('http://127.0.0.1:47631/')];
     await page.evaluate(async (text) => window.engine.sendToPm((await window.engine.state()).conversations[0].id, text), `eyes ${JSON.stringify(steps)} end`);
     const now = await untilState(page, (it) => ['accepted', 'failed', 'reported'].includes(it.tasks[0]?.status));
-    const said = JSON.stringify((now ?? await page.evaluate(() => window.engine.state())).tasks[0]);
+    const said = JSON.stringify((now ?? await wholeState(page)).tasks[0]);
     if (level === 'full') {
       check('the page opens, with its own server', said.includes('Shop /') && said.includes('API ANSWERS'), said);
       check('the door of the office stays shut for the page', said.includes('door shut') && !said.includes('door open'), said);
