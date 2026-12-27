@@ -11,6 +11,8 @@ export interface Caller {
   call(name: ToolName, args: Record<string, unknown>): unknown;
   /** Hears about every call that was not accepted, so the log can explain it. */
   refused(name: string, why: string): void;
+  /** The tool wanted a second connection with a token that is good for one only. From now on it has no office tools. */
+  cutOff?(): void;
 }
 
 const LIMIT = 1_000_000;
@@ -67,7 +69,11 @@ export class OfficeServer {
     const token = /^Bearer ([0-9a-f]{64})$/.exec(request.headers.authorization ?? '')?.[1] ?? '';
     const caller = this.callers.get(token);
     // before anybody has connected there is nothing to call yet
-    if (!caller || (this.bound.get(token) && request.headers['mcp-session-id'] !== this.bound.get(token))) return void response.writeHead(401).end();
+    if (!caller) return void response.writeHead(401).end();
+    if (this.bound.get(token) && request.headers['mcp-session-id'] !== this.bound.get(token)) {
+      caller.cutOff?.();
+      return void response.writeHead(401).end();
+    }
     if (request.url !== '/mcp') return void response.writeHead(404).end();
     if (request.method !== 'POST') return void response.writeHead(405, { allow: 'POST' }).end();
     const chunks: Buffer[] = [];

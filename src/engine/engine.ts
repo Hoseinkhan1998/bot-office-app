@@ -7,6 +7,7 @@ import {
   type Backward, type Extras, type HumanReason, type KeptFile, type Level, MOST_KEPT, type Queued, type SentFile, type Settings, type SkillList, type Task, type TaskKind, type Work,
 } from '../shared/engine-types';
 import type { CopyOffer } from '../shared/engine-types';
+import { PORTS } from '../shared/chrome-link';
 import { Accounts, type Own } from './accounts';
 import { AgentError, type Adapter, type AgentEvent, type EndReason, type Session } from './adapters/types';
 import { OfficeServer } from './mcp';
@@ -107,6 +108,9 @@ interface Run {
   images: Attachment[];
   session: Session | null;
   token: string | null;
+  /** The tool lost its office tools in the middle of the session; it is opened again before the next turn. */
+  cutOff: boolean;
+  cuts: number;
   turn: Turn | null;
   /** The last turn is over but its tool is still being closed. */
   closing: Promise<void> | null;
@@ -170,10 +174,12 @@ interface Run {
 
 /** What was seen in one round of a task; a new round begins with nothing. */
 const round = () => ({
-  reminded: false, mended: false, broken: [], looked: new Map(), pointed: new Map(), acted: false, before: null, texts: new Map(), commands: [], edits: [], allowedEdits: new Set<string>(), beyond: new Map(), gitFiles: null, unsandboxed: new Set<string>(), denied: new Map(), walls: new Set<string>(),
+  cuts: 0, reminded: false, mended: false, broken: [], looked: new Map(), pointed: new Map(), acted: false, before: null, texts: new Map(), commands: [], edits: [], allowedEdits: new Set<string>(), beyond: new Map(), gitFiles: null, unsandboxed: new Set<string>(), denied: new Map(), walls: new Set<string>(),
   read: new Map(), opening: new Map(), walled: null, shared: false, ms: 0, tokens: 0, report: null, pages: null, held: null, granted: new Set<string>(), web: null, came: new Map<string, unknown>(), skills: new Set<string>(),
 });
 
+/** So often a round goes on after its tool lost the office; then it counts like any end without a report. */
+const MOST_CUTS = 3;
 /** Begins what the PM hears about direct work. */
 const DIRECT = 'Directly with the CEO: ';
 /** So many of those lines are worth their tokens. */
@@ -1427,14 +1433,14 @@ export class Engine {
     return new TaskWeb(this.web!, {
       who: { employeeId: employee.id, conversationId },
       rule: (site, where) => { const said = choice(site); return said && (said.rule === 'never' || said.where === where) ? said.rule : undefined; },
-      where: (site) => choice(site)?.where ?? 'office',
+      where: (site) => choice(site)?.where ?? 'office', stay: (site) => { begun.set(site, 'office'); },
       chrome: () => (ready() ? (wanted() ? 'wanted' : 'ready') : wanted() ? 'away' : undefined),
       ask: (ask, why) => this.askWeb(run, ask, why),
       patient: (key, wait, words) => this.patient(run, key, wait, words),
       seat: () => this.seats.take(), seatNow: () => this.seats.now(),
       given: (site) => given().findLast((one) => site === null || siteOf(one.url) === site) ?? null,
       online: () => this.goOnline(run),
-      plan: this.plans(run), free: () => isFree(run.employee), now: this.now,
+      plan: this.plans(run), free: () => isFree(run.employee), closed: () => [Number(new URL(this.server.url).port), ...PORTS], now: this.now,
     });
   }
 
@@ -1863,7 +1869,7 @@ export class Engine {
     if (!employee || employee.removed) throw new Problem('no-employee', 'This employee no longer works here.');
     if (!project) throw new Problem('no-project', 'This project was removed.');
     const run: Run = {
-      key, role, employee, conversationId, project, folder: project.folder, taskId, inbox: [], images: [], session: null, token: null, turn: null, closing: null,
+      key, role, employee, conversationId, project, folder: project.folder, taskId, inbox: [], images: [], session: null, token: null, cutOff: false, turn: null, closing: null,
       idleSince: this.now(), activity: 'idle', waits: null, since: this.now(), opened: '', ...round(),
     };
     this.runs.set(key, run);
@@ -1924,7 +1930,7 @@ export class Engine {
     const changed = ['provider', 'model', 'effort', 'level', 'agreed', 'name', 'title', 'job', 'extra'].some((key) => employee[key as keyof Employee] !== run.employee[key as keyof Employee]);
     const folder = run.role === 'direct' ? this.folderOf(run) : run.folder;
     if (run.role !== 'task') run.employee = employee;
-    if (!run.session || (!changed && folder === run.folder && run.opened === this.openedAs(run)) || run.role === 'task') return false;
+    if (!run.session || (!changed && folder === run.folder && run.opened === this.openedAs(run) && !run.cutOff) || run.role === 'task') return false;
     void this.closeSession(run);
     return true;
   }
@@ -2170,6 +2176,7 @@ export class Engine {
     const { employee } = run;
     if (employee.skills?.length && run.role !== 'approver' && !this.skillsHere.last(run.project.folder)) await this.skillsHere.scan(run.project.folder);
     run.opened = this.openedAs(run);
+    run.cutOff = false;
     const project = { ...run.project, folder: run.folder };
     const adapter = this.adapter(employee.provider);
     if (employee.model) {
@@ -2184,7 +2191,7 @@ export class Engine {
     const instructions = (run.role === 'pm' ? pmInstructions(employee, project, this.pmNotes(project.id), this.store.session(run.key) ? [] : this.earlier(run))
       : run.role === 'approver' ? APPROVER
       : employeeInstructions(employee, project, { kind: task!.kind, reading, from: this.nameOf(task!.from), direct: run.role === 'direct', notes: notesText('What the team knows about this project:', this.notesOf(project.id)), walled: this.store.walled(project.id), next: this.nextOf(employee.id, this.linesOf(run)), pages: this.eyes !== null, web: this.web !== null, apart: run.folder === run.project.folder ? null : { missing: await this.places.missing(run.project.id, run.project.folder).catch(() => []) } }, this.canAssign(run))) + more;
-    run.token = this.server.admit({ tools: this.toolsOf(run), call: (name, args) => this.callTool(run, name, args), refused: (tool, why) => this.log('call-refused', run, { tool, why }) }, adapter.keepsToken);
+    run.token = this.server.admit({ tools: this.toolsOf(run), call: (name, args) => this.callTool(run, name, args), refused: (tool, why) => this.log('call-refused', run, { tool, why }), cutOff: () => { if (!run.cutOff) { run.cutOff = true; run.cuts++; } } }, adapter.keepsToken);
     // a copy of the project is another place, and some tools find a conversation only where it was held
     const key = run.role === 'direct' && run.folder !== run.project.folder ? `${run.key}@${run.folder}` : run.key;
     const old = run.role === 'approver' ? undefined : this.store.session(key);
@@ -2413,7 +2420,7 @@ export class Engine {
       this.runs.delete(run.key);
     }
     // the PM and whoever talks with the CEO stay ready for a moment; everyone else is closed and continued later if needed
-    if ((run.role !== 'pm' && run.role !== 'direct') || reason !== 'completed') void this.closeSession(run);
+    if ((run.role !== 'pm' && run.role !== 'direct') || reason !== 'completed' || run.cutOff) void this.closeSession(run);
     if (reason === 'completed' && run.role !== 'approver') this.release(run.conversationId, run.employee.id);
     this.pump();
   }
@@ -2461,6 +2468,7 @@ export class Engine {
         run.reminded = false;
         this.giveUp(stuck);
       }
+      if (run.cutOff && run.cuts <= MOST_CUTS) { run.inbox.push('The connection to the tools of the office was lost and is here again. Finish what you could not do, then call submit_report.'); return; }
       if (!run.reminded) {
         run.reminded = true;
         run.inbox.push('You ended without calling submit_report. If the work is finished, call it now with an honest report. If it is not, finish it first.');

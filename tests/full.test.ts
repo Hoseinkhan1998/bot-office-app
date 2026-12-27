@@ -30,6 +30,15 @@ const STEPS: Record<string, [Thing, ActReason | 'secret' | 'captcha', boolean]> 
   unsure: [thing({ text: 'Zorp' }), 'unsure', false],
   pay: [thing({ text: 'پرداخت' }), 'pay', true],
   order: [thing({ text: 'Place order' }), 'order', true],
+  cart: [thing({ text: 'Add to cart' }), 'order', false],
+  basket: [thing({ text: 'افزودن به سبد خرید', type: 'submit', form: form({ action: 'https://shop.example/cart/add' }) }), 'order', false],
+  subscribe: [thing({ text: 'Subscribe' }), 'order', false],
+  cartprice: [thing({ text: 'Add to cart $45' }), 'order', true],
+  cartbuy: [thing({ text: 'Add to cart and buy now' }), 'order', true],
+  subcard: [thing({ text: 'Subscribe', type: 'submit', form: form({ fields: [{ name: 'cardNumber', type: 'text', value: '', hidden: true }] }) }), 'order', true],
+  trial: [thing({ text: 'Start free trial' }), 'order', true],
+  book: [thing({ text: 'رزرو' }), 'order', true],
+  cartlink: [thing({ tag: 'a', text: 'Add to cart', href: 'https://shop.example/?action=add-to-cart' }), 'order', false],
   price: [thing({ text: 'Confirm 45,000 تومان' }), 'send', true],
   card: [thing({ text: 'Continue', type: 'submit', form: form({ fields: [{ name: 'cardNumber', type: 'text', value: '', hidden: true }] }) }), 'send', true],
   till: [thing({ text: 'Continue', type: 'submit', form: form({ action: 'https://shop.example/checkout/step2' }) }), 'send', true],
@@ -40,8 +49,10 @@ class Tabs implements WebTabs {
   acts: string[] = [];
   places: Where[] = [];
   there = false;
-  async open(_who: Holder, where: Where): Promise<WebTab> {
+  who: Holder | null = null;
+  async open(who: Holder, where: Where): Promise<WebTab> {
     this.places.push(where);
+    this.who = who;
     let url = '';
     return {
       address: () => url, title: () => 't', open: async (to) => { url = to; }, back: async () => false,
@@ -54,7 +65,7 @@ class Tabs implements WebTabs {
   chrome = (): boolean => this.there;
   offered = (): never => { throw new Error('none'); };
   known = async (): Promise<boolean> => true;
-  numbers = async (): Promise<string[]> => ['93.184.216.34'];
+  numbers = async (host: string): Promise<string[]> => (host === 'router.home' ? ['192.168.1.1'] : host === 'me.example' ? ['127.0.0.1'] : ['93.184.216.34']);
 }
 let tabs = new Tabs();
 
@@ -150,6 +161,83 @@ function allowSite(o: Office, rule: 'use' | 'never'): void {
   // the store is the engine's own; a card of an earlier task would write the same
   (o.engine as unknown as { store: { keep(key: string, value: unknown): void } }).store.keep('sites', [{ site: 'shop.example', rule, at: 1 }]);
 }
+
+describe('pages of this computer and its network', () => {
+  const visit = (agent: FakeAgent, address: string): Promise<{ ok: boolean; text: string }> => agent.tool('web_open', { address, why: 'x', use: true });
+  it.each(LEVELS)('at level %s', async (level) => {
+    const got: boolean[] = [];
+    const o = await at(level, level === 'read' ? 'review' : 'code', async (agent) => {
+      for (const one of ['localhost:3000', 'http://192.168.1.1/', 'http://router.home/']) got.push((await visit(agent, one)).ok);
+    });
+    expect(got).toEqual(Array(3).fill(level === 'full'));
+    expect(asked(o.file)).toEqual([]);
+  });
+  it('never opens the doors of the office, under no name of this computer', async () => {
+    const got: string[] = [];
+    await at('full', 'code', async (agent) => {
+      const { port } = new URL((o_().engine as unknown as { server: { url: string } }).server.url);
+      for (const host of ['localhost', '127.0.0.1', '127.1.2.3', '[::1]', 'x.localhost', 'me.example']) for (const one of [port, '47631', '47632', '47633']) got.push((await visit(agent, `http://${host}:${one}/mcp`)).text);
+    }, { before: (one) => { now = one; } });
+    expect(got.filter((one) => !/office itself listens/.test(one))).toEqual([]);
+  });
+  it('a page from the internet reaches nothing near, also not what was open before', async () => {
+    const may: Record<string, boolean> = {};
+    await at('full', 'code', async (agent) => {
+      const goes = async (name: string, url: string, main: boolean): Promise<void> => { may[name] = await tabs.who!.route(url, main, tabs.numbers) !== null; };
+      await visit(agent, 'localhost:3000');
+      await goes('own page', 'http://localhost:3000/two', true);
+      await goes('own server', 'http://localhost:4000/api', false);
+      await goes('office', 'http://localhost:47631/', false);
+      await goes('other program', 'http://localhost:4000/', true);
+      await goes('router from here', 'http://192.168.1.1/x', false);
+      await goes('away', 'https://shop.example/', true);
+      await goes('sent back', 'http://localhost:3000/two', true);
+      await visit(agent, 'https://shop.example/');
+      await goes('internet, page', 'http://localhost:3000/', true);
+      await goes('internet, inside', 'http://localhost:3000/x.js', false);
+      await goes('internet, name', 'http://router.home/', false);
+    });
+    expect(Object.entries(may).filter(([, yes]) => yes).map(([name]) => name)).toEqual(['own page', 'own server', 'away']);
+  });
+  it('opens in the browser of the office also when Chrome was spoken of', async () => {
+    let said = '';
+    await at('full', 'code', async (agent) => { said = (await visit(agent, 'localhost:3000')).text; }, { before: (one) => { tabs.there = true; one.engine.sendToPm(one.chat, 'with my Chrome please'); } });
+    expect(tabs.places).toEqual(['office']);
+    expect(said).toContain('only in the browser of the office');
+  });
+});
+
+describe('a tool that lost the office in the middle', () => {
+  it('goes on with a new connection at once, but not for ever', async () => {
+    for (const heals of [true, false]) {
+      let turns = 0;
+      const o = await office({ PM: simplePm(async (agent) => { await give(agent, 'Sara'); }), Sara: async (agent) => {
+        turns++;
+        if (heals && turns === 2) { await done(agent); return; }
+        const caller = [...(o.engine as unknown as { server: { callers: Map<string, { cutOff?(): void }> } }).server.callers.values()].at(-1)!;
+        caller.cutOff!(); caller.cutOff!();
+      } });
+      const before = o.adapter.opened.length;
+      o.engine.sendToPm(o.chat, 'go');
+      await until(() => ['accepted', 'failed'].includes(task(o)?.status ?? ''));
+      expect(task(o).status).toBe(heals ? 'accepted' : 'failed');
+      expect(turns).toBe(heals ? 2 : 5);
+      expect(o.adapter.opened.length - before).toBeGreaterThanOrEqual(turns);
+      await o.engine.close();
+      rmSync(o.file, { force: true });
+    }
+  });
+  it('is opened again before the next message of a talk', async () => {
+    const o = await office({ PM: () => {}, Sara: (agent) => { agent.say('ok'); } });
+    const opened = (): number => o.adapter.opened.length;
+    const say = async (): Promise<void> => { const n = o.log.filter((one) => one.type === 'direct-ended').length; o.engine.send(o.chat, o.ids['Sara']!, 'hi'); await until(() => o.log.filter((one) => one.type === 'direct-ended').length > n); await quiet(o); };
+    await say(); await say();
+    expect(opened()).toBe(1);
+    [...(o.engine as unknown as { server: { callers: Map<string, { cutOff?(): void }> } }).server.callers.values()].at(-1)!.cutOff!();
+    await say();
+    expect(opened()).toBe(2);
+  });
+});
 
 describe('full access', () => {
   it('uses no site the CEO set to never', async () => {
@@ -280,7 +368,8 @@ describe('the office itself', () => {
 it('a token a tool wrote into a file is worth nothing after the tool has connected with it', async () => {
   const server = new OfficeServer();
   await server.start();
-  const caller = { tools: [], call: () => null, refused: () => {} };
+  const caller = { tools: [], call: () => null, refused: () => {}, cutOff: () => { cut++; } };
+  let cut = 0;
   const send = (token: string, method: string, name?: string): Promise<Response> => fetch(server.url, { method: 'POST', headers: { authorization: `Bearer ${token}`, ...(name && { 'mcp-session-id': name }) }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: {} }) });
   const once = server.admit(caller, true), plain = server.admit(caller);
   expect((await send(once, 'tools/call')).status).toBe(401);
@@ -288,6 +377,7 @@ it('a token a tool wrote into a file is worth nothing after the tool has connect
   expect(name).toMatch(/^[0-9a-f]{64}$/);
   expect((await send(once, 'tools/list', name)).status).toBe(200);
   for (const method of ['initialize', 'tools/list', 'tools/call']) expect((await send(once, method)).status).toBe(401);
+  expect(cut).toBe(3);
   expect((await send(plain, 'initialize')).headers.get('mcp-session-id')).toBeNull();
   expect((await send(plain, 'tools/list')).status).toBe(200);
   await server.stop();
