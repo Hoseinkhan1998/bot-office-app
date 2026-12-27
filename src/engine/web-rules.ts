@@ -83,6 +83,41 @@ const ACTS: [ActReason, string][] = [
 ];
 const actIn = (text: string, only?: ActReason[]): ActReason | null => ACTS.find(([reason, words]) => (!only || only.includes(reason)) && has(text, words))?.[0] ?? null;
 
+const CARD = 'card ?(?:number|no|num|holder|expiry)|cc ?(?:number|num|exp|csc|name)|credit ?card|debit ?card|cvv2?|cvc2?|csc|iban|شماره کارت|شماره شبا|شبا|تاریخ انقضا(?:ی کارت)?';
+const PRICE = /[$€£¥₹]\s?\d|\d[\d.,٬٫]*\s?(?:[$€£¥₹]|usd\b|eur\b|gbp\b|تومان|تومن|ریال)/iu;
+const TILL = /(?:^|[.-])(?:pay|payments?|checkout|paypal|stripe|shaparak|zarinpal|idpay|zibal|nextpay|sadad|behpardakht)(?:[.-]|$)/;
+const TILLS = 'pay|payments?|checkout|check out|billing|orders?|purchase|cart|basket|subscribe|پرداخت|تسویه(?: حساب)?|خرید|سبد خرید|سفارش';
+
+const BASKET = 'add to (?:cart|bag|basket)|افزودن به سبد(?: خرید)?|اضافه به سبد(?: خرید)?';
+/** Putting something into a basket and subscribing spend nothing by themselves; what is left of the words says whether more is meant. */
+const buys = (words: string): boolean => actIn(words.replace(new RegExp(`(?:^| )(?:${BASKET}|subscribe|اشتراک)(?= |$)`, 'g'), ' ').replace(/ +/g, ' ').trim(), ['pay', 'order']) !== null;
+/** Whether opening this address by itself orders or pays. */
+export const spends = (url: string): ActReason | null => {
+  const reason = actOf(url);
+  if (reason !== 'pay' && reason !== 'order') return null;
+  return reason === 'pay' || ordersBy(url) ? reason : null;
+};
+
+/**
+ * Whether a step that would be asked about is about money. With full access that is all that is left to ask, so a plain
+ * "Continue" counts too when a price stands on it, a card is in its form, or its page is a till.
+ */
+export function costs(reason: ActReason, thing: Pick<Thing, 'text' | 'names' | 'href' | 'type' | 'role' | 'form'>, url: string): ActReason | null {
+  const words = [plain(thing.text), plain(thing.names)].join(' ').replace(/ +/g, ' ').trim();
+  const gathers = reason === 'order' && !buys(words) && !buys(plain(thing.form?.button ?? '')) && !(thing.href && spends(thing.href));
+  if (reason === 'pay' || (reason === 'order' && !gathers)) return reason;
+  if (!['send', 'terms', 'account', 'unsure', 'order'].includes(reason) || /^(?:checkbox|radio|switch|option)$/.test(thing.type || thing.role)) return null;
+  if (thing.form?.fields.some((one) => has(spread(one.name), CARD) || has(plain(one.name), CARD)) || PRICE.test(thing.text.normalize('NFKC'))) return 'pay';
+  // the basket itself is no till for what is put into it
+  const tills = has(`${words} ${plain(thing.form?.button ?? '')}`, BASKET) ? TILLS.replace('cart|basket|', '').replace('سبد خرید|', '') : TILLS;
+  return [url, thing.form?.action ?? ''].some((one) => {
+    try {
+      const { hostname, pathname } = new URL(one);
+      return TILL.test(hostname) || pathname.split('/').some((part) => { let word = part; try { word = decodeURIComponent(part); } catch { /* as it stands */ } return new RegExp(`^(?:${tills})$`).test(plain(word.replace(/\.\w{2,5}$/, ''))); });
+    } catch { return false; }
+  }) ? 'pay' : null;
+}
+
 /** Buttons that only change what is shown. */
 const SHOWS = 'next|next page|previous|previous page|prev|back|more|show more|load more|read more|see more|view more|show|show all|view|view all|see all|expand|collapse|open|open menu|close|hide|dismiss|cancel|no|no thanks|not now|skip|reject|reject all|decline|deny|only necessary|menu|navigation|search|find|filters?|sort|details|play|pause|stop|zoom in|zoom out|up|down|left|right|today|copy|print|tab|language|dark mode|light mode|table of contents|contents|بعدی|صفحه بعد|قبلی|صفحه قبل|بازگشت|بیشتر|نمایش|نمایش بیشتر|موارد بیشتر|مشاهده|مشاهده همه|مشاهده بیشتر|همه|باز کردن|بستن|پنهان کردن|انصراف|خیر|نه|بعدا|رد|رد کردن|رد همه|نمی پذیرم|منو|فهرست|جستجو|جست و جو|یافتن|فیلتر(?: ?ها)?|مرتب سازی|جزئیات|جزییات|پخش|توقف|بزرگ نمایی|بالا|پایین|امروز|کپی|چاپ|زبان|حالت شب';
 /** "Show the map": what comes after the verb is only shown. Words that name an act are judged before. */
@@ -93,14 +128,20 @@ const CAPTCHA = 'captcha|re ?captcha|h ?captcha|turnstile|i m not a robot|i am n
 
 export const isCaptcha = (thing: Pick<Thing, 'text' | 'names'>): boolean => has(plain(thing.text), CAPTCHA) || has(spread(thing.names), CAPTCHA) || has(plain(thing.names), CAPTCHA);
 
-/** Addresses that do something just by being opened. */
-export function actOf(url: string): ActReason | null {
-  let words: string[];
+/** Whether one of the parts of an address is one of these words. */
+function saysIn(url: string): (list: string) => boolean {
+  let words: string[] = [];
   try {
     const { pathname, searchParams } = new URL(url);
     words = [...pathname.split('/'), ...[...searchParams].flat()].map((one) => { try { return decodeURIComponent(one); } catch { return one; } }).map((one) => plain(one.replace(/\.\w{2,5}$/, '')));
-  } catch { return null; }
-  const is = (list: string): boolean => words.some((one) => new RegExp(`^(?:${list})$`).test(one));
+  } catch { /* no address says nothing */ }
+  return (list) => words.some((one) => new RegExp(`^(?:${list})$`).test(one));
+}
+const ordersBy = (url: string): boolean => saysIn(url)('place order|buy now|purchase');
+
+/** Addresses that do something just by being opened. */
+export function actOf(url: string): ActReason | null {
+  const is = saysIn(url);
   if (is('log ?out|sign ?out|log ?off|sign ?off|خروج')) return 'sign';
   if (is('delete|remove|destroy|unsubscribe|deactivate|delete account|حذف|لغو عضویت')) return 'delete';
   if (is('add to cart|add to basket|place order|buy now|purchase')) return 'order';

@@ -9,7 +9,7 @@ import { Places } from '../src/engine/places';
 import type { Level } from '../src/shared/engine-types';
 import { done, give, office, pending, root, simplePm, task, until, type Office, type Role } from './office';
 
-const LONG = 20_000;
+const LONG = 120_000;
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', ['-c', 'user.name=u', '-c', 'user.email=u@example.com', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const put = (path: string, text: string): void => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); };
 

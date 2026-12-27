@@ -71,6 +71,8 @@ export interface Session {
 
 export interface Adapter {
   readonly provider: Provider;
+  /** The tool writes the office's token into a file of its own. */
+  readonly keepsToken?: true;
   probe(): Promise<Probe>;
   models(): Promise<ModelInfo[]>;
   open(options: OpenOptions): Promise<Session>;

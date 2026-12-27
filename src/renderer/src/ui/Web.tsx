@@ -168,7 +168,7 @@ export function Sites({ sites }: { sites: SeenSite[] }) {
           <figcaption><bdi dir="ltr">{one.site}</bdi> · {clock(one.at)}<br /><bdi>{one.title}</bdi></figcaption>
         </figure>
       ))}</div>
-      <ul>{sites.map((one) => <li key={one.site}><code dir="ltr">{one.url || one.site}</code>{one.where === 'chrome' && <> · {text.isChrome}</>}{one.sent.length === 0 ? <> · <span className="soft">{text.nothingSent}</span></> : <ul>{one.sent.map((sent, i) => <li key={i}>{text.acts[sent.reason]} <bdi>«{sent.label}»</bdi>{sent.to && <> · {text.elsewhere} <bdi dir="ltr">{sent.to}</bdi></>} · {clock(sent.at)}{sent.values.length > 0 && <Values values={sent.values} more={0} />}</li>)}</ul>}</li>)}</ul>
+      <ul>{sites.map((one) => <li key={one.site}><code dir="ltr">{one.url || one.site}</code>{one.where === 'chrome' && <> · {text.isChrome}</>}{one.sent.length === 0 ? <> · <span className="soft">{text.nothingSent}</span></> : <ul>{one.sent.map((sent, i) => <li key={i}>{text.acts[sent.reason]} <bdi>«{sent.label}»</bdi>{sent.to && <> · {text.elsewhere} <bdi dir="ltr">{sent.to}</bdi></>} · {clock(sent.at)}{sent.free && <> · <span className="soft">{all.full.free}</span></>}{sent.values.length > 0 && <Values values={sent.values} more={0} />}</li>)}</ul>}</li>)}</ul>
     </>
   );
 }

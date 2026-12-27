@@ -15,6 +15,7 @@ const RELEASES = 'https://antigravity-cli-auto-updater-974169037036.us-central1.
 
 export class AntigravityAdapter implements Adapter {
   readonly provider = 'antigravity';
+  readonly keepsToken = true;
 
   /**
    * `home` is a settings folder of our own. With the user's folder every agent inherits the user's skills, plugins, servers and

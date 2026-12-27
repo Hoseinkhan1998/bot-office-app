@@ -20,6 +20,15 @@ const MOST = 1_500_000_000;
 /** Trying again would not help. */
 class Refused extends Error {}
 const TRIES = 4;
+/** A virus scanner may still hold the new files, and Windows moves no folder with an open file in it. That passes in a moment. */
+async function settle(from: string, to: string): Promise<void> {
+  for (let left = 40; ; left--) {
+    try { return renameSync(from, to); } catch (error) {
+      if (!left || !['EPERM', 'EACCES', 'EBUSY'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+    }
+    await new Promise((done) => setTimeout(done, 250));
+  }
+}
 const BEGUN = '.new-';
 
 function allowed(tool: Tool, address: string): string {
@@ -162,7 +171,7 @@ export class Copies {
       signal.throwIfAborted();
       writeFileSync(join(begun, 'whole.json'), JSON.stringify({ program }));
       rmSync(ready, { recursive: true, force: true });
-      renameSync(begun, ready);
+      await settle(begun, ready);
     } catch (error) {
       rmSync(begun, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
       throw error;

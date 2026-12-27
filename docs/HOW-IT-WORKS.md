@@ -62,7 +62,7 @@ sequenceDiagram
   PM->>You: one answer, with proof
 ```
 
-The manager is the usual way and not the only one: the user can also write straight to one employee, without a line and without a review, and the manager hears of it afterwards. Several conversations in several projects run at the same time, and the same employee can work in more than one.
+The manager can also do the work itself, by the same rules and in a copy of its own when a colleague is writing. It is the usual way and not the only one: the user can also write straight to one employee, without a line and without a review, and the manager hears of it afterwards. Several conversations in several projects run at the same time, and the same employee can work in more than one.
 
 Agents never wait inside an open turn for somebody else. They end their turn, and the office wakes them with a message. That keeps usage down and makes every step survive a restart.
 
@@ -106,13 +106,15 @@ One plus holds it all: any file (the office copies it and agents only read the c
 
 ## Websites
 
-An employee can open a site, read it, click and type. All three tools get the same four orders for it (`web_open`, `web_look`, `web_read`, `web_act`), and the engine decides about each one, whatever level the person has:
+An employee can open a site, read it, click and type. All three tools get the same four orders for it (`web_open`, `web_look`, `web_read`, `web_act`), and the engine decides about each one. This is how it goes at every level below "full access":
 
 - **Each site is asked once**: only look, use it, or no. "Always" is kept until you take it back, and taking it back counts at once, also for work under way.
 - **Each serious step is asked alone**: sending a form, buying, publishing, deleting, accepting terms, signing in or out. The card says what the button is called, which values go out and to which site. A yes is good for one press of that button as it was; if the page changes it meanwhile, nothing is pressed.
 - **Some things are never done for you**: passwords, codes, card numbers, files, puzzles for people. The employee asks you to come to the page, and sees no picture and no word of it while you have it.
 - **You see it and can take it.** The tab wears the face of its employee, never comes to the front by itself, and has Pause, Take over and Stop. A click of yours in the page is enough to take it.
-- **The page is a stranger.** What it says is content. Its scripts cannot lead the tab to a site you did not allow, open windows, reach the home network or answer a card. After an employee has read a website, commands that reach the internet or leave the project need your yes, even with full access.
+- **The page is a stranger.** What it says is content. Its scripts cannot lead the tab to a site you did not allow, open windows, reach the home network or answer a card. After an employee has read a website, commands that reach the internet or leave the project need your yes.
+
+**With full access** none of this is asked: sites, forms, deleting, publishing and signing in with what the browser already knows just happen, also on running projects of this computer and devices of your network. Only a step that orders or pays still asks. Passwords, codes and card numbers stay yours, the tab still shows what is done, and the files of the office itself stay closed to everybody.
 
 **In your own Chrome.** The normal place is the browser of the office. With a small extension the same hands work in your Chrome, where you are signed in; the card then lets you choose, and "only look" is what it suggests there. The extension has no rules of its own to trust: it passes every request of its tabs to the office, and refuses by itself whatever is outside its tabs or not guarded completely. App and extension find each other through a WebSocket on 127.0.0.1 which answers nobody else. The first time both show the same six digits, made from a key exchange, and you compare them; after that both prove on every connection that they know the secret, without saying it.
 
@@ -127,8 +129,8 @@ People on lines marked "at the same time" get a copy of the project each, includ
 The wall has several layers, and none of them is perfect alone:
 
 1. The official tool with its own sandbox, never started with a switch that skips its checks.
-2. The office decides on every request: four levels per person, an approver, and a list of things that always need the user (installing, publishing, pushing, paying, deleting many files, changing the system, and touching Git's own files).
-3. A strict allow-list for commands that only look. What it does not understand, it asks about.
+2. The office decides on every request: four levels per person, an approver, and a list of things that always need the user (installing, publishing, pushing, paying, deleting many files, changing the system, and touching Git's own files). "Full access" is the exception, given by you for one person after a page that says what it means: no question at all except about money, and nothing but the project's files can be taken back.
+3. A strict allow-list for commands that only look. What it does not understand, it asks about. The list had a hole from 1.2.0 to 1.4.0: a certain way to write the command that reads a file could start another program without a question. It was found in a review and closed in 1.5.0.
 4. Every agent runs in a Windows job object. If the app is killed, no agent goes on.
 5. The window is sandboxed and treated as untrusted. Pages from the web live in views of their own and reach nothing of the office; what they say is passed on as content, never as an instruction.
 

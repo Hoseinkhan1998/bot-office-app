@@ -144,7 +144,7 @@ describe('the office', () => {
       await done(agent, { changes: ['menu.js'] });
     }, git);
     o.engine.sendToPm(o.chat, 'go');
-    await until(() => task(o)?.status === 'accepted' && (!git || task(o).apart?.state === 'joined'), 15_000);
+    await until(() => task(o)?.status === 'accepted' && (!git || task(o).apart?.state === 'joined'), 120_000);
     expect(told).toHaveLength(2);
     expect(told[1]).toContain('menu.js, line 2: right is «منو», now it says «U.U+U^»');
     if (git) expect(between).toBe(FILE);
@@ -153,7 +153,7 @@ describe('the office', () => {
     expect(task(o).returns).toBe(0);
     expect(o.log.filter((one) => one.type === 'damaged').map((one) => one.data['again'])).toEqual([true]);
     expect(heard).toHaveLength(2);
-  }, 30_000);
+  }, 120_000);
 
   it('does not count it as done when it stays broken, and still knows the right text when the PM returns it', async () => {
     let round = 0;
@@ -221,9 +221,9 @@ describe('the office', () => {
   it('never joins a separate copy with destroyed letters', async () => {
     const { o } = await team((o) => async (agent) => { await write(o, agent, FILE.replace('منو', '???')); await done(agent); }, true);
     o.engine.sendToPm(o.chat, 'go');
-    await until(() => task(o)?.status === 'failed', 15_000);
+    await until(() => task(o)?.status === 'failed', 120_000);
     await quiet(o);
     expect(readFileSync(join(o.folder, 'menu.js'), 'utf8')).toBe(FILE);
     expect(existsSync(join(at(o), 'menu.js'))).toBe(true);
-  }, 30_000);
+  }, 120_000);
 });

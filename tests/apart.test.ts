@@ -15,7 +15,8 @@ const put = (at: string, path: string, content: string): void => { mkdirSync(dir
 const read = (o: Office, path: string): string => readFileSync(join(o.folder, path), 'utf8');
 const copies = (o: Office): string[] => { const at = join(root, 'places', o.engine.state().projects[0]!.id); return existsSync(at) ? readdirSync(at).filter((one) => /^T/.test(one)) : []; };
 const states = (o: Office, id = 'T1'): string[] => o.log.filter((event) => event.type === 'apart' && event.taskId === id).map((event) => String(event.data['state']));
-const LONG = 30_000;
+/** The first test starts 96 Git programs one after the other: about 8 s alone and three times that beside all other files. */
+const LONG = 120_000;
 
 /** Where a person works, as their tool was told. */
 const at = (o: Office, name: string): string => o.adapter.opened.findLast((one) => one.instructions.includes(`You are ${name},`))!.folder;
@@ -39,7 +40,7 @@ describe('several writers', () => {
   it('work at the same time in own copies; both changes of one file reach the project before the PM hears of them', async () => {
     let o!: Office;
     let now = 0, most = 0;
-    const meet = async (): Promise<void> => { now++; most = Math.max(most, now); await until(() => most === 2); };
+    const meet = async (): Promise<void> => { now++; most = Math.max(most, now); await until(() => most === 2, LONG); };
     let heard = '';
     o = await team({
       PM: simplePm(both),
@@ -60,7 +61,7 @@ describe('several writers', () => {
     expect(states(o)).toEqual(['separate', 'joining', 'joined']);
     expect(task(o).evidence).toMatchObject({ files: [{ path: 'one.txt', change: 'changed' }], shared: false });
     expect(task(o).apart).toEqual({ state: 'joined', files: 1 });
-    await until(() => copies(o).length === 0);
+    await until(() => copies(o).length === 0, LONG);
   }, LONG);
 
   it('get both sides after a clash, and must take out the marks', async () => {
@@ -226,14 +227,14 @@ describe('after a stop or a crash', () => {
     o.engine.sendToPm(o.chat, 'go');
     await until(() => copies(o).length === 1 && existsSync(join(root, 'places', o.engine.state().projects[0]!.id, 'T1', 'half.txt')), LONG);
     o.engine.stopEmployee(o.ids['Sara']!);
-    await until(() => task(o).status === 'stopped');
+    await until(() => task(o).status === 'stopped', LONG);
     expect(task(o).apart?.state).toBe('kept');
     expect(existsSync(join(o.folder, 'half.txt'))).toBe(false);
     // also over a restart
     await o.engine.close();
     const again = await office(o.roles, {}, o);
     o = again;
-    await until(() => copies(o).length === 1);
+    await until(() => copies(o).length === 1, LONG);
     expect(task(o).apart?.state).toBe('kept');
     o.engine.continueTask('T1');
     await until(() => task(o).apart?.state === 'joined', LONG);
@@ -284,7 +285,7 @@ describe('after a stop or a crash', () => {
     let heard = '';
     o.roles['PM'] = (agent) => { heard += agent.text; };
     o.engine.sendToPm(o.chat, 'hello');
-    await until(() => heard !== '');
+    await until(() => heard !== '', LONG);
     expect(heard).toMatch(/came to its end[\s\S]*T1[\s\S]*now joined/);
   }, LONG);
 });

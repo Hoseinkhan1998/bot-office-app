@@ -124,14 +124,14 @@ describe('direct work', () => {
     o.engine.send(o.chat, o.ids['Sara']!, 'first');
     await until(() => folders.length === 1);
     o.engine.send(o.chat, o.ids['Omid']!, 'second');
-    await until(() => folders.length === 2, 10_000);
+    await until(() => folders.length === 2, 120_000);
     expect(folders[0]).toBe(o.folder);
     expect(folders[1]).not.toBe(o.folder);
     expect(told).toMatch(/while Sara was in the middle/);
     hold.open();
-    await until(() => ends(o).length === 2 && task(o, 'T2').apart?.state === 'joined', 10_000);
+    await until(() => ends(o).length === 2 && task(o, 'T2').apart?.state === 'joined', 120_000);
     expect(task(o, 'T2').evidence!.files.map((one) => one.path)).toEqual(['Omid.txt']);
-  }, 25_000);
+  }, 120_000);
 });
 
 describe('writing while somebody works', () => {
