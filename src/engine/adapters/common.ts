@@ -6,7 +6,7 @@ import type { Probe } from '../../shared/engine-types';
 import { cleaned, faultIn } from '../words';
 import { WINGET, type Kind, type Tool } from './find';
 import { UNCHANGED, type Program, type Status } from './program';
-import type { EndReason } from './types';
+import type { AgentEvent, EndReason } from './types';
 
 /** The first existing file among the patterns, then the same file name on PATH. Never a shell shim. */
 export function findExe(name: string, patterns: (string | undefined)[]): string | null {
@@ -37,6 +37,44 @@ export function reasonOf(message: string): EndReason {
 export const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 export const record = (value: unknown): Record<string, unknown> => (value && typeof value === 'object' ? (value as Record<string, unknown>) : {});
 export const list = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.map(record) : []);
+/** The office tool with which somebody shows their steps. It is no work, so what was said before it may still be the answer. */
+export const LIST = 'set_steps';
+
+/**
+ * Tells the answer from what is said on the way. No tool says it in time: words are a remark once work follows them,
+ * and the answer when nothing does.
+ */
+export class Speech {
+  private kept = '';
+  /** The tool itself says that this is not the answer. */
+  private aside = false;
+  constructor(private readonly emit: (event: AgentEvent) => void) {}
+
+  said(words: string, aside = false): void {
+    if (!words.trim()) return;
+    if (this.aside) this.works();
+    this.kept = this.kept ? `${this.kept}\n\n${words}` : words;
+    this.aside = aside;
+  }
+
+  works(name = ''): void {
+    if (!this.kept) return;
+    // more may follow, and it is written right behind this
+    if (name === LIST) return this.emit({ type: 'delta', text: '\n\n' });
+    this.emit({ type: 'remark', text: this.kept });
+    this.clear();
+  }
+
+  /** At the end. A remark is only the answer when the work was finished and nothing else was said. */
+  answer(finished: boolean): string {
+    if (this.aside && !finished) this.works();
+    const { kept } = this;
+    this.clear();
+    return kept;
+  }
+
+  private clear(): void { this.kept = ''; this.aside = false; }
+}
 export const version = (out: string): string | null => /\d+\.\d+\.\d+/.exec(out)?.[0] ?? null;
 
 /** Keeps a slow answer for a while, but never a failure. `forget` asks anew, for example after an update. */

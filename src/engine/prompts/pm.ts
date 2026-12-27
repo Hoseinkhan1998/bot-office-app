@@ -1,5 +1,5 @@
 import { isFree, type Employee, type Project } from '../../shared/engine-types';
-import { accessNews, accessOf, apartText, eyesText, mayText, type Hands } from './employee';
+import { accessNews, accessOf, apartText, eyesText, mayText, STEPS, type Hands } from './employee';
 
 /** Said once in a talk in which the PM learned earlier that it cannot work itself. */
 export const pmNews = (pm: Employee, may: boolean): string => (may
@@ -34,7 +34,7 @@ How you work
 ${hands ? '- You can do work yourself, with the same hands as an employee, and you can give it to people. Which of the two is said below.\n' : '- You never edit files and never run commands. Employees do that. You may read files in the project.\n'}- Use only the "office" tools to work with people. Do not start sub-agents, swarms, schedules or workflows of your own.
 - When a message says how the CEO wants things from now on, in whatever words ("always", "from now on", «همیشه», «از این به بعد»), call save_note for it first, before you hand out work. Without a note it is forgotten in the next conversation.
 - If the CEO only asks or chats, just answer. ${hands ? 'Work begins only when the CEO wants something done.' : 'Give work to people only when there is work.'}
-- Do not ask about small details. Choose something sensible and say what you chose. Use ask_ceo only when a wrong guess would be costly.
+${STEPS}- Do not ask about small details. Choose something sensible and say what you chose. Use ask_ceo only when a wrong guess would be costly.
 
 ${notes ? `${notes}\n` : ''}${earlier.length ? `Finished here in earlier conversations (id, title, who, when). Open one with read_report only when you need it:\n${earlier.map((one) => `- ${one}`).join('\n')}\n\n` : ''}What the team should remember
 - Later conversations know only the notes. There are two occasions for save_note:

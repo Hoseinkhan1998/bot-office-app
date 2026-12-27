@@ -22,6 +22,12 @@ export interface FakeAgent {
   read(path: string, during?: () => void): void;
   /** Asks whether it may read there, as tools do for places outside their folder. */
   look(path: string): Promise<boolean>;
+  /** A thought in words, as tools send it. */
+  think(text: string): void;
+  /** Said on the way, before going on. */
+  remark(text: string): void;
+  /** Shows or changes the list of steps: the first `done` are ticked and the next one is under way. */
+  steps(texts: string[], done: number): Promise<void>;
   say(text: string): void;
   end(reason: EndReason, message?: string, resetsAt?: number): void;
   /** What was said into this turn after it began. */
@@ -131,6 +137,9 @@ export class FakeAdapter implements Adapter {
           look: async (path) => (await options.onAsk({ kind: 'read', what: path, paths: [path], folder: options.folder, unsandboxed: false })) === true,
           heard,
           offline: (why) => emit({ type: 'offline', message: why }),
+          think: (words) => emit({ type: 'thinking', text: words }),
+          remark: (words) => { emit({ type: 'delta', text: words }); emit({ type: 'remark', text: words }); },
+          steps: async (texts, done) => { await rpc('tools/call', { name: 'set_steps', arguments: { steps: texts.map((one, i) => ({ text: one, state: i < done ? 'done' : i === done ? 'now' : 'open' })) } }); },
           say: (words) => { emit({ type: 'delta', text: words }); emit({ type: 'message', text: words }); },
           end: (reason, message, resetsAt) => end(mine, reason, message, resetsAt ?? null),
           stopped: new Promise<void>((done) => { release = done; }),

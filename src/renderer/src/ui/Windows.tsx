@@ -209,6 +209,7 @@ function Account({ provider }: { provider: Provider }) {
       {probe?.from === 'copy' && <div className="row"><p className="soft grow">{hookup.ownCopy}</p><button type="button" className="text" disabled={busy} onClick={() => void act(async () => show(provider, await engine.dropCopy(provider)))}>{hookup.dropCopy}</button></div>}
       {probe?.problem && probe.installed && <div className="warn"><Trouble told={{ code: null, values: {}, text: probe.problem }} say={text.toolProblem} /></div>}
       {probe?.signedIn && <Quotas quota={probe.quota} />}
+      {probe?.installed && probe.without?.includes('thinking') && <p className="soft">{text.course.noThoughts}</p>}
       {probe?.signedIn && !probe.quota.length && !fault && <p className="soft">{probe.without?.includes('quota') ? hookup.noQuota : text.unknownQuota}</p>}
       {probe?.installed && <Newer provider={provider} version={probe.version} own={probe.from === 'copy'} />}
       {probe && !sample && <Ways provider={provider} probe={probe} busy={busy} main={!probe.installed} />}

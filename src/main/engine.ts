@@ -115,6 +115,9 @@ export const INPUTS: Record<Method, Schema[]> = {
   removeNote: [id],
   undoNote: [id],
   diff: [id],
+  courses: [id],
+  course: [id],
+  coursesOf: [id],
   tryEmployee: [employee],
   openLink: [{ type: 'string', maxLength: 2000 }],
   about: [],
@@ -287,6 +290,9 @@ export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, web: 
     removeNote: (note: string) => engine.removeNote(note),
     undoNote: (undo: string) => engine.undoNote(undo),
     diff: (task: string) => engine.diff(task),
+    courses: (conversation: string) => engine.courses(conversation),
+    course: (one: string) => engine.course(one),
+    coursesOf: (task: string) => engine.coursesOf(task),
     tryEmployee: (input: EmployeeInput) => {
       const folder = join(data, 'try');
       mkdirSync(folder, { recursive: true });

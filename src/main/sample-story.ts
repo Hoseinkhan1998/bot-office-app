@@ -20,6 +20,8 @@ interface Words {
   build: { why: string; summary: string; refused: string; again: string; changes: string[]; passed: string };
   review: { fault: string; problem: string; good: string; failed: string; passed: string };
   hello: string;
+  /** What each of them shows of their work while it goes on. */
+  course: { build: string[]; buildThinks: [string, string]; found: string; mend: string[]; mendThinks: string; check: string[]; checkThinks: string; compare: string[]; compareThinks: string };
 }
 
 const WORDS: Record<Language, Words> = {
@@ -48,6 +50,14 @@ const WORDS: Record<Language, Words> = {
     },
     review: { fault: 'The sorting works, but “Old tree Pu-erh” has no price and lands at the very top as if it were free.', problem: 'Teas without a price must come last.', good: 'Both directions are right, and teas without a price come last. The tests pass.', failed: 'one case missing', passed: 'passed' },
     hello: 'Hello! I am part of the sample, so I only play my role.',
+    course: {
+      build: ['Read how the list is made', 'Write the sorting', 'Put the choice above the list', 'Write and run a test'],
+      buildThinks: ['The list comes from `teas.js`, and `shop.js` only knows how a price is written. So the sorting belongs into `shop.js`, and the page just asks for it.', 'The usual order has to stay. I sort a copy, or the first choice would change the list for good.'],
+      found: 'The sorting stands. Now the page gets its choice.',
+      mend: ['Find why it comes first', 'Put teas without a price last', 'Add a test for it'], mendThinks: 'A missing price counts as zero when two are subtracted. It has to be looked at before anything is compared.',
+      check: ['Read the change', 'Run the tests', 'Try unusual teas'], checkThinks: 'The tests only know teas with a price. The shop also has one that is sold on request.',
+      compare: ['Look at how known shops say it', 'Compare the wordings', 'Propose one'], compareThinks: 'Short words such as "cheapest" sound like a filter. A direction, from low to high, says what happens to the list.',
+    },
   },
   fa: {
     people: [
@@ -74,6 +84,14 @@ const WORDS: Record<Language, Words> = {
     },
     review: { fault: 'مرتب‌سازی کار می‌کند، ولی «چای کهنهٔ درختی» قیمت ندارد و مثل چای مجانی بالای همه آمده است.', problem: 'چای بدون قیمت باید آخر فهرست بیاید.', good: 'هر دو طرف درست است و چای بدون قیمت آخر می‌آید. تست‌ها قبول‌اند.', failed: 'یک حالت جا مانده', passed: 'قبول' },
     hello: 'سلام! من هم جزئی از نمونه‌ام و فقط نقش بازی می‌کنم.',
+    course: {
+      build: ['دیدن اینکه فهرست چطور ساخته می‌شود', 'نوشتن مرتب‌سازی', 'گذاشتن انتخاب بالای فهرست', 'نوشتن و اجرای تست'],
+      buildThinks: ['فهرست از `teas.js` می‌آید و `shop.js` فقط بلد است قیمت را بنویسد. پس جای مرتب‌سازی در `shop.js` است و صفحه فقط آن را صدا می‌زند.', 'چیدمان فعلی باید بماند. یک رونوشت را مرتب می‌کنم، وگرنه همان انتخاب اول فهرست را برای همیشه عوض می‌کند.'],
+      found: 'مرتب‌سازی آماده است. حالا انتخابش را در صفحه می‌گذارم.',
+      mend: ['پیدا کردن علت اول آمدنش', 'بردن چای بدون قیمت به آخر', 'نوشتن تست برایش'], mendThinks: 'قیمت خالی وقت کم کردن، صفر حساب می‌شود. باید قبل از هر مقایسه جدا دیده شود.',
+      check: ['خواندن تغییر', 'اجرای تست‌ها', 'امتحان چای‌های غیرعادی'], checkThinks: 'تست‌ها فقط چای قیمت‌دار را می‌شناسند. فروشگاه یکی هم دارد که قیمتش را باید پرسید.',
+      compare: ['دیدن عبارت فروشگاه‌های معروف', 'مقایسهٔ عبارت‌ها', 'پیشنهاد یکی'], compareThinks: 'عبارت کوتاهی مثل «ارزان‌ترین» شبیه فیلتر است. وقتی جهت گفته شود، معلوم است چه بر سر فهرست می‌آید.',
+    },
   },
 };
 
@@ -191,6 +209,12 @@ export function sampleTeam(language: Language, pace = 1): FakeAdapter {
   const words = WORDS[language];
   const wait = (agent: FakeAgent, seconds: number): Promise<void> => Promise.race([new Promise<void>((done) => setTimeout(done, seconds * 1000 * pace)), agent.stopped]);
 
+  /** A thought that is written word by word over so many seconds. */
+  const think = async (agent: FakeAgent, thought: string, seconds: number): Promise<void> => {
+    const pieces = thought.split(/(?<= )/);
+    for (const piece of pieces) { agent.think(piece); await wait(agent, seconds / pieces.length); }
+  };
+
   const manager = async (agent: FakeAgent): Promise<void> => {
     const ended = [...agent.text.matchAll(/^(T\d+) ".*: (reported|failed|blocked|stopped)/gm)];
     if (ended.length) {
@@ -217,29 +241,47 @@ export function sampleTeam(language: Language, pace = 1): FakeAdapter {
     const path = (name: string): string => join(folder, name);
     const write = (name: string, text: string): Promise<boolean> => agent.edit(path(name), () => writeFileSync(path(name), text));
     const first = !readFileSync(path('shop.js'), 'utf8').includes('byPrice');
-    await wait(agent, 2);
+    const { course } = words;
+    const steps = first ? course.build : course.mend;
+    await wait(agent, 1);
+    await agent.steps(steps, 0);
+    await wait(agent, 1);
     agent.read(path('shop.js'));
-    await wait(agent, first ? 5 : 3);
+    if (first) agent.read(path('teas.js'));
+    await think(agent, first ? course.buildThinks[0] : course.mendThinks, first ? 5 : 3);
+    await agent.steps(steps, 1);
     await write('shop.js', price(words) + (first ? FIRST : REPAIRED));
     await wait(agent, first ? 4 : 3);
     if (first) {
+      await think(agent, course.buildThinks[1], 1);
+      agent.remark(course.found);
+      await agent.steps(steps, 2);
       await write('index.html', page(words, language === 'fa', true));
       await wait(agent, 3);
     }
+    await agent.steps(steps, first ? 3 : 2);
     await write('shop.test.js', TESTS + (first ? '' : MORE_TESTS));
     await wait(agent, 2);
+    if (!first) await agent.steps(steps, 3);
     if (!first) return void (await agent.tool('submit_report', { status: 'done', summary: words.build.again, changes: [words.build.changes[0], words.build.changes[2]] }));
     const ran = await agent.command(TEST, { why: words.build.why });
     await wait(agent, 2.5);
+    if (ran) await agent.steps(steps, 4);
     await agent.tool('submit_report', { status: 'done', summary: words.build.summary, changes: words.build.changes, ...(ran ? { checks: [{ command: TEST, result: words.build.passed }] } : { problems: [words.build.refused] }) });
   };
 
   const reviewer = async (agent: FakeAgent, folder: string): Promise<void> => {
-    await wait(agent, 2);
+    const { course } = words;
+    await wait(agent, 1);
+    await agent.steps(course.check, 0);
+    await wait(agent, 1);
     agent.read(join(folder, 'shop.js'));
     await wait(agent, 4);
+    await agent.steps(course.check, 1);
     await agent.command(TEST);
-    await wait(agent, 3);
+    await agent.steps(course.check, 2);
+    await think(agent, course.checkThinks, 3);
+    await agent.steps(course.check, 3);
     const good = readFileSync(join(folder, 'shop.js'), 'utf8').includes('a.price === null');
     const { review } = words;
     await agent.tool('submit_report', { status: 'done', verdict: good ? 'pass' : 'fail', summary: good ? review.good : review.fault, checks: [{ command: TEST, result: good ? review.passed : review.failed }], ...(!good && { problems: [review.problem] }) });
@@ -250,7 +292,14 @@ export function sampleTeam(language: Language, pace = 1): FakeAdapter {
     if (/project manager/.test(agent.instructions)) return manager(agent);
     if (model === 'developer') return developer(agent, folder);
     if (model === 'reviewer') return reviewer(agent, folder);
-    await wait(agent, 14);
+    const { course } = words;
+    await agent.steps(course.compare, 0);
+    await wait(agent, 6);
+    await agent.steps(course.compare, 1);
+    await think(agent, course.compareThinks, 6);
+    await agent.steps(course.compare, 2);
+    await wait(agent, 2);
+    await agent.steps(course.compare, 3);
     await agent.tool('submit_report', { status: 'done', summary: words.look.summary, next: words.look.next });
   });
 }

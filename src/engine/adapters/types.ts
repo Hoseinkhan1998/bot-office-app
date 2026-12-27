@@ -1,4 +1,4 @@
-import type { Attachment, CauseCode, Identity, ModelInfo, Probe, Provider, Quota } from '../../shared/engine-types';
+import type { Attachment, CauseCode, Identity, ModelInfo, Probe, Provider, Quota, Step } from '../../shared/engine-types';
 import type { Outcome, Watch } from '../login';
 import type { Ask } from '../rules';
 import type { Program } from './program';
@@ -9,7 +9,12 @@ export type EndReason = 'completed' | Exclude<CauseCode, 'interrupted' | 'no-rep
 export type AgentEvent =
   | { type: 'delta'; text: string }
   | { type: 'message'; text: string }
-  | { type: 'thinking' }
+  /** Said on the way, before going on with the work; never the answer. */
+  | { type: 'remark'; text: string }
+  /** With words where the tool shows them, piece by piece and unchanged. */
+  | { type: 'thinking'; text?: string }
+  /** The tool's own list of steps, whole every time. */
+  | { type: 'steps'; steps: Step[] }
   /** The tool cannot reach its service and tries again by itself. */
   | { type: 'offline'; message: string }
   | {
@@ -26,6 +31,8 @@ export type AgentEvent =
       sandboxed?: boolean;
       /** It only searched in the path; that is no reading of the file. */
       searched?: boolean;
+      /** What was read or looked for, in short, where the title does not say it. */
+      names?: string[];
     }
   /** Sent when a tool only says after the first message what the agent can reach. */
   | { type: 'tools'; tools: string[] }

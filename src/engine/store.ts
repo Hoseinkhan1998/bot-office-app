@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import type { Approval, Attachment, Conversation, Employee, EngineEvent, FileDiff, Note, Project, Question, Route, Settings, Task } from '../shared/engine-types';
+import type { Approval, Attachment, Conversation, Course, CourseHead, Employee, EngineEvent, FileDiff, Note, Project, Question, Route, Settings, Task } from '../shared/engine-types';
 import type { FileStep } from './places';
 import { lineOf } from '../shared/flow';
 
@@ -37,6 +37,11 @@ const MIGRATIONS = [
    UPDATE settings SET data = json_set(data, '$.maxAgents', 6) WHERE json_extract(data, '$.maxAgents') = 3;
    UPDATE conversations SET data = json_set(data, '$.lastAt', coalesce((SELECT max(at) FROM events WHERE conversation = conversations.id AND type = 'message'), json_extract(data, '$.createdAt')));`,
   `UPDATE conversations SET data = json_set(data, '$.askedAt', coalesce((SELECT max(at) FROM events WHERE conversation = conversations.id AND type = 'message' AND json_extract(data, '$.from') = 'ceo'), json_extract(data, '$.createdAt')));`,
+  // apart from the event log, which can never be changed: these are long, and nobody but the CEO ever reads them
+  `CREATE TABLE courses (id TEXT PRIMARY KEY, key TEXT NOT NULL, conversation TEXT NOT NULL, task TEXT, simulated INTEGER NOT NULL, ended INTEGER NOT NULL, head TEXT NOT NULL, parts TEXT NOT NULL);
+   CREATE INDEX courses_conversation ON courses (conversation);
+   CREATE INDEX courses_task ON courses (task);
+   CREATE INDEX courses_key ON courses (key);`,
 ];
 
 /** What the engine also remembers about a task and does not show. */
@@ -239,6 +244,29 @@ export class Store {
     return this.db.prepare('SELECT * FROM files WHERE task = ? ORDER BY path').all(task).map((row) => ({
       path: row['path'] as string, before: row['before'] as string | null, after: row['after'] as string | null, hidden: row['hidden'] === 1,
     }));
+  }
+
+  putCourse({ key, simulated, parts, ...head }: Course): void {
+    this.db.prepare('INSERT INTO courses VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET task = excluded.task, ended = excluded.ended, head = excluded.head, parts = excluded.parts')
+      .run(head.id, key, head.conversationId, head.taskId, simulated ? 1 : 0, head.ended ? 1 : 0, JSON.stringify(head), JSON.stringify(parts));
+  }
+
+  /** Only the heads, so that a long conversation opens as quickly as before. */
+  courses(conversation: string): CourseHead[] {
+    return this.db.prepare('SELECT head FROM courses WHERE conversation = ? ORDER BY rowid').all(conversation).map((row) => JSON.parse(row['head'] as string) as CourseHead);
+  }
+
+  /** Whole ones: by its own name, of a task, or those that never ended. */
+  course(by: { id: string } | { task: string } | { open: true }): Course[] {
+    const [where, value] = 'id' in by ? ['id = ?', by.id] : 'task' in by ? ['task = ?', by.task] : ['ended = ?', 0];
+    return this.db.prepare(`SELECT key, simulated, head, parts FROM courses WHERE ${where} ORDER BY rowid`).all(value!)
+      .map((row) => ({ ...(JSON.parse(row['head'] as string) as CourseHead), key: row['key'] as string, simulated: row['simulated'] === 1, parts: JSON.parse(row['parts'] as string) as Course['parts'] }));
+  }
+
+  /** The last one of this person in this talk or on this task. */
+  lastCourse(key: string): CourseHead | null {
+    const row = this.db.prepare('SELECT head FROM courses WHERE key = ? ORDER BY rowid DESC LIMIT 1').get(key);
+    return row ? (JSON.parse(row['head'] as string) as CourseHead) : null;
   }
 
   /** Conversations in which someone said this. */

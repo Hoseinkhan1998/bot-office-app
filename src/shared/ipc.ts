@@ -11,6 +11,7 @@ export const METHODS = [
   'state', 'events', 'newConversation', 'sendToPm', 'send', 'sendNow', 'takeBack', 'watching', 'changeConversation', 'tasks', 'answerApproval', 'forgetSite', 'answerQuestion', 'stopEmployee', 'stopAll', 'continueTask',
   'saveEmployee', 'removeEmployee', 'setRoutes', 'addProject', 'removeProject', 'setSettings', 'probe', 'models', 'connect', 'cancelConnect', 'install', 'chooseProgram', 'forgetProgram', 'searchComputer', 'trustFound', 'copyOffer', 'useCopy', 'dropCopy', 'setProxy', 'toolReport', 'identity', 'newest', 'update',
   'dropWork', 'apart', 'saveNote', 'removeNote', 'undoNote', 'attachment', 'search', 'diff', 'tryEmployee', 'openLink', 'about', 'openNotices', 'sample', 'leaveSample',
+  'courses', 'course', 'coursesOf',
   'keepFile', 'pickFolder', 'findFiles', 'backward', 'undoWork', 'compact', 'skills', 'skillText', 'switchSkill',
 ] as const satisfies readonly Exclude<keyof EngineApi, 'subscribe'>[];
 export type Method = (typeof METHODS)[number];

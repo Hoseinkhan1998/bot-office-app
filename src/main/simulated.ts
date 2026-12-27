@@ -10,10 +10,39 @@ const wait = (agent: FakeAgent, ms: number): Promise<void> => Promise.race([new 
  * "always" (the PM writes down a wish of the CEO), "learn" (a fact about the project), "outdated" (removes its newest note about the project),
  * "beside" (everyone who writes works at once), "clash" (the same, and all change the same line),
  * To someone directly: "change" (writes a file and runs a command), "slow" (takes its time and tells what was said meanwhile), anything else is only answered.
+ * "steps" (whoever works shows a list of four steps, thinks, says something on the way and ticks as it goes; "steps slow" stays at the second one),
  * "yourself" (the PM writes a file and runs a command itself), "both of you" (it hands out a note and then does the same).
  * "eyes [...]" (the employee uses the tools for pages as listed: [tool, input], ["write", file, text] or ["wait", ms], and reports the answers).
  */
 const BESIDE = /beside|clash|کنار|تداخل/;
+
+/** Work of four steps with everything the CEO can see of it. True when it came to its end. */
+async function stepped(agent: FakeAgent, folder: string, fa: boolean, name: string): Promise<boolean> {
+  const steps = fa ? ['خواندن فایل‌های فروشگاه', 'نوشتن یادداشت', 'امتحان کردن آن', 'جمع‌بندی'] : ['Read the files of the shop', 'Write the note', 'Try it', 'Sum it up'];
+  const long = /long|بلند/.test(agent.text) ? 60 : 1;
+  let over = false;
+  void agent.stopped.then(() => { over = true; });
+  const think = async (words: string): Promise<void> => { for (const word of words.split(/(?<= )/)) { if (over) return; agent.think(word); await wait(agent, 25); } agent.think('\n\n'); };
+  await agent.steps(steps, 0);
+  await think(fa ? 'اول باید بدانم **فروشگاه** چه فایل‌هایی دارد و قیمت‌ها کجا نوشته شده‌اند. بعد یادداشت را کنار همان‌ها می‌گذارم تا کسی دنبالش نگردد.' : 'First I need to know which files the **shop** has and where the prices are. Then the note goes beside them, so that nobody has to look for it.');
+  for (const file of ['shop.js', 'teas.js', 'index.html']) { agent.read(join(folder, file)); await wait(agent, 200); }
+  agent.remark(fa ? 'فایل‌ها را دیدم. حالا یادداشت را می‌نویسم.' : 'I have seen the files. Now I write the note.');
+  await agent.steps(steps, 1);
+  for (let i = 0; i < long; i++) await think(fa ? 'یادداشت باید کوتاه باشد و بگوید قیمت‌ها در `teas.js` هستند. چای بدون قیمت هم هست؛ آن را جدا می‌نویسم.' : 'The note should be short and say that the prices are in `teas.js`. There is also a tea without a price; I write that down apart.');
+  if (/slow|آهسته/.test(agent.text)) await wait(agent, 60_000);
+  if (over) return false;
+  await wait(agent, 900);
+  await agent.edit(join(folder, `${name}.md`), () => writeFileSync(join(folder, `${name}.md`), '# Note\n\nsimulated\n'));
+  await agent.steps(steps, 2);
+  await wait(agent, 900);
+  await agent.command('node --test --test-name-pattern "prices"', { exitCode: 1 });
+  await think(fa ? 'یک تست رد شد، چون نامش عوض شده است. با نام درست دوباره امتحان می‌کنم.' : 'One test failed because its name has changed. I try again with the right one.');
+  await agent.command('node --test');
+  await agent.steps(steps, 3);
+  await wait(agent, 900);
+  await agent.steps(steps, 4);
+  return !over;
+}
 
 /** The PM's newest note about the project. */
 let noted = '';
@@ -27,6 +56,7 @@ export const simulatedTeam = (): FakeAdapter => new FakeAdapter(async (agent, { 
   }
   if (/writes to you directly/.test(agent.instructions)) {
     if (/before|قبل/.test(agent.text)) return agent.say(fa ? `قبلاً نوشتید: ${agent.history.at(-2) ?? 'هیچ'}` : `Before this you wrote: ${agent.history.at(-2) ?? 'nothing'}`);
+    if (/steps|قدم/.test(agent.text)) { if (await stepped(agent, folder, fa, 'note')) agent.say(fa ? 'یادداشت در `note.md` است و تست‌ها درست‌اند.' : 'The note is in `note.md`, and the tests pass.'); return; }
     if (/slow|آهسته/.test(agent.text)) {
       for (let i = 0; i < 300 && !agent.heard.length; i++) { await wait(agent, 100); if (await Promise.race([agent.stopped.then(() => true), Promise.resolve(false)])) return; }
       return agent.say(fa ? `در میان کار شنیدم: ${agent.heard.join()}` : `Heard meanwhile: ${agent.heard.join()}`);
@@ -62,6 +92,7 @@ export const simulatedTeam = (): FakeAdapter => new FakeAdapter(async (agent, { 
     if (/offline/.test(agent.text)) return agent.end('network', 'connect ECONNREFUSED');
     if (/limit/.test(agent.text)) return agent.end('limit', '', Date.now() + 3_600_000);
     if (/links/.test(agent.text)) return agent.say('See [the docs](https://docs.example.com/a/long/way/to/the/page), or [github.com](https://github.com.evil.example/login) and [github.com](https://github.com/x).\n\n```js\ncopied();\n```');
+    if (/yourself|خودت/.test(agent.text) && /steps|قدم/.test(agent.text)) { if (await stepped(agent, folder, fa, 'note')) agent.say(fa ? 'خودم انجام دادم: یادداشت در `note.md` است و تست‌ها درست‌اند.' : 'I did it myself: the note is in `note.md`, and the tests pass.'); return; }
     if (/yourself|خودت|both of you|هر دو/.test(agent.text)) {
       // the second time it comes from the office, when the PM got its own copy
       const again = /now you can change files/.test(agent.text);
@@ -114,6 +145,23 @@ export const simulatedTeam = (): FakeAdapter => new FakeAdapter(async (agent, { 
       else { const { ok, text, picture } = await agent.tool(what, one); said.push(`${ok ? 'ok' : 'no'}${picture ? ' picture' : ''} ${text.replace(/\nThe rest comes from the website[^\n]*/, '')}`); }
     }
     return void (await agent.tool('submit_report', { status: 'done', verdict: 'pass', summary: JSON.stringify(said).slice(0, 10_000) }));
+  }
+
+  if (/steps|قدم/.test(agent.text)) {
+    const name = /You are ([^,]+),/.exec(agent.instructions)?.[1] ?? '';
+    if (/may not change any file|is a reading task/.test(agent.instructions)) {
+      const steps = fa ? ['خواندن فایل‌ها', 'مقایسه با خواسته‌ها', 'نوشتن گزارش'] : ['Read the files', 'Compare with what was asked', 'Write the report'];
+      await agent.steps(steps, 0);
+      agent.read(join(folder, 'shop.js'));
+      await wait(agent, 1500);
+      await agent.steps(steps, 1);
+      agent.think(fa ? 'قیمت‌ها درست خوانده می‌شوند، ولی چای بدون قیمت را هم باید دید.' : 'The prices are read correctly, but a tea without a price needs a look too.');
+      await wait(agent, /slow|آهسته/.test(agent.text) ? 60_000 : 2500);
+      await agent.steps(steps, 3);
+      return void (await agent.tool('submit_report', { status: 'done', verdict: 'pass', summary: fa ? 'همه‌چیز درست است.' : 'Everything is right.' }));
+    }
+    if (!(await stepped(agent, folder, fa, `note-${name}`))) return;
+    return void (await agent.tool('submit_report', { status: 'done', summary: fa ? 'یادداشت نوشته شد.' : 'The note is written.', changes: [`note-${name}.md`], checks: [{ command: 'node --test', result: 'ok' }] }));
   }
 
   const flow = /flow|loop|خط/.test(agent.text) || /flow|loop|خط/.test(agent.history[0] ?? '');

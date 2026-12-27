@@ -785,7 +785,7 @@ describe('the local server', () => {
     const o = await office({ PM: async (agent) => { got['pm'] = await agent.tools(); if (agent.history.length === 1) await give(agent, 'Sara'); }, Sara: async (agent) => { got['sara'] = await agent.tools(); stolen = (await give(agent, 'Sara')).ok; await done(agent); } });
     o.engine.sendToPm(o.chat, 'go');
     await until(() => task(o)?.status === 'reported');
-    expect(got['sara']).toEqual(['submit_report']);
+    expect(got['sara']).toEqual(['submit_report', 'set_steps']);
     expect(got['pm']).not.toContain('submit_report');
     expect(stolen).toBe(false);
   });

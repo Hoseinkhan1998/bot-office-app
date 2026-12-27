@@ -1,6 +1,6 @@
 // Every word on screen, in both languages.
 import type { FaultKind, NoticeKind } from '../../shared/browser-types';
-import type { Activity, CauseCode, HumanReason, Level, Route, SkillOrigin, TaskKind, TaskStatus, NoPlaces } from '../../shared/engine-types';
+import type { ActKind, Activity, CauseCode, CourseEnd, HumanReason, Level, Route, SkillOrigin, Step, TaskKind, TaskStatus, NoPlaces } from '../../shared/engine-types';
 import type { Drawing } from '../../shared/flow';
 import type { Hold, UpdateFault } from '../../shared/update-types';
 import type { ActReason, HandReason, SiteRule, WebDoing } from '../../shared/web-types';
@@ -155,6 +155,15 @@ const en = {
   levels: { read: 'Only read', ask: 'Work in the project, ask before commands', trusted: 'Work and run commands in the project', full: 'Full access' } as Record<Level, string>,
   pmLevel: 'This counts for what the PM does itself. With “only read” the PM only hands out work.',
   levelNotes: { read: 'Changes nothing. Every command needs your yes.', ask: 'May change files in the project. Every command needs your yes.', trusted: 'May change files and run commands in the project. Going outside needs your yes.', full: 'Does everything on this computer without asking, also outside the project and on websites. Only money comes to you.' } as Record<Level, string>,
+  course: {
+    title: 'How it went', steps: 'Steps', states: { open: 'Not yet', now: 'Now', done: 'Done' } as Record<Step['state'], string>, earlier: 'Show earlier', reading: 'Reading…',
+    left: (n: string) => `This became very long, so its first ${n} parts were left out.`, nSteps: (done: string, all: string) => `${done} of ${all} steps`,
+    ends: { stopped: 'The work was stopped here.', failed: 'The work broke off here.', interrupted: 'The app was closed here.' } as Record<Exclude<CourseEnd, 'done'>, string>,
+    good: 'ok', failed: 'failed', not: 'not done', nFailed: (n: string) => `${n} did not work`,
+    one: { command: 'Ran', edit: 'Changed', read: 'Read', search: 'Searched for', web: 'Looked up', page: 'Looked at the page', site: 'Used the website', hand: 'Handed out to', skill: 'Read the skill' } as Record<ActKind, string>,
+    many: { command: (n) => `${n} commands`, edit: (n) => `${n} files changed`, read: (n) => `${n} files read`, search: (n) => `${n} searches`, web: (n) => `${n} things looked up`, page: (n) => `${n} pages looked at`, site: (n) => `${n} websites used`, hand: (n) => `${n} tasks handed out`, skill: (n) => `${n} skills read` } as Record<ActKind, (n: string) => string>,
+    noThoughts: 'Does not send its thoughts, so while it thinks you see only that and how long.',
+  },
   activities: { idle: 'Free', thinking: 'Thinking', coding: 'Writing code', designing: 'Designing', data: 'Working with data', writing: 'Writing', researching: 'Researching', reviewing: 'Reviewing', waiting: 'Waiting for you', done: 'Done', error: 'Something went wrong' } as Record<Activity, string>,
   states: { waiting: 'In line', running: 'Working', reported: 'Reported', accepted: 'Done', returned: 'Sent back', failed: 'Failed', blocked: 'Blocked', stopped: 'Stopped', interrupted: 'Interrupted' } as Record<TaskStatus, string>,
   kinds: { code: 'Code', design: 'Design', data: 'Data', writing: 'Writing', research: 'Research', review: 'Review' } as Record<TaskKind, string>,
@@ -389,6 +398,15 @@ const fa: typeof en = {
   levels: { read: 'فقط خواندن', ask: 'کار در پروژه، پرسیدن پیش از فرمان', trusted: 'کار و اجرای فرمان در پروژه', full: 'دسترسی کامل' },
   pmLevel: 'این برای کاری است که مدیر پروژه خودش انجام می‌دهد. با سطح «فقط خواندن» فقط کار را به بقیه می‌سپارد.',
   levelNotes: { read: 'چیزی را تغییر نمی‌دهد. هر فرمان اجازهٔ شما را می‌خواهد.', ask: 'فایل‌های پروژه را تغییر می‌دهد. هر فرمان اجازهٔ شما را می‌خواهد.', trusted: 'فایل‌ها را تغییر می‌دهد و در پروژه فرمان اجرا می‌کند. برای بیرون از پروژه اجازه می‌گیرد.', full: 'همه‌کار را در این رایانه بدون پرسیدن انجام می‌دهد، بیرون از پروژه و در سایت‌ها هم. فقط پول با شماست.' },
+  course: {
+    title: 'روند کار', steps: 'قدم‌ها', states: { open: 'مانده', now: 'الان', done: 'انجام شد' }, earlier: 'نمایش قبلی‌ها', reading: 'در حال خواندن…',
+    left: (n) => `این روند خیلی طولانی شد و ${n} بخش اولش نگه داشته نشد.`, nSteps: (done, all) => `${done} از ${all} قدم`,
+    ends: { stopped: 'کار همین‌جا متوقف شد.', failed: 'کار همین‌جا قطع شد.', interrupted: 'برنامه همین‌جا بسته شد.' },
+    good: 'درست', failed: 'ناموفق', not: 'انجام نشد', nFailed: (n) => `${n} مورد نشد`,
+    one: { command: 'اجرا کرد:', edit: 'تغییر داد:', read: 'خواند:', search: 'دنبال این گشت:', web: 'جست‌وجو کرد:', page: 'صفحه را نگاه کرد', site: 'با این سایت کار کرد:', hand: 'سپرد به', skill: 'این مهارت را خواند:' },
+    many: { command: (n) => `${n} دستور اجرا کرد`, edit: (n) => `${n} فایل را تغییر داد`, read: (n) => `${n} فایل خواند`, search: (n) => `${n} بار جست‌وجو کرد`, web: (n) => `${n} چیز را در اینترنت جست`, page: (n) => `${n} صفحه را نگاه کرد`, site: (n) => `با ${n} سایت کار کرد`, hand: (n) => `${n} کار سپرد`, skill: (n) => `${n} مهارت خواند` },
+    noThoughts: 'فکرهایش را نمی‌فرستد؛ پس وقتی فکر می‌کند فقط همین و زمانش دیده می‌شود.',
+  },
   activities: { idle: 'آزاد', thinking: 'فکر می‌کند', coding: 'کد می‌نویسد', designing: 'طراحی می‌کند', data: 'با داده کار می‌کند', writing: 'می‌نویسد', researching: 'پژوهش می‌کند', reviewing: 'بررسی می‌کند', waiting: 'منتظر شماست', done: 'تمام شد', error: 'مشکلی پیش آمد' },
   states: { waiting: 'در صف', running: 'در حال کار', reported: 'گزارش داد', accepted: 'تمام شد', returned: 'برگشت خورد', failed: 'ناموفق', blocked: 'گیر کرده', stopped: 'متوقف شد', interrupted: 'نیمه‌کاره' },
   kinds: { code: 'کد', design: 'طراحی', data: 'داده', writing: 'نوشتن', research: 'پژوهش', review: 'بررسی' },
