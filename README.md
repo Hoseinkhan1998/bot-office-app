@@ -4,7 +4,7 @@
 
 **You are the boss. Your AI agents have an office, and you can watch them work.**
 
-[![Download for Windows](docs/media/download.svg)](https://github.com/Hoseinkhan1998/bot-office-app/releases/download/v1.3.1/Bot-Office-Setup-1.3.1.exe)
+[![Download for Windows](docs/media/download.svg)](https://github.com/Hoseinkhan1998/bot-office-app/releases/download/v1.4.0/Bot-Office-Setup-1.4.0.exe)
 
 [فارسی](README.fa.md) · [How it works](docs/HOW-IT-WORKS.md) · [Film (61 s)](docs/media/film.mp4) · [All versions](https://github.com/Hoseinkhan1998/bot-office-app/releases)
 
@@ -28,7 +28,7 @@ irm https://raw.githubusercontent.com/Hoseinkhan1998/bot-office-app/main/install
 
 [The script](install.ps1) loads the newest installer from this repository's releases, compares its SHA-256 with the published one, and starts it. Windows normally shows no warning this way.
 
-**With the installer.** [Download it](https://github.com/Hoseinkhan1998/bot-office-app/releases/download/v1.3.1/Bot-Office-Setup-1.3.1.exe) (123 MB) and run it. It is [not signed yet](docs/CODE-SIGNING.md), so Windows will probably say "Windows protected your PC". Choose **More info**, then **Run anyway**.
+**With the installer.** [Download it](https://github.com/Hoseinkhan1998/bot-office-app/releases/download/v1.4.0/Bot-Office-Setup-1.4.0.exe) (123 MB) and run it. It is [not signed yet](docs/CODE-SIGNING.md), so Windows will probably say "Windows protected your PC". Choose **More info**, then **Run anyway**.
 
 If Smart App Control is on in Windows 11, it may block the app either way until it is signed.
 
@@ -38,19 +38,20 @@ For real work you need at least one of these tools with your own account: [Codex
 
 Choose **"Watch a sample day"** in the first window. A prepared team goes through one small job, from your message to the accepted report. Nothing real happens, no account is needed, and the window says "Sample" the whole time.
 
-The [film](docs/media/film.mp4) (61 s) shows a real team instead: the manager and the developer on Codex, the reviewer on Antigravity. Waiting runs at ten times the speed and says so. The reviewer was given one house rule the developer did not know, so that you see work being sent back. Pictures with the badge "Sample" or "Simulated" show the scripted team.
+The [film](docs/media/film.mp4) (61 s) shows a real team instead, recorded before the layout of 1.4: the manager and the developer on Codex, the reviewer on Antigravity. Waiting runs at ten times the speed and says so. The reviewer was given one house rule the developer did not know, so that you see work being sent back. Pictures with the badge "Sample" or "Simulated" show the scripted team.
 
 ## What it does
 
 | | |
 |---|---|
 | ![Chat beside the office](docs/media/chat.jpg) | **One conversation.** You write what you want, in Persian or English. The manager turns it into tasks with clear criteria, and you get one answer with proof. |
+| ![Chats of several projects, a chat and the browser side by side](docs/media/projects.jpg) | **Several projects, one team.** Your chats stand on the left under their projects, the browser on the right. The same people can work in two projects at once, and a mark shows which chat works, waits for you or has something new. |
 | ![The workflow drawing](docs/media/workflow.jpg) | **You draw who may give work to whom.** Lines with conditions, retry limits and approvals. Work never takes a way you did not draw. |
 | ![A report](docs/media/report.jpg) | **Reports are checked, not believed.** The office compares what an agent says with what really happened: changed files, commands and their results. A claim without proof is marked. |
 | ![The browser](docs/media/browser.jpg) | **A browser inside.** Start your project, point at an element or draw on the page, and send it with a word beside each mark. Employees can look at the pages they build, too. |
 | ![A question about a website](docs/media/website.jpg) | **They use websites, you hold the reins.** An employee opens a site in a tab you see, or in your own Chrome if you add the extension. You are asked for every site, and again before anything is sent, bought, deleted or signed in. One click in the page and it is yours. |
 
-Also inside: several chats and projects at the same time, a dark theme with a real night in the office, files, folders and `@` names in a message, a plan before any change, your own **skills** from Codex, Claude Code and Antigravity with `/` for the whole team, changes of a person taken back with one button, several people writing at once in separate copies that are joined afterwards, notes the team remembers, approval by a colleague, stop and continue, recovery after a crash, and updates with one click that wait until nobody works.
+Also inside: a black theme with a real night in the office, files, folders and `@` names in a message, a plan before any change, your own **skills** from Codex, Claude Code and Antigravity with `/` for the whole team, changes of a person taken back with one button, several people writing at once in separate copies that are joined afterwards, notes the team remembers, approval by a colleague, stop and continue, recovery after a crash, and updates with one click that wait until nobody works.
 
 ## What makes it interesting to read
 
