@@ -1,6 +1,6 @@
 // The employee card, and the form that hires and edits.
 import { useEffect, useState } from 'react';
-import { LEVELS, MOST_EMPLOYEES, type EmployeeInput, type Level, type Provider, type Tried } from '../../../shared/engine-types';
+import { isFree, LEVELS, MOST_EMPLOYEES, type EmployeeInput, type Level, type Provider, type Tried } from '../../../shared/engine-types';
 import { EMPLOYEE_DESKS } from '../../../shared/office/spots';
 import { FACES, type Look } from '../../../shared/office/types';
 import { unpack } from '../../../shared/problem';
@@ -9,6 +9,7 @@ import { duration, TEXT, TOOLS, useText, type Template } from '../text';
 import { atWork } from './Chat';
 import { onLeft } from './Labels';
 import { SkillChoice } from './Skills';
+import { FullSure } from './Full';
 import { Chip, Dialog, dirOf, Face, IconButton, Trouble, useModels, usePerson } from './parts';
 
 const COLORS = ['#19b3a3', '#2f7fe0', '#8fd12b', '#f5871f', '#f45c95', '#8b52d9', '#e6402f', '#f2c230', '#5566e0', '#d156c9'];
@@ -92,6 +93,7 @@ export function PersonForm({ id, desk, onClose }: { id?: string; desk?: string; 
   });
   const [route, setRoute] = useState(old ? state.routes.some((one) => one.from === 'pm' && one.to === id) : true);
   const [saving, setSaving] = useState(false);
+  const [sure, setSure] = useState(false);
   const [trying, setTrying] = useState(false);
   const [tried, setTried] = useState<Tried | null>(null);
   const change = (some: Partial<EmployeeInput>): void => { setTried(null); setPerson((one) => ({ ...one, ...some })); };
@@ -166,7 +168,7 @@ export function PersonForm({ id, desk, onClose }: { id?: string; desk?: string; 
         {accounts[person.provider]?.signedIn === false && <p className="warn">{text.causes['signed-out']} <button type="button" className="text" onClick={() => useOffice.setState({ window: { kind: 'accounts' } })}>{text.openAccounts}</button></p>}
         {!pm && <>
           <label>{text.permission}
-            <select value={person.level} onChange={(event) => change({ level: event.target.value as Level })}>{LEVELS.map((level) => <option key={level} value={level}>{text.levels[level]}</option>)}</select>
+            <select value={person.level} onChange={(event) => { const level = event.target.value as Level; if (level === 'full' && !person.agreed) setSure(true); else change({ level }); }}>{LEVELS.map((level) => <option key={level} value={level}>{text.levels[level]}</option>)}</select>
           </label>
           <label>{text.approver}
             <select value={approver} onChange={(event) => change({ approver: event.target.value })}>
@@ -174,8 +176,8 @@ export function PersonForm({ id, desk, onClose }: { id?: string; desk?: string; 
               {above.map((one) => <option key={one.id} value={one.id}>{one.name} · {one.title}</option>)}
             </select>
           </label>
-          <p className="soft">{approver === 'ceo' ? (above.length ? '' : text.approverNobody) : text.approverNote} {text.alwaysYou}</p>
-          <p className="soft">{text.levelNotes[person.level]} {text.webNote}{person.provider !== 'codex' && person.level !== 'full' && <> {text.noSandboxNote}</>}</p>
+          <p className="soft">{approver === 'ceo' ? (above.length ? '' : text.approverNobody) : text.approverNote} {isFree(person) ? text.full.only : text.alwaysYou}</p>
+          <p className="soft">{text.levelNotes[person.level]} {person.level === 'full' ? !person.agreed && text.full.until : text.webNote}{person.provider !== 'codex' && person.level !== 'full' && <> {text.noSandboxNote}</>}</p>
         </>}
         <details>
           <summary>{text.look}</summary>
@@ -207,6 +209,7 @@ export function PersonForm({ id, desk, onClose }: { id?: string; desk?: string; 
           ? <div className="card" role="status"><p dir={dirOf(tried.answer)}>{tried.answer}</p><small>{text.triedIn(duration(tried.ms))}</small></div>
           : <div className="card trouble" role="alert"><Trouble told={{ code: tried.code, values: {}, text: tried.message }} /></div>)}
       </form>
+      {sure && <FullSure name={person.name.trim() || text.levels.full} onClose={() => setSure(false)} onYes={() => { setSure(false); change({ level: 'full', agreed: true }); }} />}
     </Dialog>
   );
 }

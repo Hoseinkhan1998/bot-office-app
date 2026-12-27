@@ -9,6 +9,7 @@ import { sample } from '../sample';
 import { act, addressee, conversationFor, engine, loadSkills, mates, NOTHING, startConversation, useOffice, writeTo, type Cargo } from '../store';
 import { number, percent, sizeOf, TOOLS, useText } from '../text';
 import { attach, browser, startMarking, useWeb, web } from '../web';
+import { FullSure } from './Full';
 import { dirOf, Face, Icon, IconButton, nameOf, Zoom, useModels, usePerson, type Person } from './parts';
 import { ModelFields } from './People';
 import { Quotas } from './Windows';
@@ -144,15 +145,18 @@ function ModelChoice({ person, name }: { person: Person; name: string }) {
 function LevelChoice({ person, name }: { person: Person; name: string }) {
   const text = useText();
   const people = useOffice((office) => office.state.employees);
-  const choose = (level: Person['level']): void => {
+  const [sure, setSure] = useState(false);
+  const choose = (level: Person['level'], agreed = person.agreed): void => {
+    if (level === 'full' && !agreed) return setSure(true);
     // only someone with a higher level may answer for another
     const approver = people.find((one) => one.id === person.approver);
-    void savePerson(person, { level, ...(approver && LEVELS.indexOf(approver.level) <= LEVELS.indexOf(level) && { approver: 'ceo' }) });
+    void savePerson(person, { level, ...(agreed && { agreed }), ...(approver && LEVELS.indexOf(approver.level) <= LEVELS.indexOf(level) && { approver: 'ceo' }) });
   };
   return (
     <>
       <div className="levels" role="radiogroup" aria-label={text.permission}>{LEVELS.map((level) => <button key={level} type="button" role="radio" aria-checked={person.level === level} onClick={() => choose(level)}><span className="grow"><b>{text.levels[level]}</b><small>{text.levelNotes[level]}</small></span>{person.level === level && <Icon name="check" />}</button>)}</div>
       <p className="soft">{text.box.changes(name)}</p>
+      {sure && <FullSure name={name} onClose={() => setSure(false)} onYes={() => { setSure(false); choose('full', true); }} />}
     </>
   );
 }

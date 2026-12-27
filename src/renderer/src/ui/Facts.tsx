@@ -24,7 +24,7 @@ export function Diff({ file, mark }: { file: FileDiff | undefined; mark: string 
 }
 
 export const refusal = (one: SeenCommand, name: (id: string) => string, text: Words): string =>
-  !one.by ? text.refused : one.by === 'level' ? text.refusedLevel : one.by === 'nobody' ? text.refusedNobody : text.refusedBy(one.by === 'ceo' ? text.ceo : name(one.by));
+  !one.by ? text.refused : one.by === 'level' ? text.refusedLevel : one.by === 'office' ? text.refusedOffice : one.by === 'nobody' ? text.refusedNobody : text.refusedBy(one.by === 'ceo' ? text.ceo : name(one.by));
 
 export const MARKS = { added: '+', changed: '±', deleted: '−' } as const;
 
@@ -32,6 +32,12 @@ export function Commands({ list }: { list: SeenCommand[] }) {
   const text = useText();
   const state = useOffice((office) => office.state);
   return <ul className="commands">{list.map((one, i) => <li key={i}><code dir="ltr" title={one.command}>{unwrapShell(one.command)}</code><small data-bad={one.approved === 'refused' || (one.exitCode ?? 0) !== 0}>{one.approved === 'refused' ? refusal(one, (id) => nameOf(state, id, text), text) : one.serves ? text.servedPage : one.exitCode === null ? '—' : `${text.exit} ${number(one.exitCode)}`}{one.unsandboxed && ` · ${text.withoutSandbox}`}</small></li>)}</ul>;
+}
+
+/** Files elsewhere on the computer that the work touched. */
+export function Outside({ files }: { files: Evidence['files'] }) {
+  const text = useText().full;
+  return <><h4>{text.outside}</h4><p className="soft">{text.outsideNote}</p><ul className="outside">{files.map((file) => <li key={file.path}><b data-mark={MARKS[file.change]}>{MARKS[file.change]}</b> <code dir="ltr">{file.path}</code></li>)}</ul></>;
 }
 
 /** The changed files of a task; what is in them is read when somebody wants to see it. */

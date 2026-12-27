@@ -604,6 +604,14 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 .app .fresh.told { padding-inline-end: 4px; color: var(--ink); font-weight: 500; }
 .app .simulated ~ .fresh { top: 60px; }
 @container stage (max-width: 940px) { .app .stage > .fresh { top: 64px; } .app .stage > .simulated ~ .fresh { top: 104px; } }
+/* below the sign of a new version, when both are there */
+.app .stage > .fresh ~ .full-sign { margin-top: 42px; }
+.app .full-sign { border-color: var(--line); color: var(--ink); font-weight: 500; }
+.app .full-line { min-height: 32px; padding: 4px 14px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: var(--raised); color: var(--ink); text-align: start; }
+.full-access ul { display: grid; gap: 6px; margin: 0; padding-inline-start: 20px; }
+.app ul.outside { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.outside li { display: flex; justify-self: start; gap: 8px; direction: ltr; text-align: left; }
+.outside code { overflow-wrap: anywhere; }
 .update progress { width: 100%; height: 8px; accent-color: var(--accent); }
 .update ul { margin: 0; padding-inline-start: 20px; }
 

@@ -6,7 +6,7 @@ import { sample } from '../sample';
 import { act, engine, useOffice, useTasks } from '../store';
 import { clock, duration, number, useText, type Words } from '../text';
 import { Backwards, canContinue } from './Chat';
-import { Commands, Diff, hunksOf, MARKS, refusal } from './Facts';
+import { Commands, Diff, hunksOf, MARKS, Outside, refusal } from './Facts';
 import { Sites, sitesText } from './Web';
 import { ApartLine, apartWords, causeText, Chip, Dialog, dirOf, Finding, Icon, nameOf, Picture, Rich } from './parts';
 
@@ -21,6 +21,7 @@ function asMarkdown(task: Task, state: EngineState, diffs: FileDiff[], text: Wor
     ...(evidence ? [
       [text.unproven, list(evidence.unproven)], [text.attention, list(evidence.warnings ?? [])],
       [text.files, list(evidence.files.map((file) => `${file.path} (${file.change})`))],
+      [`${text.full.outside}. ${text.full.outsideNote}`, list((evidence.outside ?? []).map((file) => `${file.path} (${file.change})`))],
       [text.commands, evidence.commands.map((one) => fence(`${unwrapShell(one.command)}\n# ${one.approved === 'refused' ? refusal(one, (id) => nameOf(state, id, text), text) : `${text.exit} ${one.exitCode ?? '?'}`}`, 'sh')).join('\n\n')],
     ] as [string, string][] : []),
     [text.damaged, list((evidence?.damaged ?? []).map((one) => (one.line ? `${one.path} · ${text.line(number(one.line))}: ${one.right} ${text.became} ${one.broken}` : `${one.path} · ${text.notUtf8}`)))],
@@ -138,6 +139,7 @@ function Detail({ task }: { task: Task }) {
         {!evidence.files.length && <p className="soft">{text.noFiles}</p>}
         {evidence.files.map((file) => <Diff key={file.path} mark={MARKS[file.change]} file={diffs.find((one) => one.path === file.path) ?? { path: file.path, before: null, after: null, hidden: true }} />)}
         {evidence.files.length > 0 && !['queued', 'running'].includes(task.status) && <Backwards task={task.id} />}
+        {evidence.outside && <Outside files={evidence.outside} />}
         {evidence.pages && <Pages pages={evidence.pages} />}
         {evidence.sites && <Sites sites={evidence.sites} />}
         {evidence.skills && <p className="soft">{text.box.skills}: <bdi>{evidence.skills.join(text.comma)}</bdi></p>}
