@@ -111,7 +111,11 @@ function looks(command: string, folder: string, project: string, places: string[
   // Windows PowerShell hands `"a b\"` on so that the quote after the backslash no longer ends the word, and what follows is cut anew
   if (look.program && rest.some((one) => one.text.endsWith('\\'))) return false;
   const seen: string[] = [];
-  let deep = name === 'rg' && !whole, needed = !look.needs;
+  // rg follows no link by itself, so nothing below a folder has to be searched for one, unless the user's own settings for rg may say otherwise
+  const settings = name === 'rg' ? process.env['RIPGREP_CONFIG_PATH'] : undefined;
+  // settings that stand in the project could be written by whoever asks, and name a program to start
+  if (settings && (!isAbsolute(settings) || isInside(project, settings))) return false;
+  let deep = Boolean(settings) && !whole, needed = !look.needs;
   for (let i = 0; i < rest.length; i++) {
     const { text, quoted } = rest[i]!;
     if (!text.startsWith('-') || (quoted && !look.program)) {

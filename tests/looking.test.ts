@@ -1,6 +1,6 @@
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { isLooking } from '../src/engine/looking';
 import { decide } from '../src/engine/rules';
 
@@ -15,6 +15,7 @@ beforeAll(() => {
   writeFileSync(join(project, 'own/rg.exe'), 'x');
   symlinkSync(join(root, 'outside'), join(project, 'linked/door'), 'junction');
 });
+afterEach(() => { vi.unstubAllEnvs(); });
 afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
 const looks = (command: string, folder = project): boolean => isLooking(command, folder, project);
 
@@ -45,10 +46,23 @@ describe('plain looking', () => {
     'rg --files -g', 'rg --files -g "../*"', 'rg --files -g "src/*"', 'rg --files -g "!a"', 'rg --files -g *.ts', 'rg --files -g=x', 'rg --files -L', 'rg --files --follow', 'rg --files -f x', 'rg --files -uu', 'rg --files --hidden', 'rg --files -', 'rg --files --', 'rg --files "src\\"', 'rg.exe --files', '.\\rg --files', 'rg -files', 'rg --files linked/door',
   ])('asks for everything else of rg: %j', (command) => { expect(looks(command, command.includes('linked') ? project : join(project, 'src'))).toBe(false); });
 
-  it('asks for rg when a link leads out below, or the folder has an rg of its own', () => {
-    expect(looks('rg --files')).toBe(false);
-    expect(looks('rg --files linked')).toBe(false);
+  it('asks for rg that starts at a link leading out, or where the folder has an rg of its own; links below are not followed', () => {
+    expect(looks('rg --files')).toBe(true);
+    expect(looks('rg --files linked')).toBe(true);
+    expect(looks('rg --files linked/door')).toBe(false);
     expect(looks('rg --files', join(project, 'own'))).toBe(false);
+  });
+
+  it('minds the settings of the user for rg, which could make it follow links or start a program', () => {
+    vi.stubEnv('RIPGREP_CONFIG_PATH', join(root, 'outside/ripgreprc'));
+    expect(looks('rg --files')).toBe(false);
+    expect(looks('rg --files src')).toBe(true);
+    expect(looks("rg -n '^' a.txt")).toBe(true);
+    for (const inside of ['.ripgreprc', join(project, '.ripgreprc')]) {
+      vi.stubEnv('RIPGREP_CONFIG_PATH', inside);
+      for (const one of ['rg --files src', "rg -n '^' a.txt"]) expect(looks(one), one).toBe(false);
+    }
+    expect(looks('cat a.txt')).toBe(true);
   });
 
   it('lets no quoted option or broken quote reach rg as an option', () => {
