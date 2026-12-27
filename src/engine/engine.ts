@@ -2186,6 +2186,8 @@ export class Engine {
           if (above.status !== 'running') continue;
           run = this.run(`task:${parent}`, 'task', above.to, conversationId, above.projectId, parent);
         } else run = this.pmRun(conversationId);
+        // its own work is only put off; it hears this when that step has ended
+        if (run.role === 'pm' && (run.moves || (run.taskId && !run.turn && this.store.get('tasks', run.taskId)?.status === 'running'))) continue;
       } catch { continue; }
       run.inbox.push(this.newsText(news));
     }
@@ -2524,6 +2526,7 @@ export class Engine {
         // it waits for an answer, or has to mend something first
         if (run.held || this.store.get('tasks', run.taskId)?.status === 'running') { if (reason !== 'completed' || run.cutOff) void this.closeSession(run); return this.pump(); }
         run.taskId = null;
+        this.tellAssigners();
       }
       this.settlePm(run, reason, why, resetsAt);
     } else if (onTask(run)) this.settleTask(run, reason, why, turn.endAs, resetsAt, turn.text);
@@ -2628,7 +2631,7 @@ export class Engine {
     const walls = [...run.walls].map((one) => this.asProject(run.taskId, one));
     if (run.report?.status === 'done') Object.assign(task, { walls, detours: 0 });
     else Object.assign(task, { walls: [...new Set([...(task.walls ?? []), ...walls])], detours: round.length ? 0 : task.detours });
-    const opened = difference(run.gitFiles ?? new Map(), gitFiles(run.project.folder)).map((one) => one.path);
+    const opened = run.gitFiles ? difference(run.gitFiles, gitFiles(run.project.folder)).map((one) => one.path) : [];
     const inGit = [...new Set([...opened, ...run.edits.map((one) => one.path).filter((path) => guarded(run.folder, path) === 'git')])];
     const inPackages = run.edits.map((one) => one.path).filter((path) => guarded(run.folder, path) === 'packages');
     const names = (paths: string[]): string => `${paths.slice(0, 10).join(', ')}${paths.length > 10 ? ` and ${paths.length - 10} more` : ''}`;

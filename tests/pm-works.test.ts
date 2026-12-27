@@ -105,12 +105,14 @@ describe('work of the PM', () => {
       await agent.command('node a.mjs', { exitCode: 0 });
       agent.say('changed it');
     } });
+    git(o);
     level(o, 'ask');
     o.engine.sendToPm(o.chat, 'hello');
     await until(() => said(o).length === 2);
     await calm(o);
     expect(own(o)).toEqual([]);
     expect(ends(o)).toEqual([]);
+    expect(o.log.some((one) => one.type === 'needs-ceo')).toBe(false);
     o.engine.sendToPm(o.chat, 'change a.txt');
     await until(() => pending(o).length === 1);
     expect(pending(o)[0]).toMatchObject({ kind: 'command', approver: 'ceo', employeeId: 'pm', conversationId: o.chat });
@@ -153,6 +155,8 @@ describe('work of the PM', () => {
     expect(at(o, 'PM')).not.toBe(o.folder);
     expect(existsSync(join(o.folder, 'PM.txt'))).toBe(false);
     expect(texts[1]).toMatch(/both of you/);
+    // whatever Sara reports meanwhile comes in a turn of its own
+    expect(texts.every((one) => !(/now you can change files/.test(one) && /reported/.test(one)))).toBe(true);
     expect(own(o)[0]!.evidence!.commands).toEqual([]);
     hold.open();
     await until(() => own(o)[0]?.apart?.state === 'joined' && task(o).status === 'accepted', 15_000);
