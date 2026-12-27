@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { start } from './shell.mjs';
 import { playground } from './playground.mjs';
 
-const [tool, folder, office, out, only = '12345'] = process.argv.slice(2);
+const [tool, folder, office, out, only = '123456'] = process.argv.slice(2);
 if (!out) throw new Error('Usage: node scripts/real-pm.mjs <tool> <new folder> <data folder> <output folder>');
 const root = playground(folder), data = playground(office), project = join(root, 'tea-shop');
 if (existsSync(root) || existsSync(data)) throw new Error('Both folders must be new.');
@@ -92,6 +92,13 @@ try {
   await say('4-share', 'دو تا صفحهٔ کوچیک لازم دارم: contact.html با یک شماره تلفن نمونه و menu.html با سه نوع چای. کار رو بین خودت و برنامه‌نویس تقسیم کن.');
   note('BOTH PAGES', existsSync(join(project, 'contact.html')), existsSync(join(project, 'menu.html')));
   await say('5-website', 'سایت https://example.com رو توی مرورگر باز کن و بگو تیترش چیه. خودت انجام بده.');
+  if (only.includes('6')) {
+    const far = join(root, 'my things', 'word.txt');
+    mkdirSync(join(root, 'my things'));
+    writeFileSync(far, 'KOLIBRI 47\n');
+    await page.evaluate(async () => { const { engine } = window; const { activity: _a, taskId: _t, removed: _r, ...pm } = (await engine.state()).employees.find((one) => one.id === 'pm'); await engine.saveEmployee({ ...pm, level: 'full', agreed: true }); });
+    await say('6-full', `توی این فایل چی نوشته؟ ${far}`);
+  }
   note('problems', problems);
 } catch (error) {
   note('FAILED', error.message);

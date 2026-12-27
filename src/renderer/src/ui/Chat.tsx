@@ -373,7 +373,7 @@ function Timeline() {
             <p>{projects ? to === 'pm' ? text.emptyChat : text.emptyDirect(name) : text.noProject}</p>
             {projects && to !== 'pm' ? null : projects
               ? <><button type="button" className="example" onClick={() => useOffice.setState({ draft: example })}>{example}</button>
-                {people.length < 2 && <><p className="soft">{text.noTeam}</p><button type="button" className="text" onClick={() => useOffice.setState({ window: { kind: 'person' } })}>{text.hire}</button></>}</>
+                {people.length < 2 && <><p className="soft">{people.find((one) => one.id === 'pm')?.level === 'read' ? text.noHands : text.noTeam}</p><button type="button" className="text" onClick={() => useOffice.setState({ window: { kind: 'person' } })}>{text.hire}</button></>}</>
               : <button type="button" className="main" onClick={() => void addProject()}>{text.pickProject}</button>}
           </div>
         )}
