@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -11,7 +11,7 @@ import { proxyOf, wayFrom } from '../src/engine/network';
 
 let root = '';
 beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'copies-')); });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
 
 function entry(name: string, body: string | Buffer, kind = '0'): Buffer {
   const data = Buffer.from(body), head = Buffer.alloc(512);
@@ -74,13 +74,21 @@ it('goes on where the line broke, and gives up when nothing comes any more', asy
   await new Copies(root, breaking(50_000), async () => true, 1000, 1).load('claude', false, never, () => {});
   expect(from).toEqual(['', 'bytes=50000-', 'bytes=100000-', 'bytes=150000-', 'bytes=200000-']);
   expect(new Copies(root, whole, async () => true).find('claude')).not.toBeNull();
-  rmSync(join(root, 'claude'), { recursive: true });
+  rmSync(join(root, 'claude'), { recursive: true, maxRetries: 20, retryDelay: 100 });
   from.length = 0;
   await expect(new Copies(root, breaking(0), async () => true, 1000, 1).load('claude', false, never, () => {})).rejects.toThrow('hang up');
   expect(from).toHaveLength(4);
   expect(here()).toEqual([]);
   const silent: Fetch = (url, options) => (url.endsWith('.tgz') ? new Promise((_, fail) => options.signal!.addEventListener('abort', () => fail(new Error('aborted')))) : whole(url, options));
   await expect(new Copies(root, silent, async () => true, 5, 1).load('claude', false, never, () => {})).rejects.toThrow('Timed out');
+});
+
+it('waits for a scanner that still holds the new files', async () => {
+  let held: number | null = null;
+  const copies = new Copies(root, shop(pack(entry('package/claude.exe', 'program'))), async (_, exe) => { held = openSync(exe, 'r'); setTimeout(() => closeSync(held!), 600); return true; });
+  await copies.load('claude', false, never, () => {});
+  expect(held).not.toBeNull();
+  expect(copies.find('claude')).not.toBeNull();
 });
 
 it('goes only to the makers', async () => {
