@@ -3,9 +3,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import type { Conversation, Project } from '../../../shared/engine-types';
 import { closeList, foldProject, toggleList, useColumns } from '../columns';
 import { sample } from '../sample';
-import { act, addProject, engine, grouped, newest, openConversation, startConversation, useOffice } from '../store';
+import { act, addProject, engine, forkConversation, grouped, newest, openConversation, startConversation, useOffice } from '../store';
 import { clock, number, useText } from '../text';
-import { focusBox } from './Composer';
+import { focusBox } from './Pop';
 import { dirOf, Icon, IconButton } from './parts';
 
 type State = NonNullable<Conversation['state']>;
@@ -85,6 +85,7 @@ function Row({ one }: { one: Conversation }) {
       <IconButton icon="more" label={`${text.more_}: ${one.title}`} aria-haspopup="menu" aria-expanded={menu !== null} onClick={(event) => setMenu(below(event.currentTarget))} />
       {menu && <Menu at={menu} label={one.title} onClose={() => setMenu(null)}>
         <button type="button" role="menuitem" onClick={() => { setMenu(null); setName(one.title); }}><Icon name="pencil" />{text.rename}</button>
+        <button type="button" role="menuitem" data-do="fork" onClick={() => { setMenu(null); void forkConversation(one.id).then((made) => { if (!made) return; closeList(); focusBox(); }); }}><Icon name="fork" />{text.fork}</button>
         <button type="button" role="menuitem" onClick={() => change({ archived: !one.archived })}><Icon name={one.archived ? 'undo' : 'box'} />{one.archived ? text.unarchive : text.archive}</button>
       </Menu>}
     </li>

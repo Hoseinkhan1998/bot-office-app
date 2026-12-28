@@ -1,10 +1,10 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Identity, ModelInfo, Probe, Quota, Step } from '../../shared/engine-types';
 import { signIn, type Outcome, type Watch } from '../login';
 import { RpcProcess } from '../process';
-import { askVersion, describe, findExe, limits, list, reasonOf, record, remember, runUpdater, Speech, text, told, unknown, updaterOf, version } from './common';
+import { askVersion, describe, findExe, forkBy, limits, list, reasonOf, record, remember, runUpdater, Speech, text, told, unknown, updaterOf, version } from './common';
 import { Program, type Run, type Status } from './program';
 import { AgentError, type Adapter, type AgentEvent, type EndReason, type OpenOptions, type Session } from './types';
 
@@ -22,19 +22,23 @@ const SETTINGS = [
 
 /** Settings that older versions do not know, and the ability each of them closes there. */
 const INSTEAD: Record<string, string> = { 'agents.enabled=false': 'multi_agent' };
-export interface CodexCan { settings: string[]; closed: string[] }
+export interface CodexCan { settings: string[]; closed: string[]; /** Whether a talk can be forked, and also in its middle. */ forks: { point: boolean; whole: boolean; /** Can leave the old turns out of its answer. */ brief: boolean } }
 /** Tries every setting on the version itself. One that protects the user may only be missing when its ability can be closed otherwise. */
 export async function codexCan(run: Run): Promise<CodexCan | null> {
   const features = await run(['features', 'list']);
   if (features.code !== 0) return null;
   // it must tell which servers a session starts, or nobody could see that a personal one got through
   const place = mkdtempSync(join(tmpdir(), 'bot-office-'));
+  // a field it does not know would be ignored without a word, so only its own description counts
+  let forks = { point: false, whole: false, brief: false };
   try {
     await run(['app-server', 'generate-json-schema', '--out', place]);
     if (!readFileSync(join(place, 'ServerNotification.json'), 'utf8').includes('mcpServer/startupStatus/updated')) return null;
+    const wish = readdirSync(place, { recursive: true, encoding: 'utf8' }).find((file) => /(?:^|[\\/])ThreadForkParams\.json$/.test(file));
+    if (wish) { const words = readFileSync(join(place, wish), 'utf8'); forks = { point: /"lastTurnId"/.test(words), whole: true, brief: /"excludeTurns"/.test(words) }; }
   } catch { return null; } finally { rmSync(place, { recursive: true, force: true }); }
   const takes = async (settings: string[]): Promise<boolean> => (await run(['features', 'list', ...settings.flatMap((one) => ['-c', one])])).code === 0;
-  if (await takes(SETTINGS)) return { settings: SETTINGS, closed: [] };
+  if (await takes(SETTINGS)) return { settings: SETTINGS, closed: [], forks };
   const settings: string[] = [], closed: string[] = [];
   for (const one of SETTINGS) {
     if (await takes([one])) { settings.push(one); continue; }
@@ -42,7 +46,7 @@ export async function codexCan(run: Run): Promise<CodexCan | null> {
     if (!ability) return null;
     if (new RegExp(`^${ability}\\s`, 'm').test(features.out)) closed.push(ability);
   }
-  return (await takes(settings)) ? { settings, closed } : null;
+  return (await takes(settings)) ? { settings, closed, forks } : null;
 }
 
 export class CodexAdapter implements Adapter {
@@ -244,6 +248,7 @@ export class CodexAdapter implements Adapter {
           if (shrinking) { const error = record(record(params['turn'])['error']); shrinking(record(params['turn'])['status'] === 'completed' ? null : text(error['message']) || 'It was not summed up.'); break; }
           const finished = record(params['turn']);
           const error = record(finished['error']);
+          if (busy && text(finished['id'])) emit({ type: 'point', id: text(finished['id']) });
           if (finished['status'] === 'completed') end('completed');
           else if (finished['status'] === 'interrupted') end('stopped');
           else end(codexReason(error), text(error['message']));
@@ -254,6 +259,7 @@ export class CodexAdapter implements Adapter {
     };
 
     let session: (Session & { tools: string[] }) | null = null;
+    const forked = options.fork && forkBy(options.fork, (await this.program.able()).forks);
     const rpc = await this.start(options.folder, onRequest, onNote, (why) => { shrinking?.(why); end('crashed', why); });
     try {
       const account = await rpc.call<Record<string, unknown>>('account/read', {}, 20_000);
@@ -275,7 +281,9 @@ export class CodexAdapter implements Adapter {
           'mcp_servers.office': { url: options.office.url, http_headers: { Authorization: `Bearer ${options.office.token}` } },
         },
       };
-      const opened = options.resume
+      const opened = options.fork
+        ? await rpc.call<Record<string, unknown>>('thread/fork', { ...start, threadId: options.fork.id, ...(forked === 'point' && { lastTurnId: options.fork.point }), ...((await this.program.able()).forks.brief && { excludeTurns: true }) }, 60_000)
+        : options.resume
         ? await rpc.call<Record<string, unknown>>('thread/resume', { ...start, threadId: options.resume, excludeTurns: true }, 60_000)
         : await rpc.call<Record<string, unknown>>('thread/start', start, 60_000);
       const policy = record(opened['sandbox']);
@@ -288,6 +296,7 @@ export class CodexAdapter implements Adapter {
       session = {
         id: thread,
         tools,
+        ...(forked && { forked }),
         send: (input, images = []) => {
           busy = true;
           rpc.call<Record<string, unknown>>('turn/start', { threadId: thread, input: [{ type: 'text', text: input }, ...images.map((image) => ({ type: 'image', url: `data:${image.mime};base64,${image.data}` }))], ...(options.effort && { effort: options.effort }), summary: 'auto' }, 60_000)

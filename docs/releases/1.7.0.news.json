@@ -1,0 +1,12 @@
+{
+  "en": [
+    "Fork a chat, from its menu or below any finished answer. Both go on apart.",
+    "If the project uses Git, its branch stands below the message box and can be switched there.",
+    "A switch that would lose a file is refused, and the file is named."
+  ],
+  "fa": [
+    "از هر گفت‌وگو می‌شود فورک گرفت، از منویش یا از زیر هر جواب تمام‌شده. هر دو جدا ادامه پیدا می‌کنند.",
+    "اگر پروژه Git داشته باشد، نام برنچ زیر کادر پیام است و همان‌جا عوض می‌شود.",
+    "اگر با عوض‌کردن برنچ فایلی از دست برود، دفتر این کار را نمی‌کند و نام فایل را می‌گوید."
+  ]
+}

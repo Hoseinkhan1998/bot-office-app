@@ -97,6 +97,20 @@ While somebody works, the conversation shows their list of steps and below it, i
 
 All of it stays on this computer beside the conversation, with passwords and keys taken out, and no other agent and no later session gets it.
 
+## Forks and branches
+
+**A fork** is a new conversation with everything that was finished up to one answer. Nothing later reaches it, and nothing that was still under way: running work, open questions and waiting messages stay with the source. Forking starts nobody. When a person is first spoken to in the fork, their tool is asked to fork its own session up to the same point:
+
+| | Whole session | Up to a point |
+|---|---|---|
+| Claude Code | `--fork-session` | `--resume-session-at`, where the version has it |
+| Codex | `thread/fork` | `lastTurnId`, where the version's own schema names it |
+| Antigravity | `session/fork` | no |
+
+A session that knows more than the fork shows is never handed over. Where the tool cannot end at the right point, the conversation goes along in words from the office's own log, up to 60,000 letters. Only the talk is forked: both chats work in the same folder.
+
+**The branch** is read from the repository's `HEAD` file, so nothing is started to show it. Switching is locked while the message box holds something, while anybody works or waits in that repository, and while a separate copy is not joined yet. Plain `git switch` replaces ignored files such as `.env` without a word; the office always switches with `--no-overwrite-ignore` and never forces, stashes or fetches anything. Hooks are off. If the repository's own settings name a program that a switch would start, the office does not switch, because an agent could have written them; Git LFS from your own settings works. Afterwards everybody with an open talk there is told that the files may be different, and no report counts the files of a switch as somebody's work.
+
 ## Evidence instead of trust
 
 Language models report things that did not happen, usually without bad intent. So a report has two halves: what the agent says, and what the office saw.

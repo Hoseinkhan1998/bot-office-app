@@ -6,15 +6,17 @@ import {
   type EngineState, type Damage, Evidence, type FileDiff, type Identity, type ModelInfo, type Newest, type Probe, type Project, type Provider, type Report, type Route, type SeenCommand, type SeenPage, type Tried,
   type Backward, type ActKind, type Course, type CourseEnd, type CourseHead, type CoursePatch, type Part, type Step, type Extras, type HumanReason, type KeptFile, type Level, MOST_KEPT, type Queued, type SentFile, type Settings, type SkillList, type Task, type TaskKind, type Work,
 } from '../shared/engine-types';
-import type { CopyOffer } from '../shared/engine-types';
+import type { BranchList, BranchLock, BranchNow, CopyOffer } from '../shared/engine-types';
 import { PORTS } from '../shared/chrome-link';
 import { Accounts, THINKS, type Own } from './accounts';
-import { AgentError, type Adapter, type AgentEvent, type EndReason, type Session } from './adapters/types';
+import { AgentError, type Adapter, type AgentEvent, type EndReason, type Fork, type Session } from './adapters/types';
 import { OfficeServer } from './mcp';
 import { TaskPages, type Eyes, type Shown } from './pages';
 import { guarded, isInside, projectProblem, realPath } from './paths';
 import { checked, clean, full, looksSecret, notesText } from './memory';
 import { Recorder } from './course';
+import { Branches, commitOf } from './branch';
+import { FOR_FORK, sharedPart, tailOf, turnOf } from './fork';
 import { Places } from './places';
 import { accessOf, accessNews, employeeInstructions, readingRule } from './prompts/employee';
 import { pmInstructions, pmNews } from './prompts/pm';
@@ -43,6 +45,8 @@ const OFFLINE = 45_000;
 const RANGES: Partial<Record<keyof Settings, [number, number]>> = { retryLimit: [1, 10], maxAgents: [1, 12], silenceMinutes: [1, 1000], approvalMinutes: [1, 1000], tokenLimit: [0, 100_000_000] };
 const PLAIN: Look = { color: '#19b3a3', antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false };
 const TICK = 5000;
+/** How soon a branch that was changed somewhere else is seen. It costs one small file per project. */
+const LOOK = 1000;
 const DAY = 86_400_000;
 /** How long a tool that shows a page waits for a yes before the person ends the turn; some tools pay a model step for every half minute of waiting. */
 const PATIENCE = 20_000;
@@ -92,6 +96,8 @@ interface Turn {
   endAs: 'stopped' | 'interrupted';
   text: string;
   tokens: number;
+  /** The tool's own name for the end of this turn. */
+  point: string | null;
   /** What the PM is told along the way; kept for later when this turn does not end well. */
   notes: string[];
   /** Said by the CEO in the middle of the work, to a tool that takes no words then: this turn ends and the next one begins with it. */
@@ -139,6 +145,12 @@ interface Run {
   // what was seen in this round of the task
   before: Snapshot | null;
   texts: Texts;
+  /** The branch and the commit of the project's folder then, and whether it was seen on another one since. */
+  stood: { at: string; commit: string | null; left: boolean } | null;
+  /** The first words said into a fork, as long as nothing came back: if it dies on them, they are said once more, in the other way. */
+  second: { text: string; images: Attachment[] } | null;
+  /** The session of the source was of no use, so only the log of the office is left. */
+  plain: boolean;
   commands: SeenCommand[];
   edits: Evidence['files'];
   allowedEdits: Set<string>;
@@ -182,7 +194,7 @@ interface Run {
 
 /** What was seen in one round of a task; a new round begins with nothing. */
 const round = () => ({
-  cuts: 0, reminded: false, mended: false, broken: [], looked: new Map(), pointed: new Map(), acted: false, before: null, texts: new Map(), commands: [], edits: [], allowedEdits: new Set<string>(), beyond: new Map(), gitFiles: null, unsandboxed: new Set<string>(), denied: new Map(), walls: new Set<string>(),
+  cuts: 0, reminded: false, mended: false, broken: [], looked: new Map(), pointed: new Map(), acted: false, before: null, stood: null, second: null, plain: false, texts: new Map(), commands: [], edits: [], allowedEdits: new Set<string>(), beyond: new Map(), gitFiles: null, unsandboxed: new Set<string>(), denied: new Map(), walls: new Set<string>(),
   read: new Map(), opening: new Map(), walled: null, shared: false, ms: 0, tokens: 0, report: null, pages: null, held: null, granted: new Set<string>(), web: null, came: new Map<string, unknown>(), skills: new Set<string>(),
 });
 
@@ -194,6 +206,8 @@ const GO_ON = /^(?:(?:please\s+)?(?:go on|continue|carry on)|(?:لطفاً?\s+)?
 const DIRECT = 'Directly with the CEO: ';
 /** So many of those lines are worth their tokens. */
 const MOST_DIRECT = 6;
+/** So many letters of a talk go along when its session cannot: about 15,000 tokens, which every tool takes easily. */
+const RECAP = 60_000;
 /** Work that ended so short a time ago may still move in the office and in the drawing. */
 const JUST = 60_000;
 const OPEN: Task['status'][] = ['waiting', 'running', 'returned'];
@@ -285,6 +299,12 @@ export class Engine {
   private readonly texts = new Map<string, Texts>();
   private lastTick: number;
   private pumping = false;
+  private readonly branches = new Branches();
+  /** Working folders of repositories where the branch is being changed: nobody starts there. */
+  private readonly switching = new Set<string>();
+  private readonly heads = new Map<string, { name: string; detached: boolean; at: string }>();
+  private readonly branchTimer: NodeJS.Timeout;
+  private looking = false;
   private closed = false;
 
   private constructor(options: EngineOptions) {
@@ -302,6 +322,7 @@ export class Engine {
     this.now = options.now ?? Date.now;
     this.lastTick = this.now();
     this.timer = setInterval(() => this.tick(), options.tick ?? TICK);
+    this.branchTimer = setInterval(() => void this.lookAtBranches(), Math.min(options.tick ?? LOOK, LOOK));
   }
 
   static async start(options: EngineOptions): Promise<Engine> {
@@ -335,6 +356,7 @@ export class Engine {
       if (!one.key.startsWith('task:')) this.log('course', { conversationId: one.conversationId, employeeId: one.employeeId, taskId: null }, { id: one.id });
     }
     this.chore(this.recoverPlaces());
+    void this.lookAtBranches();
     this.sweepFiles();
     // messages in line and people who may look up skills need to know them before anybody opens the list
     const chats = new Set(this.queue().filter((one) => one.skills?.length).map((one) => this.store.get('conversations', one.conversationId)?.projectId));
@@ -388,6 +410,7 @@ export class Engine {
       providers: Object.keys(this.adapters) as Provider[],
       doings: { ...this.accounts.doings },
       proxy: this.accounts.proxy,
+      branches: this.branchesNow(),
     };
   }
 
@@ -418,7 +441,7 @@ export class Engine {
       ...this.store.pendingApprovals().filter((one) => one.approver === CEO).map((one) => one.conversationId ?? (one.taskId && this.store.get('tasks', one.taskId)?.conversationId)),
       ...this.store.all('questions').filter((one) => one.answer === null).map((one) => one.conversationId),
     ]);
-    return this.store.all('conversations').map(({ known: _k, opened: _o, answered, seen, trouble, ...one }) => ({
+    return this.store.all('conversations').map(({ known: _k, opened: _o, shared: _s, answered, seen, trouble, ...one }) => ({
       ...one, state: asks.has(one.id) ? 'waits' : busy.has(one.id) ? 'works' : trouble ? 'failed' : answered && answered > (seen ?? 0) ? 'new' : null,
     }));
   }
@@ -475,6 +498,7 @@ export class Engine {
     if (known) return known;
     const project = { id: newId('P'), name: basename(real), folder: real };
     this.store.put('projects', project);
+    void this.lookAtBranches();
     return project;
   }
 
@@ -543,6 +567,250 @@ export class Engine {
     const conversation = { id: newId('C'), projectId, title: title.trim() || 'New conversation', createdAt: this.now(), lastAt: this.now(), askedAt: this.now() };
     this.store.put('conversations', conversation);
     return conversation;
+  }
+
+  // ---------------------------------------------------------------- the branch
+
+  /** Reads what every project's folder stands on, and tells the window only when something is new. */
+  private async lookAtBranches(): Promise<void> {
+    if (this.looking || this.closed) return;
+    this.looking = true;
+    try {
+      let news = false;
+      const projects = this.store.all('projects');
+      const found = new Map(await Promise.all(projects.map(async ({ id, folder }) => [id, await this.branches.glance(folder)] as const)));
+      for (const { id } of projects) {
+        if (this.closed) return;
+        const now = found.get(id);
+        // a place that is slow to answer says nothing new for now
+        if (now === undefined) continue;
+        const old = this.heads.get(id);
+        if (now?.at === old?.at) continue;
+        news = true;
+        if (now) this.heads.set(id, now); else this.heads.delete(id);
+        for (const run of this.runs.values()) if (run.stood && run.project.id === id && run.stood.at !== now?.at) run.stood.left = true;
+      }
+      if (news) this.live('works', { conversationId: null, taskId: null }, {});
+    } finally { this.looking = false; }
+  }
+
+  private branchesNow(): Record<string, BranchNow> {
+    return Object.fromEntries(this.store.all('projects').flatMap((project) => {
+      const head = this.heads.get(project.id);
+      return head ? [[project.id, { name: head.name, detached: head.detached, lock: this.lockOf(project) }]] : [];
+    }));
+  }
+
+  /** Projects whose files a change of the branch here could touch. */
+  private sharing(top: string): Set<string> {
+    return new Set(this.store.all('projects').filter(({ folder }) => isInside(top, folder) || isInside(folder, top)).map((one) => one.id));
+  }
+
+  /** Why the branch must stay as it is now; null when nobody would notice a change under their hands. */
+  private lockOf(project: Project): BranchLock | null {
+    const top = this.branches.repo(project.folder)?.top;
+    if (!top) return null;
+    if (this.switching.has(top)) return { why: 'switching', who: [] };
+    const here = this.sharing(top);
+    const runs = [...this.runs.values()].filter((run) => here.has(run.project.id));
+    const names = (list: string[]): string[] => [...new Set(list)];
+    const waits = this.store.pendingApprovals().filter((one) => here.has(this.store.get('conversations', one.conversationId ?? '')?.projectId ?? ''));
+    if (waits.length) return { why: 'waits', who: names(waits.map((one) => one.employeeId)) };
+    const works = runs.filter((run) => run.turn || run.held || run.closing);
+    if (works.length) return { why: 'works', who: names(works.map((run) => run.employee.id)) };
+    const line = [
+      ...runs.filter((run) => run.inbox.length).map((run) => run.employee.id),
+      ...this.store.tasksIn(OPEN).filter((task) => here.has(task.projectId)).map((task) => task.to),
+      ...this.queue().filter((one) => here.has(this.store.get('conversations', one.conversationId)?.projectId ?? '')).map((one) => one.to),
+    ];
+    if (line.length) return { why: 'line', who: names(line) };
+    const places = this.store.all('places').filter((one) => here.has(one.projectId));
+    if (places.length || [...here].some((id) => this.making.has(id) || this.joining.has(id))) return { why: 'apart', who: names(places.flatMap((one) => this.store.get('tasks', one.id)?.to ?? [])) };
+    return null;
+  }
+
+  /** Somebody would begin to work in a folder whose files are being changed. */
+  private unsettled(project: Project): boolean {
+    return [...this.switching].some((top) => isInside(top, project.folder) || isInside(project.folder, top));
+  }
+
+  private projectOf(id: string): Project {
+    const project = this.store.get('projects', id);
+    if (!project) throw new Problem('no-project', 'This project was removed.');
+    return project;
+  }
+
+  branchList(projectId: string): Promise<BranchList> { return this.branches.list(this.projectOf(projectId).folder); }
+
+  async switchBranch(projectId: string, ref: string): Promise<void> {
+    const project = this.projectOf(projectId);
+    await this.branches.look(project.folder);
+    const top = this.branches.repo(project.folder)?.top;
+    if (!top) throw new Problem('branch-gone', 'There is no repository here.');
+    // from the question to the lock there is no moment in which anybody could begin
+    if (this.closed || this.lockOf(project)) throw new Problem('branch-busy', 'Somebody works in this repository or is about to.');
+    this.switching.add(top);
+    this.live('works', { conversationId: null, taskId: null }, {});
+    const work = this.branches.switch(project.folder, ref).finally(async () => {
+      while (this.looking) await new Promise((next) => setTimeout(next, 5));
+      await this.branches.look(project.folder).catch(() => null);
+      await this.lookAtBranches();
+      this.switching.delete(top);
+      this.live('works', { conversationId: null, taskId: null }, {});
+      this.pump();
+    });
+    // the app does not close in the middle of it
+    this.chore(work.catch(() => {}));
+    await work;
+  }
+
+  /** What the folder stands on when a round begins, to tell later what only a change of the branch did. */
+  private stand(run: Run): void {
+    const { folder } = run.project;
+    const repo = run.folder === folder ? this.branches.repo(folder) : null, head = this.branches.now(folder);
+    run.stood = repo && head ? { at: head.at, commit: commitOf(repo, head), left: false } : null;
+  }
+
+  /** Of the files that are different now, those that another branch brought and nobody here wrote. */
+  private carried(run: Run, files: Evidence['files']): Set<string> {
+    const { stood } = run, { folder } = run.project;
+    const repo = this.branches.repo(folder), head = stood && this.branches.now(folder);
+    if (!stood || !repo || !head || (!stood.left && head.at === stood.at)) return new Set();
+    const own = new Set(run.edits.map((one) => one.path)), paths = files.map((one) => one.path);
+    const is = commitOf(repo, head);
+    const moved = (stood.commit && is ? stood.commit === is ? new Set<string>() : this.branches.switched(folder, stood.commit, is, paths) : null)
+      // when Git cannot tell, only what was seen being edited counts
+      ?? new Set(paths.filter((path) => !own.has(path)));
+    // there and back again: written anew, and the same as before
+    const texts = readTexts(folder, new Map(files.filter((one) => one.change === 'changed' && !moved.has(one.path)).flatMap(({ path }) => { const mark = markOf(join(folder, path)); return mark ? [[path, mark]] : []; })));
+    for (const [path, { text }] of texts) if (text !== null && text === run.texts.get(path)?.text) moved.add(path);
+    return moved;
+  }
+
+  /** One line for whoever has a talk from when the folder was on another branch. */
+  private branchNews(run: Run): string {
+    if (run.role === 'approver' || run.folder !== run.project.folder) return '';
+    const head = this.branches.now(run.project.folder);
+    if (!head) return '';
+    const key = `branch ${run.key}`;
+    const from = this.store.session(run.key) || !talks(run) ? null : this.inherited(run.conversationId, run.employee.id);
+    const own = this.store.kept<string>(key), old = own ?? (from && from !== 'lost' ? from.branch : undefined);
+    // a fork begins with what its source knew, and from then on keeps its own
+    if (own !== head.at) this.store.keep(key, head.at);
+    if (!old || old === head.at || (!this.store.session(run.key) && !from)) return '';
+    return `From the office: this folder is now ${head.detached ? `on no Git branch, at the commit ${head.name}` : `on the Git branch ${JSON.stringify(head.name)}`}. Files may differ from what you saw before.\n\n`;
+  }
+
+  // ---------------------------------------------------------------- forks
+
+  private forFork(conversationId: string): EngineEvent[] {
+    const all: EngineEvent[] = [];
+    for (let before: number | undefined; ;) {
+      const page = this.store.events({ conversationId, types: FOR_FORK, limit: 5000, ...(before !== undefined && { before }) });
+      all.unshift(...page);
+      if (page.length < 5000) return all;
+      before = page[0]!.seq!;
+    }
+  }
+
+  /**
+   * A new conversation that has everything which was finished up to an answer, and nothing else of it. Only the office copies
+   * here: no tool is started, and the source may be at work.
+   */
+  fork(conversationId: string, seq?: number): Conversation {
+    const source = this.store.get('conversations', conversationId);
+    if (!source) throw new Problem('no-conversation', 'This conversation does not exist.');
+    if (!this.store.get('projects', source.projectId)) throw new Problem('no-project', 'This project was removed.');
+    const all = this.forFork(conversationId);
+    const part = sharedPart(all, seq || undefined, (id) => { const task = this.store.get('tasks', id); return task && shown(task); });
+    if (!part) throw new Problem('no-answer', 'There is no finished answer yet to go on from.');
+    const { events, tasks, left, unheard, end } = part;
+    const lines = new Set(events.flatMap(({ type, data }) => (type === 'course' ? [String(data['id'])] : data['course'] ? [String(data['course'])] : [])));
+    const courses = [...this.store.courses(conversationId), ...this.store.coursesBy(source.shared?.courses ?? [])]
+      .filter((one) => one.ended && (lines.has(one.id) || (one.taskId !== null && tasks.includes(one.taskId) && (one.endedAt ?? 0) <= end.at))).map((one) => one.id);
+    const plan = events.findLast((one) => one.type === 'message' && one.data['from'] === CEO)?.data['plan'] === true;
+    const now = this.now();
+    // whoever knew the notes then still knows them; the PM is told again where that is not sure
+    const later = all.some((one) => one.seq! > end.seq! && one.type === 'turn-started' && turnOf(one, PM));
+    const fork: StoredConversation = {
+      id: newId('C'), projectId: source.projectId, title: this.forkTitle(source), createdAt: now, lastAt: now, askedAt: now, from: { id: source.id, seq: end.seq! }, shared: { tasks, courses },
+      ...(source.to && { to: source.to }), ...(source.folders?.length && { folders: source.folders }), ...(source.opened?.length && { opened: source.opened }), ...(plan && { plan }),
+      ...(source.known !== undefined && { known: later ? '' : source.known }), answered: end.at, seen: now,
+    };
+    this.store.together(() => {
+      this.store.put('conversations', fork);
+      for (const event of events) this.store.log({ ...event, conversationId: fork.id });
+      this.store.log({ seq: null, at: now, type: 'forked', conversationId: fork.id, employeeId: null, taskId: null, simulated: end.simulated, data: { from: source.id, seq: end.seq, title: source.title } });
+      if (left.length) this.store.addNote(fork.id, `The CEO forked this conversation. What was still under way (${left.join(', ')}) belongs to the conversation it was forked from: you will not hear of it here, so do not wait for it.`);
+      for (const note of unheard) {
+        if (note.type === 'taken-back') {
+          const words = this.backWords(String(note.data['task']), note.data['files'] as string[]);
+          this.store.addNote(fork.id, words);
+          continue;
+        }
+        const id = String(note.data['task']), said = events.filter((one) => one.type === 'message' && one.data['task'] === id);
+        const wish = said.find((one) => one.data['from'] === CEO)?.data['text'], answer = said.findLast((one) => one.data['from'] !== CEO)?.data['text'];
+        if (wish) this.store.addNote(fork.id, `${DIRECT}to ${this.nameOf(note.employeeId!)}: "${clean(String(wish)).slice(0, 200)}". ${answer ? `${this.nameOf(note.employeeId!)} answered: "${clean(String(answer)).slice(0, note.data['acted'] ? 400 : 200)}"` : `it ended as ${String(note.data['status'])}`}.${note.data['acted'] ? ` (${id})` : ''}`);
+      }
+      // both show them, so the source may not let go of them when a task goes another round
+      const pictures = events.flatMap(({ data }) => ((data['was'] as Task | undefined)?.evidence?.pages ?? []).flatMap((one) => [one.picture, ...(one.before ? [one.before.picture] : [])]));
+      if (pictures.length) this.store.keep('shared-pictures', [...new Set([...(this.store.kept<string[]>('shared-pictures') ?? []), ...pictures])]);
+    });
+    const { shared: _s, known: _k, opened: _o, answered: _a, seen: _n, ...told } = fork;
+    return told;
+  }
+
+  /** The name of the source with the next free number. */
+  private forkTitle({ title, projectId }: Conversation): string {
+    const plain = title.replace(/ \(\d+\)$/, '').slice(0, 190);
+    const taken = new Set(this.store.all('conversations').filter((one) => one.projectId === projectId).map((one) => one.title));
+    let n = 2;
+    while (taken.has(`${plain} (${n})`)) n++;
+    return `${plain} (${n})`;
+  }
+
+  /** This conversation and those it comes from. */
+  private lineage(conversationId: string): string[] {
+    const found: string[] = [];
+    for (let at: string | undefined = conversationId; at && !found.includes(at); at = this.store.get('conversations', at)?.from?.id) found.push(at);
+    return found;
+  }
+
+  /** All that grew out of the same conversation. */
+  private relatives(conversationId: string): Set<string> {
+    const root = this.lineage(conversationId).at(-1)!;
+    return new Set(this.store.all('conversations').filter((one) => this.lineage(one.id).includes(root)).map((one) => one.id));
+  }
+
+  /**
+   * Where the memory lies that this person has of the shared part: the session they had there, and up to which turn. Null when
+   * they never spoke there, `lost` when no session has exactly that. A session that knows more is never handed over whole.
+   */
+  private inherited(conversationId: string, who: string): { key: string; provider: Provider; fork: Fork; branch?: string } | 'lost' | null {
+    let { from } = this.store.get('conversations', conversationId) ?? {};
+    while (from) {
+      const source: StoredConversation | undefined = this.store.get('conversations', from.id);
+      const all = source ? this.forFork(source.id) : [];
+      const end = all.find((one) => one.seq === from!.seq);
+      if (!source || !end) return 'lost';
+      const key = who === PM ? `pm:${source.id}` : `direct:${source.id}:${who}`;
+      const until = end.data['from'] === who ? Math.max(end.seq!, ...tailOf(all, end).map((one) => one.seq!)) : end.seq!;
+      const mine = all.filter((one) => (one.type === 'turn-started' || (one.type === 'turn-ended' && (one.data['session'] !== undefined || one.data['ms'] !== 0))) && turnOf(one, who));
+      const last = mine.findLast((one) => one.type === 'turn-ended' && one.seq! <= until);
+      if (last) {
+        const began = mine.findLast((one) => one.type === 'turn-started' && one.seq! < last.seq!)?.seq ?? 0;
+        const whole = !mine.some((one) => one.type === 'turn-started' && one.seq! > began);
+        const then = last.data['session'] as { provider: Provider; native: string; point?: string; apart?: true; branch?: string } | undefined;
+        if (then) return then.apart ? 'lost' : { key, provider: then.provider, fork: { id: then.native, point: then.point ?? null, whole }, ...(then.branch && { branch: then.branch }) };
+        // from before the ends of turns were written down
+        const session = whole ? this.store.session(key) : undefined;
+        return session ? { key, provider: session.provider as Provider, fork: { id: session.native, point: null, whole } } : 'lost';
+      }
+      // not a word there, so it is what came along from further back
+      const shared = end.data['shared'] as number | undefined;
+      from = source.from && (shared === undefined ? source.from : { id: source.from.id, seq: shared });
+    }
+    return null;
   }
 
   sendToPm(conversationId: string, text: string, attachments: Attachment[] = []): void {
@@ -1123,7 +1391,8 @@ export class Engine {
 
   /** What this project already has behind it, for a PM who starts a new conversation. */
   private earlier(run: Run): string[] {
-    return this.store.all('tasks').filter((task) => task.projectId === run.project.id && task.status === 'accepted' && !task.quiet && task.conversationId !== run.conversationId)
+    const mine = this.relatives(run.conversationId);
+    return this.store.all('tasks').filter((task) => task.projectId === run.project.id && task.status === 'accepted' && !task.quiet && !mine.has(task.conversationId))
       .sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 10)
       .map((task) => `${task.id} "${clean(task.title).slice(0, 120)}", ${this.nameOf(task.to)}, ${new Date(task.updatedAt).toISOString().slice(0, 10)}`);
   }
@@ -1152,7 +1421,7 @@ export class Engine {
     const project = task && this.store.get('projects', task.projectId);
     if (!task || !project) throw new Problem('no-project', 'This project is not here any more.');
     // nobody's work is changed under their hands
-    if (this.store.get('places', this.rootOf(task).id) || [...this.runs.values()].some((run) => run.turn && run.folder === project.folder && this.writes(run))) throw new Problem('still-working', 'Someone still works in this project. Stop it first.');
+    if (this.unsettled(project) || this.store.get('places', this.rootOf(task).id) || [...this.runs.values()].some((run) => run.turn && run.folder === project.folder && this.writes(run))) throw new Problem('still-working', 'Someone still works in this project. Stop it first.');
     const found = this.backward(taskId);
     const files = new Map(this.store.files(taskId).map((one) => [one.path, one]));
     const back: string[] = [];
@@ -1166,12 +1435,20 @@ export class Engine {
     }
     if (back.length) {
       this.texts.delete(project.folder);
-      this.log('taken-back', { conversationId: task.conversationId, employeeId: task.to, taskId: null }, { task: taskId, files: back, title: task.title });
-      const words = `The CEO took back what ${this.nameOf(task.to)} changed in ${taskId}: ${back.slice(0, 10).join(', ')}${back.length > 10 ? ' and more' : ''}. These files are again as they were before it.`;
-      this.store.addNote(task.conversationId, words);
-      if (task.direct && task.to !== PM) this.store.addNote(`direct:${task.conversationId}:${task.to}`, words);
+      const words = this.backWords(taskId, back);
+      // it is one and the same work wherever it is shown
+      for (const chat of this.store.all('conversations').filter((one) => one.id === task.conversationId || one.shared?.tasks.includes(taskId)).map((one) => one.id)) {
+        this.log('taken-back', { conversationId: chat, employeeId: task.to, taskId: null }, { task: taskId, files: back, title: task.title });
+        this.store.addNote(chat, words);
+        if (task.direct && task.to !== PM) this.store.addNote(`direct:${chat}:${task.to}`, words);
+      }
     }
     return this.backward(taskId);
+  }
+
+  private backWords(taskId: string, back: string[]): string {
+    const task = this.store.get('tasks', taskId);
+    return `The CEO took back what ${this.nameOf(task?.to ?? '')} changed in ${taskId}: ${back.slice(0, 10).join(', ')}${back.length > 10 ? ' and more' : ''}. These files are again as they were before it.`;
   }
 
   // ---------------------------------------------------------------- skills
@@ -1245,7 +1522,8 @@ export class Engine {
 
   courses(conversationId: string): (CourseHead & { parts?: Part[] })[] {
     const running = new Map([...this.runs.values()].flatMap((run) => (run.course && !run.course.empty && run.conversationId === conversationId ? [[run.course.id, run.course.whole()] as const] : [])));
-    const known = this.store.courses(conversationId).filter((one) => !running.has(one.id));
+    const shared = this.store.coursesBy(this.store.get('conversations', conversationId)?.shared?.courses ?? []);
+    const known = [...shared, ...this.store.courses(conversationId).filter((one) => !running.has(one.id))];
     return [...known, ...[...running.values()].map(({ key: _k, simulated: _s, ...one }) => one)];
   }
 
@@ -1307,6 +1585,7 @@ export class Engine {
     while (this.chores.size) await Promise.all(this.chores);
     this.closed = true;
     clearInterval(this.timer);
+    clearInterval(this.branchTimer);
     await Promise.all(this.ending);
     await Promise.all([...this.runs.values()].map((run) => this.closeSession(run)));
     await this.server.stop();
@@ -1410,7 +1689,8 @@ export class Engine {
   private async usePage(run: Run, name: (typeof PAGE_TOOLS)[number], args: Record<string, unknown>): Promise<Shown | string> {
     const turn = run.turn!;
     // the folder of the task, so a separate copy shows its own page and never the one of the project
-    const pages = (run.pages ??= new TaskPages(this.eyes!, run.folder, run.before ??= snapshot(run.folder), this.now));
+    if (!run.before) { run.before = snapshot(run.folder); this.stand(run); }
+    const pages = (run.pages ??= new TaskPages(this.eyes!, run.folder, run.before, this.now));
     const width = typeof args['width'] === 'number' ? Math.round(args['width']) : undefined;
     const doing = (): void => this.show(run.employee.id, this.reviewing(run) ? 'reviewing' : 'researching', run);
     try {
@@ -1598,7 +1878,8 @@ export class Engine {
   private online(run: Run): boolean {
     if (!run.taskId) return false;
     if (this.store.get('tasks', run.taskId)?.online) return true;
-    return talks(run) && this.store.all('tasks').some((task) => task.direct && task.online && task.to === run.employee.id && task.conversationId === run.conversationId);
+    const chats = this.lineage(run.conversationId);
+    return talks(run) && this.store.all('tasks').some((task) => task.direct && task.online && task.to === run.employee.id && chats.includes(task.conversationId));
   }
 
   /** The page belongs to the task and goes with it. */
@@ -1997,7 +2278,7 @@ export class Engine {
         // a person is a role: the same one may work in several conversations, but in one of them does one thing at a time
         const waits = working.filter((other) => other.turn && !other.turn.asking).length >= maxAgents ? 'place' as const
           : working.some((other) => other.employee.id === run.employee.id && other.conversationId === run.conversationId) ? 'turn' as const
-            : !this.mayWrite(this.step(run), working) ? 'project' as const : null;
+            : this.unsettled(run.project) || !this.mayWrite(this.step(run), working) ? 'project' as const : null;
         if (waits) {
           if (run.waits !== waits) { if (!run.waits) run.since = this.now(); run.waits = waits; told = true; }
           continue;
@@ -2095,6 +2376,7 @@ export class Engine {
     task.kind = 'code';
     this.store.put('tasks', task);
     run.before = snapshot(run.folder);
+    this.stand(run);
     run.gitFiles = gitFiles(project.folder);
     run.texts = readTexts(run.folder, run.before, this.texts.get(run.folder));
     this.texts.set(run.folder, run.texts);
@@ -2293,11 +2575,12 @@ export class Engine {
     // this talk has not heard what was done in a copy of the project, where it was another one
     const away = talks(run) && run.folder === run.project.folder ? this.store.takeNotes(run.key) : [];
     // the CEO may have changed the notes since this conversation last heard them; a new one gets them with its instructions
-    const stale = run.role === 'pm' && this.store.session(run.key) !== undefined && !this.known(run) && (this.store.get('conversations', run.conversationId)!.known !== undefined || this.pmNotes(run.project.id) !== '');
+    const stale = run.role === 'pm' && (this.store.session(run.key) !== undefined || this.inherited(run.conversationId, PM) !== null) && !this.known(run) && (this.store.get('conversations', run.conversationId)!.known !== undefined || this.pmNotes(run.project.id) !== '');
     if (run.role === 'pm') this.markKnown(run);
     const text = [...(stale ? [`From the office: the notes were changed. They are now:\n${this.pmNotes(run.project.id) || 'none'}`] : []), ...(away.length ? [`From the office: since this conversation last went on, you also did this, in a separate copy that is part of the project now or was thrown away:\n${away.map((note) => `- ${note}`).join('\n')}`] : []), ...(beside.length ? [`From the office, only for you to know: meanwhile the CEO worked directly with people of the team.${beside.length > MOST_DIRECT ? ` The last ${MOST_DIRECT} of ${beside.length} times:` : ''}\n${beside.slice(-MOST_DIRECT).map((note) => `- ${note}`).join('\n')}\nThat is settled between them. Do not judge it, repeat it or hand it out again.`] : []), ...(heard.length ? [`From the office, only for you to know:\n${heard.map((note) => `- ${note}`).join('\n')}\nA stopped task goes on when the CEO says so. Do not return it, replace it or hand it out again unless the CEO asks you to.`] : []), ...run.inbox].join('\n\n');
+    const branch = this.branchNews(run);
     run.inbox = [];
-    const turn: Turn = { onward: null, notes, startedAt: this.now(), lastSign: this.now(), asking: 0, cut: null, offline: null, endAs: 'stopped', text: '', tokens: 0 };
+    const turn: Turn = { onward: null, point: null, notes, startedAt: this.now(), lastSign: this.now(), asking: 0, cut: null, offline: null, endAs: 'stopped', text: '', tokens: 0 };
     run.turn = turn;
     run.waits = null;
     run.since = this.now();
@@ -2315,6 +2598,7 @@ export class Engine {
       // a PM that has not begun to write leaves no traces to compare
       if (!run.before && this.active(run)) {
         run.before = snapshot(run.folder);
+        this.stand(run);
         run.gitFiles = gitFiles(run.project.folder);
         run.texts = readTexts(run.folder, run.before, this.texts.get(run.folder));
         this.texts.set(run.folder, run.texts);
@@ -2326,7 +2610,7 @@ export class Engine {
     this.openCourse(run);
     this.show(run.employee.id, 'thinking', run);
     this.log('turn-started', run, { ...(run.role === 'direct' && { direct: true }) });
-    void this.speak(run, turn, text);
+    void this.speak(run, turn, branch + text);
   }
 
   private async speak(run: Run, turn: Turn, text: string): Promise<void> {
@@ -2334,7 +2618,12 @@ export class Engine {
       const until = this.paused.get(run.employee.provider) ?? 0;
       if (until > this.now()) throw new AgentError('limit', REASONS.limit, until);
       if (this.overBudget(run, 0)) throw new AgentError('budget', '');
-      if (!run.session) text = await this.open(run, text);
+      run.second = null;
+      if (!run.session) {
+        const said = text;
+        text = await this.open(run, said);
+        if (run.session!.forked) run.second = { text: said, images: [...run.images] };
+      }
       if (run.turn !== turn) return;
       if (turn.cut) return this.finish(run, turn, turn.cut, '');
       turn.lastSign = this.now();
@@ -2350,6 +2639,19 @@ export class Engine {
       const known = error instanceof AgentError ? error : new AgentError('failed', (error as Error).message);
       this.finish(run, turn, known.reason, known.message, known.resetsAt);
     }
+  }
+
+  /** The fork died on its first words without a sign: the talk goes along in words instead, and the CEO has nothing to say again. */
+  private async otherWay(run: Run, turn: Turn, { text, images }: { text: string; images: Attachment[] }, why: string): Promise<void> {
+    run.second = null;
+    this.log('fork-lost', run, { why });
+    await this.closeSession(run);
+    if (run.turn !== turn) return;
+    if (turn.cut) return this.finish(run, turn, turn.cut, '');
+    this.store.dropSession(run.key);
+    run.plain = true;
+    run.images.unshift(...images);
+    await this.speak(run, turn, text);
   }
 
   /** Opens the tool, continuing the old conversation when there is one. Returns the first message to send. */
@@ -2370,13 +2672,16 @@ export class Engine {
     const hands = onTask(run) ? { reading, walled: this.store.walled(project.id), pages: this.eyes !== null, web: this.web !== null, apart: run.folder === run.project.folder ? null : { missing: await this.places.missing(run.project.id, run.project.folder).catch(() => []) } } : null;
     const allowed = this.skillsOf(run);
     const more = allowed.length ? `\n\nSkills\n- You may look up skills: written ways of doing some kind of work well. When the work is of a kind that may have one, call find_skill with a few words, then read_skill. Do not search for small things.${Array.isArray(employee.skills) && allowed.length <= 10 ? ` You have: ${allowed.map((one) => one.name).join(', ')}.` : ''}\n- ${SKILL_RULES}` : '';
-    const instructions = (run.role === 'pm' ? pmInstructions(employee, project, this.pmNotes(project.id), this.store.session(run.key) ? [] : this.earlier(run), hands)
-      : run.role === 'approver' ? APPROVER
-      : employeeInstructions(employee, project, { kind: task!.kind, ...hands!, from: this.nameOf(task!.from), direct: run.role === 'direct', notes: notesText('What the team knows about this project:', this.notesOf(project.id)), next: this.nextOf(employee.id, this.linesOf(run)) }, this.canAssign(run))) + more;
-    run.token = this.server.admit({ tools: this.toolsOf(run), call: (name, args) => this.callTool(run, name, args), refused: (tool, why) => this.log('call-refused', run, { tool, why }), cutOff: () => { if (!run.cutOff) { run.cutOff = true; run.cuts++; } } }, adapter.keepsToken);
     // a copy of the project is another place, and some tools find a conversation only where it was held
     const key = talks(run) && run.folder !== run.project.folder ? `${run.key}@${run.folder}` : run.key;
     const old = run.role === 'approver' ? undefined : this.store.session(key);
+    // the first words in a fork: what they know of the shared part lies in a session of the source
+    const known = !old && key === run.key && (run.role === 'pm' || run.role === 'direct') ? this.inherited(run.conversationId, employee.id) : null;
+    const from = known && run.plain ? 'lost' : known;
+    const instructions = (run.role === 'pm' ? pmInstructions(employee, project, this.pmNotes(project.id), this.store.session(run.key) || from ? [] : this.earlier(run), hands)
+      : run.role === 'approver' ? APPROVER
+      : employeeInstructions(employee, project, { kind: task!.kind, ...hands!, from: this.nameOf(task!.from), direct: run.role === 'direct', notes: notesText('What the team knows about this project:', this.notesOf(project.id)), next: this.nextOf(employee.id, this.linesOf(run)) }, this.canAssign(run))) + more;
+    run.token = this.server.admit({ tools: this.toolsOf(run), call: (name, args) => this.callTool(run, name, args), refused: (tool, why) => this.log('call-refused', run, { tool, why }), cutOff: () => { if (!run.cutOff) { run.cutOff = true; run.cuts++; } } }, adapter.keepsToken);
     const options = {
       folder: project.folder, model: employee.model, effort: employee.effort, instructions,
       hands: onTask(run),
@@ -2386,7 +2691,7 @@ export class Engine {
       onAsk: async (ask: Ask) => this.atOffice(run, ask) ?? this.toPage(run, ask) ?? this.takesUp(run, ask) ?? this.planned(run, ask, await this.asked(run, ask)),
     };
     // a PM in a copy of the project is in another talk than the one it had with the CEO
-    let lost = !old && (run.role === 'direct' ? this.saidBefore(run).length > 0 : run.role === 'pm' && key !== run.key);
+    let lost = from !== null || !old && (run.role === 'direct' ? this.saidBefore(run).length > 0 : run.role === 'pm' && key !== run.key);
     if (old?.provider === employee.provider) {
       try {
         run.session = await adapter.open({ ...options, resume: old.native });
@@ -2395,31 +2700,71 @@ export class Engine {
         lost = true;
       }
     } else lost ||= old !== undefined;
+    if (from && from !== 'lost' && from.provider === employee.provider) {
+      try {
+        const session = await adapter.open({ ...options, resume: null, fork: from.fork });
+        const now = session.forked === 'whole' ? this.inherited(run.conversationId, employee.id) : from;
+        // the source went on in this very moment, so all of it may be too much
+        if (session.forked === 'whole' && (!now || now === 'lost' || !now.fork.whole)) await session.close();
+        else { run.session = session; lost = false; }
+      } catch (error) {
+        if (error instanceof AgentError && error.reason !== 'failed') throw error;
+      }
+    }
     run.session ??= await adapter.open({ ...options, resume: null });
+    const forked = run.session.forked;
     const access = isFree(employee) ? 'free' : employee.level;
-    const told = this.store.kept<string>(`told ${key}`);
-    const pmNew = run.role === 'pm' && key === run.key && (old || lost) && (told ? told !== access : handy(employee)) ? pmNews(employee, handy(employee)) : '';
+    const told = this.store.kept<string>(`told ${forked && from && from !== 'lost' ? from.key : key}`);
+    const pmNew = run.role === 'pm' && key === run.key && (old || lost || forked) && (told ? told !== access : handy(employee)) ? pmNews(employee, handy(employee)) : '';
     // an old talk still has its old rules and answers in it; what it was told before this was written down is not known
-    const news = run.role !== 'pm' && run.role !== 'approver' && (old || lost) && (told ? told !== access : access === 'free') ? accessNews(employee) : pmNew;
+    const news = run.role !== 'pm' && run.role !== 'approver' && (old || lost || forked) && (told ? told !== access : access === 'free') ? accessNews(employee) : pmNew;
     if (run.role !== 'approver') {
       this.store.setSession(key, employee.provider, run.session.id);
       if (told !== access) this.store.keep(`told ${key}`, access);
     }
     if (news) text = `${news}\n\n${text}`;
-    this.log('agent-opened', run, { provider: employee.provider, resumed: old !== undefined && !lost, tools: run.session.tools });
+    this.log('agent-opened', run, { provider: employee.provider, resumed: old !== undefined && !lost, ...(forked && { forked }), tools: run.session.tools });
     return lost ? `${this.recap(run)}\n\n${text}` : text;
   }
 
-  /** When a conversation cannot be continued, for example after a change of tool, the log still remembers it. */
+  /**
+   * When a conversation cannot be continued, for example after a change of tool, the log still remembers it: the newest words
+   * nearly whole, older ones shorter, and as many as fit.
+   */
   private recap(run: Run): string {
-    const said = run.role === 'direct' ? this.saidBefore(run) : this.store.events({ conversationId: run.conversationId, types: ['message'], limit: 40 }).filter((event) => (run.role === 'pm' ? event.taskId === null && !event.data['to'] : event.taskId === run.taskId));
-    return `Your earlier conversation, from the office log:\n${said.map((event) => `${event.data['from'] === CEO ? 'CEO' : this.nameOf(String(event.data['from']))}: ${String(event.data['text']).slice(0, 1500)}`).join('\n')}\n\nNew message:`;
+    const pm = run.role === 'pm';
+    const said = run.role === 'direct' ? this.saidBefore(run) : this.store.events({ conversationId: run.conversationId, types: pm ? ['message', 'task', 'question-answered', 'question'] : ['message'], limit: 1000 })
+      .filter((event) => (pm ? event.taskId === null || event.data['title'] !== undefined : event.taskId === run.taskId));
+    // the message of now is written down already
+    if (pm && said.at(-1)?.type === 'message' && said.at(-1)!.data['from'] === CEO) said.pop();
+    const lines: string[] = [];
+    let left = RECAP, whole = 0;
+    for (const event of said.toReversed()) {
+      const words = this.recalled(event, pm, whole < 10 ? 6000 : 1500);
+      if (!words) continue;
+      if (words.length > left) { lines.push('(Earlier messages are left out here.)'); break; }
+      left -= words.length;
+      whole++;
+      lines.push(words);
+    }
+    return `Your earlier conversation, from the office log:\n${lines.reverse().join('\n')}\n\nNew message:`;
+  }
+
+  /** One line of it. `pm`: talks of others with the CEO and tasks are only named. */
+  private recalled({ type, data, taskId, employeeId }: EngineEvent, pm: boolean, most: number): string | null {
+    const cut = (value: unknown, length: number): string => { const words = String(value); return words.length > length ? `${words.slice(0, length)} …` : words; };
+    const name = (id: unknown): string => (id === CEO ? 'CEO' : this.nameOf(String(id)));
+    if (type === 'message') return pm && data['to'] ? `(${name(data['from'])} to ${name(data['to'])}, not to you: ${cut(clean(String(data['text'])), 300)})` : `${name(data['from'])}: ${cut(data['text'], most)}`;
+    if (type === 'question') return `You asked the CEO: ${cut(data['text'], 600)}${data['answer'] ? ` The answer: ${cut(data['answer'], 600)}` : ''}`;
+    if (type === 'question-answered') return `The CEO answered your question: ${cut(data['answer'], 600)}`;
+    const task = (data['was'] as Task | undefined) ?? this.store.get('tasks', taskId!);
+    return task ? `(Task ${task.id} "${cut(task.title, 120)}" to ${this.nameOf(employeeId!)}: ${task.status}${task.report ? `. ${cut(clean(task.report.summary), 400)}` : ''})` : null;
   }
 
   /** What this person and the CEO said to each other directly, before the message of now. */
   private saidBefore(run: Run): EngineEvent[] {
-    return this.store.events({ conversationId: run.conversationId, types: ['message'], limit: 200 })
-      .filter((event) => event.data['task'] && event.data['task'] !== run.taskId && (event.data['from'] === run.employee.id || event.data['to'] === run.employee.id)).slice(-30);
+    return this.store.events({ conversationId: run.conversationId, types: ['message'], limit: 1000 })
+      .filter((event) => event.data['task'] && event.data['task'] !== run.taskId && (event.data['from'] === run.employee.id || event.data['to'] === run.employee.id));
   }
 
   private hear(run: Run, event: AgentEvent): void {
@@ -2445,6 +2790,7 @@ export class Engine {
     }
     const turn = run.turn;
     if (!turn) return;
+    if (event.type === 'point') { turn.point = event.id; return; }
     turn.lastSign = this.now();
     if (event.type === 'offline') {
       if (!turn.offline) this.live('tool-started', run, { kind: 'offline', title: '' });
@@ -2452,6 +2798,8 @@ export class Engine {
       return;
     }
     if (event.type !== 'ended') turn.offline = null;
+    if (run.second && event.type === 'ended' && (event.reason === 'crashed' || event.reason === 'failed') && !turn.cut && !this.closed) return void this.otherWay(run, turn, run.second, event.message);
+    if (event.type !== 'usage' && !(event.type === 'thinking' && !event.text)) run.second = null;
     switch (event.type) {
       case 'delta':
         this.show(run.employee.id, 'thinking', run);
@@ -2679,7 +3027,9 @@ export class Engine {
     if (reason === 'limit' && resetsAt && resetsAt > this.now()) this.paused.set(run.employee.provider, resetsAt);
     const detail = message || (reason === 'network' ? turn.offline?.why : '');
     const why = reason === 'completed' ? '' : `${REASONS[reason]}${detail ? ` ${detail}` : ''}`;
-    this.log('turn-ended', run, { reason, message: why, resetsAt, ms: this.now() - turn.startedAt, tokens: turn.tokens, ...(run.role === 'direct' && { direct: true }), ...(onward && { onward: true }) });
+    this.log('turn-ended', run, { reason, message: why, resetsAt, ms: this.now() - turn.startedAt, tokens: turn.tokens, ...(run.role === 'direct' && { direct: true }), ...(onward && { onward: true }),
+      // for a fork that ends here
+      ...(run.session && (run.role === 'pm' || run.role === 'direct') && { session: { provider: run.employee.provider, native: run.session.id, ...(turn.point && { point: turn.point }), ...((branch) => branch && { branch })(this.store.kept<string>(`branch ${run.key}`)), ...(run.folder !== run.project.folder && { apart: true }) } }) });
     if (unguarded() && !this.toldUnguarded) { this.toldUnguarded = true; this.log('unguarded', run, {}); }
     this.show(run.employee.id, run.held ? 'waiting' : reason === 'completed' || reason === 'stopped' ? 'idle' : 'error', run);
     if (onward && reason === 'stopped') {
@@ -2768,7 +3118,11 @@ export class Engine {
     const reading = !this.writes(run);
     // beside a colleague a reader is only blamed for what it edited, unless it ran something without a sandbox
     const now = snapshot(run.folder);
-    const round = run.role === 'pm' && reading ? [] : run.shared && reading && !run.unsandboxed.size ? run.edits : difference(run.before ?? new Map(), now);
+    const seen = run.role === 'pm' && reading ? [] : run.shared && reading && !run.unsandboxed.size ? run.edits : difference(run.before ?? new Map(), now);
+    // what another branch brought is nobody's work
+    const carried = this.carried(run, seen);
+    const round = carried.size ? seen.filter((one) => !carried.has(one.path)) : seen;
+    if (carried.size) run.broken = run.broken.filter((one) => !carried.has(one.path));
     const left = task.evidence?.damaged ?? [];
     const texts = round.length || left.length ? readTexts(run.folder, now, run.texts) : run.texts;
     this.texts.set(run.folder, texts);
@@ -2818,8 +3172,9 @@ export class Engine {
     ])];
     const known = task.evidence?.pages ?? [];
     const pages = run.pages ? run.pages.seen(now, known, (name, data) => { const id = newId('F'); this.store.attach(id, { name, mime: 'image/jpeg', data }); return id; }) : round.length ? known.map((one) => ({ ...one, old: true })) : known;
+    const lent = new Set(this.store.kept<string[]>('shared-pictures') ?? []);
     const shown = new Set(pages.flatMap((one) => [one.picture, one.before?.picture]));
-    for (const id of known.flatMap((one) => [one.picture, ...(one.before ? [one.before.picture] : [])])) if (!shown.has(id)) this.store.detach(id);
+    for (const id of known.flatMap((one) => [one.picture, ...(one.before ? [one.before.picture] : [])])) if (!shown.has(id) && !lent.has(id)) this.store.detach(id);
     const earlier = task.evidence?.sites ?? [];
     const sites = run.web ? run.web.seen(earlier, (name, data) => { const id = newId('F'); this.store.attach(id, { name: `${name}.jpg`, mime: 'image/jpeg', data }); return id; }) : earlier;
     for (const { picture } of earlier) if (picture && !sites.some((one) => one.picture === picture)) this.store.detach(picture);

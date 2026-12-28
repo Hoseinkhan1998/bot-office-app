@@ -114,6 +114,8 @@ export interface StoredConversation extends Conversation {
   trouble?: boolean;
   /** Attached files and folders of chosen skills: whoever works in this conversation may read them. */
   opened?: string[];
+  /** Finished work of the conversation it was forked from. It is shown here and belongs there. */
+  shared?: { tasks: string[]; courses: string[] };
 }
 
 interface Kinds {
@@ -197,6 +199,8 @@ export class Store {
     return this.db.prepare('SELECT provider, native FROM sessions WHERE key = ?').get(key) as { provider: string; native: string } | undefined;
   }
 
+  dropSession(key: string): void { this.db.prepare('DELETE FROM sessions WHERE key = ?').run(key); }
+
   setSession(key: string, provider: string, native: string): void {
     this.db.prepare('INSERT INTO sessions VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET provider = excluded.provider, native = excluded.native').run(key, provider, native);
   }
@@ -256,6 +260,11 @@ export class Store {
     return this.db.prepare('SELECT head FROM courses WHERE conversation = ? ORDER BY rowid').all(conversation).map((row) => JSON.parse(row['head'] as string) as CourseHead);
   }
 
+  /** The heads of these. */
+  coursesBy(ids: string[]): CourseHead[] {
+    return this.db.prepare('SELECT head FROM courses WHERE id IN (SELECT value FROM json_each(?)) ORDER BY rowid').all(JSON.stringify(ids)).map((row) => JSON.parse(row['head'] as string) as CourseHead);
+  }
+
   /** Whole ones: by its own name, of a task, or those that never ended. */
   course(by: { id: string } | { task: string } | { open: true }): Course[] {
     const [where, value] = 'id' in by ? ['id = ?', by.id] : 'task' in by ? ['task = ?', by.task] : ['ended = ?', 0];
@@ -294,6 +303,12 @@ export class Store {
     this.db.prepare('INSERT INTO kept VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET data = excluded.data').run(key, JSON.stringify(value));
   }
 
+  /** All of it or nothing. */
+  together(work: () => void): void {
+    this.db.exec('BEGIN');
+    try { work(); this.db.exec('COMMIT'); } catch (error) { this.db.exec('ROLLBACK'); throw error; }
+  }
+
   log(event: EngineEvent): number {
     const { lastInsertRowid } = this.db
       .prepare('INSERT INTO events (at, type, conversation, employee, task, simulated, data) VALUES (?, ?, ?, ?, ?, ?, ?)')
@@ -301,10 +316,10 @@ export class Store {
     return Number(lastInsertRowid);
   }
 
-  /** The newest `limit` matching rows, oldest first. */
+  /** The newest `limit` matching rows, oldest first. What forks have of a task is no second news of it. */
   events(filter: { conversationId?: string; taskId?: string; types?: string[]; after?: number; before?: number; limit?: number }): EngineEvent[] {
     const rows = this.db
-      .prepare(`SELECT * FROM events WHERE seq > ? AND (? IS NULL OR conversation = ?) AND (? IS NULL OR task = ?) AND (? IS NULL OR type IN (SELECT value FROM json_each(?))) AND seq < ? ORDER BY seq DESC LIMIT ?`)
+      .prepare(`SELECT * FROM events WHERE seq > ? AND (? IS NULL OR conversation = ?) AND (? IS NULL OR (task = ? AND json_extract(data, '$.shared') IS NULL)) AND (? IS NULL OR type IN (SELECT value FROM json_each(?))) AND seq < ? ORDER BY seq DESC LIMIT ?`)
       .all(
         filter.after ?? 0, filter.conversationId ?? null, filter.conversationId ?? null, filter.taskId ?? null, filter.taskId ?? null,
         filter.types ? 1 : null, JSON.stringify(filter.types ?? []), filter.before ?? Number.MAX_SAFE_INTEGER, Math.min(filter.limit ?? 1000, 5000));
