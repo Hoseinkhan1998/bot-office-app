@@ -104,7 +104,9 @@ async function run(language) {
 
     // ---- a chat without an answer
     await page.evaluate(async () => { const { engine } = window; const [project] = (await engine.state()).projects; await engine.newConversation(project.id, 'empty'); });
-    await page.waitForTimeout(500);
+    // made past the window, which reads again only after what it did itself
+    await page.reload();
+    await ready();
     await (await more('empty')).click();
     await page.locator('.little [data-do=fork]').click();
     await soon('says why there is nothing to fork', (word) => document.body.textContent.includes(word), say('هنوز جواب تمام‌شده‌ای نیست', 'There is no finished answer'));
