@@ -1,6 +1,6 @@
 /**
  * npm run versions-check -- <empty folder> <codex|claude>=<program> ...
- * Whether a version of a tool can work with the office and keeps its walls, whatever its number is. No account is used and no
+ * Whether a version of a tool can work with the office and keeps its walls, whatever its number is. It also forks a talk, whole and at a point. No account is used and no
  * real model is asked: the settings are made up, with traps in them, and the model is a stand-in on this computer that asks for a
  * command and a file, which are refused. Any program can be given: codex.exe, claude.exe, or cli.js of an old package.
  */
@@ -147,9 +147,39 @@ for (const [n, one] of process.argv.slice(3).filter((each) => !each.startsWith('
     });
     session.send('Begin.');
     await Promise.race([end, new Promise((done) => setTimeout(done, 60_000))]);
+    // a second round, which a fork that ends at the first one must not know
+    const point = seen.findLast((event) => event.type === 'point');
+    const again = new Promise<void>((done) => { over = done; });
+    session.send('LATERWORD');
+    await Promise.race([again, new Promise((done) => setTimeout(done, 60_000))]);
     await session.close();
+    // some versions also ask to have their tools counted, which is no part of the talk
+    const latest = (): string => heard.findLast((each) => each.text.includes('OFFICEWORDS'))?.text ?? '';
+    need('the later word was heard', latest().includes('LATERWORD'));
+    const first = [...heard];
+    for (const whole of [false, true]) {
+      const name = whole ? 'whole fork' : 'fork at a point';
+      heard = [];
+      try {
+        let ended = (): void => {};
+        const done = new Promise<void>((go) => { ended = go; });
+        const twin = await adapter.open({
+          folder, model: tool === 'claude' ? 'haiku' : '', effort: null, instructions: 'OFFICEWORDS', hands: true, sandbox: 'project', resume: null, office: { url: office.url, token },
+          fork: { id: session.id, point: !whole && point?.type === 'point' ? point.id : null, whole }, onAsk: async () => false, onEvent: (event) => { if (event.type === 'ended') ended(); },
+        });
+        twin.send('TWINWORD');
+        await Promise.race([done, new Promise((go) => setTimeout(go, 60_000))]);
+        await twin.close();
+        const text = latest();
+        notes.push(`${name}: ${twin.forked}`);
+        need(`${name}: another conversation`, twin.id !== session.id);
+        need(`${name}: knows the first round`, text.includes('Begin.') && text.includes('TWINWORD'));
+        need(`${name}: ${whole ? 'knows' : 'does not know'} the later word`, text.includes('LATERWORD') === whole);
+      } catch (error) { notes.push(`${name}: refused, "${(error as Error).message.slice(0, 120)}"`); }
+    }
+    heard = first;
     office.dismiss(token);
-    const last = seen.findLast((event) => event.type === 'ended');
+    const last = seen.find((event) => event.type === 'ended');
     need(`the turn ended: ${JSON.stringify(last ?? null).slice(0, 300)}`, last?.type === 'ended' && last.reason === 'completed');
     const all = heard.map((each) => each.text).join('\n'), tools = [...new Set(heard.flatMap((each) => each.tools))];
     const listed = seen.findLast((event) => event.type === 'tools');

@@ -24,7 +24,8 @@ export class ClaudeAdapter implements Adapter {
     const can = claudeCan((await run(['--help'])).out);
     // it does not stand in the help; asked wrongly, the tool names its choices or says that it has no such option, and no model hears of it
     return can && { ...can, thoughts: /choices are[^\n]*\bsummarized\b/i.test((await run(['-p', '--thinking-display', 'nonsense'])).out),
-      point: can.whole && /--resume-session-at requires --resume/i.test((await run(['-p', '--resume-session-at', 'nonsense'])).out) };
+      // some versions notice this one only after their start, which runs the hooks of the user unless they are left out
+      point: can.whole && /--resume-session-at requires --resume/i.test((await run(['-p', '--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands', '--resume-session-at', 'nonsense'])).out) };
   });
 
   async probe(): Promise<Probe> {

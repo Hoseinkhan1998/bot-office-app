@@ -22,7 +22,7 @@ const SETTINGS = [
 
 /** Settings that older versions do not know, and the ability each of them closes there. */
 const INSTEAD: Record<string, string> = { 'agents.enabled=false': 'multi_agent' };
-export interface CodexCan { settings: string[]; closed: string[]; /** Whether a talk can be forked, and also in its middle. */ forks: { point: boolean; whole: boolean } }
+export interface CodexCan { settings: string[]; closed: string[]; /** Whether a talk can be forked, and also in its middle. */ forks: { point: boolean; whole: boolean; /** Can leave the old turns out of its answer. */ brief: boolean } }
 /** Tries every setting on the version itself. One that protects the user may only be missing when its ability can be closed otherwise. */
 export async function codexCan(run: Run): Promise<CodexCan | null> {
   const features = await run(['features', 'list']);
@@ -30,12 +30,12 @@ export async function codexCan(run: Run): Promise<CodexCan | null> {
   // it must tell which servers a session starts, or nobody could see that a personal one got through
   const place = mkdtempSync(join(tmpdir(), 'bot-office-'));
   // a field it does not know would be ignored without a word, so only its own description counts
-  let forks = { point: false, whole: false };
+  let forks = { point: false, whole: false, brief: false };
   try {
     await run(['app-server', 'generate-json-schema', '--out', place]);
     if (!readFileSync(join(place, 'ServerNotification.json'), 'utf8').includes('mcpServer/startupStatus/updated')) return null;
     const wish = readdirSync(place, { recursive: true, encoding: 'utf8' }).find((file) => /(?:^|[\\/])ThreadForkParams\.json$/.test(file));
-    if (wish) forks = { point: /"lastTurnId"/.test(readFileSync(join(place, wish), 'utf8')), whole: true };
+    if (wish) { const words = readFileSync(join(place, wish), 'utf8'); forks = { point: /"lastTurnId"/.test(words), whole: true, brief: /"excludeTurns"/.test(words) }; }
   } catch { return null; } finally { rmSync(place, { recursive: true, force: true }); }
   const takes = async (settings: string[]): Promise<boolean> => (await run(['features', 'list', ...settings.flatMap((one) => ['-c', one])])).code === 0;
   if (await takes(SETTINGS)) return { settings: SETTINGS, closed: [], forks };
@@ -282,7 +282,7 @@ export class CodexAdapter implements Adapter {
         },
       };
       const opened = options.fork
-        ? await rpc.call<Record<string, unknown>>('thread/fork', { ...start, threadId: options.fork.id, ...(forked === 'point' && { lastTurnId: options.fork.point }), excludeTurns: true }, 60_000)
+        ? await rpc.call<Record<string, unknown>>('thread/fork', { ...start, threadId: options.fork.id, ...(forked === 'point' && { lastTurnId: options.fork.point }), ...((await this.program.able()).forks.brief && { excludeTurns: true }) }, 60_000)
         : options.resume
         ? await rpc.call<Record<string, unknown>>('thread/resume', { ...start, threadId: options.resume, excludeTurns: true }, 60_000)
         : await rpc.call<Record<string, unknown>>('thread/start', start, 60_000);
