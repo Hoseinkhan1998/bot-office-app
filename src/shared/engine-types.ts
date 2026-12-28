@@ -475,6 +475,8 @@ export interface EngineState {
   doings: Partial<Record<Provider, Hookup>>;
   /** The proxy the user wrote down for the tools. */
   proxy: string;
+  /** The copy of the data from before 1.8: when it was made and until when it stays, notes removed since and all. */
+  oldCopy: { at: number; until: number } | null;
   /** By project, where its folder is in a Git repository. */
   branches: Record<string, BranchNow>;
 }

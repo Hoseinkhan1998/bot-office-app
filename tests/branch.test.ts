@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Branches, commitOf, headOf, refusal, repoOf } from '../src/engine/branch';
 import { Problem } from '../src/shared/problem';
 import { office, pending, root, until, type Office, who } from './office';
@@ -78,7 +78,12 @@ describe('reading', () => {
 });
 
 describe('a slow place', () => {
+  // the clock moves only by hand: on a busy computer real time would make the quick drive look slow too
+  afterEach(() => { vi.useRealTimers(); });
+
   it('holds nobody up, is asked for one thing at a time and rarely, and tells the news when it is quick again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const pass = (ms: number): Promise<unknown> => vi.advanceTimersByTimeAsync(ms);
     let slow = true, asked = 0, under = 0, most = 0;
     const waiting: (() => void)[] = [];
     const branches = new Branches({
@@ -86,9 +91,10 @@ describe('a slow place', () => {
       text: async (path) => (path.endsWith('commondir') ? null : path.startsWith('Z:') ? 'ref: refs/heads/far' : 'ref: refs/heads/near'),
     });
     const [near, far, other] = ['C:\\near', 'Z:\\far', 'Z:\\other'];
-    const began = performance.now();
-    const all = await Promise.all([branches.glance(near), branches.glance(far)]);
-    expect(performance.now() - began).toBeLessThan(3000);
+    const first = Promise.all([branches.glance(near), branches.glance(far)]);
+    // a second is the most that anybody waits for it
+    await pass(1000);
+    const all = await first;
     expect(all[0]).toMatchObject({ name: 'near' });
     expect(all[1]).toBeUndefined();
     const before = asked;
@@ -97,8 +103,8 @@ describe('a slow place', () => {
     expect([asked, most]).toEqual([before, 1]);
     slow = false;
     waiting.splice(0).forEach((go) => go());
-    await until(() => under === 0);
-    await new Promise((next) => setTimeout(next, 50));
+    await pass(50);
+    expect(under).toBe(0);
     // one slow answer may only be a busy computer, so it is asked again at once
     const once = asked;
     expect(await branches.glance(far)).toMatchObject({ name: 'far' });
@@ -106,11 +112,15 @@ describe('a slow place', () => {
     // two in a row are a slow drive, which is left alone for a while
     for (let i = 0; i < 2; i++) {
       slow = true;
-      await branches.glance(far);
+      const late = branches.glance(far);
+      await pass(1000);
+      await late;
+      // clearly longer than a glance, not just at its end
+      await pass(200);
       slow = false;
       waiting.splice(0).forEach((go) => go());
-      await until(() => under === 0);
-      await new Promise((next) => setTimeout(next, 50));
+      await pass(50);
+      expect(under).toBe(0);
     }
     const twice = asked;
     expect(await branches.glance(far)).toMatchObject({ name: 'far' });

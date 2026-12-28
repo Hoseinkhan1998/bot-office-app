@@ -7,6 +7,7 @@ import { act, addProject, checkAccounts, engine, forgetModels, forgetProject, in
 import { clock, number, percent, TOOLS, useText, type Template } from '../text';
 import { isNewer } from '../../../shared/version';
 import { draftOf, hire, ModelFields, usableTools } from './People';
+import { forgetSteps } from './Flow';
 import { NoteList } from './Notes';
 import { UpdateSettings } from './Updates';
 import { ChromeSettings } from './Chrome';
@@ -426,7 +427,7 @@ export function WhoWindow({ of, onClose }: { of: NonNullable<ReturnType<typeof u
   const names = (people: typeof team): string => people.map((one) => (one.id === 'pm' ? text.pm : one.name)).join(text.comma);
   const go = async (): Promise<void> => {
     setBusy(true);
-    const done = target === null ? await settleProject((of as { folder: string }).folder, { from, alone, free }) : await act(async () => { await engine.takeTeam(target, from, free); return true; });
+    const done = target === null ? await settleProject((of as { folder: string }).folder, { from, alone, free }) : await act(async () => { await engine.takeTeam(target, from, free); forgetSteps(target); return true; });
     setBusy(false);
     if (!done) return;
     // as after a project that asks nothing

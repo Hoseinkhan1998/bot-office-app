@@ -76,7 +76,7 @@ export interface Office {
 
 const NOBODY: Team = { employees: [], former: [], routes: [], cards: [], sites: [] };
 const EMPTY: View = {
-  ...NOBODY, home: NOWHERE, teams: {}, projects: [], conversations: [], works: [], queue: [], tasks: [], approvals: [], questions: [], providers: [], notes: [], undoable: [], doings: {}, proxy: '', branches: {},
+  ...NOBODY, home: NOWHERE, teams: {}, projects: [], conversations: [], works: [], queue: [], tasks: [], approvals: [], questions: [], providers: [], notes: [], undoable: [], doings: {}, proxy: '', oldCopy: null, branches: {},
   settings: { retryLimit: 3, maxAgents: 6, silenceMinutes: 10, approvalMinutes: 30, tokenLimit: 0, language: 'fa', theme: 'system', notifyDone: true, notifyNeeds: true, lookForUpdates: true, welcomed: true },
 };
 

@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { Approval, Attachment, Conversation, Course, CourseHead, Employee, EngineEvent, FileDiff, Note, Project, Question, Route, Settings, Task, Who } from '../shared/engine-types';
 import type { FileStep } from './places';
 import { lineOf } from '../shared/flow';
-import { apartOffices, copyBefore } from './apart-offices';
+import { apartOffices, copyBefore, dropCopy } from './apart-offices';
 
 /** Each entry runs once, in order. Never edit a released one; add another. */
 export const MIGRATIONS: (string | ((db: DatabaseSync, copy: string | null) => void))[] = [
@@ -137,7 +137,7 @@ interface Kinds {
 export class Store {
   private readonly db: DatabaseSync;
 
-  constructor(file: string) {
+  constructor(private readonly file: string) {
     this.db = new DatabaseSync(file);
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 2000; PRAGMA secure_delete = ON;');
     const { user_version: version } = this.db.prepare('PRAGMA user_version').get() as { user_version: number };
@@ -324,6 +324,8 @@ export class Store {
   setSettings(settings: Settings): void {
     this.db.prepare('INSERT INTO settings VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET data = excluded.data').run(JSON.stringify(settings));
   }
+
+  dropCopy(now: number): ReturnType<typeof dropCopy> { return dropCopy(this.db, this.file, now); }
 
   /** Small things of the office itself that need no table of their own. */
   kept<T>(key: string): T | undefined {

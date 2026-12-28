@@ -108,7 +108,9 @@ html, body, #root { font: 400 14px/1.75 'Vazirmatn Variable', 'Segoe UI', sans-s
 .chat > header { display: flex; align-items: center; gap: 2px; min-height: 52px; padding: 6px 12px; box-sizing: border-box; border-bottom: 1px solid var(--line); }
 .chat > header .name { display: grid; padding-inline: 6px; line-height: 1.45; }
 .chat > header .name > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat > header h2 { font-size: 14.5px; text-align: start; }
+/* a title in the other script still begins where the rest of the window does */
+.chat > header h2 { font-size: 14.5px; text-align: left; }
+html[dir=rtl] .chat > header h2 { text-align: right; }
 .chat > header small { font-size: 12px; }
 .app .elsewhere-waits { justify-content: flex-start; flex: none; gap: 10px; width: 100%; border: 0; border-bottom: 1px solid var(--amber-line); border-radius: 0; background: var(--amber-card); text-align: start; }
 .elsewhere-waits > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -142,6 +142,7 @@ Two lists of short sentences (`src/engine/memory.ts`), at most 40 notes of 300 c
 - Only the PM (`save_note`, `remove_note`) and the CEO write notes. `learned` in an employee's report is a proposal. The chat shows every change with "undo".
 - Notes are given as information, never as orders, and change no permission, line or approval. Texts that look like a password, key or token are refused (best effort).
 - Deleting really removes the text from our data file; the log keeps only that something happened, and "undo" is gone after a restart. The same words in old messages, briefs and reports stay, and a PM who opens an old report can still follow them.
+- The step to 1.8 leaves one copy of the data as it was, `office-before-1.8.sqlite`, beside `office.sqlite` in the data folder. It still holds notes deleted after the step, and the window says so when such a note is deleted. The first start 30 days after a successful step deletes that one file.
 - A new conversation also gets the last 10 accepted tasks of the project as titles. An open conversation gets the lists again when they changed.
 
 ### Returns that cannot help

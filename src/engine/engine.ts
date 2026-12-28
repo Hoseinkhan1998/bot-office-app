@@ -331,8 +331,12 @@ export class Engine {
     const engine = new Engine(options);
     await engine.server.start();
     engine.recover();
+    engine.oldCopy = engine.store.dropCopy(engine.now());
     return engine;
   }
+
+  /** The copy from before the offices were set apart, while it is there. */
+  private oldCopy: EngineState['oldCopy'] = null;
 
   /** After a crash or a restart nothing goes on by itself. */
   private recover(): void {
@@ -407,6 +411,7 @@ export class Engine {
       providers: Object.keys(this.adapters) as Provider[],
       doings: { ...this.accounts.doings },
       proxy: this.accounts.proxy,
+      oldCopy: this.oldCopy,
       branches: this.branchesNow(),
     };
   }
@@ -545,7 +550,11 @@ export class Engine {
     return project;
   }
 
-  /** The first project takes over the team that waited, one that was here before has its own again, and any other gets what `team` says. */
+  /**
+   * The first project takes over the team that waited, one that was here before has its own again, and any other gets what
+   * `team` says. A team that waited since its project was taken off belongs to that project: whatever changed meanwhile
+   * goes back there, and another project gets a copy, without the full access nobody gave it there.
+   */
   addProject(folder: string, team: NewTeam = { from: null, alone: true, free: false }): Project {
     const real = this.folderFor(folder);
     const projects = this.store.all('projects');
@@ -557,7 +566,12 @@ export class Engine {
     this.store.together(() => {
       this.store.put('projects', project);
       if (back) this.store.remove('away', back.id);
-      if (!projects.length) this.settleIn(project.id);
+      if (!projects.length) {
+        const from = this.store.kept<string>(WAITS);
+        this.store.unkeep(WAITS);
+        this.settleIn(from ?? project.id);
+        if (from && !back) this.copyTeam(from, project.id, false);
+      }
       else if (!back && !team.alone && team.from !== null) this.copyTeam(team.from, project.id, team.free);
       else if (!back) {
         const like = this.store.person({ projectId: team.from ?? projects.at(-1)!.id, id: PM })!;
@@ -588,7 +602,7 @@ export class Engine {
     const there = this.store.people(from).filter((one) => !one.removed), here = new Map(this.store.people(to).map((one) => [one.id, one]));
     // somebody else had this id here, and old reports must go on naming them
     const ids = new Map(there.map(({ id, name }) => { const old = here.get(id); return [id, id !== PM && old && old.name !== name ? newId('E') : id]; }));
-    const own = new Set((this.skillsHere.last(this.projectOf(from).folder) ?? []).filter((one) => one.origin === 'project').map((one) => one.id));
+    const own = new Set((this.skillsHere.last((this.store.get('away', from) ?? this.projectOf(from)).folder) ?? []).filter((one) => one.origin === 'project').map((one) => one.id));
     const levels = new Map(there.map((one) => [one.id, !free && one.level === 'full' ? 'trusted' as const : one.level]));
     for (const { agreed, skills, ...one } of there) {
       const level = levels.get(one.id)!, above = levels.get(one.approver);
@@ -627,6 +641,7 @@ export class Engine {
       this.keepQueue(this.queue().filter((one) => this.homeOf(one.conversationId) !== id));
       if (this.store.count('projects')) return;
       // the last team waits for the next project
+      this.store.keep(WAITS, id);
       for (const one of this.store.people(id)) if (!one.removed) this.store.putPerson({ ...one, projectId: NOWHERE });
       this.store.setRoutes(NOWHERE, this.store.routes(id));
       this.store.keep(`cards ${NOWHERE}`, this.store.kept<Card[]>(`cards ${id}`) ?? []);
@@ -4099,6 +4114,8 @@ const OWN = new Set(['tool', 'tools', 'permission', 'approval', 'outside-change'
 const ofPm = <T extends { taskId: string | null; role?: Run['role'] }>(type: string, where: T): T => (where.role === 'pm' && !OWN.has(type) ? { ...where, taskId: null } : where);
 /** What the PM may do in a new office: the same as a new employee. */
 const PM_LEVEL: Level = 'ask';
+/** Kept under this: the project whose team waits. Without it the team never had one. */
+const WAITS = 'waits';
 
 /** The command that shows a file with its real letters and needs no question; see `looking.ts`. */
 const showing = (provider: Provider | undefined, path: string): string => (provider === 'codex' ? `rg -n '^' '${path}'` : `Get-Content -Encoding utf8 -LiteralPath '${path}'`);

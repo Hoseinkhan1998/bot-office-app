@@ -88,6 +88,22 @@ async function run(language) {
     await page.locator('[data-do=who]').click();
     await untilState(page, (s) => s.teams[s.projects.find((one) => one.name === 'garden').id].routes.length === 2);
     check('the team of the shop was taken over', true);
+    await page.waitForTimeout(700);
+    check('and nothing of the old team is left to undo', await page.locator('.tools button').first().isDisabled());
+    // a step from before somebody left can still be undone, without them
+    await page.locator('.tag', { hasText: say('اگر خوب بود', 'if good') }).first().click();
+    await page.keyboard.press('Delete');
+    await untilState(page, (s) => s.teams[s.projects.find((one) => one.name === 'garden').id].routes.length === 1);
+    await page.evaluate((who) => window.engine.removeEmployee(who), { projectId: ids.garden, id: (await team('garden')).employees.at(-1).id });
+    await page.waitForTimeout(500);
+    await page.keyboard.press('Control+z');
+    await page.waitForTimeout(500);
+    check('undo after somebody left says no fault', (await page.locator('.toast').count()) === 0 && (await team('garden')).routes.length === 1);
+    // the whole team again for what follows
+    await page.locator('.drawnfor [data-do=take]').click();
+    await page.waitForSelector('.who-works');
+    await page.locator('[data-do=who]').click();
+    await untilState(page, (s) => s.teams[s.projects.find((one) => one.name === 'garden').id].routes.length === 2);
     await page.locator('.menu button').nth(1).click();
 
     // ---- the form
@@ -122,6 +138,8 @@ async function run(language) {
     await page.locator('.chat [data-do=notes]').click();
     await page.waitForSelector('dialog .notes li');
     check('the shop has its two and the shared one', (await page.locator('dialog .notes li').count()) === 3);
+    const [title, under] = await page.evaluate(() => ['h2', 'small bdi'].map((one) => { const range = document.createRange(); range.selectNodeContents(document.querySelector(`.chat header ${one}`)); const { left, right } = range.getBoundingClientRect(); return document.documentElement.dir === 'rtl' ? right : left; }));
+    check('the title and the project begin at the same edge', Math.abs(title - under) < 2, [title, under]);
     await shot('6-notes');
     await page.keyboard.press('Escape');
 

@@ -18,6 +18,8 @@ interface History { past: Drawn[]; future: Drawn[] }
 const BLANK: History = { past: [], future: [] };
 /** What can be undone, of each project. Kept while the app is open, so that leaving the view loses nothing. */
 const useHistory = create<Record<string, History>>()(() => ({}));
+/** Another team works there now, and the steps of the old one lead nowhere. */
+export const forgetSteps = (home: string): void => useHistory.setState({ [home]: BLANK });
 const homeNow = (): string => useOffice.getState().state.home;
 
 const now = (): Drawn => { const { routes, cards } = useOffice.getState().state; return { routes, places: cards }; };

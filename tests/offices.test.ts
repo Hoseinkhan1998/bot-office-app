@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it, vi } from 'vitest';
-import { copyName } from '../src/engine/apart-offices';
+import { COPY_STAYS, copyName } from '../src/engine/apart-offices';
 import { FakeAdapter, type FakeAgent } from '../src/engine/adapters/fake';
 import { Engine } from '../src/engine/engine';
 import { MIGRATIONS, Store } from '../src/engine/store';
@@ -112,6 +112,34 @@ describe('an office from before', () => {
     store.close();
   });
 
+  it('loses its copy by itself 30 days after the step, and only that one file', async () => {
+    const { file, db } = old({ people: [{ id: 'E1', name: 'Sara' }] });
+    db.close();
+    const at = (now: number): Promise<Engine> => Engine.start({ file, adapters: { fake: new FakeAdapter(async () => {}) }, tick: 20, now: () => now });
+    let engine = await start(file);
+    const copy = engine.state().oldCopy!;
+    expect(copy.until - copy.at).toBe(COPY_STAYS);
+    await engine.close();
+    put(join(root, 'office-before-1.8.txt'));
+    engine = await at(copy.until - 1);
+    expect(existsSync(copyName(file))).toBe(true);
+    await engine.close();
+    engine = await at(copy.until);
+    expect(engine.state().oldCopy).toBeNull();
+    await engine.close();
+    expect([copyName(file), file, join(root, 'office-before-1.8.txt')].map((one) => existsSync(one))).toEqual([false, true, true]);
+  });
+
+  it('leaves a file of that name alone that no step of ours made', async () => {
+    const file = join(root, 'office.sqlite');
+    await (await start(file)).close();
+    put(copyName(file));
+    const engine = await Engine.start({ file, adapters: { fake: new FakeAdapter(async () => {}) }, tick: 20, now: () => Date.now() + 2 * COPY_STAYS });
+    expect(engine.state().oldCopy).toBeNull();
+    await engine.close();
+    expect(existsSync(copyName(file))).toBe(true);
+  });
+
   it.each([1, 3, 6])('comes over from step %i too', async (version) => {
     const { file, db } = old({ version, people: [{ id: 'E1', name: 'Sara' }], lines: version > 5 ? [['pm', 'E1']] : [] });
     db.close();
@@ -185,6 +213,51 @@ describe('who works in a new project', () => {
     expect(o.engine.state().notes.map((one) => one.text)).toEqual(['remember']);
     o.engine.send(chat, o.ids['Sara']!, 'hello');
     await until(() => o.log.some((one) => one.type === 'direct-ended'));
+  });
+
+  it('gets no full access from the team of the last project, and that one has it again with what changed meanwhile', async () => {
+    const o = await office({ PM: () => {}, Sara: () => {}, Omid: () => {} }, { Sara: 'full' });
+    o.engine.saveEmployee(o.home, { ...formOf(o, 'Sara'), agreed: true });
+    o.engine.setCards(o.home, [{ id: o.ids['Sara']!, x: 1, y: 2 }]);
+    o.engine.removeProject(o.home);
+    // changed while the team waits
+    const waiting = o.engine.state().teams[NOWHERE]!.employees.find((one) => one.name === 'Omid')!;
+    o.engine.saveEmployee(NOWHERE, { ...formOf(o, 'Omid', NOWHERE), id: waiting.id, title: 'Changed meanwhile' });
+    mkdirSync(join(root, 'two'));
+    const two = (o.engine.offerProject(join(root, 'two')) as { project: { id: string } }).project.id;
+    expect(named(o, 'Sara', two)).toMatchObject({ level: 'trusted' });
+    expect(named(o, 'Sara', two).agreed).toBeUndefined();
+    expect(named(o, 'Omid', two).title).toBe('Changed meanwhile');
+    expect(team(o, two).cards).toEqual([{ id: o.ids['Sara']!, x: 1, y: 2 }]);
+    expect(o.engine.addProject(o.folder).id).toBe(o.home);
+    expect(named(o, 'Sara', o.home)).toMatchObject({ level: 'full', agreed: true });
+    expect(named(o, 'Omid', o.home).title).toBe('Changed meanwhile');
+  });
+
+  it('that comes back first keeps full access, and one that was off longer has its own team and not the waiting one', async () => {
+    const o = await office({ PM: () => {}, Sara: () => {} }, { Sara: 'full' });
+    const two = beside(o, join(root, 'two'));
+    o.engine.saveEmployee(two, { ...formOf(o, 'Sara', two), level: 'read', title: 'Of two' });
+    const [first, second] = [team(o, o.home), team(o, two)];
+    o.engine.removeProject(two);
+    o.engine.removeProject(o.home);
+    expect(o.engine.addProject(o.folder).id).toBe(o.home);
+    expect(team(o, o.home)).toEqual(first);
+    o.engine.removeProject(o.home);
+    expect(o.engine.addProject(join(root, 'two')).id).toBe(two);
+    expect(team(o, two)).toEqual(second);
+    expect(o.engine.addProject(o.folder).id).toBe(o.home);
+    expect(team(o, o.home)).toEqual(first);
+  });
+
+  it('keeps full access that was given before there was any project', async () => {
+    const { file, db } = old({ projects: [], people: [{ id: 'E1', name: 'Sara', level: 'full', agreed: true }] });
+    db.close();
+    const engine = await start(file);
+    mkdirSync(join(root, 'first'));
+    const { id } = engine.addProject(join(root, 'first'));
+    expect(engine.state().teams[id]!.employees.find((one) => one.id === 'E1')).toMatchObject({ level: 'full', agreed: true });
+    await engine.close();
   });
 
   it('takes over another team only when nobody has work in hand', async () => {

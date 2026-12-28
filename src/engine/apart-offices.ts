@@ -1,10 +1,13 @@
 // The step from one office for all projects to one for each. It runs once, inside the transaction of its migration.
-import { closeSync, fsyncSync, openSync, renameSync, rmSync } from 'node:fs';
+import { closeSync, existsSync, fsyncSync, openSync, renameSync, rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { CEO, NOWHERE, PM, type Employee } from '../shared/engine-types';
 import { Problem } from '../shared/problem';
 
-/** Beside the data itself, and kept. */
+/** So long the copy stays after a step that went well. */
+export const COPY_STAYS = 30 * 24 * 60 * 60 * 1000;
+
+/** Beside the data itself. */
 export const copyName = (file: string): string => file.replace(/(\.\w+)?$/, (end) => `-before-1.8${end}`);
 
 /** A whole, closed copy with everything the write-ahead log still holds. Without it nothing is changed. */
@@ -26,6 +29,18 @@ export function copyBefore(db: DatabaseSync, file: string): string {
     try { rmSync(fresh, { force: true }); } catch { /* it is no use to anybody */ }
     throw new Problem('no-copy', `The data could not be copied before the update, so nothing was changed: ${(error as Error).message}`, { path: copy });
   }
+}
+
+/** Takes the copy away once it is old enough. Says when it was made and until when it stays, if it is still there. The step itself is done when this runs. */
+export function dropCopy(db: DatabaseSync, file: string, now: number): { at: number; until: number } | null {
+  const copy = copyName(file);
+  if (!existsSync(copy)) return null;
+  const step = db.prepare("SELECT at, data FROM events WHERE type = 'own-offices' ORDER BY seq DESC LIMIT 1").get() as { at: number; data: string } | undefined;
+  // a file of this name that the step did not make is not ours
+  if (!step || (JSON.parse(step.data) as { copy: string | null }).copy === null) return null;
+  const left = { at: step.at, until: step.at + COPY_STAYS };
+  if (now < left.until) return left;
+  try { rmSync(copy); return null; } catch { return left; /* the next start tries again */ }
 }
 
 type Old = Omit<Employee, 'projectId'> & { projects?: string[] | null };
