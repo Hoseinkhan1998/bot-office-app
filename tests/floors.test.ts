@@ -8,13 +8,20 @@ describe('floors', () => {
     const state = {
       projects: [{ id: 'A', name: 'a' }, { id: 'B', name: 'b' }, { id: 'C', name: 'c' }],
       conversations: [{ id: 'c1', projectId: 'A' }, { id: 'c2', projectId: 'B' }, { id: 'c3', projectId: 'C' }],
-      works: [{ projectId: 'B', activity: 'coding' }, { projectId: 'A', activity: 'idle' }],
+      works: [{ projectId: 'B', activity: 'coding' }],
       approvals: [{ status: 'pending', approver: 'ceo', conversationId: 'c3' }, { status: 'approved', approver: 'ceo', conversationId: 'c1' }, { status: 'pending', approver: 'E1', conversationId: 'c1' }],
       questions: [{ answer: null, conversationId: 'c2' }, { answer: 'x', conversationId: 'c1' }],
     } as never;
     expect(floorsOf(state)).toEqual([
       { id: 'A', name: 'a', number: 1, works: false, waits: false }, { id: 'B', name: 'b', number: 2, works: true, waits: true }, { id: 'C', name: 'c', number: 3, works: false, waits: true },
     ]);
+  });
+
+  it('keep their sign while work lies between two turns or waits for a place', () => {
+    const now = (works: object[]) => floorsOf({ projects: [{ id: 'A', name: 'a' }, { id: 'B', name: 'b' }], conversations: [], works, approvals: [], questions: [], proposals: [] } as never).map((one) => one.works);
+    expect(now([{ projectId: 'B', activity: 'idle', waits: null }])).toEqual([false, true]);
+    expect(now([{ projectId: 'B', activity: 'idle', waits: 'place' }])).toEqual([false, true]);
+    expect(now([])).toEqual([false, false]);
   });
 
   it('lie above or below, also when the one left is taken off the list', () => {

@@ -120,8 +120,11 @@ async function run(language) {
     await settle();
     await on('by a chat in the list', 0);
     await page.evaluate(async ([asks, works]) => { await window.engine.sendToPm(asks, 'ask'); await window.engine.sendToPm(works, 'slow until the crash beside'); }, [chats[1], chats[2]]);
-    await page.waitForFunction(() => document.querySelector('.floors [data-news=waits]') && document.querySelector('.floors [data-news=works]'), null, { timeout: 15000 });
-    check('a floor where something waits and one at work show it', (await button(1).getAttribute('data-news')) === 'waits' && (await button(2).getAttribute('data-news')) === 'works');
+    // both in one moment
+    check('a floor where something waits and one at work show it', await page.waitForFunction(([one, two]) => {
+      const news = (text) => [...document.querySelectorAll('.floors button')].find((button) => button.textContent.includes(text))?.dataset.news;
+      return news(one) === 'waits' && news(two) === 'works';
+    }, [number(1), number(2)], { timeout: 15000 }).then(() => true, () => false));
     if (await page.locator('.chat').isVisible().catch(() => false)) await page.locator('.chat [data-do=close]').dispatchEvent('click');
     await settle(500);
     await shot('buttons');
