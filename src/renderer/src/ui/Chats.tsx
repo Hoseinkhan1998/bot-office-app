@@ -5,7 +5,7 @@ import { closeList, foldProject, toggleList, useColumns } from '../columns';
 import { sample } from '../sample';
 import { act, addProject, engine, forkConversation, grouped, newest, openConversation, startConversation, useOffice } from '../store';
 import { clock, number, useText } from '../text';
-import { focusBox } from './Composer';
+import { focusBox } from './Pop';
 import { dirOf, Icon, IconButton } from './parts';
 
 type State = NonNullable<Conversation['state']>;

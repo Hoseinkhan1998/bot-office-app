@@ -12,6 +12,8 @@ import { attach, browser, startMarking, useWeb, web } from '../web';
 import { FullSure } from './Full';
 import { dirOf, Face, Icon, IconButton, nameOf, Zoom, useModels, usePerson, type Person } from './parts';
 import { ModelFields } from './People';
+import { Branch } from './Branch';
+import { focusBox, Pop, type Which } from './Pop';
 import { Quotas } from './Windows';
 
 const PICTURES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
@@ -21,7 +23,6 @@ const MOST_FILES = 10;
 const TEXTS = /\.(txt|md|csv|json|xml|ya?ml|toml|ini|log|js|ts|jsx|tsx|css|html?|py|java|c|h|cpp|cs|go|rs|rb|php|sql|sh|ps1|bat|srt)$/i;
 
 const load = (change: (old: Cargo) => Partial<Cargo>): void => useOffice.setState((old) => ({ cargo: { ...old.cargo, ...change(old.cargo) } }));
-export const focusBox = (): void => { setTimeout(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus(), 0); };
 
 /** Puts something that was already said into the box, with everything it carried. */
 export async function sayAgain(said: { text: string; files?: SentFile[]; skills?: { id: string; name: string }[]; plan?: boolean }): Promise<void> {
@@ -89,34 +90,6 @@ function Options({ list, label, start = 0, onClose }: { list: Option[]; label: s
         </button>
       </li>))}
     </ul>
-  );
-}
-
-type Which = 'plus' | 'model' | 'level' | 'memory';
-/** A small window above the box, opened by its button. */
-function Pop({ which, open, onOpen, label, face, className, children }: { which: Which; open: Which | null; onOpen: (which: Which | null) => void; label: string; face: ReactNode; className: string; children: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null);
-  const here = open === which;
-  useEffect(() => {
-    if (!here) return;
-    box.current?.querySelector<HTMLElement>('.pop button, .pop select')?.focus();
-    const away = (event: PointerEvent): void => { if (!box.current?.contains(event.target as Node)) onOpen(null); };
-    window.addEventListener('pointerdown', away, true);
-    return () => window.removeEventListener('pointerdown', away, true);
-  }, [here]);
-  return (
-    <div className="popper" ref={box} onKeyDown={(event) => {
-      if (!here) return;
-      if (event.key === 'Escape') { event.stopPropagation(); onOpen(null); focusBox(); }
-      if (which === 'plus' && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
-        event.preventDefault();
-        const all = [...box.current!.querySelectorAll<HTMLElement>('.pop button:not(:disabled)')];
-        all[(all.indexOf(document.activeElement as HTMLElement) + (event.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]?.focus();
-      }
-    }}>
-      <button type="button" className={className} aria-haspopup={which === 'plus' ? 'menu' : 'dialog'} aria-expanded={here} aria-label={label} title={label} onClick={() => onOpen(here ? null : which)}>{face}</button>
-      {here && <div className="pop" data-pop={which} role={which === 'plus' ? 'menu' : 'dialog'} aria-label={label}>{children}</div>}
-    </div>
   );
 }
 
@@ -432,6 +405,7 @@ export function Composer() {
             : <button type="submit" className="main round" disabled={!projectId || sending || blind || crowded || !full} aria-label={text.send} title={text.send}><Icon name="send" /></button>}
         </div>
       </div>
+      <Branch projectId={projectId} filled={full} open={pop} onOpen={setPop} onDone={() => { setPop(null); focusBox(); }} />
     </form>
   );
 }

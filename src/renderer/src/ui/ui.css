@@ -242,6 +242,24 @@ html, body, #root { font: 400 14px/1.75 'Vazirmatn Variable', 'Segoe UI', sans-s
 .ring { fill: none; stroke: var(--line); stroke-width: 2.600; }
 .ring circle + circle { stroke: var(--accent); stroke-linecap: round; }
 .ring[data-full='true'] circle + circle { stroke: var(--amber); }
+.branch { position: relative; display: flex; min-width: 0; margin: -4px 0 -8px; }
+.branch .popper { flex: 0 1 auto; }
+.app .branch .small { min-width: 0; max-width: 100%; min-height: 26px; gap: 6px; padding: 0 8px; border: 0; background: none; color: var(--soft); font-size: 12.5px; }
+.app .branch .small:is(:hover, [aria-expanded='true']) { background: var(--touch); color: var(--ink); }
+.branch .small .icon { flex: none; width: 15px; height: 15px; }
+.branch-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.branches { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.branches :is(p, ul) { margin: 0; }
+.branches [role='status']:empty { display: none; }
+.branches ul { padding: 0; list-style: none; }
+.app .branches li button { display: flex; justify-content: flex-start; gap: 8px; width: 100%; min-height: 34px; padding: 4px 10px; border: 0; background: none; text-align: start; }
+.app .branches li button:is(:hover, :focus-visible) { background: var(--wash); }
+.app .branches li button[aria-disabled='true'] { cursor: default; }
+.app .branches li button[aria-disabled='true']:not([aria-current]) { color: var(--soft); }
+.branches li .branch-name { display: block; width: fit-content; max-width: 100%; }
+.branches .far { color: var(--soft); }
+.branches .files-named { display: grid; gap: 2px; margin-top: 6px; }
+.branches .files-named code { overflow-wrap: anywhere; }
 .acts { display: flex; gap: 2px; height: 26px; opacity: 0; }
 article:is(:hover, :focus-within) .acts { opacity: 1; }
 .flow .pm > .acts { margin-block: 2px -12px; }

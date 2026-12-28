@@ -22,6 +22,14 @@ const en = {
       stopped: 'The download broke off.', installer: 'The new version could not be installed.',
     } as Record<UpdateFault, string>,
   },
+  branch: {
+    name: 'Branch', commit: 'On no branch, at the commit', going: 'Switching…', search: 'Search branches', none: 'There is no branch with a commit here yet.', server: 'Only known from the server', gitSays: 'What Git said',
+    more: (n: string) => `and ${n} more`, along: (n: string, one: boolean) => (one ? '1 file is not committed and stays as it is.' : `${n} files are not committed and stay as they are.`),
+    locks: {
+      box: 'The branch can be changed when the box is empty.', works: (names: string) => `The branch stays while someone works in this repository: ${names}.`, waits: (names: string) => `The branch stays while a request waits for an answer: ${names}.`,
+      line: (names: string) => `The branch stays while work is in line here: ${names}.`, apart: (names: string) => `The branch stays until work in a separate copy is part of the project or thrown away${names ? `: ${names}` : ''}.`,
+    },
+  },
   flow: 'Workflow', toOffice: 'Office', undo: 'Undo', redo: 'Redo', tidy: 'Arrange again', pull: 'Drag to another person to draw a line', howTo: 'Drag the round arrow of a card to another person. Select a line to change it.', comma: ', ', and: 'and', asksYou: 'asks you', beside: 'side by side', choose: 'Choose…', drawTo: 'Draw a line to', lineKind: 'What this line does', kindAssign: 'May give work', kindPass: 'Finished work goes on by itself', lineSettings: 'Settings of this line', whenLabel: 'It goes on', needsYes: 'Ask me before anything moves', retryLabel: 'How often work may come back this way', removeLine: 'Delete this line', meansTitle: 'What this means', meansNothing: 'Nobody gets work yet. Draw a line from the PM to someone.', meansYes: 'You are asked first.', meansEnd: 'Whoever gave the work hears the result once, at the end.', oddTitle: 'Look at this', fixAlone: 'Let the PM give work', fixAsks: 'Change the permission', ready: 'Start from a ready-made drawing', needAnyone: 'Hire someone first.', needReview: 'Needs a developer and a reviewer.', needWrite: 'Needs a researcher, a writer and a reviewer.', needBeside: 'Needs at least two people.', replace: 'Replace', oldRules: 'Work that is already running keeps the lines it started with.', approverNobody: 'A colleague could answer too, once someone has a higher permission.', approverNote: 'If there is no answer in five minutes, you are asked.', alwaysYou: 'Deleting many files, publishing, pushing, paying, installing and changing the system always come to you.', asksHand: 'A hand-over waits for you', letGo: 'Let it go on',
   right: false, togetherLabel: 'Works side by side with others on parts of one request',
   when: { always: 'always', success: 'if good', failure: 'if not good' } as Record<Route['when'], string>, whenLong: { always: 'Always', success: 'Only after success', failure: 'Only after failure' } as Record<Route['when'], string>,
@@ -269,6 +277,14 @@ const fa: typeof en = {
     faults: {
       offline: 'دسترسی به گیت‌هاب ممکن نشد.', server: 'جواب گیت‌هاب قابل استفاده نبود.', refused: 'نسخهٔ تازه امضای ما را ندارد یا در راه تغییر کرده است؛ برای همین نصب نشد.', space: 'فضای خالی دیسک کافی نیست.',
       stopped: 'دریافت نیمه‌کاره ماند.', installer: 'نسخهٔ تازه نصب نشد.',
+    },
+  },
+  branch: {
+    name: 'شاخه', commit: 'روی هیچ شاخه‌ای نیست، روی کامیت', going: 'در حال تعویض…', search: 'جست‌وجوی شاخه', none: 'این‌جا هنوز شاخه‌ای با کامیت نیست.', server: 'فقط روی سرور دیده شده', gitSays: 'گفتهٔ خود گیت',
+    more: (n) => `و ${n} مورد دیگر`, along: (n, one) => (one ? '۱ فایل کامیت نشده و همان‌طور که هست می‌ماند.' : `${n} فایل کامیت نشده و همان‌طور که هستند می‌مانند.`),
+    locks: {
+      box: 'وقتی کادر پیام خالی باشد می‌شود شاخه را عوض کرد.', works: (names) => `تا کسی در این مخزن کار می‌کند شاخه می‌ماند: ${names}.`, waits: (names) => `تا درخواستی منتظر جواب است شاخه می‌ماند: ${names}.`,
+      line: (names) => `تا این‌جا کاری در صف است شاخه می‌ماند: ${names}.`, apart: (names) => `تا کار یک نسخهٔ جدا به پروژه نپیوسته یا کنار گذاشته نشده، شاخه می‌ماند${names ? `: ${names}` : ''}.`,
     },
   },
   flow: 'گردش کار', toOffice: 'دفتر', undo: 'برگرداندن', redo: 'انجام دوباره', tidy: 'چیدن دوباره', pull: 'برای کشیدن خط، تا کارت یک نفر دیگر بکشید', howTo: 'فلش گرد کارت را تا یک نفر دیگر بکشید. برای تغییر، روی خط بزنید.', comma: '، ', and: 'و', asksYou: 'با اجازهٔ شما', beside: 'هم‌زمان', choose: 'انتخاب کنید…', drawTo: 'کشیدن خط به', lineKind: 'این خط چه می‌کند', kindAssign: 'می‌تواند کار بدهد', kindPass: 'کار تمام‌شده خودش جلو می‌رود', lineSettings: 'تنظیم‌های این خط', whenLabel: 'چه وقتی جلو می‌رود', needsYes: 'قبل از هر تحویل از من بپرس', retryLabel: 'کار چند بار می‌تواند از این راه برگردد', removeLine: 'حذف این خط', meansTitle: 'معنی این طرح', meansNothing: 'هنوز به کسی کار نمی‌رسد. از مدیر پروژه یک خط به یک نفر بکشید.', meansYes: 'اول از شما پرسیده می‌شود.', meansEnd: 'کسی که کار را داده، نتیجه را یک بار و در پایان می‌شنود.', oddTitle: 'به این‌ها نگاه کنید', fixAlone: 'مدیر پروژه به او کار بدهد', fixAsks: 'تغییر دسترسی', ready: 'شروع از یک طرح آماده', needAnyone: 'اول یک نفر را استخدام کنید.', needReview: 'یک برنامه‌نویس و یک بازبین لازم دارد.', needWrite: 'یک پژوهشگر، یک نویسنده و یک بازبین لازم دارد.', needBeside: 'دست‌کم دو نفر لازم دارد.', replace: 'جایگزین کن', oldRules: 'کارهایی که در حال انجام‌اند با همان خط‌های زمان شروعشان تمام می‌شوند.', approverNobody: 'اگر کسی دسترسی بالاتری داشته باشد، او هم می‌تواند جواب بدهد.', approverNote: 'اگر تا پنج دقیقه جواب ندهد، از شما پرسیده می‌شود.', alwaysYou: 'حذف تعداد زیادی فایل، انتشار، push، پرداخت، نصب و تغییر سیستم همیشه به خود شما می‌رسد.', asksHand: 'یک تحویل منتظر شماست', letGo: 'تحویل بده',
