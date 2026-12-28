@@ -102,6 +102,8 @@ export interface Conversation {
   lastAt?: number;
   /** When the CEO last wrote here; the list is in this order. */
   askedAt?: number;
+  /** Where it was forked, and the answer there that both still have. */
+  from?: { id: string; seq: number };
   /** Whom the next message goes to; the PM when missing. */
   to?: string;
   archived?: boolean;
@@ -484,6 +486,8 @@ export interface EngineApi {
   events(filter: { conversationId?: string; taskId?: string; types?: string[]; after?: number; before?: number; limit?: number }): Promise<EngineEvent[]>;
   subscribe(listener: (event: EngineEvent) => void): () => void;
   newConversation(projectId: string, title: string): Promise<Conversation>;
+  /** A new conversation that knows this one up to an answer; without `seq` up to the last finished one. Nobody starts to work. */
+  fork(conversationId: string, seq?: number): Promise<Conversation>;
   sendToPm(conversationId: string, text: string, attachments?: Attachment[]): Promise<void>;
   /** A message to the PM or straight to an employee. It waits in line while that person works in this conversation. */
   send(conversationId: string, to: string, text: string, attachments?: Attachment[], extras?: Extras): Promise<void>;

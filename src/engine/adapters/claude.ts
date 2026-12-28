@@ -4,7 +4,7 @@ import type { Attachment, Identity, ModelInfo, Probe, Quota } from '../../shared
 import { signIn, type Outcome, type Watch } from '../login';
 import { LineProcess } from '../process';
 import type { Ask } from '../rules';
-import { askVersion, describe, limits, list, reasonOf, record, remember, runUpdater, Speech, text, told, unknown, updaterOf, version } from './common';
+import { askVersion, describe, forkBy, limits, list, reasonOf, record, remember, runUpdater, Speech, text, told, unknown, updaterOf, version } from './common';
 import { Program, type Status } from './program';
 import { AgentError, type Adapter, type AgentEvent, type EndReason, type OpenOptions, type Session } from './types';
 
@@ -23,7 +23,8 @@ export class ClaudeAdapter implements Adapter {
   readonly program = new Program('claude', (out) => (/\(Claude Code\)/.test(out) ? version(out) : null), async (run) => {
     const can = claudeCan((await run(['--help'])).out);
     // it does not stand in the help; asked wrongly, the tool names its choices or says that it has no such option, and no model hears of it
-    return can && { ...can, thoughts: /choices are[^\n]*\bsummarized\b/i.test((await run(['-p', '--thinking-display', 'nonsense'])).out) };
+    return can && { ...can, thoughts: /choices are[^\n]*\bsummarized\b/i.test((await run(['-p', '--thinking-display', 'nonsense'])).out),
+      point: can.whole && /--resume-session-at requires --resume/i.test((await run(['-p', '--resume-session-at', 'nonsense'])).out) };
   });
 
   async probe(): Promise<Probe> {
@@ -144,6 +145,7 @@ export class ClaudeAdapter implements Adapter {
   /** Separate from `open` so that isolation can be checked while signed out. */
   async openUnchecked(options: OpenOptions): Promise<Session> {
     const id = options.resume ?? randomUUID();
+    const forked = options.fork && forkBy(options.fork, await this.program.able());
     const tools: string[] = [];
     const reader = new ClaudeReader((event) => {
       if (event.type === 'ended') {
@@ -161,7 +163,7 @@ export class ClaudeAdapter implements Adapter {
       ...(options.model ? ['--model', options.model] : []),
       ...(options.effort && able.effort ? ['--effort', options.effort] : []),
       ...(able.thoughts ? ['--thinking-display', 'summarized'] : []),
-      ...(options.resume ? ['--resume', id] : ['--session-id', id]),
+      ...(options.fork ? ['--resume', options.fork.id, '--fork-session', '--session-id', id, ...(forked === 'point' ? ['--resume-session-at', options.fork.point!] : [])] : options.resume ? ['--resume', id] : ['--session-id', id]),
       // the token travels in the environment, so it does not show in the process list
       '--mcp-config', JSON.stringify({ mcpServers: { office: { type: 'http', url: options.office.url, headers: { Authorization: 'Bearer ${BOT_OFFICE_TOKEN}' } } } }),
     ], options.folder, { BOT_OFFICE_TOKEN: options.office.token }, (message) => {
@@ -194,6 +196,7 @@ export class ClaudeAdapter implements Adapter {
     return {
       id,
       tools,
+      ...(forked && { forked }),
       send: (input, images = []) => {
         busy = true;
         lines.write(messageOf(input, images));
@@ -248,6 +251,8 @@ export class ClaudeReader {
   private readonly running = new Map<string, Extract<AgentEvent, { type: 'tool' }>>();
   private limit: { resetsAt: number | null } | null = null;
   private problem = '';
+  /** Its own name for the last thing the model said in this turn. */
+  private point = '';
   private told = '';
   private thinking = false;
   /** Something was said into this turn, so after its result another one may follow. */
@@ -272,8 +277,11 @@ export class ClaudeReader {
     this.more = false;
     // what was said before a stop stays to be seen
     this.speech.works();
+    // after a stop the last thing may be a tool that never got its answer
+    if (this.point && reason === 'completed') this.emit({ type: 'point', id: this.point });
     this.emit({ type: 'ended', reason, message, resetsAt: reason === 'limit' ? (this.limit?.resetsAt ?? null) : null });
     this.stopping = false;
+    this.point = '';
     this.problem = '';
     this.limit = null;
     this.running.clear();
@@ -298,6 +306,7 @@ export class ClaudeReader {
       }
       case 'assistant': {
         if (message['error']) this.problem = text(message['error']);
+        if (!message['parent_tool_use_id'] && message['uuid']) this.point = text(message['uuid']);
         for (const block of list(record(message['message'])['content'])) {
           if (block['type'] === 'text' && !message['parent_tool_use_id'] && !message['error']) this.speech.said(text(block['text']));
           if (block['type'] !== 'tool_use') continue;
@@ -375,7 +384,7 @@ export class ClaudeReader {
 }
 
 /** What this version can do, read from its own help. */
-export interface ClaudeCan { /** The name of the way in which it asks before everything. */ asks: 'manual' | 'default'; pieces: boolean; chrome: boolean; /** Can be told to leave a tool out: one starts work in the cloud under the user's account, whatever `--tools` says. */ deny: boolean; fleeting: boolean; effort: boolean; /** Sends its thoughts in words when it is asked to. */ thoughts: boolean }
+export interface ClaudeCan { /** The name of the way in which it asks before everything. */ asks: 'manual' | 'default'; pieces: boolean; chrome: boolean; /** Can be told to leave a tool out: one starts work in the cloud under the user's account, whatever `--tools` says. */ deny: boolean; fleeting: boolean; effort: boolean; /** Can fork a session: all of it, or up to an answer. */ whole: boolean; point: boolean; /** Sends its thoughts in words when it is asked to. */ thoughts: boolean }
 /** Without one of these it could reach personal servers, settings or skills, or act without asking. */
 const GUARDS = ['input-format', 'output-format', 'permission-mode', 'setting-sources', 'mcp-config', 'strict-mcp-config', 'disable-slash-commands', 'tools', 'session-id', 'resume'];
 export function claudeCan(help: string): ClaudeCan | null {
@@ -384,7 +393,7 @@ export function claudeCan(help: string): ClaudeCan | null {
   const asks = /"manual"/.test(modes) ? 'manual' : /"default"/.test(modes) ? 'default' : null;
   // from before `auth` came, it also leaves questions of ours without an answer, such as whether the office tools are ready
   if (!asks || !/^\s+auth\b/m.test(help) || !GUARDS.every(has) || (has('chrome') && !has('no-chrome'))) return null;
-  return { asks, pieces: has('include-partial-messages'), chrome: has('no-chrome'), deny: has('disallowedTools'), fleeting: has('no-session-persistence'), effort: has('effort'), thoughts: false };
+  return { asks, pieces: has('include-partial-messages'), chrome: has('no-chrome'), deny: has('disallowedTools'), fleeting: has('no-session-persistence'), effort: has('effort'), whole: has('fork-session'), point: false, thoughts: false };
 }
 /** It does not know the question, which is no fault. */
 const unasked = (error: Error): boolean => /unsupported control request/i.test(error.message);

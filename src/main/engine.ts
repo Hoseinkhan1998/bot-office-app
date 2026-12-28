@@ -62,6 +62,7 @@ export const INPUTS: Record<Method, Schema[]> = {
   state: [],
   events: [{ type: 'object', properties: { conversationId: id, taskId: id, types: { type: 'array', items: id, maxItems: 30 }, after: number, before: number, limit: number } }],
   newConversation: [id, short],
+  fork: [id, number],
   sendToPm: [id, { type: 'string', maxLength: 100_000 }, { type: 'array', items: attachment, maxItems: 10 }],
   send: [id, id, { type: 'string', maxLength: 100_000 }, { type: 'array', items: attachment, maxItems: 10 }, { type: 'object', properties: { skills: { type: 'array', items: id, maxItems: 10 }, plan: flag, tab: id } }],
   keepFile: [path],
@@ -132,6 +133,8 @@ export function inputProblem(method: Method, args: unknown[]): string | null {
   if (method === 'sendToPm' && args.length === 2) args = [...args, []];
   if (method === 'send' && args.length === 3) args = [...args, []];
   if (method === 'send' && args.length === 4) args = [...args, {}];
+  // up to the last finished answer
+  if (method === 'fork' && args.length === 1) args = [...args, 0];
   // skills of the user alone, without a project
   if ((method === 'skills' && args[0] === null) || (method === 'skillText' && args[1] === null)) args = [...args.slice(0, -1), 'none'];
   // everywhere, when no conversation is named
@@ -218,6 +221,7 @@ export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, web: 
     state: () => engine.state(),
     events: (filter: { conversationId?: string }) => engine.events(filter),
     newConversation: (project: string, title: string) => engine.newConversation(project, title),
+    fork: (conversation: string, seq?: number) => engine.fork(conversation, seq),
     sendToPm: (conversation: string, text: string, files?: Attachment[]) => engine.sendToPm(conversation, text, files),
     send: (conversation: string, to: string, text: string, files?: Attachment[], extras?: Extras) => engine.send(conversation, to, text, files, extras),
     keepFile: (source: string) => engine.keepFile(source),

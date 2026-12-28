@@ -1,7 +1,8 @@
 import type { Outcome } from '../login';
 import { randomUUID } from 'node:crypto';
 import type { Attachment, Identity, ModelInfo, Probe } from '../../shared/engine-types';
-import type { Adapter, EndReason, OpenOptions, Session } from './types';
+import { forkBy } from './common';
+import { AgentError, type Adapter, type EndReason, type OpenOptions, type Session } from './types';
 
 /** What a script can do. Office tools go through the real local server, with the real token. */
 export interface FakeAgent {
@@ -49,6 +50,8 @@ export class FakeAdapter implements Adapter {
   stubborn = false;
   /** A tool that says how full its session is and can sum it up. */
   remembers = true;
+  /** How it can fork a talk. */
+  forks = { point: true, whole: true };
   version = '0.0.0';
   /** A version that is out and not here yet. */
   latest: string | null = null;
@@ -72,11 +75,16 @@ export class FakeAdapter implements Adapter {
   async update(): Promise<void> { this.version = this.latest ?? this.version; }
 
   async open(options: OpenOptions): Promise<Session> {
+    const id = options.resume ?? randomUUID();
+    const { fork } = options;
+    const forked = fork && forkBy(fork, this.forks);
+    const known = fork && this.histories.get(fork.id);
+    if (fork && !known) throw new AgentError('failed', 'There is no such session.');
+    // the point of a turn is how many messages there were
+    const history = known ? known.slice(0, forked === 'point' ? Number(fork.point) : undefined) : this.histories.get(id) ?? [];
+    this.histories.set(id, history);
     this.opened.push(options);
     this.live++;
-    const id = options.resume ?? randomUUID();
-    const history = this.histories.get(id) ?? [];
-    this.histories.set(id, history);
     let turn = 0;
     let busy = false;
     let release = (): void => {};
@@ -95,11 +103,13 @@ export class FakeAdapter implements Adapter {
     const end = (mine: number, reason: EndReason, message = '', resetsAt: number | null = null): void => {
       if (!busy || mine !== turn) return;
       busy = false;
+      if (reason === 'completed') emit({ type: 'point', id: String(history.length) });
       emit({ type: 'ended', reason, message, resetsAt });
     };
     emit({ type: 'settings', model: options.model, effort: options.effort });
     return {
       id,
+      ...(forked && { forked }),
       tools: ['simulated'],
       send: (text, images = []) => {
         const mine = ++turn;
