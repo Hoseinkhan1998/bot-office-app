@@ -102,8 +102,8 @@ export class Branches {
   private readonly last = new Map<string, Head | null>();
   private readonly newest = new Map<string, number>();
   private order = 0;
-  /** Every drive or share by itself: whether somebody still waits for it, and until when it is left alone. */
-  private readonly drives = new Map<string, { waits: boolean; rests: number; slow: number; known: boolean }>();
+  /** Every drive or share by itself: how many questions are open for longer than a glance, and until when it is left alone. */
+  private readonly drives = new Map<string, { waits: number; rests: number; slow: number; known: boolean }>();
 
   constructor(private readonly files: Files = FILES) {}
 
@@ -113,17 +113,20 @@ export class Branches {
    */
   async glance(folder: string): Promise<Head | null | undefined> {
     const root = parse(resolve(folder)).root.toLowerCase();
-    const drive = this.drives.get(root) ?? { waits: false, rests: 0, slow: 0, known: false };
+    const drive = this.drives.get(root) ?? { waits: 0, rests: 0, slow: 0, known: false };
     this.drives.set(root, drive);
     const stuck = [...this.drives.values()].filter((one) => one.waits).length;
     if (drive.waits || performance.now() < drive.rests || ((!drive.known || drive.slow > 0) && stuck >= STUCK)) return this.last.get(folder);
     const began = performance.now();
-    let took = 0;
+    let took = 0, usual = Infinity, over = false, counted = false;
+    // the same question to the drive the office itself lies on: when that takes long too, the computer is busy and not the drive slow
+    void this.files.isFolder(process.execPath).then(() => { usual = performance.now() - began; });
     // only the drive is measured, not how long Git takes to start
     const work = this.files.isFolder(folder).then(() => { took = performance.now() - began; return this.look(folder); }).catch(() => null).finally(() => {
-      drive.waits = false;
+      over = true;
+      if (counted) drive.waits--;
       drive.known = true;
-      drive.slow = took > GLANCE ? drive.slow + 1 : 0;
+      drive.slow = took > GLANCE && usual < took / 4 ? drive.slow + 1 : 0;
       if (drive.slow > 1) drive.rests = performance.now() + Math.min(REST, took * 10);
     });
     let timer: NodeJS.Timeout | undefined;
@@ -131,7 +134,7 @@ export class Branches {
     const answer = await Promise.race([work, late]);
     clearTimeout(timer);
     if (answer !== 'late') return answer;
-    drive.waits = true;
+    if (!over) { counted = true; drive.waits++; }
     return this.last.get(folder);
   }
 
@@ -150,7 +153,9 @@ export class Branches {
     const mine = ++this.order;
     if (!this.exe()) return null;
     const old = this.known.get(folder);
-    if (!old || performance.now() - old.at > 10_000 || (old.repo && (await this.files.isFolder(join(old.repo.own, 'HEAD'))) !== false)) {
+    // a repository may be made here at any moment
+    const own = old && old.repo?.top !== resolve(folder) && (await this.files.isFolder(join(folder, '.git'))) !== null;
+    if (!old || own || performance.now() - old.at > 10_000 || (old.repo && (await this.files.isFolder(join(old.repo.own, 'HEAD'))) !== false)) {
       let repo = await repoOf(folder, this.files);
       if (repo && repo.top !== resolve(folder)) {
         const same = old?.repo?.own === repo.own;
@@ -193,11 +198,14 @@ export class Branches {
    * a program that would start, or lead somewhere else: whoever wrote them, it was not the user of this computer for sure.
    */
   private async guard({ top }: Repo): Promise<string[]> {
+    // both only read; on a busy computer every start of Git takes long, so they do not wait for each other
+    const asked = this.run(['rev-parse', '--show-toplevel'], { cwd: top });
+    asked.catch(() => {});
     const all = await this.settings(top);
     const theirs = all.filter(({ scope }) => scope === 'local' || scope === 'worktree');
     const program = theirs.find(({ key, value }) => PROGRAMS.test(key) && value.trim());
     if (program) throw new Problem('branch-program', `${program.key}=${program.value}`);
-    const { code, out, err } = await this.run(['rev-parse', '--show-toplevel'], { cwd: top });
+    const { code, out, err } = await asked;
     if (code !== 0) this.refuse(err);
     const real = (path: string): string => realpathSync.native(path).toLowerCase();
     if (real(out.toString('utf8').trim()) !== real(top)) throw new Problem('branch-outside', `core.worktree: ${out.toString('utf8').trim()}`);
@@ -222,12 +230,25 @@ export class Branches {
 
   /** Every branch this computer knows, the newest first. */
   async list(folder: string): Promise<BranchList> {
+    const repo = await this.found(folder);
+    // what goes along is only nice to know
+    const changed = this.guard(repo).then((set) => this.changes(repo, set)).catch(() => null);
+    return { ...(await this.refs(repo)), changed: (await changed)?.length ?? 0 };
+  }
+
+  private async found(folder: string): Promise<Repo> {
     const head = await this.look(folder), repo = this.repo(folder);
     if (!head || !repo) throw new Problem('branch-gone', 'There is no repository here.');
+    return repo;
+  }
+
+  private async refs(repo: Repo): Promise<Omit<BranchList, 'changed'>> {
+    const known = this.run(['remote'], { cwd: repo.top });
+    known.catch(() => {});
     const { code, out, err } = await this.run(['for-each-ref', '--sort=-committerdate', '--format=%(refname)%00%(committerdate:unix)%00%(symref)', 'refs/heads', 'refs/remotes'], { cwd: repo.top });
     // nothing was to be changed here, so these are not the words of a switch
     if (code !== 0) { const why = refusal(err).code; throw new Problem(why === 'branch-failed' ? 'branch-unread' : why, err); }
-    const remotes = (await this.run(['remote'], { cwd: repo.top })).out.toString('utf8').split('\n').filter(Boolean).sort((a, b) => b.length - a.length);
+    const remotes = (await known).out.toString('utf8').split('\n').filter(Boolean).sort((a, b) => b.length - a.length);
     const all = out.toString('utf8').split('\n').filter(Boolean).map((line) => { const [ref = '', at = '', link = ''] = line.split('\0'); return { ref, at: Number(at) * 1000, link }; });
     const local = all.filter(({ ref }) => ref.startsWith(HEADS)).map(({ ref, at }) => ({ ref, name: ref.slice(HEADS.length), at }));
     const names = new Set(local.map(({ name }) => name));
@@ -237,19 +258,20 @@ export class Branches {
       const name = whole.slice(from.length + 1);
       return !name || names.has(name) ? [] : [{ ref, name, from, at }];
     });
-    // what goes along is only nice to know
-    const changed = await this.guard(repo).then((set) => this.changes(repo, set)).catch(() => null);
-    return { local, remote, changed: changed?.length ?? 0 };
+    return { local, remote };
   }
 
   /** Switches to a branch of the list. Git refuses whatever would lose something; nothing here makes it do otherwise. */
   async switch(folder: string, ref: string): Promise<void> {
-    const list = await this.list(folder), repo = this.repo(folder)!;
+    const repo = await this.found(folder);
+    const guarded = this.guard(repo);
+    guarded.catch(() => {});
+    const list = await this.refs(repo);
     const local = list.local.find((one) => one.ref === ref), remote = list.remote.find((one) => one.ref === ref);
     const target = local ?? remote;
     if (!target) throw new Problem('branch-gone', `There is no branch ${ref} any more.`);
     if (TAKEN.has(target.name) || (remote && target.name.startsWith('-'))) throw new Problem('branch-name', `Git takes "${target.name}" for something else than a branch.`);
-    const set = await this.guard(repo);
+    const set = await guarded;
     const before = await this.changes(repo, set), stood = headOf(repo)?.at;
     const args = ['switch', '--no-overwrite-ignore', '--no-guess', '--no-recurse-submodules', '--no-progress', ...(remote ? ['--track', '-c', target.name, ref] : ['--end-of-options', target.name])];
     const { code, err, late } = await this.run(args, { cwd: repo.top, set, limit: SWITCH });

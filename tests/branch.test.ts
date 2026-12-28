@@ -118,6 +118,33 @@ describe('a slow place', () => {
     expect(branches.now(far)).toMatchObject({ name: 'far' });
   });
 
+  it('a busy computer is not a slow drive', async () => {
+    let asked = 0;
+    const branches = new Branches({
+      isFolder: async (path) => { asked++; await new Promise((next) => setTimeout(next, 1100)); return path.endsWith('.git'); },
+      text: async (path) => (path.endsWith('commondir') ? null : 'ref: refs/heads/near'),
+    });
+    for (let i = 0; i < 40; i++) {
+      const before = asked;
+      if (await branches.glance('Z:\\far')) break;
+      await new Promise((next) => setTimeout(next, 300));
+      expect(asked + i).toBeGreaterThan(before);
+    }
+    await new Promise((next) => setTimeout(next, 2500));
+    const before = asked;
+    await branches.glance('Z:\\far');
+    // it does not rest, however slow everything is
+    expect(asked).toBeGreaterThan(before);
+    expect(branches.now('Z:\\far')).toMatchObject({ name: 'near' });
+  }, 60_000);
+
+  it('sees a repository the moment it is made, also inside one that ignores the folder', async () => {
+    const at = join(root, 'project'), branches = new Branches();
+    expect(await branches.look(at)).toBeNull();
+    repo(at);
+    expect(await branches.look(at)).toMatchObject({ name: 'main' });
+  });
+
   it('a late answer from before does not hide a newer one', async () => {
     let head = 'old', hold: (() => void) | null = null, first = true;
     const branches = new Branches({
