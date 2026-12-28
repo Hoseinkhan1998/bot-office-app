@@ -16,6 +16,8 @@ import { flyTo } from './Labels';
 import { Commands, Files, Outside } from './Facts';
 import { Folded, LiveWork, nowStep, useRunning } from './Course';
 import { FullSign } from './Full';
+import { Decided, ProposalCard } from './Proposal';
+import type { Proposal } from '../../../shared/hiring';
 import { WebCard } from './Web';
 import { ApartLine, causeText, Chip, CopyButton, dirOf, Face, Finding, Icon, IconButton, nameOf, Rich, usePerson, type Person, Picture } from './parts';
 
@@ -124,11 +126,11 @@ function QuestionCard({ question }: { question: Question }) {
 const chatOf = (approval: Approval, state: EngineState): string | undefined => approval.conversationId ?? state.tasks.find((one) => one.id === approval.taskId)?.conversationId;
 
 /** What the user must decide, oldest first: in the open conversation, or everywhere else. */
-export function useWaiting(where: 'here' | 'elsewhere' | 'all'): { approvals: Approval[]; questions: Question[] } {
+export function useWaiting(where: 'here' | 'elsewhere' | 'all'): { approvals: Approval[]; questions: Question[]; proposals: Proposal[] } {
   const state = useOffice((office) => office.state);
   const open = useOffice((office) => office.conversationId);
   const fits = (id: string | undefined): boolean => where === 'all' || (id === open) === (where === 'here');
-  return { approvals: state.approvals.filter((one) => one.approver === 'ceo' && fits(chatOf(one, state))), questions: state.questions.filter((one) => one.answer === null && fits(one.conversationId)) };
+  return { approvals: state.approvals.filter((one) => one.approver === 'ceo' && fits(chatOf(one, state))), questions: state.questions.filter((one) => one.answer === null && fits(one.conversationId)), proposals: state.proposals.filter((one) => one.status === 'open' && fits(one.conversationId)) };
 }
 
 // ------------------------------------------------------------- live lines
@@ -280,6 +282,7 @@ function ForkLine({ data }: { data: Record<string, unknown> }) {
 const Entry = memo(({ event, last }: { event: EngineEvent; last: boolean }) => {
   const text = useText();
   const question = useOffice((office) => (event.type === 'question' ? office.state.questions.find((one) => one.id === event.data['id']) : undefined));
+  const offer = useOffice((office) => (event.type === 'proposal' ? office.state.proposals.find((one) => one.id === event.data['id']) : undefined));
   const data = event.data;
   const to = useOffice((office) => nameOf(office.state, String(data['to'] ?? 'pm'), text));
   // whoever stopped or failed goes on: the PM, or the person the CEO spoke to
@@ -307,6 +310,10 @@ const Entry = memo(({ event, last }: { event: EngineEvent; last: boolean }) => {
     // one of the shared part brings its answer along
     const answer = data['answer'] ?? question?.answer;
     return answer ? <div className="step"><p><bdi>{String(data['text'])}</bdi></p><p className="why">{text.answered}: <bdi>{String(answer)}</bdi></p></div> : null;
+  }
+  if (event.type === 'proposal') {
+    const was = (data['was'] as Proposal | undefined) ?? offer;
+    return was && was.status !== 'open' ? <Decided proposal={was} /> : null;
   }
   if (event.type === 'forked') return <ForkLine data={data} />;
   // the finished task beside it already says what happened to the letters
@@ -352,7 +359,7 @@ function Timeline() {
   const projects = useOffice((office) => office.state.projects.length);
   const project = useOffice((office) => office.state.projects.find((one) => one.id === office.projectId)?.name);
   const reading = useOffice((office) => office.reading);
-  const { approvals, questions } = useWaiting('here');
+  const { approvals, questions, proposals } = useWaiting('here');
   const works = useOffice((office) => office.state.works);
   const to = useOffice(addressee);
   const name = useOffice((office) => nameOf(office.state, addressee(office), text));
@@ -446,6 +453,7 @@ function Timeline() {
           <button type="button" onClick={() => { writeTo(planner); useOffice.setState((old) => ({ cargo: { ...old.cargo, plan: true } })); focusBox(); }}>{text.box.changeIt}</button>
         </div></section>}
         {questions.map((one) => <QuestionCard key={one.id} question={one} />)}
+        {proposals.map((one) => <ProposalCard key={one.id} proposal={one} />)}
         {approvals.map((one) => <ApprovalCard key={one.id} approval={one} />)}
       </div>
     </div>
@@ -458,8 +466,8 @@ function Elsewhere() {
   const state = useOffice((office) => office.state);
   // over the drawing a card would hide what is being drawn
   const shown = useOffice((office) => office.seen && !office.flow);
-  const { approvals, questions } = useWaiting('elsewhere');
-  const [first, ...others] = [...approvals.map((one) => chatOf(one, state)), ...questions.map((one) => one.conversationId)].filter((one) => one !== undefined);
+  const { approvals, questions, proposals } = useWaiting('elsewhere');
+  const [first, ...others] = [...approvals.map((one) => chatOf(one, state)), ...[...questions, ...proposals].map((one) => one.conversationId)].filter((one) => one !== undefined);
   if (shown || !first) return null;
   const chat = state.conversations.find((one) => one.id === first);
   return (
@@ -512,15 +520,16 @@ export function Chat() {
 export function Doorway({ only = false, elsewhere = false }: { only?: boolean; elsewhere?: boolean }) {
   const text = useText();
   const state = useOffice((office) => office.state);
-  const { approvals, questions } = useWaiting(elsewhere ? 'elsewhere' : 'all');
+  const { approvals, questions, proposals } = useWaiting(elsewhere ? 'elsewhere' : 'all');
+  const [asked] = [...questions, ...proposals.map(({ conversationId, why }) => ({ conversationId, text: why, team: true }))];
   const working = state.works.length;
-  const show = (): void => goTo(approvals[0] ? chatOf(approvals[0], state) : questions[0]?.conversationId);
-  const more = approvals.length + questions.length - 1;
+  const show = (): void => goTo(approvals[0] ? chatOf(approvals[0], state) : asked?.conversationId);
+  const more = approvals.length + questions.length + proposals.length - 1;
   if (only && more < 0) return null;
   return (
     <div className="doorway" data-only={only}>
       {approvals[0] ? <ApprovalCard key={approvals[0].id} approval={approvals[0]} small />
-        : questions[0] && <section className="card ask"><b>{text.pmAsks}</b><From chat={questions[0].conversationId} /><p dir={dirOf(questions[0].text)}>{questions[0].text}</p><div className="buttons"><button type="button" className="main" onClick={show}>{text.answerIt}</button></div></section>}
+        : asked && <section className="card ask"><b>{'team' in asked ? text.hiring.title : text.pmAsks}</b><From chat={asked.conversationId} /><p dir={dirOf(asked.text)}>{asked.text}</p><div className="buttons"><button type="button" className="main" onClick={show}>{'team' in asked ? text.hiring.look : text.answerIt}</button></div></section>}
       {(more > 0 || (elsewhere && approvals[0])) && <button type="button" className="pill" onClick={show}>{more > 0 ? text.more(number(more)) : text.openChat}</button>}
       {!only && <button type="button" className="enter" onClick={show}><Icon name="chat" /><span>{text.composer}</span>{working > 0 && <i className="pulse" />}</button>}
     </div>

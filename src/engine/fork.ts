@@ -3,9 +3,9 @@ import type { EngineEvent, Task, TaskStatus } from '../shared/engine-types';
 import { CEO, PM } from '../shared/engine-types';
 
 /** What the chat shows of a conversation. */
-export const VISIBLE = ['direct-ended', 'course', 'message', 'task', 'question', 'problem', 'needs-ceo', 'slept', 'unguarded', 'turn-ended', 'note', 'taken-back', 'compacted'];
+export const VISIBLE = ['direct-ended', 'course', 'message', 'task', 'question', 'proposal', 'problem', 'needs-ceo', 'slept', 'unguarded', 'turn-ended', 'note', 'taken-back', 'compacted'];
 /** Read with it to know what was over by then. */
-export const FOR_FORK = [...VISIBLE, 'turn-started', 'question-answered', 'apart', 'forked'];
+export const FOR_FORK = [...VISIBLE, 'turn-started', 'question-answered', 'proposal-decided', 'apart', 'forked'];
 const OVER: TaskStatus[] = ['reported', 'accepted', 'stopped', 'interrupted', 'failed', 'blocked'];
 
 export interface Shared {
@@ -18,6 +18,8 @@ export interface Shared {
   left: string[];
   /** What was done since the PM last heard something: talks with others, and what was taken back. */
   unheard: EngineEvent[];
+  /** Up to there people were proposed, and it was not decided. */
+  asked: boolean;
 }
 
 /** A turn of this person in their talk with the CEO, not one on a task. */
@@ -81,11 +83,18 @@ export function sharedPart(all: EngineEvent[], point: number | undefined, task: 
       const answer = seen.find((one) => one.type === 'question-answered' && one.data['id'] === data['id'])?.data['answer'];
       if (answer === undefined) return [];
       kept = { ...event, data: { ...data, answer } };
+    } else if (type === 'proposal') {
+      // an open one stays with the source alone
+      const was = seen.find((one) => one.type === 'proposal-decided' && one.data['id'] === data['id'])?.data['was'];
+      if (!was) return [];
+      kept = { ...event, data: { ...data, was } };
     } else if (type === 'turn-ended' && data['reason'] !== 'stopped') return [];
     return [{ ...kept, data: { ...kept.data, shared: event.seq } }];
   });
   const heard = (seen.findLast((one) => one.type === 'turn-started' && turnOf(one, PM)) ?? seen.findLast((one) => isAnswer(one) && one.data['from'] === PM))?.seq ?? 0;
   // direct work has no card of its own, only its end
   const direct = events.filter((one) => one.type === 'direct-ended').map((one) => String(one.data['task']));
-  return { end, events, tasks: [...new Set([...was.keys(), ...direct])], left: [...made.keys()].filter((id) => !was.has(id)), unheard: seen.filter((one) => one.seq! > heard && ((one.type === 'direct-ended' && one.employeeId !== PM) || one.type === 'taken-back')) };
+  const decided = new Set(seen.filter((one) => one.type === 'proposal-decided').map((one) => one.data['id']));
+  const asked = seen.some((one) => one.type === 'proposal' && !one.data['was'] && !decided.has(one.data['id']));
+  return { end, asked, events, tasks: [...new Set([...was.keys(), ...direct])], left: [...made.keys()].filter((id) => !was.has(id)), unheard: seen.filter((one) => one.seq! > heard && ((one.type === 'direct-ended' && one.employeeId !== PM) || one.type === 'taken-back')) };
 }

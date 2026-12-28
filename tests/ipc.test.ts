@@ -14,6 +14,11 @@ describe('what the window may send', () => {
     expect(inputProblem('saveEmployee', ['P1', person])).toBeNull();
     expect(inputProblem('saveEmployee', ['P1', { ...person, effort: null }])).toBeNull();
     expect(inputProblem('setRoutes', ['P1', [{ from: 'pm', to: 'a' }]])).toBeNull();
+    // a plain no to proposed people, and a wish instead of it
+    expect(inputProblem('declineProposed', ['H1', null])).toBeNull();
+    expect(inputProblem('declineProposed', ['H1', 'smaller'])).toBeNull();
+    expect(inputProblem('declineProposed', ['H1', ''])).not.toBeNull();
+    expect(inputProblem('hireProposed', ['H1'])).not.toBeNull();
     expect(inputProblem('stopEmployee', [{ projectId: 'P1', id: 'E1' }])).toBeNull();
     expect(inputProblem('settleProject', ['D:/x', { from: null, alone: true, free: false }])).toBeNull();
     expect(inputProblem('state', [])).toBeNull();

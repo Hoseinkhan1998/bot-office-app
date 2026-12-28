@@ -76,7 +76,7 @@ describe('what counts as newer', () => {
 });
 
 describe('may it restart now', () => {
-  const quiet = { works: [], queue: [], approvals: [], questions: [] };
+  const quiet = { works: [], queue: [], approvals: [], questions: [], proposals: [] };
   const asks = (answer: string | null) => ({ ...quiet, questions: [{ id: 'Q1', conversationId: 'C1', text: '?', options: [], answer }] });
   it('waits for work, questions, a running project and the sample', () => {
     expect(holdOf(quiet, [], false)).toBeNull();
@@ -85,6 +85,8 @@ describe('may it restart now', () => {
     expect(holdOf({ ...quiet, approvals: [{}] as EngineState['approvals'] }, [], false)).toBe('question');
     expect(holdOf(asks(null), [], false)).toBe('question');
     expect(holdOf(asks('Teal'), [], false)).toBeNull();
+    expect(holdOf({ ...quiet, proposals: [{ status: 'open' }] as EngineState['proposals'] }, [], false)).toBe('question');
+    expect(holdOf({ ...quiet, proposals: [{ status: 'hired' }] as EngineState['proposals'] }, [], false)).toBeNull();
     for (const status of ['starting', 'running', 'stopping'] as const) expect(holdOf(quiet, [{ status }], false)).toBe('project');
     for (const status of ['stopped', 'ended'] as const) expect(holdOf(quiet, [{ status }], false)).toBeNull();
     expect(holdOf(quiet, [], true)).toBe('sample');

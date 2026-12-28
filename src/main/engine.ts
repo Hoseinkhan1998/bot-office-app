@@ -87,6 +87,10 @@ export const INPUTS: Record<Method, Schema[]> = {
   answerApproval: [id, { type: 'string', enum: ['once', 'task', 'project', 'refuse', 'look', 'use', 'look-always', 'use-always', 'refuse-always'] }, { type: 'string', enum: ['office', 'chrome'] }],
   forgetSite: [id, { type: 'string', minLength: 1, maxLength: 300 }],
   answerQuestion: [id, { ...long, minLength: 1 }],
+  hireProposed: [id, number],
+  changeProposed: [id, id, employee],
+  leaveOut: [id, id, flag],
+  declineProposed: [id, { ...long, minLength: 1 }],
   stopEmployee: [who, id],
   stopAll: [id],
   continueTask: [id],
@@ -141,6 +145,8 @@ export function inputProblem(method: Method, args: unknown[]): string | null {
   if (method === 'sendToPm' && args.length === 2) args = [...args, []];
   if (method === 'send' && args.length === 3) args = [...args, []];
   if (method === 'send' && args.length === 4) args = [...args, {}];
+  // a plain no
+  if (method === 'declineProposed' && args[1] === null) args = [args[0], 'no'];
   // up to the last finished answer
   if (method === 'fork' && args.length === 1) args = [...args, 0];
   // skills of the user alone, without a project
@@ -179,13 +185,13 @@ function notify(engine: Engine, event: EngineEvent, office: () => BrowserWindow 
   const { language, notifyDone, notifyNeeds } = engine.settings();
   const fa = language === 'fa';
   const direct = event.type === 'direct-ended';
-  if (!direct && !['approval', 'question', 'needs-ceo', 'problem', 'message'].includes(event.type)) return;
+  if (!direct && !['approval', 'question', 'proposal', 'needs-ceo', 'problem', 'message'].includes(event.type)) return;
   const { teams, conversations, projects } = engine.state();
   const projectId = conversations.find((chat) => chat.id === event.conversationId)?.projectId ?? '';
   const project = projects.find((one) => one.id === projectId)?.name;
   const employees = teams[projectId]?.employees ?? [];
   const who = employees.find((one) => one.id === event.employeeId)?.name ?? '';
-  const needs = (event.type === 'approval' && event.data['approver'] === 'ceo') || event.type === 'question' || event.type === 'needs-ceo' || event.type === 'problem';
+  const needs = (event.type === 'approval' && event.data['approver'] === 'ceo') || event.type === 'question' || event.type === 'proposal' || event.type === 'needs-ceo' || event.type === 'problem';
   const ended = direct ? event.data['status'] === 'accepted' : event.type === 'message' && event.data['from'] === 'pm' && !employees.some((one) => one.id !== 'pm' && engine.busy(one, event.conversationId ?? undefined));
   if (!(needs && notifyNeeds && !front) && !(ended && notifyDone)) return;
   const title = needs ? (fa ? `${who} منتظر شماست` : `${who} needs you`) : direct ? (fa ? `${who} جواب داد` : `${who} answered`) : fa ? 'مدیر پروژه جواب داد' : 'Your PM answered';
@@ -261,6 +267,10 @@ export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, web: 
     answerApproval: (approval: string, answer: ApprovalAnswer, where?: Where) => engine.answerApproval(approval, answer, where),
     forgetSite: (project: string, site: string) => engine.forgetSite(project, site),
     answerQuestion: (question: string, answer: string) => engine.answerQuestion(question, answer),
+    hireProposed: (proposal: string, version: number) => engine.hireProposed(proposal, version),
+    changeProposed: (proposal: string, person: string, input: EmployeeInput) => engine.changeProposed(proposal, person, input),
+    leaveOut: (proposal: string, person: string, out: boolean) => engine.leaveOut(proposal, person, out),
+    declineProposed: (proposal: string, wish?: string | null) => engine.declineProposed(proposal, wish ?? null),
     stopEmployee: (person: Who, conversation?: string) => engine.stopEmployee(person, conversation),
     stopAll: (conversation?: string) => engine.stopAll(conversation),
     continueTask: (task: string) => engine.continueTask(task),

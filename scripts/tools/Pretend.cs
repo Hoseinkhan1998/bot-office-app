@@ -44,6 +44,8 @@ static class Pretend {
     if (all.StartsWith("features list")) return 0;
     if (all.StartsWith("mcp list")) { Console.WriteLine("[]"); return 0; }
     if (all == "usage") return 0;
+    // the real one refuses at once what it does not know; waiting for words here would cost the office its full 20 seconds
+    if (all.EndsWith(" nonsense")) { Console.Error.WriteLine("error: unknown option '" + a[a.Length - 2] + "'"); return 1; }
     string line;
     while ((line = Console.In.ReadLine()) != null) {
       var asked = Regex.Match(line, "\"request_id\":\"([^\"]+)\""); var id = Regex.Match(line, "\"id\":(\\d+)");

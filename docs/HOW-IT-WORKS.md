@@ -66,6 +66,8 @@ The manager can also do the work itself, by the same rules and in a copy of its 
 
 **Every project is an office of its own.** Its manager, people, lines, notes, website answers and tabs belong to it alone. A person is stored by project *and* id, so nobody can be asked for without saying where, and the type checker refuses code that forgets it. Two tests guard the wall. In one, a project is full of marked words, everything the office can do happens in the other, and none of the words may turn up in anything an agent is told. In the other, thousands of random calls in one project must leave its neighbour the same to the byte. What one sees of it is a building: each project is a floor, and changing it rides the office up or down. The ride is a still picture of the old floor moving out while the living scene moves in, so nothing is built twice and nothing waits for it.
 
+When the user asks for people, the manager reads what can be hired here now (tools that are signed in, their models, free desks) and hands in a proposal, which the engine checks like something from a stranger. It can do no more than that: people and lines come only from the user's yes on that very card, all in one step or not at all, and after everything was checked again.
+
 Agents never wait inside an open turn for somebody else. They end their turn, and the office wakes them with a message. That keeps usage down and makes every step survive a restart.
 
 ## Three tools, one interface

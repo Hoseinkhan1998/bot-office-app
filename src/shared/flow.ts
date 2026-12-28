@@ -1,5 +1,5 @@
 // The drawing of how the team works: what its lines mean, what is odd about it, and ready-made ones. Shared by the engine and the screens.
-import { PM, type Employee, type Route, type TaskKind } from './engine-types';
+import { PM, type Card, type Employee, type Route, type TaskKind } from './engine-types';
 
 export type RouteInput = Pick<Route, 'from' | 'to'> & Partial<Route>;
 export const lineId = ({ from, to }: Pick<Route, 'from' | 'to'>): string => `${from}>${to}`;
@@ -81,4 +81,46 @@ export function draw(which: Drawing, team: Person[]): Route[] | null {
   }
   const direct = people.filter((one) => !chain.includes(one.id) || one.id === chain[0]);
   return [...direct.map((one) => ({ from: PM, to: one.id, together: which === 'beside' })), ...lines].map(lineOf);
+}
+
+// ------------------------------------------------------------- where the cards of the drawing stand
+
+export const CARD = { width: 188, height: 62 };
+export const GAP = { x: 372, y: 118 };
+/** Columns by how many steps someone is away from the PM. Whoever nobody reaches stands below. */
+export function layout(people: { id: string }[], routes: Pick<Route, 'from' | 'to'>[]): Map<string, { x: number; y: number }> {
+  const depth = new Map([[PM, 0]]);
+  for (let step = 0; [...depth.values()].includes(step); step++) {
+    for (const line of routes) if (depth.get(line.from) === step && !depth.has(line.to)) depth.set(line.to, step + 1);
+  }
+  const lost = people.filter((one) => !depth.has(one.id));
+  const columns = new Map<number, { id: string }[]>();
+  for (const one of people) if (depth.has(one.id)) columns.set(depth.get(one.id)!, [...(columns.get(depth.get(one.id)!) ?? []), one]);
+  const places = new Map<string, { x: number; y: number }>();
+  const most = Math.max(...[...columns.values()].map((one) => one.length));
+  for (const [column, those] of [...columns].sort(([a], [b]) => a - b)) {
+    // beside whoever sends work to them, so that a chain is a straight row; never on top of each other
+    const wished = those.map((one, i) => {
+      const above = routes.find((line) => line.to === one.id && depth.get(line.from) === column - 1);
+      return { one, y: column > 1 && above ? places.get(above.from)!.y : (i - (those.length - 1) / 2) * GAP.y };
+    }).sort((a, b) => a.y - b.y);
+    let last = -Infinity;
+    for (const { one, y } of wished) { last = Math.max(y, last + GAP.y); places.set(one.id, { x: column * GAP.x, y: last }); }
+  }
+  lost.forEach((one, i) => places.set(one.id, { x: (i + 1) * (CARD.width + 40), y: ((most - 1) / 2) * GAP.y + 150 }));
+  return places;
+}
+
+/** Places for people who are new in a drawing the user has arranged: near where they belong, and on nobody else's card. */
+export function placesFor(fresh: string[], people: { id: string }[], routes: Route[], cards: Card[]): Card[] {
+  const own = layout(people, routes);
+  const there: Card[] = people.filter((one) => !fresh.includes(one.id)).map(({ id }) => cards.find((one) => one.id === id) ?? { id, ...own.get(id)! });
+  const made: Card[] = [];
+  for (const id of fresh) {
+    const { x, y } = own.get(id)!;
+    const spot = { id, x, y };
+    while ([...there, ...made].some((one) => Math.abs(one.x - spot.x) < CARD.width + 24 && Math.abs(one.y - spot.y) < CARD.height + 24)) spot.y += 20;
+    made.push(spot);
+  }
+  return made;
 }
