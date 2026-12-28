@@ -1,13 +1,14 @@
 // Every project is a floor of the building: the first one added is floor 1. No three.js and no window here.
 import { CEO, type EngineState } from '../engine-types';
 
-export interface Floor { id: string; name: string; number: number; /** Somebody works there. */ works: boolean; /** Something there needs the CEO. */ waits: boolean }
+export interface Floor { id: string; name: string; number: number; /** Work is under way there. */ works: boolean; /** Something there needs the CEO. */ waits: boolean }
 
 /** From the lowest floor to the highest. */
 export function floorsOf({ projects, conversations, works, approvals, questions, proposals }: Pick<EngineState, 'projects' | 'conversations' | 'works' | 'approvals' | 'questions' | 'proposals'>): Floor[] {
   const home = new Map(conversations.map((one) => [one.id, one.projectId]));
   const waiting = new Set([...approvals.filter((one) => one.status === 'pending' && one.approver === CEO), ...questions.filter((one) => one.answer === null), ...proposals.filter((one) => one.status === 'open')].map((one) => home.get(one.conversationId ?? '')));
-  const busy = new Set(works.filter((one) => one.activity !== 'idle').map((one) => one.projectId));
+  // everything under way, as the list of chats counts it: also work that waits for a place, or lies between two turns
+  const busy = new Set(works.map((one) => one.projectId));
   return projects.map(({ id, name }, i) => ({ id, name, number: i + 1, works: busy.has(id), waits: waiting.has(id) }));
 }
 
