@@ -1,10 +1,11 @@
 import { DatabaseSync } from 'node:sqlite';
-import type { Approval, Attachment, Conversation, Course, CourseHead, Employee, EngineEvent, FileDiff, Note, Project, Question, Route, Settings, Task } from '../shared/engine-types';
+import type { Approval, Attachment, Conversation, Course, CourseHead, Employee, EngineEvent, FileDiff, Note, Project, Question, Route, Settings, Task, Who } from '../shared/engine-types';
 import type { FileStep } from './places';
 import { lineOf } from '../shared/flow';
+import { apartOffices, copyBefore, dropCopy } from './apart-offices';
 
 /** Each entry runs once, in order. Never edit a released one; add another. */
-const MIGRATIONS = [
+export const MIGRATIONS: (string | ((db: DatabaseSync, copy: string | null) => void))[] = [
   `CREATE TABLE employees (id TEXT PRIMARY KEY, data TEXT NOT NULL);
    CREATE TABLE routes ("from" TEXT NOT NULL, "to" TEXT NOT NULL, PRIMARY KEY ("from", "to"));
    CREATE TABLE projects (id TEXT PRIMARY KEY, data TEXT NOT NULL);
@@ -42,7 +43,10 @@ const MIGRATIONS = [
    CREATE INDEX courses_conversation ON courses (conversation);
    CREATE INDEX courses_task ON courses (task);
    CREATE INDEX courses_key ON courses (key);`,
+  apartOffices,
 ];
+/** Before this one the data is copied. */
+const COPIED = MIGRATIONS.indexOf(apartOffices);
 
 /** What the engine also remembers about a task and does not show. */
 export interface StoredTask extends Task {
@@ -119,8 +123,9 @@ export interface StoredConversation extends Conversation {
 }
 
 interface Kinds {
-  employees: Employee;
   projects: Project;
+  /** Projects taken off the list, which come back with everything when their folder does. */
+  away: Project;
   conversations: StoredConversation;
   tasks: StoredTask;
   approvals: Approval;
@@ -132,14 +137,21 @@ interface Kinds {
 export class Store {
   private readonly db: DatabaseSync;
 
-  constructor(file: string) {
+  constructor(private readonly file: string) {
     this.db = new DatabaseSync(file);
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 2000; PRAGMA secure_delete = ON;');
     const { user_version: version } = this.db.prepare('PRAGMA user_version').get() as { user_version: number };
     if (version > MIGRATIONS.length) throw new Error('This data was made by a newer version of Bot Office.');
-    for (let i = version; i < MIGRATIONS.length; i++) {
-      this.db.exec(`BEGIN; ${MIGRATIONS[i]} PRAGMA user_version = ${i + 1}; COMMIT;`);
-    }
+    try {
+      const copy = version > 0 && version <= COPIED ? copyBefore(this.db, file) : null;
+      for (let i = version; i < MIGRATIONS.length; i++) {
+        this.together(() => {
+          const step = MIGRATIONS[i]!;
+          if (typeof step === 'string') this.db.exec(step); else step(this.db, copy);
+          this.db.exec(`PRAGMA user_version = ${i + 1}`);
+        });
+      }
+    } catch (error) { this.db.close(); throw error; }
   }
 
   all<K extends keyof Kinds>(kind: K): Kinds[K][] {
@@ -169,7 +181,7 @@ export class Store {
     this.db.prepare(`INSERT INTO ${kind} (id, data) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET data = excluded.data`).run(value.id, JSON.stringify(value));
   }
 
-  remove(kind: 'projects' | 'places', id: string): void {
+  remove(kind: 'projects' | 'places' | 'away', id: string): void {
     this.db.prepare(`DELETE FROM ${kind} WHERE id = ?`).run(id);
   }
 
@@ -184,15 +196,35 @@ export class Store {
     this.db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
   }
 
-  routes(): Route[] {
-    return this.db.prepare('SELECT "from", "to", data FROM routes ORDER BY rowid').all().map((row) => lineOf({ ...(JSON.parse(row['data'] as string) as Partial<Route>), from: row['from'] as string, to: row['to'] as string }));
+  /** Everybody who works in this project or did. There is no way to somebody without a project. */
+  people(projectId: string): Employee[] {
+    return this.db.prepare('SELECT data FROM people WHERE project = ? ORDER BY rowid').all(projectId).map((row) => JSON.parse(row['data'] as string) as Employee);
   }
 
-  setRoutes(routes: Route[]): void {
-    this.db.exec('BEGIN; DELETE FROM routes;');
-    const insert = this.db.prepare('INSERT OR IGNORE INTO routes ("from", "to", data) VALUES (?, ?, ?)');
-    for (const { from, to, ...rest } of routes) insert.run(from, to, JSON.stringify(rest));
-    this.db.exec('COMMIT');
+  person({ projectId, id }: Who): Employee | undefined {
+    const row = this.db.prepare('SELECT data FROM people WHERE project = ? AND id = ?').get(projectId, id);
+    return row && (JSON.parse(row['data'] as string) as Employee);
+  }
+
+  putPerson(person: Employee): void {
+    this.db.prepare('INSERT INTO people VALUES (?, ?, ?) ON CONFLICT (project, id) DO UPDATE SET data = excluded.data').run(person.projectId, person.id, JSON.stringify(person));
+  }
+
+  /** The team that waited has a project now. */
+  dropPeople(projectId: string): void {
+    this.db.prepare('DELETE FROM people WHERE project = ?').run(projectId);
+  }
+
+  routes(projectId: string): Route[] {
+    return this.db.prepare('SELECT "from", "to", data FROM lines WHERE project = ? ORDER BY rowid').all(projectId).map((row) => lineOf({ ...(JSON.parse(row['data'] as string) as Partial<Route>), from: row['from'] as string, to: row['to'] as string }));
+  }
+
+  setRoutes(projectId: string, routes: Route[]): void {
+    this.together(() => {
+      this.db.prepare('DELETE FROM lines WHERE project = ?').run(projectId);
+      const insert = this.db.prepare('INSERT OR IGNORE INTO lines VALUES (?, ?, ?, ?)');
+      for (const { from, to, ...rest } of routes) insert.run(projectId, from, to, JSON.stringify(rest));
+    });
   }
 
   session(key: string): { provider: string; native: string } | undefined {
@@ -293,6 +325,8 @@ export class Store {
     this.db.prepare('INSERT INTO settings VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET data = excluded.data').run(JSON.stringify(settings));
   }
 
+  dropCopy(now: number): ReturnType<typeof dropCopy> { return dropCopy(this.db, this.file, now); }
+
   /** Small things of the office itself that need no table of their own. */
   kept<T>(key: string): T | undefined {
     const row = this.db.prepare('SELECT data FROM kept WHERE key = ?').get(key);
@@ -303,10 +337,13 @@ export class Store {
     this.db.prepare('INSERT INTO kept VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET data = excluded.data').run(key, JSON.stringify(value));
   }
 
+  unkeep(key: string): void { this.db.prepare('DELETE FROM kept WHERE key = ?').run(key); }
+
   /** All of it or nothing. */
   together(work: () => void): void {
+    if (this.db.isTransaction) return work();
     this.db.exec('BEGIN');
-    try { work(); this.db.exec('COMMIT'); } catch (error) { this.db.exec('ROLLBACK'); throw error; }
+    try { work(); this.db.exec('COMMIT'); } catch (error) { if (this.db.isTransaction) this.db.exec('ROLLBACK'); throw error; }
   }
 
   log(event: EngineEvent): number {

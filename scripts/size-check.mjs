@@ -4,7 +4,7 @@ import { start } from './shell.mjs';
 
 const rounds = Number(process.argv[2] ?? 1);
 const { app, page } = await start({ data: 'out/size-check', size: [1366, 768] });
-await page.evaluate(() => window.engine.setSettings({ welcomed: true }));
+await page.evaluate(() => window.desk.setSettings({ welcomed: true }));
 let bad = 0;
 for (let round = 0; round < rounds; round++) {
   for (let wait = 0; wait <= 1000; wait += 100) {

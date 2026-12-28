@@ -139,7 +139,7 @@ export class CodexAdapter implements Adapter {
 
   /** Only the starter that npm installs tells the program how it came here, so an update goes through it. */
   private async starter(): Promise<{ exe: string; args: string[] } | null> {
-    const { exe } = await this.program.line([]);
+    const { exe } = await this.program.line([], true);
     if (!/[\\/]node_modules[\\/]/.test(exe)) return { exe, args: ['update'] };
     const script = exe.replace(/([\\/]node_modules[\\/]@openai[\\/]codex)[\\/].*$/, '$1/bin/codex.js');
     const node = findExe('node', []);
@@ -147,13 +147,14 @@ export class CodexAdapter implements Adapter {
   }
 
   async updater(): Promise<{ command: string; byHand: boolean } | null> {
-    if (!(await this.program.find())) return null;
+    await this.program.find();
+    if (!this.program.owner) return null;
     return updaterOf(this.program.owner, 'codex', (await this.starter()) ? { command: 'codex update', byHand: false } : { command: 'npm install -g @openai/codex@latest', byHand: true });
   }
 
   async update(): Promise<void> {
     const starter = await this.starter();
-    if (starter) await runUpdater({ ...starter, env: (await this.program.line([])).env });
+    if (starter) await runUpdater({ ...starter, env: (await this.program.line([], true)).env });
     this.program.forget();
     this.models.forget();
     this.flags.forget();

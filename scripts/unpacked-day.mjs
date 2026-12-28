@@ -28,7 +28,7 @@ const before = places();
   check('the first start shows the first window', first);
   await wait(3000);
   await page.screenshot({ path: join(out, 'first.jpg'), type: 'jpeg', quality: 84 });
-  const about = await page.evaluate(() => window.engine.about());
+  const about = await page.evaluate(() => window.desk.about());
   check('it says its version', JSON.stringify(about).includes(JSON.parse(readFileSync('package.json', 'utf8')).version), about);
   check('no errors at the first start', problems.length === 0, problems);
   await close();
@@ -42,7 +42,7 @@ const gitWas = readFileSync(join(project, '.git/config'), 'utf8');
 {
   const { app, page } = await start({ data, fresh: false, simulated: false, project, size: [1100, 700] });
   await page.evaluate(async () => {
-    const { engine } = window;
+    const { desk: engine } = window;
     await engine.setSettings({ welcomed: true, language: 'en' });
     const { activity: _a, taskId: _t, removed: _r, ...pm } = (await engine.state()).employees.find((one) => one.id === 'pm');
     await engine.saveEmployee({ ...pm, provider: 'codex', model: 'gpt-6-luna', effort: 'low' });
@@ -56,11 +56,11 @@ const gitWas = readFileSync(join(project, '.git/config'), 'utf8');
   const { page, problems, close } = await open(APP, data, { size: [1366, 768] });
   await wait(4000);
   const began = Date.now(), asked = new Set();
-  await page.evaluate(async () => { const now = await window.engine.state(); await window.engine.sendToPm(now.conversations[0].id, "Let Sara add a field unit with the value 'pack' to both items in price.mjs. Nothing else, no tests."); });
+  await page.evaluate(async () => { const now = await window.desk.state(); await window.desk.sendToPm(now.conversations[0].id, "Let Sara add a field unit with the value 'pack' to both items in price.mjs. Nothing else, no tests."); });
   let now;
   for (;;) {
-    now = await page.evaluate(() => window.engine.state());
-    for (const one of now.approvals) if (one.status === 'pending' && !asked.has(one.id)) { asked.add(one.id); console.log('   asked:', one.human ?? '', one.what.slice(0, 160)); await page.evaluate(([id, say]) => window.engine.answerApproval(id, say), [one.id, one.human || one.outside ? 'refuse' : 'once']); }
+    now = await page.evaluate(() => window.desk.state());
+    for (const one of now.approvals) if (one.status === 'pending' && !asked.has(one.id)) { asked.add(one.id); console.log('   asked:', one.human ?? '', one.what.slice(0, 160)); await page.evaluate(([id, say]) => window.desk.answerApproval(id, say), [one.id, one.human || one.outside ? 'refuse' : 'once']); }
     if (now.tasks.length && now.tasks.every((one) => ['accepted', 'failed', 'blocked'].includes(one.status)) && now.employees.every((one) => !one.taskId && one.activity !== 'thinking')) break;
     if (Date.now() - began > 4 * 60_000) { check('the work ends in time', false, now.tasks.map((one) => [one.title, one.status, one.reason])); break; }
     await wait(400);

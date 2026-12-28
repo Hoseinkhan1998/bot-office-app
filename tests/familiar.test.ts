@@ -6,7 +6,7 @@ import type { FakeAgent } from '../src/engine/adapters/fake';
 import { decide, pathsIn, type Ask } from '../src/engine/rules';
 import { codexPlugins, headOf } from '../src/engine/skills';
 import { readFile } from 'node:fs/promises';
-import { give, office, pending, root, done, task, until, type Office } from './office';
+import { give, office, pending, root, done, task, until, type Office, who, formOf } from './office';
 
 const ends = (o: Office) => o.log.filter((one) => one.type === 'direct-ended').map((one) => one.data);
 const put = (path: string, text = 'x'): string => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); return path; };
@@ -137,7 +137,7 @@ describe('plan first', () => {
     await until(() => answers.length === 1);
     expect(answers[0]).toMatchObject({ ok: false });
     expect(answers[0]!.text).toMatch(/only a plan/);
-    await until(() => !o.engine.busy('pm'));
+    await until(() => !o.engine.busy(who(o, 'pm')));
     expect(o.engine.tasks()).toEqual([]);
     o.engine.send(o.chat, 'pm', 'do it');
     await until(() => answers.length === 2);
@@ -207,7 +207,7 @@ describe('pictures and the memory of a session', () => {
   it('shows how full a session is and sums it up', async () => {
     const o = await office({ PM: (agent) => agent.say('hi') });
     o.engine.send(o.chat, 'pm', 'hello');
-    await until(() => Boolean(o.engine.state().conversations[0]!.memory?.['pm']) && !o.engine.busy('pm'));
+    await until(() => Boolean(o.engine.state().conversations[0]!.memory?.['pm']) && !o.engine.busy(who(o, 'pm')));
     expect(o.engine.state().conversations[0]!.memory!['pm']).toEqual({ used: 24_000, size: 200_000 });
     await o.engine.compact(o.chat, 'pm');
     expect(o.engine.state().conversations[0]!.memory!['pm']!.used).toBe(9_000);
@@ -303,8 +303,8 @@ describe('skills', () => {
     await until(() => ends(o).length === 1);
     expect(tools).not.toContain('find_skill');
     const id = (await o.engine.skills(o.engine.state().projects[0]!.id)).skills[0]!.id;
-    const { activity: _a, taskId: _t, removed: _r, ...sara } = o.engine.state().employees.find((one) => one.id === o.ids['Sara'])!;
-    o.engine.saveEmployee({ ...sara, skills: [id] });
+    const sara = formOf(o, 'Sara');
+    o.engine.saveEmployee(o.home, { ...sara, skills: [id] });
     o.engine.send(o.chat, o.ids['Sara']!, 'two');
     await until(() => ends(o).length === 2);
     expect(seen[0]).toMatch(/cooking/);

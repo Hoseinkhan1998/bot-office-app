@@ -5,7 +5,7 @@ import type { Where } from '../src/shared/web-types';
 import type { Thing } from '../src/engine/web-rules';
 import { MOST_HELD, reachesOut, type Holder, type Step, type WebTab, type WebTabs } from '../src/engine/web';
 import { siteOf } from '../src/engine/sites';
-import { asked, done, give, office, pending, person, quiet, simplePm, task, until, type Office, type Role } from './office';
+import { asked, done, give, office, pending, person, quiet, simplePm, task, until, type Office, type Role, team, who } from './office';
 
 vi.mock('electron', () => ({ app: { isPackaged: true }, dialog: {}, nativeImage: {}, WebContentsView: class {} }));
 const { testSites } = await import('../src/main/browser/hands');
@@ -122,14 +122,14 @@ describe('the browser a site is used in', () => {
     await o.engine.sendToPm(o.chat, 'one');
     o.engine.answerApproval((await next(o)).id, 'look-always', 'chrome');
     await quiet(o);
-    expect(o.engine.state().sites).toMatchObject([{ site: 'shop.example', rule: 'look', where: 'chrome' }]);
+    expect(team(o).sites).toMatchObject([{ site: 'shop.example', rule: 'look', where: 'chrome' }]);
     // Chrome is away: the yes for it says nothing about the other browser
     tabs.there = false;
     await o.engine.sendToPm(o.chat, 'two');
     o.engine.answerApproval((await next(o)).id, 'refuse-always');
     await quiet(o);
-    expect(o.engine.state().sites).toHaveLength(1);
-    expect(o.engine.state().sites[0]).toMatchObject({ rule: 'never' });
+    expect(team(o).sites).toHaveLength(1);
+    expect(team(o).sites[0]).toMatchObject({ rule: 'never' });
     tabs.there = true;
     await o.engine.sendToPm(o.chat, 'three');
     await until(() => o.engine.tasks().length === 3);
@@ -148,7 +148,7 @@ describe('who is asked about a website', () => {
         await done(agent);
       },
     }, { Dev: 'trusted', Rev: 'full' });
-    o.engine.saveEmployee({ ...person('Dev', 'trusted'), id: o.ids['Dev']!, approver: o.ids['Rev']! });
+    o.engine.saveEmployee(o.home, { ...person('Dev', 'trusted'), id: o.ids['Dev']!, approver: o.ids['Rev']! });
     await o.engine.sendToPm(o.chat, 'go');
     await until(() => pending(o).length === 1);
     expect(pending(o)[0]).toMatchObject({ kind: 'web', approver: 'ceo', why: 'I need it', web: { type: 'site', site: 'shop.example', wants: 'use', known: true } });
@@ -200,13 +200,13 @@ describe('who is asked about a website', () => {
     await until(() => pending(o).length === 1);
     o.engine.answerApproval(pending(o)[0]!.id, 'look-always');
     await quiet(o);
-    expect(o.engine.state().sites).toMatchObject([{ site: 'shop.example', rule: 'look' }]);
+    expect(team(o).sites).toMatchObject([{ site: 'shop.example', rule: 'look' }]);
     await o.engine.sendToPm(o.chat, 'two');
     await until(() => tabs.opened.length === 2);
     await quiet(o);
     expect(asked(o.file)).toHaveLength(1);
-    o.engine.forgetSite('shop.example');
-    expect(o.engine.state().sites).toEqual([]);
+    o.engine.forgetSite(o.home, 'shop.example');
+    expect(team(o).sites).toEqual([]);
     await o.engine.sendToPm(o.chat, 'three');
     await until(() => pending(o).length === 1);
   });
@@ -220,8 +220,8 @@ describe('who is asked about a website', () => {
     await until(() => pending(o).length === 1);
     o.engine.answerApproval(pending(o)[0]!.id, 'use-always');
     await until(() => tabs.opened.length === 1);
-    o.engine.forgetSite('other.example');
-    o.engine.forgetSite('shop.example');
+    o.engine.forgetSite(o.home, 'other.example');
+    o.engine.forgetSite(o.home, 'shop.example');
     go();
     for (const site of ['other.example', 'shop.example']) {
       await until(() => pending(o)[0]?.web?.site === site);
@@ -281,7 +281,7 @@ describe('places and ends', () => {
     await new Promise((ok) => setTimeout(ok, 80));
     expect(tabs.live).toBe(MOST_HELD);
     const first = tabs.all[0]!.who;
-    o.engine.stopEmployee(first.employeeId, first.conversationId);
+    o.engine.stopEmployee(who(o, first.employeeId), first.conversationId);
     await until(() => tabs.opened.length === names.length);
     o.engine.stopAll();
     await until(() => tabs.live === 0);

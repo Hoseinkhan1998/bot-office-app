@@ -50,7 +50,7 @@ function Button({ projectId, now, filled, open, onOpen, onDone }: { projectId: s
     if (list && !box.current?.contains(document.activeElement)) (box.current?.querySelector<HTMLElement>('input') ?? box.current?.querySelector<HTMLElement>('[aria-current]') ?? box.current?.querySelector<HTMLElement>('li button'))?.focus();
   }, [list]);
 
-  const names = (now.lock?.who ?? []).map((id) => nameOf(state, id, text)).join(text.comma);
+  const names = (now.lock?.who ?? []).map(({ projectId: of, id }) => (of === state.home ? nameOf(state, id, text) : `${nameOf(state, id, text, of)} (${state.projects.find((one) => one.id === of)?.name ?? ''})`)).join(text.comma);
   const moving = going !== null || now.lock?.why === 'switching';
   const lock = moving ? null : now.lock && now.lock.why !== 'switching' ? say.locks[now.lock.why](names) : filled ? say.locks.box : null;
   const shut = lock !== null || moving;

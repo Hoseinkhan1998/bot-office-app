@@ -1,18 +1,18 @@
 // Every task with its brief, its report and what the office itself saw.
 import { useEffect, useState } from 'react';
-import type { CourseHead, Damage, Apart, EngineEvent, EngineState, FileDiff, SeenPage, Task, TaskStatus } from '../../../shared/engine-types';
+import type { CourseHead, Damage, Apart, EngineEvent, FileDiff, SeenPage, Task, TaskStatus } from '../../../shared/engine-types';
 import { unwrapShell } from '../../../shared/shell';
 import { sample } from '../sample';
-import { act, engine, useOffice, useTasks } from '../store';
+import { act, engine, useOffice, useTasks, type View } from '../store';
 import { clock, duration, number, useText, type Words } from '../text';
 import { Backwards, canContinue } from './Chat';
 import { Commands, Diff, hunksOf, MARKS, Outside, refusal } from './Facts';
 import { Sites, sitesText } from './Web';
 import { Folded } from './Course';
-import { ApartLine, apartWords, causeText, Chip, Dialog, dirOf, Finding, Icon, nameOf, Picture, Rich } from './parts';
+import { ApartLine, apartWords, causeText, Chip, Dialog, dirOf, Finding, Icon, nameOf, Picture, Rich, titled } from './parts';
 
 /** A report as one Markdown file. */
-function asMarkdown(task: Task, state: EngineState, diffs: FileDiff[], text: Words): string {
+function asMarkdown(task: Task, state: View, diffs: FileDiff[], text: Words): string {
   const { report, evidence } = task;
   const list = (items: string[]): string => items.map((item) => `- ${item}`).join('\n');
   const fence = (body: string, kind = ''): string => { const marks = '`'.repeat(Math.max(3, ...(body.match(/`+/g) ?? []).map((run) => run.length + 1))); return `${marks}${kind}\n${body}\n${marks}`; };
@@ -48,7 +48,7 @@ function Pages({ pages }: { pages: SeenPage[] }) {
 }
 
 /** What happened, one line each. */
-function lineOf(event: EngineEvent, state: EngineState, text: Words, name: (id: string) => string): { what: string; code?: string; why?: string; tone?: string } | null {
+function lineOf(event: EngineEvent, state: View, text: Words, name: (id: string) => string): { what: string; code?: string; why?: string; tone?: string } | null {
   const data = event.data;
   const read = (key: string): string => (typeof data[key] === 'string' ? data[key] : '');
   switch (event.type) {
@@ -172,26 +172,24 @@ function Detail({ task }: { task: Task }) {
 export function Reports({ task: first, person: only, onClose }: { task?: string; person?: string; onClose: () => void }) {
   const text = useText();
   const state = useOffice((office) => office.state);
-  const tasks = useTasks();
+  const tasks = useTasks().filter((one) => one.projectId === state.home);
   const [person, setPerson] = useState(only ?? '');
   const [status, setStatus] = useState('');
-  const [project, setProject] = useState('');
   const [query, setQuery] = useState('');
   const [chosen, setChosen] = useState(first ?? null);
   const wanted = query.trim().toLowerCase();
-  const list = tasks.filter((task) => (!person || task.to === person) && (!status || task.status === status) && (!project || task.projectId === project)
+  const list = tasks.filter((task) => (!person || task.to === person) && (!status || task.status === status)
     && (!wanted || [task.id, task.title, task.brief, task.report?.summary ?? ''].some((one) => one.toLowerCase().includes(wanted)))).toReversed();
   const shown = tasks.find((task) => task.id === chosen) ?? list[0];
   const people = [...state.employees.filter((one) => one.id !== 'pm' || tasks.some((task) => task.to === 'pm')), ...state.former.filter((one) => tasks.some((task) => task.to === one.id))];
   return (
-    <Dialog title={text.reports} wide onClose={onClose}>
+    <Dialog title={titled(text.reports, state)} wide onClose={onClose}>
       {!tasks.length ? <div className="empty"><Icon name="report" /><p>{text.noReports}</p><p className="soft">{text.noReportsNote}</p></div> : <div className="reports">
         <div className="side">
           <label className="search"><Icon name="search" /><input type="search" dir="auto" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={text.search} aria-label={text.search} /></label>
           <div className="filters">
             <select aria-label={text.allPeople} value={person} onChange={(event) => setPerson(event.target.value)}><option value="">{text.allPeople}</option>{people.map((one) => <option key={one.id} value={one.id}>{nameOf(state, one.id, text)}</option>)}</select>
             <select aria-label={text.allStates} value={status} onChange={(event) => setStatus(event.target.value)}><option value="">{text.allStates}</option>{[...new Set(tasks.map((one) => one.status))].map((one) => <option key={one} value={one}>{text.states[one]}</option>)}</select>
-            {state.projects.length > 1 && <select aria-label={text.allProjectsFilter} value={project} onChange={(event) => setProject(event.target.value)}><option value="">{text.allProjectsFilter}</option>{state.projects.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}</select>}
           </div>
           {!list.length && <p className="soft">{text.nothingFound}</p>}
           <ul>{list.map((task) => <li key={task.id}><button type="button" className="line" aria-current={task.id === shown?.id} onClick={() => setChosen(task.id)}>

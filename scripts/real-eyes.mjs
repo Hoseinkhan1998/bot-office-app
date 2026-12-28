@@ -53,14 +53,14 @@ const began = Date.now();
 const say = (...what) => console.log(`${((Date.now() - began) / 1000).toFixed(0)}s`, ...what);
 const name = `${kind}-${tool}${blind ? '-blind' : ''}`;
 const { app, page, problems } = await start({ data: `out/real-eyes-${name}`, simulated: false, project, size: [1366, 768], env: blind ? { BOT_OFFICE_BLIND: '1' } : {} });
-const state = () => page.evaluate(() => window.engine.state());
+const state = () => page.evaluate(() => window.desk.state());
 const shot = (what) => page.screenshot({ path: join(out, `${name}-${what}.jpg`), type: 'jpeg', quality: 84 });
 try {
-  const limits = await page.evaluate(async () => { const found = []; for (const one of ['codex', 'antigravity']) { const { signedIn, quota } = await window.engine.probe(one); found.push([one, signedIn, quota]); } return found; });
+  const limits = await page.evaluate(async () => { const found = []; for (const one of ['codex', 'antigravity']) { const { signedIn, quota } = await window.desk.probe(one); found.push([one, signedIn, quota]); } return found; });
   say('limits', JSON.stringify(limits));
   if (limits.some(([, signedIn, quota]) => !signedIn || quota.some((one) => /week/i.test(one.name) && one.usedPercent > 80))) throw new Error('Not enough left on the accounts.');
   await page.evaluate(async ([line, provider]) => {
-    const { engine } = window;
+    const { desk: engine } = window;
     await engine.setSettings({ welcomed: true, language: 'fa' });
     const { activity: _a, taskId: _t, removed: _r, ...pm } = (await engine.state()).employees.find((one) => one.id === 'pm');
     await engine.saveEmployee({ ...pm, provider: 'codex', model: 'gpt-6-luna', effort: 'low' });
@@ -88,8 +88,8 @@ try {
   const asked = new Set(); const states = new Set(); let pictured = false;
   for (const end = Date.now() + 12 * 60_000; ;) {
     const now = await state();
-    for (const one of now.approvals) if (one.status === 'pending' && one.approver === 'ceo' && !asked.has(one.id)) { asked.add(one.id); say('ASKS THE CEO:', JSON.stringify(one).slice(0, 500)); await page.evaluate((id) => window.engine.answerApproval(id, 'refuse'), one.id); }
-    for (const one of now.questions) if (!one.answer && !asked.has(one.id)) { asked.add(one.id); say('QUESTION:', one.text); await page.evaluate((id) => window.engine.answerQuestion(id, 'خودتان تصمیم بگیرید.'), one.id); }
+    for (const one of now.approvals) if (one.status === 'pending' && one.approver === 'ceo' && !asked.has(one.id)) { asked.add(one.id); say('ASKS THE CEO:', JSON.stringify(one).slice(0, 500)); await page.evaluate((id) => window.desk.answerApproval(id, 'refuse'), one.id); }
+    for (const one of now.questions) if (!one.answer && !asked.has(one.id)) { asked.add(one.id); say('QUESTION:', one.text); await page.evaluate((id) => window.desk.answerQuestion(id, 'خودتان تصمیم بگیرید.'), one.id); }
     for (const one of now.employees) if (one.taskId) states.add(`${one.name}: ${one.activity}`);
     if (!pictured && now.employees.some((one) => one.taskId && ['researching', 'reviewing'].includes(one.activity)) && await page.getByText('صفحه را نگاه می‌کند').count()) { pictured = true; await shot('looking'); }
     if (now.tasks.length && now.employees.every((one) => one.activity !== 'thinking' && !one.taskId) && now.tasks.every((one) => ['accepted', 'failed', 'blocked', 'stopped'].includes(one.status))) break;
@@ -98,14 +98,14 @@ try {
   }
   const seconds = Math.round((Date.now() - sent) / 1000);
   const { tasks } = await state();
-  const events = await page.evaluate(() => window.engine.events({ limit: 1000 }));
+  const events = await page.evaluate(() => window.desk.events({ limit: 1000 }));
   for (const one of events) if (one.type === 'task' && one.data.report?.verdict === 'fail') say('SENT BACK', one.taskId, JSON.stringify([one.data.report.summary, one.data.report.problems]));
   for (const task of tasks) {
     say(`--- ${task.id} ${task.title} -> ${task.status}`, JSON.stringify(task.report, null, 1));
     const { pages, commands, unproven, warnings, tokens, ms } = task.evidence ?? {};
     say('seen by the office', JSON.stringify({ pages, commands, unproven, warnings, tokens, ms }));
     for (const one of pages ?? []) for (const [when, id] of [['now', one.picture], ['before', one.before?.picture]]) {
-      const file = id && await page.evaluate((which) => window.engine.attachment(which), id);
+      const file = id && await page.evaluate((which) => window.desk.attachment(which), id);
       if (file) writeFileSync(join(out, `${name}-${task.id}-${one.width}-${when}.jpg`), Buffer.from(file.data, 'base64'));
     }
   }

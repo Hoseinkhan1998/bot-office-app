@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { lineOf } from '../src/shared/flow';
 import type { FakeAgent } from '../src/engine/adapters/fake';
-import { done, give, office, pending, quiet, root, simplePm, task, until, type Office, type Role } from './office';
+import { done, give, office, pending, quiet, root, simplePm, task, until, type Office, type Role, who } from './office';
 
 const LINES = Array.from({ length: 12 }, (_, i) => `line ${i + 1}`);
 const text = (change: Record<number, string> = {}): string => `${LINES.map((line, i) => change[i + 1] ?? line).join('\n')}\n`;
@@ -23,7 +23,7 @@ const at = (o: Office, name: string): string => o.adapter.opened.findLast((one) 
 
 async function team(roles: Record<string, Role>, repo = true): Promise<Office> {
   const o = await office(roles);
-  o.engine.setRoutes(Object.values(o.ids).map((to) => lineOf({ from: 'pm', to, together: true })));
+  o.engine.setRoutes(o.home, Object.values(o.ids).map((to) => lineOf({ from: 'pm', to, together: true })));
   if (repo) git(o, 'init', '-q');
   put(o.folder, 'one.txt', text());
   return o;
@@ -150,7 +150,7 @@ describe('several writers', () => {
         await done(agent, agent.history.length === 1 && !seen.includes('try 2') ? { verdict: 'fail', problems: ['again'] } : {});
       },
     });
-    o.engine.setRoutes([lineOf({ from: 'pm', to: o.ids['Sara']!, together: true }), lineOf({ from: o.ids['Sara']!, to: o.ids['Omid']!, kind: 'pass' }), lineOf({ from: o.ids['Omid']!, to: o.ids['Sara']!, kind: 'pass', when: 'failure' })]);
+    o.engine.setRoutes(o.home, [lineOf({ from: 'pm', to: o.ids['Sara']!, together: true }), lineOf({ from: o.ids['Sara']!, to: o.ids['Omid']!, kind: 'pass' }), lineOf({ from: o.ids['Omid']!, to: o.ids['Sara']!, kind: 'pass', when: 'failure' })]);
     o.engine.sendToPm(o.chat, 'go');
     await until(() => task(o)?.apart?.state === 'joined', LONG);
     expect(seen).toBe('try 1, project: line 3; try 2, project: line 3; ');
@@ -201,7 +201,7 @@ describe('several writers', () => {
     const seen: string[] = [];
     const slow = (name: string) => async (): Promise<void> => { seen.push(`${name}${inside && `+${inside}`}`); inside = name; await new Promise((next) => setTimeout(next, 80)); inside = ''; };
     o = await team({ PM: simplePm(both), Sara: writes(() => o, 'Sara', 'a.txt', () => 'a', slow('Sara')), Omid: writes(() => o, 'Omid', 'b.txt', () => 'b', slow('Omid')) });
-    o.engine.setRoutes([lineOf({ from: 'pm', to: o.ids['Sara']!, together: true }), lineOf({ from: 'pm', to: o.ids['Omid']! })]);
+    o.engine.setRoutes(o.home, [lineOf({ from: 'pm', to: o.ids['Sara']!, together: true }), lineOf({ from: 'pm', to: o.ids['Omid']! })]);
     o.engine.sendToPm(o.chat, 'go');
     await until(() => task(o)?.status === 'accepted' && task(o, 'T2')?.status === 'accepted', LONG);
     expect(seen.sort()).toEqual(['Omid', 'Sara']);
@@ -226,7 +226,7 @@ describe('after a stop or a crash', () => {
     });
     o.engine.sendToPm(o.chat, 'go');
     await until(() => copies(o).length === 1 && existsSync(join(root, 'places', o.engine.state().projects[0]!.id, 'T1', 'half.txt')), LONG);
-    o.engine.stopEmployee(o.ids['Sara']!);
+    o.engine.stopEmployee(who(o, o.ids['Sara']!));
     await until(() => task(o).status === 'stopped', LONG);
     expect(task(o).apart?.state).toBe('kept');
     expect(existsSync(join(o.folder, 'half.txt'))).toBe(false);

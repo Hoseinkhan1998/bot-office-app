@@ -11,22 +11,31 @@ describe('what the window may send', () => {
     expect(Object.keys(INPUTS).sort()).toEqual([...METHODS].sort());
   });
   it('lets correct input through', () => {
-    expect(inputProblem('saveEmployee', [person])).toBeNull();
-    expect(inputProblem('saveEmployee', [{ ...person, effort: null }])).toBeNull();
-    expect(inputProblem('setRoutes', [[{ from: 'pm', to: 'a' }]])).toBeNull();
+    expect(inputProblem('saveEmployee', ['P1', person])).toBeNull();
+    expect(inputProblem('saveEmployee', ['P1', { ...person, effort: null }])).toBeNull();
+    expect(inputProblem('setRoutes', ['P1', [{ from: 'pm', to: 'a' }]])).toBeNull();
+    expect(inputProblem('stopEmployee', [{ projectId: 'P1', id: 'E1' }])).toBeNull();
+    expect(inputProblem('settleProject', ['D:/x', { from: null, alone: true, free: false }])).toBeNull();
     expect(inputProblem('state', [])).toBeNull();
     expect(inputProblem('sendToPm', ['C1', 'hi'])).toBeNull();
-    expect(inputProblem('saveEmployee', [{ ...person, desk: null, projects: null, role: 'writer' }])).toBeNull();
+    expect(inputProblem('saveEmployee', ['P1', { ...person, desk: null, role: 'writer' }])).toBeNull();
+  });
+  it('takes no person, line or site without the project', () => {
+    expect(inputProblem('saveEmployee', [person])).not.toBeNull();
+    expect(inputProblem('setRoutes', [[{ from: 'pm', to: 'a' }]])).not.toBeNull();
+    expect(inputProblem('setCards', [[{ id: 'a', x: 1, y: 1 }]])).not.toBeNull();
+    expect(inputProblem('forgetSite', ['shop.example'])).not.toBeNull();
+    for (const method of ['stopEmployee', 'removeEmployee'] as const) for (const one of ['E1', { id: 'E1' }, { projectId: 'P1' }]) expect(inputProblem(method, [one])).not.toBeNull();
   });
   it('refuses wrong types, extra fields, extra values and the scripted tool', () => {
-    expect(inputProblem('saveEmployee', [{ ...person, command: 'calc' }])).toMatch(/not a known field/);
-    expect(inputProblem('saveEmployee', [{ ...person, provider: 'fake' }])).toMatch(/one of/);
-    expect(inputProblem('saveEmployee', [null])).toMatch(/object/);
+    expect(inputProblem('saveEmployee', ['P1', { ...person, command: 'calc' }])).toMatch(/not a known field/);
+    expect(inputProblem('saveEmployee', ['P1', { ...person, provider: 'fake' }])).toMatch(/one of/);
+    expect(inputProblem('saveEmployee', ['P1', null])).toMatch(/object/);
     expect(inputProblem('addProject', ['C:/'])).toMatch(/needs 0/);
     expect(inputProblem('answerApproval', ['A1', 'always'])).toMatch(/one of/);
     expect(inputProblem('events', [{ limit: Number.NaN }])).toMatch(/finite/);
     expect(inputProblem('answerQuestion', ['Q1', '   '])).toMatch(/empty/);
     expect(inputProblem('sendToPm', ['C1', 'x', [{ name: 'a', mime: 'text/html', data: '' }]])).toMatch(/one of/);
-    expect(inputProblem('saveEmployee', [{ ...person, look: { color: 'red' } }])).not.toBeNull();
+    expect(inputProblem('saveEmployee', ['P1', { ...person, look: { color: 'red' } }])).not.toBeNull();
   });
 });

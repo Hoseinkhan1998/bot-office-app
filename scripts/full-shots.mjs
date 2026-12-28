@@ -16,13 +16,13 @@ for (const [language, theme] of [['fa', 'dark'], ['en', 'light']]) {
   const { app, page, problems } = await start({ data: `out/full-${language}`, project: join(place, 'shop'), size: [1366, 768], theme });
   const check = (name, good, more = '') => { console.log(good ? 'ok  ' : 'BAD ', language, name, good ? '' : JSON.stringify(more)); if (!good) failed++; };
   const shot = async (name) => { await page.waitForTimeout(600); await page.screenshot({ path: join(out, `${name}-${language}-${theme}.jpg`), type: 'jpeg', quality: 86 }); };
-  const who = (id) => page.evaluate(async (one) => (await window.engine.state()).employees.find((it) => it.id === one), id);
+  const who = (id) => page.evaluate(async (one) => (await window.desk.state()).employees.find((it) => it.id === one), id);
   try {
     const ids = await page.evaluate(async (persian) => {
-      const { engine } = window;
+      const { desk: engine } = window;
       await engine.setSettings({ welcomed: true, language: persian ? 'fa' : 'en' });
       const project = await engine.addProject();
-      const base = { title: persian ? 'برنامه‌نویس' : 'Developer', job: '', provider: 'fake', model: 'dev', effort: null, approver: 'ceo', extra: '', role: 'developer', desk: null, projects: null };
+      const base = { title: persian ? 'برنامه‌نویس' : 'Developer', job: '', provider: 'fake', model: 'dev', effort: null, approver: 'ceo', extra: '', role: 'developer', desk: null };
       const look = { antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false };
       const sara = await engine.saveEmployee({ ...base, name: persian ? 'سارا' : 'Sara', level: 'full', look: { ...look, color: '#19b3a3' } });
       const omid = await engine.saveEmployee({ ...base, name: persian ? 'امید' : 'Omid', level: 'trusted', look: { ...look, color: '#2f7fe0' } });
@@ -30,7 +30,7 @@ for (const [language, theme] of [['fa', 'dark'], ['en', 'light']]) {
       await engine.newConversation(project.id, persian ? 'منوی مغازه' : 'Shop menu');
       window.old = true; location.reload();
       return [sara.id, omid.id];
-    }, fa).catch(() => null) ?? await page.waitForFunction(() => window.officeDebug && !window.old).then(() => page.evaluate(async () => (await window.engine.state()).employees.filter((one) => one.id !== 'pm').map((one) => one.id)));
+    }, fa).catch(() => null) ?? await page.waitForFunction(() => window.officeDebug && !window.old).then(() => page.evaluate(async () => (await window.desk.state()).employees.filter((one) => one.id !== 'pm').map((one) => one.id)));
     await page.waitForFunction(() => window.officeDebug && !window.old, null, { timeout: 30000 });
     await page.click('.enter');
     // nobody is asked anything new until the CEO has answered
@@ -60,7 +60,7 @@ for (const [language, theme] of [['fa', 'dark'], ['en', 'light']]) {
     await page.waitForSelector('.full-sign', { state: 'detached' });
     check('agreed, and the notice is gone', (await who(ids[0])).agreed === true);
     // a report with files outside
-    await page.evaluate(async (text) => window.engine.sendToPm((await window.engine.state()).conversations[0].id, text), `eyes ${JSON.stringify([['write', 'menu.md', '# Menu\n'], ['write', '../my notes/shop menu.txt', 'Tea\n']])} end`);
+    await page.evaluate(async (text) => window.desk.sendToPm((await window.desk.state()).conversations[0].id, text), `eyes ${JSON.stringify([['write', 'menu.md', '# Menu\n'], ['write', '../my notes/shop menu.txt', 'Tea\n']])} end`);
     await untilState(page, (now) => now.tasks[0]?.status === 'accepted');
     check('the file outside was written', existsSync(join(place, 'my notes', 'shop menu.txt')));
     await page.locator('.step button', { hasText: fa ? 'گزارش' : 'Report' }).last().click();

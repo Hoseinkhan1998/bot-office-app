@@ -85,7 +85,7 @@ let { page } = started;
 const { folder } = started;
 ({ app } = started);
 const sara = await page.evaluate(async () => {
-  const { engine } = window;
+  const { desk: engine } = window;
   await engine.setSettings({ welcomed: true, language: 'en' });
   window.project = (await engine.addProject()).id;
   const { id } = await engine.saveEmployee({ name: 'Sara', title: 'Developer', job: '', provider: 'fake', model: 'dev', effort: null, level: 'full', approver: 'ceo', extra: '', role: 'developer' });
@@ -97,20 +97,20 @@ const chromeOf = () => page.evaluate(() => window.ownChrome.state());
 const run = async (steps, answers, meanwhile = async () => {}, words = '') => {
   const before = idsOf(await stateOf());
   const cards = [];
-  await page.evaluate(async (text) => window.engine.sendToPm((await window.engine.newConversation((await window.engine.state()).projects[0].id, 'web')).id, text), `${words}eyes ${JSON.stringify(steps)} end`);
+  await page.evaluate(async (text) => window.desk.sendToPm((await window.desk.newConversation((await window.desk.state()).projects[0].id, 'web')).id, text), `${words}eyes ${JSON.stringify(steps)} end`);
   for (const end = Date.now() + 90_000; Date.now() < end;) {
     const state = await stateOf();
     for (const one of state.approvals.filter((it) => it.approver === 'ceo' && it.status === 'pending' && !cards.some((old) => old.id === it.id))) {
       cards.push(one);
       const answer = await answers(one, cards);
-      if (answer) await page.evaluate(([id, how, where]) => window.engine.answerApproval(id, how, where), [one.id, answer, one.web?.chrome ? 'chrome' : 'office']);
+      if (answer) await page.evaluate(([id, how, where]) => window.desk.answerApproval(id, how, where), [one.id, answer, one.web?.chrome ? 'chrome' : 'office']);
     }
     await meanwhile(state);
     const task = newIn(state, before);
     if (task && !['waiting', 'running'].includes(task.status)) return { task, cards, said: task.report ? JSON.parse(task.report.summary) : [task.reason] };
     await pause(80);
   }
-  console.log(JSON.stringify([await chromeOf(), context.pages().map((one) => one.url()), await rules().catch(String), (await stateOf()).tasks.at(-1).status, await page.evaluate(() => window.engine.events({ limit: 8 }))]).slice(0, 5000));
+  console.log(JSON.stringify([await chromeOf(), context.pages().map((one) => one.url()), await rules().catch(String), (await stateOf()).tasks.at(-1).status, await page.evaluate(() => window.desk.events({ limit: 8 }))]).slice(0, 5000));
   throw new Error(`The task did not end: ${JSON.stringify((await stateOf()).approvals.slice(-2))}`);
 };
 const act = (action, selector, more = {}) => ['web_act', { action, ...(selector && { selector }), ...more }];
@@ -164,7 +164,7 @@ check('nothing is clicked on "only look"', said[4].includes('may only'), said[4]
 check('a yes does not follow a redirect to another site', !web.seen.some((one) => one.includes('other.test/story')), [said[5], web.seen]);
 check('the report says that it was in Chrome', task.evidence.sites?.[0]?.where === 'chrome' && task.evidence.sites[0].picture, task.evidence.sites);
 check('afterwards no tab, no rule and no group is left', (await rules()).length === 0 && (await ours.evaluate(async () => (await chrome.tabGroups.query({})).length)) === 0 && (await chromeOf()).tabs.length === 0, [await rules(), await chromeOf()]);
-writeFileSync(join(folder, 'shop.jpg'), Buffer.from((await page.evaluate((id) => window.engine.attachment(id), task.evidence.sites[0].picture)).data, 'base64'));
+writeFileSync(join(folder, 'shop.jpg'), Buffer.from((await page.evaluate((id) => window.desk.attachment(id), task.evidence.sites[0].picture)).data, 'base64'));
 
 console.log('--- using');
 web.seen.length = 0;
@@ -314,8 +314,8 @@ check('and stays, without group and rule', !mine.isClosed() && (await rules()).l
 
 console.log('--- stop, sleep and starting again');
 const begin = async () => {
-  await page.evaluate(async (text) => window.engine.sendToPm((await window.engine.newConversation((await window.engine.state()).projects[0].id, 'long')).id, text), `eyes ${JSON.stringify([open(web.other), ['wait', 90_000]])} end`);
-  return until(async () => { for (const one of (await stateOf()).approvals) if (one.status === 'pending') await page.evaluate((id) => window.engine.answerApproval(id, 'look', 'chrome'), one.id); return (await heldNow())?.url.includes('other.test') && (await heldNow()).held.doing === 'thinks'; }, 20_000);
+  await page.evaluate(async (text) => window.desk.sendToPm((await window.desk.newConversation((await window.desk.state()).projects[0].id, 'long')).id, text), `eyes ${JSON.stringify([open(web.other), ['wait', 90_000]])} end`);
+  return until(async () => { for (const one of (await stateOf()).approvals) if (one.status === 'pending') await page.evaluate((id) => window.desk.answerApproval(id, 'look', 'chrome'), one.id); return (await heldNow())?.url.includes('other.test') && (await heldNow()).held.doing === 'thinks'; }, 20_000);
 };
 await begin();
 await popup.bringToFront();
@@ -339,7 +339,7 @@ if (root) {
   check('it comes back by itself, and no rule is left behind', Boolean(back) && ours && (await rules()).length === 0, await chromeOf());
 } else console.log('--   the sudden end of the extension could not be tried here');
 for (const one of context.pages()) if (one.url().includes('other.test')) await one.close();
-await page.evaluate((id) => window.engine.stopEmployee(id), sara);
+await page.evaluate((id) => window.desk.stopEmployee(id), sara);
 await begin();
 process.kill(await app.evaluate(() => process.pid), 'SIGKILL');
 await until(async () => (await rules()).length === 0);
@@ -351,9 +351,9 @@ started = await start({ data: 'out/chrome-check', fresh: false, env });
 ({ app, page } = started);
 check('after a new start of the app they find each other', Boolean(await until(async () => (await chromeOf()).state === 'on', 45_000)), await chromeOf());
 // Chrome ran on all the time, and the app counts its orders from one again
-await page.evaluate((id) => window.engine.stopEmployee(id), sara);
-check('and work goes on there, although a silent program sits on the first port', Boolean(await begin()), (await page.evaluate(() => window.engine.events({ limit: 500 }))).filter((one) => one.type === 'call-refused').slice(-2).map((one) => one.data));
-await page.evaluate((id) => window.engine.stopEmployee(id), sara);
+await page.evaluate((id) => window.desk.stopEmployee(id), sara);
+check('and work goes on there, although a silent program sits on the first port', Boolean(await begin()), (await page.evaluate(() => window.desk.events({ limit: 500 }))).filter((one) => one.type === 'call-refused').slice(-2).map((one) => one.data));
+await page.evaluate((id) => window.desk.stopEmployee(id), sara);
 mute.close();
 mute.closeAllConnections();
 await context.close();

@@ -15,7 +15,7 @@ const setup = { data: 'out/real', simulated: false, project, size: [1366, 768] }
 let { app, page, problems } = await start(setup);
 const clip = await record(app, 'out/real-frames');
 const shot = (name) => page.screenshot({ path: join(out, `${name}.jpg`), type: 'jpeg', quality: 85 });
-const state = () => page.evaluate(() => window.engine.state());
+const state = () => page.evaluate(() => window.desk.state());
 const footer = (nth) => page.locator('dialog footer button').nth(nth).click();
 const form = async ({ role, tool, model }) => {
   if (role !== undefined) await page.locator('dialog .choices button').nth(role).click();
@@ -58,7 +58,7 @@ try {
   await page.waitForTimeout(1500);
   await shot('2-drawn');
   note('drawn', JSON.stringify((await state()).routes.map(({ from, to, kind, when, retry }) => [from, to, kind, when, retry])));
-  await page.evaluate(() => { window.moves = []; window.engine.subscribe((event) => { if (event.type === 'handover') window.moves.push([event.at, event.data.from, event.data.to, event.data.what]); }); });
+  await page.evaluate(() => { window.moves = []; window.desk.subscribe((event) => { if (event.type === 'handover') window.moves.push([event.at, event.data.from, event.data.to, event.data.what]); }); });
   await page.locator('.menu button').nth(1).click();
   await page.waitForTimeout(1500);
 
@@ -108,7 +108,7 @@ try {
   note('from the question to the end:', Math.round((Date.now() - asked) / 1000), 's');
   const end = await state();
   for (const task of end.tasks) note(task.id, task.status, `returned ${task.returns}`, `verdict ${task.report?.verdict ?? '-'}`, end.employees.find((one) => one.id === task.to)?.title, `${Math.round((task.evidence?.ms ?? 0) / 1000)} s`, `${task.evidence?.tokens} tokens`, JSON.stringify(task.evidence?.commands.map((one) => [one.command.slice(-60), one.exitCode, one.approved])), 'unproven:', JSON.stringify(task.evidence?.unproven));
-  const turns = await page.evaluate(() => window.engine.events({ types: ['turn-ended'] }));
+  const turns = await page.evaluate(() => window.desk.events({ types: ['turn-ended'] }));
   note('PM', JSON.stringify(turns.filter((one) => one.employeeId === 'pm').map((one) => [Math.round(one.data.ms / 1000), one.data.tokens])));
   writeFileSync(join(out, 'tasks.json'), JSON.stringify(end.tasks, null, 1));
   await page.locator('.step button.text').first().click();

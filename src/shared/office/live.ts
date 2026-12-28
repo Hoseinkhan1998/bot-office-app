@@ -9,20 +9,25 @@ const SHOWN: Partial<Record<RobotRecord['activity'], number>> = { done: 6_000, e
 export class LiveSource implements OfficeSource {
   private records: RobotRecord[] = [];
   private readonly ends = new Map<string, { activity: string; at: number }>();
+  private projectId = '';
   private readonly ceo = founders().find((one) => one.id === 'ceo')!;
 
   constructor(private readonly now: () => number = Date.now) {
     this.records = [this.ceo];
   }
 
-  follow(state: EngineState): void {
+  /** The people of one project are seen; how long ago an end was is known of all. */
+  follow(state: EngineState, projectId: string): void {
+    for (const team of Object.values(state.teams)) for (const one of team.employees) {
+      const key = `${one.projectId} ${one.id}`;
+      if (this.ends.get(key)?.activity !== one.activity) this.ends.set(key, { activity: one.activity, at: this.now() });
+    }
+    this.projectId = projectId;
     const old = new Map(this.records.map((record) => [record.id, record]));
     this.records = [
       this.ceo,
-      ...state.employees.map((employee): RobotRecord => {
+      ...(state.teams[projectId]?.employees ?? []).map((employee): RobotRecord => {
         const before = old.get(employee.id);
-        const shown = this.ends.get(employee.id);
-        if (shown?.activity !== employee.activity) this.ends.set(employee.id, { activity: employee.activity, at: this.now() });
         // the same object as long as nothing changed, so that the robot is not built again
         const look = before && JSON.stringify(before.look) === JSON.stringify(employee.look) ? before.look : employee.look;
         return { id: employee.id, role: employee.role, look, activity: this.fresh(employee.id, employee.activity) ? employee.activity : 'idle', ...(employee.desk && { desk: employee.desk }), ...(employee.id === 'pm' && { desk: 'pm' }) };
@@ -36,7 +41,7 @@ export class LiveSource implements OfficeSource {
 
   private fresh(id: string, activity: RobotRecord['activity']): boolean {
     const time = SHOWN[activity];
-    return !time || this.now() - (this.ends.get(id)?.at ?? 0) <= time;
+    return !time || this.now() - (this.ends.get(`${this.projectId} ${id}`)?.at ?? 0) <= time;
   }
 
   /** Lets an ending fade after a while. Nothing else is ever made up here. */

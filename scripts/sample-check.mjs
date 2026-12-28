@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { desk } from './desk.mjs';
 import { start } from './shell.mjs';
 
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -24,9 +25,10 @@ export async function sampleWindow(port) {
   page.on('pageerror', (error) => problems.push(error.message));
   page.on('console', (message) => { if (message.type() === 'error') problems.push(message.text()); });
   await page.waitForSelector('.simulated.sample', { timeout: 30_000 });
+  await desk(page);
   return { browser, page, problems };
 }
-const stateOf = (page) => page.evaluate(() => window.engine.state());
+const stateOf = (page) => page.evaluate(() => window.desk.state());
 export async function until(page, test, ms = 120_000) {
   for (const end = Date.now() + ms; Date.now() < end; await wait(150)) { const state = await stateOf(page); if (test(state)) return state; }
   throw new Error(`The sample did not get there: ${test}`);

@@ -129,7 +129,7 @@ describe('the office', () => {
     const pm = simplePm(async (agent) => { await give(agent, 'Sara'); });
     o = await office({ PM: async (agent) => { heard.push(agent.text); await pm(agent); }, Sara: (agent) => sara(o)(agent) }, { Sara: 'trusted' });
     writeFileSync(join(o.folder, 'menu.js'), FILE);
-    if (git) { execFileSync('git', ['init', '-q'], { cwd: o.folder }); o.engine.setRoutes([lineOf({ from: 'pm', to: o.ids['Sara']!, together: true })]); }
+    if (git) { execFileSync('git', ['init', '-q'], { cwd: o.folder }); o.engine.setRoutes(o.home, [lineOf({ from: 'pm', to: o.ids['Sara']!, together: true })]); }
     return { o, heard };
   };
   const write = async (o: Office, agent: Parameters<Role>[0], text: string): Promise<void> => { const file = join(at(o), 'menu.js'); await agent.edit(file, () => writeFileSync(file, text)); };

@@ -3,15 +3,15 @@ import { memo, useEffect, useRef, useState, type ComponentProps, type ReactNode 
 import Markdown, { type Components } from 'react-markdown';
 import rehypeHighlight from 'rehype-highlight';
 import remarkGfm from 'remark-gfm';
-import type { Apart, Attachment, Cause, Clash, EngineState, ModelInfo, Provider, Task } from '../../../shared/engine-types';
+import type { Apart, Attachment, Cause, Clash, ModelInfo, Provider, Task } from '../../../shared/engine-types';
 import type { Look } from '../../../shared/office/types';
 import { otherSite } from '../../../shared/address';
 import { unpack, type ProblemCode, type Told } from '../../../shared/problem';
 import { sample } from '../sample';
-import { act, engine, modelsOf, useOffice } from '../store';
+import { act, engine, modelsOf, useOffice, type View } from '../store';
 import { clock, useText, type Words } from '../text';
 
-export type Person = EngineState['employees'][number];
+export type Person = View['employees'][number];
 
 const PATHS = {
   globe: 'M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM3 10h14M10 3c2.500 2 3.200 4.500 3.200 7s-.7 5-3.200 7c-2.500-2-3.200-4.500-3.200-7s.7-5 3.200-7', back: 'M12 5l-5 5 5 5', forward: 'M8 5l5 5-5 5', reload: 'M15.500 7.500A6 6 0 1 0 16 11M16 4v4h-4', out: 'M8 5H4.500v10.500H15V12M11 4h5v5M16 4l-7 7',
@@ -195,7 +195,7 @@ export function causeText(text: Words, cause: Cause): string {
 }
 
 /** Where the work of a task is, in few words; null when it was done in the project like any other. */
-export function apartWords(apart: Apart, state: EngineState, text: Words): string {
+export function apartWords(apart: Apart, state: View, text: Words): string {
   const say = text.apart;
   if (apart.state === 'joined') return apart.files ? say.joined(say.files(apart.files)) : say.nothing;
   if (apart.state === 'alone') return `${say.alone}: ${text.noPlaces[apart.why ?? 'failed']}`;
@@ -203,7 +203,7 @@ export function apartWords(apart: Apart, state: EngineState, text: Words): strin
 }
 
 /** One phrase for everybody the work clashed with. */
-export function clashWords(clashes: Clash[], state: EngineState, text: Words): string {
+export function clashWords(clashes: Clash[], state: View, text: Words): string {
   const whose = [...new Set(clashes.map((one) => one.with))];
   return whose.map((id) => text.apart.clash([...new Set(clashes.filter((one) => one.with === id).map((one) => `\u2068${one.path}\u2069`))].join(text.comma), id ? text.apart.work(nameOf(state, id, text)) : text.apart.outside)).join(text.comma);
 }
@@ -239,11 +239,19 @@ export function useModels(provider: Provider | undefined): { models: ModelInfo[]
   return { ...(found.provider === provider ? found : { models: null, problem: null }), again: () => setRound(round + 1) };
 }
 
-export const usePerson = (id: string | null | undefined): Person | undefined => useOffice((office) => office.state.employees.find((one) => one.id === id));
+/** Somebody of the project in front, or of the one that is named. */
+export const usePerson = (id: string | null | undefined, projectId?: string): Person | undefined => useOffice((office) => (projectId && projectId !== office.state.home ? office.state.teams[projectId]?.employees ?? [] : office.state.employees).find((one) => one.id === id));
 
 /** Also those who left, so that old reports keep a name. */
-export function nameOf(state: EngineState, id: string, text: Words): string {
+export function nameOf(state: View, id: string, text: Words, projectId = state.home): string {
   if (id === 'ceo') return text.you;
   if (id === 'pm') return text.pm;
-  return [...state.employees, ...state.former].find((one) => one.id === id)?.name ?? id;
+  const team = state.teams[projectId];
+  return (team && [...team.employees, ...team.former].find((one) => one.id === id)?.name) ?? id;
+}
+
+/** What a window says it is about, and of which project once there are several. */
+export function titled(title: string, state: View): string {
+  const project = state.projects.length > 1 && state.projects.find((one) => one.id === state.home)?.name;
+  return project ? `${title} · \u2068${project}\u2069` : title;
 }

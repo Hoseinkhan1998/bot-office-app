@@ -14,13 +14,13 @@ for (const [language, theme, size, chat] of [['fa', 'dark', [1440, 900], 'beside
   try {
     for (const name of ['shop.js', 'teas.js', 'index.html']) writeFileSync(join(work, name), '\n');
     await page.evaluate(async ({ language, look, fa, chat }) => {
-      const { engine } = window;
+      const { desk: engine } = window;
       await engine.setSettings({ welcomed: true, language });
       const project = await engine.addProject();
       await engine.newConversation(project.id, fa ? 'فروشگاه چای' : 'Tea shop');
       const made = [];
       for (const [name, title, level, role] of [[fa ? 'سارا' : 'Sara', fa ? 'برنامه‌نویس' : 'Developer', 'trusted', 'developer'], [fa ? 'امیر' : 'Amir', fa ? 'بازبین' : 'Reviewer', 'read', 'reviewer'], [fa ? 'لیلا' : 'Leila', fa ? 'پژوهشگر' : 'Researcher', 'read', 'researcher']])
-        made.push(await engine.saveEmployee({ name, title, job: '', provider: 'fake', model: 'fake', effort: null, level, approver: 'ceo', extra: '', role, desk: null, projects: null, look }));
+        made.push(await engine.saveEmployee({ name, title, job: '', provider: 'fake', model: 'fake', effort: null, level, approver: 'ceo', extra: '', role, desk: null, look }));
       await engine.setRoutes(made.map((one) => ({ from: 'pm', to: one.id })));
       sessionStorage.setItem('kept', JSON.stringify({ chat }));
       window.sara = made[0].id;
@@ -30,13 +30,13 @@ for (const [language, theme, size, chat] of [['fa', 'dark', [1440, 900], 'beside
     // the scene is built in the first seconds, and the window does not draw meanwhile
     await page.waitForFunction(() => window.officeDebug);
     await page.waitForTimeout(4000);
-    const send = (to, words) => page.evaluate(async ([to, words]) => { const { engine } = window; const state = await engine.state(); await engine.send(state.conversations[0].id, to ?? state.employees.find((one) => one.id !== 'pm').id, words); }, [to, words]);
+    const send = (to, words) => page.evaluate(async ([to, words]) => { const { desk: engine } = window; const state = await engine.state(); await engine.send(state.conversations[0].id, to ?? state.employees.find((one) => one.id !== 'pm').id, words); }, [to, words]);
     await send(null, fa ? 'یک یادداشت برای قیمت‌ها بنویس، با قدم' : 'Write a note about the prices, in steps');
     await page.waitForSelector('.todo [data-state="done"]');
     await page.waitForTimeout(2600);
     await shot('running');
     await untilState(page, (s) => s.approvals.length > 0 || !s.works.length);
-    await page.evaluate(async () => { const { engine } = window; for (const one of (await engine.state()).approvals) await engine.answerApproval(one.id, 'task'); });
+    await page.evaluate(async () => { const { desk: engine } = window; for (const one of (await engine.state()).approvals) await engine.answerApproval(one.id, 'task'); });
     await untilState(page, (s) => !s.works.length);
     await page.waitForTimeout(800);
     await shot('folded');
@@ -49,7 +49,7 @@ for (const [language, theme, size, chat] of [['fa', 'dark', [1440, 900], 'beside
     await untilState(page, (s) => s.works.filter((one) => one.employeeId !== 'pm').length === 3, 40000);
     await page.waitForTimeout(4000);
     await shot('three');
-    await page.evaluate(async () => { const { engine } = window; await engine.stopAll((await engine.state()).conversations[0].id); });
+    await page.evaluate(async () => { const { desk: engine } = window; await engine.stopAll((await engine.state()).conversations[0].id); });
     await untilState(page, (s) => !s.works.length);
     await page.waitForTimeout(900);
     await shot('stopped');

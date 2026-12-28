@@ -87,7 +87,7 @@ export class ClaudeAdapter implements Adapter {
   }
 
   async update(): Promise<void> {
-    await runUpdater(await this.program.line(['update']));
+    await runUpdater(await this.program.line(['update'], true));
     this.program.forget();
     this.models.forget();
   }

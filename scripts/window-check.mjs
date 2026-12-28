@@ -13,7 +13,7 @@ await app.evaluate(({ shell }) => { globalThis.opened = []; shell.openExternal =
 const opened = () => app.evaluate(() => globalThis.opened.splice(0));
 
 for (const language of ['en', 'fa']) {
-  await page.evaluate(async (said) => { const { engine } = window; await engine.setSettings({ welcomed: true, language: said }); const { id } = await engine.newConversation((await engine.addProject()).id, `links ${said}`); await engine.sendToPm(id, 'links'); }, language);
+  await page.evaluate(async (said) => { const { desk: engine } = window; await engine.setSettings({ welcomed: true, language: said }); const { id } = await engine.newConversation((await engine.addProject()).id, `links ${said}`); await engine.sendToPm(id, 'links'); }, language);
   await page.reload();
   await page.waitForFunction(() => window.officeDebug); await page.waitForTimeout(800);
   if (!(await page.locator('.composer').count())) await page.click('.enter');

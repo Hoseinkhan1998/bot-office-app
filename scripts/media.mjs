@@ -1,5 +1,5 @@
 // The pictures and the film of the README, made again by a machine. Usage: npm run build, then node scripts/media.mjs [part...]
-//   office, gif, life   the demo office, stepped by hand, so that it always plays at its true speed
+//   office, projects, gif, life   an office with two projects, stepped by hand (gif also makes floors.jpg), so that it always plays at its true speed
 //   sample, office-fa   pictures of the sample day (its badge stays in them)
 //   film, report        one job of a real team on cheap models with the accounts of this computer, and its report
 import { execFileSync } from 'node:child_process';
@@ -24,25 +24,59 @@ const shot = async (page, name) => { await page.mouse.move(1, 1); await page.wai
 
 // ------------------------------------------------------------- the demo office
 
+const TEAMS = [
+  { name: 'tea-shop', chats: ['Sort the list by price', 'Smaller pictures'], people: ['blue', 'green', 'red', 'orange', 'pink', 'purple'] },
+  { name: 'garden', chats: ['When to plant tomatoes', 'List of seeds'], people: ['orange', 'purple', 'green'] },
+];
+const TITLES = { blue: 'Developer', green: 'Analyst', red: 'Reviewer', orange: 'Researcher', pink: 'Designer', purple: 'Writer' };
+const BUSY = { blue: 'coding', green: 'data', red: 'reviewing', pm: 'writing', orange: 'researching', pink: 'designing', purple: 'writing' };
+
+/** The real window with two projects and a team without a real tool: nobody works, so what they seem to do is set by hand. */
 async function demo() {
-  const setup = { data: 'out/media/demo', env: { BOT_OFFICE_DEMO: '1' }, simulated: true };
-  const { app, page } = await start(setup);
-  await page.evaluate(async () => { await window.engine.setSettings({ welcomed: true, language: 'en' }); window.old = true; location.reload(); }).catch(() => {});
+  const { app, page, folder } = await start({ data: 'out/media/demo' });
+  const { stations } = JSON.parse(readFileSync('assets/layout.json', 'utf8'));
+  const role = { green: 'analyst', blue: 'developer', pink: 'designer', purple: 'writer', orange: 'researcher', red: 'reviewer' };
+  await page.evaluate(() => window.engine.setSettings({ welcomed: true, language: 'en' }));
+  const ids = [];
+  for (const { name, chats, people } of TEAMS) {
+    const path = join(folder, name);
+    mkdirSync(path, { recursive: true });
+    await app.evaluate(({ dialog }, picked) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [picked] }); }, path);
+    const team = people.map((id) => { const s = stations.find((one) => one.id === id); return { title: TITLES[id], role: role[id], desk: id, look: { color: s.color, antenna: s.antenna === 'sprout' ? 'sprout' : 'ball', headphones: s.headphones === 'band' ? 'band' : 'cups', face: s.face, glasses: 'glasses' in s, star: 'star' in s, bowtie: 'bowtie' in s } }; });
+    ids.push(await page.evaluate(async ([list, talks, from]) => {
+      const { engine } = window, found = await engine.addProject();
+      const { id } = found.project ?? (await engine.settleProject(found.asks.folder, { from, alone: true, free: false }));
+      for (const one of list) await engine.saveEmployee(id, { name: one.title, job: '', provider: 'fake', model: 'fake', effort: null, level: 'trusted', approver: 'ceo', extra: '', ...one });
+      for (const talk of talks.toReversed()) { await engine.newConversation(id, talk); await new Promise((done) => setTimeout(done, 20)); }
+      return id;
+    }, [team, chats, ids[0] ?? null]));
+  }
+  const again = () => page.evaluate(() => { window.old = true; location.reload(); }).catch(() => {});
+  await again();
   const office = async (work) => {
     await page.waitForFunction(() => window.officeDebug && !window.old, null, { timeout: 30_000 });
     await page.waitForTimeout(2500);
-    await page.evaluate(() => { const { source, runtime } = window.officeDebug.office; runtime.paused = true; source.setEnabled(false); });
-    // the panel of the demo gives way to the badge everybody knows
-    await page.evaluate(() => { const badge = Object.assign(document.createElement('div'), { className: 'simulated', textContent: 'Simulated' }); document.querySelector('.badge').style.display = 'none'; document.querySelector('.stage').append(badge); });
+    await page.locator('.floors button').last().click();
+    await page.waitForTimeout(1200);
+    await page.evaluate(async (busy) => {
+      const { source, runtime } = window.officeDebug.office;
+      window.officeDebug.setTime('2026-06-20T16:14');
+      runtime.paused = true;
+      /** Who sits at a desk on the floor in front. */
+      window.who = (desk) => (desk === 'pm' || desk === 'ceo' ? desk : source.list().find((one) => one.desk === desk)?.id);
+      window.acts = {};
+      const list = source.list.bind(source);
+      source.list = () => list().map((one) => { one.activity = window.acts[one.desk ?? one.id] ?? 'idle'; return one; });
+      window.busy = busy;
+    }, BUSY);
     await work();
-    await page.evaluate(() => { window.old = true; location.reload(); }).catch(() => {});
+    await again();
   };
   const drawn = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   // every moment is drawn, or feet are left behind
   const step = (seconds) => page.evaluate(async (s) => { for (let t = 0; t < s - 1e-6; t += 0.05) { window.officeDebug.office.runtime.advance(0.05); await new Promise((done) => requestAnimationFrame(done)); } }, seconds);
-  const send = (...list) => page.evaluate((all) => { for (const [kind, from, to] of all) window.officeDebug.office.flights.send({ kind, from, to }); }, list);
-  const act = (list) => page.evaluate((all) => { for (const [id, activity] of all) window.officeDebug.office.source.setActivity(id, activity); }, list);
-  const BUSY = [['blue', 'coding'], ['green', 'data'], ['red', 'reviewing'], ['pm', 'writing'], ['orange', 'researching'], ['pink', 'designing'], ['purple', 'writing']];
+  const send = (...all) => page.evaluate((list) => { for (const [kind, from, to] of list) window.officeDebug.office.flights.send({ kind, from: window.who(from), to: window.who(to) }); }, all);
+  const act = (acts) => page.evaluate((all) => { window.acts = all; }, acts);
   try {
     if (wanted('office')) await office(async () => {
       await act(BUSY);
@@ -52,24 +86,37 @@ async function demo() {
       await shot(page, 'office.jpg');
     });
     if (wanted('gif')) await office(async () => {
-      const FPS = 15;
+      const FPS = 15, RIDE_AT = 92;
       const frames = join(WORK, 'gif');
       rmSync(frames, { recursive: true, force: true });
       mkdirSync(frames, { recursive: true });
-      await act(BUSY.filter(([id]) => id !== 'purple'));
+      await page.mouse.move(1, 1);
+      await act({ ...BUSY, purple: 'idle' });
       await step(14);
-      const at = { 8: ['message', 'ceo', 'pm'], 38: ['task', 'pm', 'blue'], 52: ['task', 'pm', 'pink'], 84: ['report', 'orange', 'pm'], 112: ['return', 'red', 'blue'] };
-      for (let i = 0; i < 10 * FPS; i++) {
-        if (at[i]) await send(at[i]);
-        await page.evaluate((s) => { for (let k = 0; k < 2; k++) window.officeDebug.office.runtime.advance(s / 2); }, 1 / FPS);
-        await drawn();
+      // from here the page has a clock that only goes on when it is told to
+      await page.evaluate(() => {
+        let held = [], at = performance.now();
+        window.officeDebug.everyFrame(true);
+        performance.now = () => at;
+        window.requestAnimationFrame = (one) => held.push(one);
+        window.pass = (ms) => { at += ms; const all = held; held = []; for (const one of all) one(at); };
+      });
+      const events = { 6: ['message', 'ceo', 'pm'], 30: ['task', 'pm', 'blue'], 44: ['task', 'pm', 'pink'], 72: ['report', 'red', 'pm'], 110: ['report', 'orange', 'pm'] };
+      for (let i = 0; i < 9 * FPS; i++) {
+        if (i === RIDE_AT) { await page.evaluate(() => document.querySelector('.floors button').click()); await page.waitForTimeout(150); }
+        if (events[i]) await send(events[i]);
+        await page.evaluate((s) => { for (let k = 0; k < 2; k++) { window.officeDebug.office.runtime.advance(s / 2); window.pass(s * 500); } }, 1 / FPS);
+        await page.waitForTimeout(15);
         await page.screenshot({ path: join(frames, `${String(i).padStart(4, '0')}.jpg`), type: 'jpeg', quality: 92 });
       }
       gif(frames, FPS);
+      // half-way between the two floors
+      cpSync(join(frames, `${String(RIDE_AT + 4).padStart(4, '0')}.jpg`), join(OUT, 'floors.jpg'));
+      size('floors.jpg');
     });
     if (wanted('life')) await office(async () => {
-      await act(BUSY.map(([id]) => [id, id === 'pm' ? 'writing' : 'idle']));
-      const ask = (id, scene) => page.evaluate(([one, what]) => window.officeDebug.office.world.request(one, what), [id, scene]);
+      await act({ pm: 'writing' });
+      const ask = (id, scene) => page.evaluate(([one, what]) => window.officeDebug.office.world.request(window.who(one), what), [id, scene]);
       await ask('orange', 'coffee'); await ask('purple', 'sofa'); await ask('blue', 'together');
       // the best moment of three minutes: a phone, a cup and people in the soft seats, and few on their way
       let best = 0;
@@ -86,13 +133,25 @@ async function demo() {
       }
       console.log(`life.jpg is worth ${best} of 12`);
     });
+    // last, because its question stays open
+    if (wanted('projects')) await office(async () => {
+      await act(BUSY);
+      await step(14);
+      await page.locator('.doorway .enter').click();
+      await page.locator('.chat [data-do=list]').click();
+      await page.evaluate(async (chat) => { const { conversations } = await window.engine.state(); const of = (title) => conversations.find((one) => one.title === title).id; await window.engine.sendToPm(of(chat[1]), 'ask'); }, ['Sort the list by price', 'When to plant tomatoes']);
+      await page.waitForTimeout(1500);
+      await step(4);
+      await shot(page, 'projects.jpg');
+      await page.evaluate(() => window.engine.stopAll());
+    });
   } finally { await app.close(); }
 }
 
-/** Colours are chosen for the whole clip, and what stands still is not stored again. */
+/** Colours are chosen for the whole clip, and what stands still is not stored again. A ride moves everything, so there are fewer of both. */
 function gif(frames, fps, width = 960) {
   ffmpeg('-framerate', String(fps), '-i', join(frames, '%04d.jpg'), '-filter_complex',
-    `scale=${width}:-1:flags=lanczos,hqdn3d=2:2:6:6,split[a][b];[a]palettegen=max_colors=256:stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle`, '-loop', '0', join(OUT, 'work.gif'));
+    `fps=12,scale=${width}:-1:flags=lanczos,hqdn3d=3:3:9:9,split[a][b];[a]palettegen=max_colors=160:stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle`, '-loop', '0', join(OUT, 'work.gif'));
   size('work.gif');
 }
 
@@ -100,7 +159,7 @@ function gif(frames, fps, width = 960) {
 
 async function day(language, work) {
   const { app, page } = await start({ data: `out/media/sample-${language}`, args: [`--sample=${language}`, `--sample-theme=${language === 'en' ? 'light' : 'dark'}`] });
-  const folder = await page.evaluate(async () => (await window.engine.state()).projects[0].folder);
+  const folder = await page.evaluate(async () => (await window.desk.state()).projects[0].folder);
   try {
     if (language === 'en') { rmSync(join(WORK, 'shop'), { recursive: true, force: true }); cpSync(folder, join(WORK, 'shop'), { recursive: true }); }
     await until(page, (now) => now.approvals.some((one) => one.status === 'pending'));
@@ -118,13 +177,13 @@ async function day(language, work) {
 
 async function sample() {
   await day('en', async (app, page) => {
-    writeFileSync(join(WORK, 'people.json'), JSON.stringify((await page.evaluate(() => window.engine.state())).employees));
+    writeFileSync(join(WORK, 'people.json'), JSON.stringify((await page.evaluate(() => window.desk.state())).employees));
     await shot(page, 'chat.jpg');
     // a condition and an approval, drawn as a user would find them
     await page.evaluate(async () => {
-      const { routes, employees } = await window.engine.state();
+      const { routes, employees } = await window.desk.state();
       const id = (role) => employees.find((one) => one.role === role).id;
-      await window.engine.setRoutes(routes.map(({ id: _id, ...line }) => (line.from === id('developer') && line.to === id('reviewer') ? { ...line, approval: true } : line)));
+      await window.desk.setRoutes(routes.map(({ id: _id, ...line }) => (line.from === id('developer') && line.to === id('reviewer') ? { ...line, approval: true } : line)));
       window.old = true; location.reload();
     }).catch(() => {});
     await page.waitForFunction(() => window.officeDebug && !window.old, null, { timeout: 30_000 });
@@ -141,7 +200,7 @@ async function sample() {
     await page.waitForSelector('.browser .screen');
     await page.waitForTimeout(800);
     await page.screenshot({ path: join(WORK, 'browser-0.jpg'), type: 'jpeg' });
-    const project = (await page.evaluate(() => window.engine.state())).projects[0].id;
+    const project = (await page.evaluate(() => window.desk.state())).projects[0].id;
     await page.evaluate((id) => window.browser.run(id, null, ''), project);
     await page.waitForTimeout(2500);
     const inside = (code) => app.evaluate(({ webContents }, text) => webContents.getAllWebContents().find((one) => /127\.0\.0\.1|localhost/.test(one.getURL())).executeJavaScript(text), code);
@@ -175,13 +234,13 @@ async function film() {
   const { app, page } = await start({ data: 'out/media/real', simulated: false, project: PROJECT });
   const began = Date.now();
   const note = (...what) => console.log(`${((Date.now() - began) / 1000).toFixed(1)}s`, ...what);
-  const state = () => page.evaluate(() => window.engine.state());
+  const state = () => page.evaluate(() => window.desk.state());
   try {
     await page.waitForFunction(() => document.querySelectorAll('.account .chip').length === 3, null, { timeout: 60_000 });
     note((await page.locator('.account').allInnerTexts()).join(' / ').replace(/\s+/g, ' ').slice(0, 700));
     const people = JSON.parse(readFileSync(join(WORK, 'people.json'), 'utf8'));
     await page.evaluate(async (all) => {
-      const { engine } = window;
+      const { desk: engine } = window;
       // without this a personal file of the tool may decide the language
       const ENGLISH = 'Write everything in English: answers, titles, briefs, reports.';
       const pm = (await engine.state()).employees.find((one) => one.id === 'pm');
@@ -214,7 +273,7 @@ async function film() {
     let moves = 0, answers = 0, quiet = 0;
     while (quiet < 5 && Date.now() - began < 720_000) {
       await page.waitForTimeout(400);
-      const seen = await page.evaluate(async () => (await window.engine.events({ types: ['handover'] })).map((one) => [one.data.from, one.data.to, one.data.what]));
+      const seen = await page.evaluate(async () => (await window.desk.events({ types: ['handover'] })).map((one) => [one.data.from, one.data.to, one.data.what]));
       if (seen.length > moves) { note('hand-over', JSON.stringify(seen.slice(moves))); moves = seen.length; mark(600, 3600); }
       const now = await state();
       const waiting = now.approvals.filter((one) => one.status === 'pending');

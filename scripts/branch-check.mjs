@@ -18,17 +18,17 @@ async function run(language) {
   const shows = (name) => soon(`it shows ${name}`, (one) => document.querySelector('.branch button')?.title.includes(one), name);
   const open = async () => { if (!(await page.locator('.branches').count())) await page.locator('.branch button').first().click(); await page.waitForSelector('.branches'); };
   const row = (name) => page.locator(`.branches li button[title="${name}"]`);
-  const send = (to, words) => page.evaluate(async ([to, words]) => { const now = await window.engine.state(); await window.engine.send(now.conversations[0].id, to === 'pm' ? 'pm' : now.employees.find((one) => one.id !== 'pm').id, words); }, [to, words]);
+  const send = (to, words) => page.evaluate(async ([to, words]) => { const now = await window.desk.state(); await window.desk.send(now.conversations[0].id, to === 'pm' ? 'pm' : now.employees.find((one) => one.id !== 'pm').id, words); }, [to, words]);
   const quiet = () => untilState(page, (s) => !s.works.length && !s.queue.length && !s.approvals.length, 60000);
   try {
     mkdirSync(work, { recursive: true });
     writeFileSync(join(work, 'title.txt'), 'main\n');
     await page.evaluate(async (persian) => {
-      const { engine } = window;
+      const { desk: engine } = window;
       await engine.setSettings({ welcomed: true, language: persian ? 'fa' : 'en' });
       const project = await engine.addProject();
       const look = { color: '#19b3a3', antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false };
-      const sara = await engine.saveEmployee({ name: 'Sara', title: 'Sara', job: '', provider: 'fake', model: 'fake', effort: null, level: 'ask', approver: 'ceo', extra: '', role: 'developer', desk: null, projects: null, look });
+      const sara = await engine.saveEmployee({ name: 'Sara', title: 'Sara', job: '', provider: 'fake', model: 'fake', effort: null, level: 'ask', approver: 'ceo', extra: '', role: 'developer', desk: null, look });
       await engine.setRoutes([{ from: 'pm', to: sara.id }]);
       await engine.newConversation(project.id, 'tea');
     }, fa);
@@ -90,15 +90,15 @@ async function run(language) {
     await send('sara', say('آهسته', 'slow, please'));
     await open();
     await locked(say('کار می‌کند', 'someone works'));
-    await page.evaluate(() => window.engine.stopAll());
+    await page.evaluate(() => window.desk.stopAll());
     await quiet();
     await soon('the chat says whom the CEO stopped', (word) => [...document.querySelectorAll('.flow .note')].some((one) => one.textContent.includes(word)), say('اینجا کار Sara را متوقف کردید.', 'You stopped Sara here.'));
     await soon('free again', () => document.querySelector('.branches') && !document.querySelector('.branches .locked'));
     await send('sara', say('عنوان را عوض کن', 'change the title'));
     await untilState(page, (s) => s.approvals.length > 0);
     await locked(say('منتظر جواب', 'waits for an answer'));
-    await page.evaluate(async () => { for (const one of (await window.engine.state()).approvals) await window.engine.answerApproval(one.id, 'task'); });
-    for (let i = 0; i < 20 && (await page.evaluate(async () => (await window.engine.state()).works.length)); i++) { await page.evaluate(async () => { for (const one of (await window.engine.state()).approvals) await window.engine.answerApproval(one.id, 'task'); }); await page.waitForTimeout(300); }
+    await page.evaluate(async () => { for (const one of (await window.desk.state()).approvals) await window.desk.answerApproval(one.id, 'task'); });
+    for (let i = 0; i < 20 && (await page.evaluate(async () => (await window.desk.state()).works.length)); i++) { await page.evaluate(async () => { for (const one of (await window.desk.state()).approvals) await window.desk.answerApproval(one.id, 'task'); }); await page.waitForTimeout(300); }
     await quiet();
 
     // ---- what she changed is not committed, and the other branch has another one

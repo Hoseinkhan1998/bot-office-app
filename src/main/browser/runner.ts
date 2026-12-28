@@ -14,7 +14,7 @@ export class Runner {
     private readonly changed: () => void,
     private readonly said: (projectId: string, text: string) => void,
     /** Its page answers for the first time. */
-    private readonly ready: (address: string) => void,
+    private readonly ready: (projectId: string, address: string) => void,
   ) {}
 
   get runs(): Run[] { return [...this.going.values()].map((one) => one.run); }
@@ -32,7 +32,7 @@ export class Runner {
       going.end = served.close;
       Object.assign(run, { status: 'running', address: served.address });
       this.changed();
-      this.ready(served.address);
+      this.ready(projectId, served.address);
       return;
     }
     const now = scriptsOf(folder).find((one) => one.name === script);
@@ -75,7 +75,7 @@ export class Runner {
         if (going.run.status !== 'running') return;
         going.run.address = address;
         this.changed();
-        this.ready(address);
+        this.ready(going.run.projectId, address);
         return;
       }
       await new Promise((done) => setTimeout(done, 300));

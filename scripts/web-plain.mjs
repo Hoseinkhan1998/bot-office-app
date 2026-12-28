@@ -13,7 +13,7 @@ const web = await sites();
 {
   const { app, page } = await start({ data, fresh: false, project, env });
   await page.evaluate(async () => {
-    const { engine } = window;
+    const { desk: engine } = window;
     await engine.setSettings({ welcomed: true, language: 'en' });
     await engine.addProject();
     const { id } = await engine.saveEmployee({ name: 'Sara', title: 'Developer', job: '', provider: 'fake', model: 'dev', effort: null, level: 'trusted', approver: 'ceo', extra: '', role: 'developer' });
@@ -28,11 +28,11 @@ const { page, show, close } = await plain({ data, env });
 const steps = [['web_open', { address: web.shop, why: 'x', use: true }], ['web_act', { action: 'click', selector: '#more' }], ['web_act', { action: 'type', selector: '#q', text: 'rye', enter: true }], ['web_look', { picture: true }], ['web_open', { address: `${web.shop}about`, why: 'x' }], ['web_act', { action: 'scroll', text: 'down' }], ['web_read', {}]];
 const run = async () => {
   const before = idsOf(await wholeState(page));
-  await page.evaluate(async (text) => { const { projects } = await window.engine.state(); await window.engine.sendToPm((await window.engine.newConversation(projects[0].id, 'web')).id, text); }, `eyes ${JSON.stringify(steps)} end`);
+  await page.evaluate(async (text) => { const { projects } = await window.desk.state(); await window.desk.sendToPm((await window.desk.newConversation(projects[0].id, 'web')).id, text); }, `eyes ${JSON.stringify(steps)} end`);
   const began = Date.now();
   for (; Date.now() - began < 120_000; await pause(80)) {
     const state = await wholeState(page);
-    for (const one of state.approvals) if (one.status === 'pending') await page.evaluate((id) => window.engine.answerApproval(id, 'use'), one.id);
+    for (const one of state.approvals) if (one.status === 'pending') await page.evaluate((id) => window.desk.answerApproval(id, 'use'), one.id);
     const task = newIn(state, before);
     if (task?.report) return { said: JSON.parse(task.report.summary), ms: Date.now() - began };
   }

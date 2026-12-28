@@ -1,17 +1,16 @@
 // The CEO talks to one person without the PM, and the office works in several projects at once.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { FakeAgent } from '../src/engine/adapters/fake';
-import { office, pending, person, root, task, until, type Office } from './office';
+import { office, pending, person, root, task, until, type Office, team, who, beside } from './office';
 
-const said = (o: Office, chat = o.chat): string[] => o.engine.events({ conversationId: chat, types: ['message'] }).filter((one) => one.taskId === null).map((one) => `${one.data['from'] === 'ceo' ? 'ceo' : o.engine.state().employees.find((who) => who.id === one.data['from'])?.name}: ${one.data['text']}`);
+const said = (o: Office, chat = o.chat): string[] => o.engine.events({ conversationId: chat, types: ['message'] }).filter((one) => one.taskId === null).map((one) => `${one.data['from'] === 'ceo' ? 'ceo' : team(o).employees.find((who) => who.id === one.data['from'])?.name}: ${one.data['text']}`);
 const ends = (o: Office) => o.log.filter((one) => one.type === 'direct-ended').map((one) => one.data);
 const state = (o: Office, chat = o.chat) => o.engine.state().conversations.find((one) => one.id === chat)!.state;
 const other = (o: Office, name = 'second'): string => {
-  mkdirSync(join(root, name), { recursive: true });
-  return o.engine.newConversation(o.engine.addProject(join(root, name)).id, name).id;
+  return o.engine.newConversation(beside(o, join(root, name)), name).id;
 };
 const gate = (): { open: () => void; wait: Promise<void> } => { let open = (): void => {}; const wait = new Promise<void>((go) => { open = go; }); return { open, wait }; };
 
@@ -20,7 +19,7 @@ describe('direct work', () => {
     let tools: string[] = [];
     let pm = 0;
     const o = await office({ PM: () => { pm++; }, Sara: async (agent) => { tools = await agent.tools(); agent.say(`heard: ${agent.text}`); } });
-    o.engine.setRoutes([]);
+    o.engine.setRoutes(o.home, []);
     o.engine.send(o.chat, o.ids['Sara']!, 'what is this?');
     await until(() => ends(o).length === 1);
     expect(said(o)).toEqual(['ceo: what is this?', 'Sara: heard: what is this?']);
@@ -74,7 +73,7 @@ describe('direct work', () => {
     const o = await office({ ...roles, Omid: () => new Promise<void>(() => {}) });
     o.engine.setSettings({ maxAgents: 1 });
     o.engine.send(o.chat, o.ids['Omid']!, 'something long');
-    await until(() => o.engine.busy(o.ids['Omid']!));
+    await until(() => o.engine.busy(who(o, o.ids['Omid']!)));
     o.engine.send(o.chat, o.ids['Sara']!, 'what is this?', [{ name: 'a.png', mime: 'image/png', data: 'iVBORw0KGgo=' }]);
     const waits = o.engine.state().works.find((one) => one.employeeId === o.ids['Sara'])!;
     expect(waits.waits).toBe('place');
@@ -91,14 +90,14 @@ describe('direct work', () => {
     const heard: string[] = [];
     let omid = 0;
     const o = await office({ PM: (agent) => { heard.push(agent.text); agent.say('ok'); }, Sara: async (agent) => { await agent.command('node a.mjs'); agent.say('done with it'); }, Omid: () => { omid++; } }, { Sara: 'full' });
-    o.engine.setRoutes([{ from: 'pm', to: o.ids['Sara']! }, { from: o.ids['Sara']!, to: o.ids['Omid']!, kind: 'pass', on: 'always' } as never]);
+    o.engine.setRoutes(o.home, [{ from: 'pm', to: o.ids['Sara']! }, { from: o.ids['Sara']!, to: o.ids['Omid']!, kind: 'pass', on: 'always' } as never]);
     o.engine.send(o.chat, o.ids['Sara']!, 'run it');
     await until(() => ends(o).length === 1);
     await new Promise((go) => setTimeout(go, 80));
     expect(heard).toEqual([]);
     expect(omid).toBe(0);
     o.engine.sendToPm(o.chat, 'hello');
-    await until(() => heard.length === 1 && !o.engine.busy('pm'));
+    await until(() => heard.length === 1 && !o.engine.busy(who(o, 'pm')));
     o.engine.sendToPm(o.chat, 'again');
     await until(() => heard.length === 2);
     expect(heard[0]).toMatch(/worked directly with people[\s\S]*to Sara: "run it"[\s\S]*done with it/);
@@ -189,7 +188,7 @@ describe('writing while somebody works', () => {
 
   it('stays in line after a stop, and goes with the next message', async () => {
     const { o, texts } = await slow(false);
-    await o.engine.stopEmployee(o.ids['Sara']!, o.chat);
+    await o.engine.stopEmployee(who(o, o.ids['Sara']!), o.chat);
     await new Promise((go) => setTimeout(go, 60));
     expect(o.engine.state().queue).toHaveLength(1);
     o.engine.send(o.chat, o.ids['Sara']!, 'three');
@@ -222,21 +221,22 @@ describe('several projects at once', () => {
     expect(state(o, two)).toBeNull();
   });
 
-  it('waits for a free place at the limit, and says so', async () => {
+  it('waits for a free place at the limit of the project, and says so, while another project goes on', async () => {
     const hold = gate();
     const texts: string[] = [];
     const o = await office({ PM: () => {}, Sara: async (agent) => { texts.push(agent.text); if (agent.text === 'one') await hold.wait; agent.say('ok'); } });
     o.engine.setSettings({ ...o.engine.state().settings, maxAgents: 1 });
-    const two = other(o);
+    const two = o.engine.newConversation(o.home, 'two').id, there = other(o);
     o.engine.send(o.chat, o.ids['Sara']!, 'one');
     await until(() => texts.length === 1);
     o.engine.send(two, o.ids['Sara']!, 'two');
-    await new Promise((go) => setTimeout(go, 60));
-    expect(texts).toEqual(['one']);
+    o.engine.send(there, o.ids['Sara']!, 'there');
+    await until(() => ends(o).length === 1);
+    expect(texts).toEqual(['one', 'there']);
     expect(o.engine.state().works.find((one) => one.conversationId === two)).toMatchObject({ waits: 'place' });
     hold.open();
-    await until(() => ends(o).length === 2);
-    expect(texts).toEqual(['one', 'two']);
+    await until(() => ends(o).length === 3);
+    expect(texts).toEqual(['one', 'there', 'two']);
   });
 
   it('keeps an approval of a chat that is not open', async () => {
@@ -254,8 +254,8 @@ describe('several projects at once', () => {
   it('keeps people out of projects that are not theirs, also directly', async () => {
     const o = await office({ PM: () => {} });
     const two = other(o);
-    const { id } = o.engine.saveEmployee(person('Nika', 'ask', { projects: [o.engine.state().projects[0]!.id] }));
-    expect(() => o.engine.send(two, id, 'hi')).toThrow(/may not work/);
+    const { id } = o.engine.saveEmployee(o.home, person('Nika'));
+    expect(() => o.engine.send(two, id, 'hi')).toThrow(/does not work/);
   });
 
   it('sends only what is open, and all of the chat on screen', async () => {

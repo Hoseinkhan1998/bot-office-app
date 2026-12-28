@@ -29,12 +29,12 @@ for (const [language, theme] of [['fa', 'light'], ['en', 'dark']]) {
     const other = join(data, 'brand'); put(join(other, 'colours.txt'), 'teal');
     const big = join(data, 'offer.pdf'); put(big, `%PDF${'x'.repeat(300_000)}`);
 
-    const state = () => page.evaluate(() => window.engine.state());
+    const state = () => page.evaluate(() => window.desk.state());
     await page.evaluate(async (lang) => {
-      await window.engine.setSettings({ language: lang, welcomed: true });
-      await window.engine.addProject();
-      const models = await window.engine.models('fake');
-      await window.engine.saveEmployee({ name: lang === 'fa' ? 'سارا' : 'Sara', title: lang === 'fa' ? 'برنامه‌نویس' : 'Developer', job: '', provider: 'fake', model: models[0].id, effort: null, level: 'full', approver: 'ceo', extra: '', role: 'developer', desk: 'desk-1' }).catch(() => {});
+      await window.desk.setSettings({ language: lang, welcomed: true });
+      await window.desk.addProject();
+      const models = await window.desk.models('fake');
+      await window.desk.saveEmployee({ name: lang === 'fa' ? 'سارا' : 'Sara', title: lang === 'fa' ? 'برنامه‌نویس' : 'Developer', job: '', provider: 'fake', model: models[0].id, effort: null, level: 'full', approver: 'ceo', extra: '', role: 'developer', desk: 'desk-1' }).catch(() => {});
     }, language);
     await page.reload();
     await page.waitForFunction(() => window.officeDebug, null, { timeout: 30000 });

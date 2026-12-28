@@ -108,7 +108,9 @@ html, body, #root { font: 400 14px/1.75 'Vazirmatn Variable', 'Segoe UI', sans-s
 .chat > header { display: flex; align-items: center; gap: 2px; min-height: 52px; padding: 6px 12px; box-sizing: border-box; border-bottom: 1px solid var(--line); }
 .chat > header .name { display: grid; padding-inline: 6px; line-height: 1.45; }
 .chat > header .name > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat > header h2 { font-size: 14.5px; text-align: start; }
+/* a title in the other script still begins where the rest of the window does */
+.chat > header h2 { font-size: 14.5px; text-align: left; }
+html[dir=rtl] .chat > header h2 { text-align: right; }
 .chat > header small { font-size: 12px; }
 .app .elsewhere-waits { justify-content: flex-start; flex: none; gap: 10px; width: 100%; border: 0; border-bottom: 1px solid var(--amber-line); border-radius: 0; background: var(--amber-card); text-align: start; }
 .elsewhere-waits > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -389,6 +391,16 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 .settings .row small { display: block; }
 .settings code { overflow: hidden; color: var(--soft); text-overflow: ellipsis; white-space: nowrap; }
 .tick { display: flex; align-items: center; gap: 8px; }
+.notes + h3 { margin-top: 22px; }
+.notes .everywhere { width: fit-content; color: var(--soft); font-size: 12.5px; }
+.who-works .choice { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 14px; border: 1.5px solid var(--line); border-radius: 14px; background: var(--raised); }
+.who-works .choice[data-on='true'] { border-color: var(--accent); }
+.app .who-works .choice > label { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 14px; }
+.app .who-works .choice > label > input { width: auto; }
+.who-works p { margin: 0; }
+.faces { display: flex; flex-wrap: wrap; flex-basis: 100%; gap: 12px; }
+.faces > span { display: grid; justify-items: center; gap: 2px; max-width: 112px; }
+.faces small { max-width: 100%; overflow: hidden; color: var(--soft); text-overflow: ellipsis; white-space: nowrap; }
 .three { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
 .app fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .app fieldset > * + * { margin-top: 6px; }
@@ -487,6 +499,9 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 .tools { position: absolute; bottom: 16px; left: 50%; display: flex; align-items: center; gap: 2px; max-width: calc(100% - 24px); padding: 4px 14px 4px 6px; border-radius: 14px; background: var(--paper); box-shadow: var(--shadow-low); translate: -50% 0; white-space: nowrap; }
 .tools[dir='rtl'] { padding: 4px 6px 4px 14px; }
 .tools .soft { margin-inline-start: 8px; overflow: hidden; text-overflow: ellipsis; }
+.drawnfor { position: absolute; top: 8px; left: 50%; z-index: 1; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 24px); padding: 4px 14px; border-radius: 14px; background: var(--paper); box-shadow: var(--shadow-low); translate: -50% 0; white-space: nowrap; }
+.drawnfor h2 { margin: 0; font-size: 14px; }
+.drawnfor select, .drawnfor b { min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .board .empty { position: absolute; inset: 0; align-content: end; padding-bottom: 90px; pointer-events: none; }
 .board .empty > * { pointer-events: auto; }
 .node { position: relative; display: flex; align-items: center; gap: 9px; box-sizing: border-box; padding: 6px 12px; border: 1.5px solid var(--line); border-radius: 16px; background: var(--paper); box-shadow: var(--shadow-node); cursor: grab; }
@@ -554,7 +569,7 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 
 @container stage (max-width: 900px) { .meansbox { width: 264px; } }
 /* no room side by side: what the lines mean stands below the drawing */
-@container stage (max-width: 700px) { .flowview { flex-direction: column; } .stage:has(> .doorway > .card) .meansbox { display: none; } .flowview .board { min-height: 0; } .app .flowview .meansbox { align-self: stretch; width: auto; max-height: 38%; margin: 0 10px 10px; } .tools .soft { display: none; } }
+@container stage (max-width: 700px) { .drawnfor { left: 10px; translate: none; } [dir='rtl'] .drawnfor { right: 10px; left: auto; } .drawnfor h2 { display: none; } .drawnfor select { max-width: 150px; } .flowview { flex-direction: column; } .stage:has(> .doorway > .card) .meansbox { display: none; } .flowview .board { min-height: 0; } .app .flowview .meansbox { align-self: stretch; width: auto; max-height: 38%; margin: 0 10px 10px; } .tools .soft { display: none; } }
 @media (prefers-reduced-motion: reduce) { .flowview { animation: none; } .stage canvas { transition: none; } .folder { animation: none; offset-distance: 50%; } }
 @media (prefers-reduced-motion: reduce) { .pulse, .lively .todo [data-state='now'] i::after { animation: none; } }
 
@@ -744,3 +759,24 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 .chrome-limits ul { margin-top: 8px; color: var(--soft); }
 .chrome-begin details code { overflow-wrap: anywhere; }
 @media (max-width: 640px) { .chrome-steps li { grid-template-columns: 1fr; } }
+
+/* ---------------------------------------------------------------- the floors of the building */
+.stage > .ride-still, .stage > .ride-slab { position: absolute; inset: 0 0 auto; width: 100%; pointer-events: none; will-change: transform; }
+/* cut, never stretched, when the chat opens beside it in the same moment */
+.stage > .ride-still { height: 100%; object-fit: cover; transition: none; }
+.stage > .ride-still[hidden], .stage > .ride-slab[hidden] { display: none; }
+.ride-slab { box-sizing: border-box; height: clamp(84px, 13%, 150px); background: linear-gradient(var(--slab-seam) 0 3%, var(--slab-wood) 3% 15%, var(--slab-seam) 15% 18%, var(--slab-dark) 18% 22%, var(--slab-lit) 22% 26%, var(--slab-steel) 26% 34%, var(--slab-deep) 34% 37%, var(--slab-steel) 37% 72%, var(--slab-lit) 72% 74%, var(--slab-steel) 74% 82%, var(--slab-deep) 82% 86%, var(--slab-dark) 86%); }
+.ride-slab i { position: absolute; inset-inline: 0; height: 9px; background: radial-gradient(circle at 50% 40%, var(--slab-lit) 0 2.5px, var(--slab-deep) 3.5px 4.5px, transparent 5px) 0 0 / 46px 9px repeat-x; }
+.ride-slab i:first-child { top: 27%; }
+.ride-slab i:last-child { top: 74%; }
+/* above the button that brings the view back, one narrow panel as in a lift */
+.floors { position: absolute; bottom: 68px; inset-inline-end: 16px; display: grid; gap: 2px; max-height: min(40%, 236px); padding: 3px; overflow: hidden auto; scrollbar-width: none; border-radius: 12px; background: var(--paper); box-shadow: var(--shadow-low); }
+.app .floors button { position: relative; justify-content: center; width: 32px; min-width: 0; height: 32px; padding: 0; border: 0; border-radius: 9px; background: none; color: var(--soft); font-size: 13.5px; font-weight: 600; }
+.app .floors button:hover { background: var(--hover); color: var(--ink); }
+.app .floors button[aria-current='true'] { background: var(--fill); color: var(--on-fill); }
+.floors button[data-news]::after { content: ''; position: absolute; top: 4px; inset-inline-end: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.floors button[data-news='waits']::after { width: 9px; height: 9px; top: 2px; inset-inline-end: 2px; background: var(--mark); box-shadow: 0 0 0 2px var(--paper); }
+.floors button[aria-current='true'][data-news='works']::after { background: var(--on-fill); }
+/* what else stands in this corner makes room */
+.stage:has(> .floors) .web-signs { inset-inline-end: 64px; max-width: min(300px, calc(100% - 80px)); }
+@container stage (max-width: 560px) { .stage:has(> .floors) > .doorway { width: calc(100% - 128px); } }

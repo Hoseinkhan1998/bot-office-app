@@ -98,7 +98,7 @@ export const TOOLS: Record<ToolName, Tool> = {
     inputSchema: {
       type: 'object', required: ['about', 'text'],
       properties: {
-        about: { type: 'string', enum: ['project', 'ceo'], description: 'project: how this project works, for everyone who works in it. ceo: how the CEO likes things in every project, only for you.' },
+        about: { type: 'string', enum: ['project', 'ceo'], description: 'project: how this project works, for everyone who works in it. ceo: how the CEO likes things, for this project and only for you.' },
         text: { type: 'string', minLength: 1, maxLength: 1000, description: `One or two plain sentences in your own words, at most ${NOTE_LENGTH} characters.` },
         replaces: { ...line, description: 'The id of the note this one takes the place of.' },
         from_task: { ...line, description: 'The id of the task whose report showed it.' },

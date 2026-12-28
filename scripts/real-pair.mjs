@@ -36,17 +36,17 @@ const began = Date.now();
 const note = (...what) => console.log(`${((Date.now() - began) / 1000).toFixed(1)}s`, ...what);
 const { app, page, problems } = await start({ data, fresh: false, simulated: false, project: folder, size: [1366, 768] });
 const shot = (name) => page.screenshot({ path: join(out, `${how}-${name}.jpg`), type: 'jpeg', quality: 85 });
-const state = () => page.evaluate(() => window.engine.state());
+const state = () => page.evaluate(() => window.desk.state());
 try {
-  const limits = await page.evaluate(async () => (await Promise.all(['codex', 'antigravity'].map((one) => window.engine.probe(one)))).map((one) => [one.provider, one.signedIn, one.quota]));
+  const limits = await page.evaluate(async () => (await Promise.all(['codex', 'antigravity'].map((one) => window.desk.probe(one)))).map((one) => [one.provider, one.signedIn, one.quota]));
   note('limits', JSON.stringify(limits).slice(0, 900));
   await page.evaluate(async (together) => {
-    const { engine } = window;
+    const { desk: engine } = window;
     await engine.setSettings({ welcomed: true, language: 'fa' });
     const { activity: _a, taskId: _t, removed: _r, ...pm } = (await engine.state()).employees.find((one) => one.id === 'pm');
     await engine.saveEmployee({ ...pm, provider: 'codex', model: 'gpt-6-luna', effort: 'low' });
     const look = { antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false };
-    const base = { title: 'برنامه‌نویس', job: 'Writes code and tests.', effort: 'low', level: 'trusted', approver: 'ceo', extra: '', role: 'developer', desk: null, projects: null };
+    const base = { title: 'برنامه‌نویس', job: 'Writes code and tests.', effort: 'low', level: 'trusted', approver: 'ceo', extra: '', role: 'developer', desk: null };
     const made = [await engine.saveEmployee({ ...base, name: 'سارا', provider: 'codex', model: 'gpt-6-luna', look: { ...look, color: '#19b3a3' } }), await engine.saveEmployee({ ...base, name: 'امید', provider: 'antigravity', model: 'gemini-4-hydrogen', look: { ...look, color: '#2f7fe0' } })];
     await engine.setRoutes(made.map((one) => ({ from: 'pm', to: one.id, together })));
     const project = await engine.addProject();
@@ -57,11 +57,11 @@ try {
   }, how === 'together');
   await page.reload();
   await page.waitForFunction(() => window.officeDebug);
-  await page.evaluate(() => { window.log = []; window.engine.subscribe((event) => { if (['apart', 'task', 'needs-ceo', 'problem', 'problem-apart', 'chore-failed'].includes(event.type)) window.log.push([event.at, event.type, event.taskId, event.data.status ?? event.data.state ?? '', event.data.reason ?? event.data.message ?? '', event.data.files ?? '']); }); });
+  await page.evaluate(() => { window.log = []; window.desk.subscribe((event) => { if (['apart', 'task', 'needs-ceo', 'problem', 'problem-apart', 'chore-failed'].includes(event.type)) window.log.push([event.at, event.type, event.taskId, event.data.status ?? event.data.state ?? '', event.data.reason ?? event.data.message ?? '', event.data.files ?? '']); }); });
   await page.locator('.menu button').nth(1).click();
   await page.waitForSelector('.node');
   const asked = Date.now();
-  await page.evaluate(async (say) => window.engine.sendToPm((await window.engine.state()).conversations[0].id, say),
+  await page.evaluate(async (say) => window.desk.sendToPm((await window.desk.state()).conversations[0].id, say),
     (clean ? (text) => text.replace('هر کدام تابع خودش را با یک خط تازه در آخر index.js هم export کند و', 'فایل index.js را کسی تغییر ندهد. هر کدام') : (text) => text)('دو بخش جدا دارم؛ هر کدام را به یک نفر بده، سارا بخش اول و امید بخش دوم. بخش اول: فایل discount.js با تابع discount(amount, percent) که مبلغ بعد از تخفیف را با همان round از بستهٔ round برمی‌گرداند، و discount.test.js. بخش دوم: فایل tax.js با تابع tax(amount, percent) که مبلغ با مالیات را با همان round برمی‌گرداند، و tax.test.js. هر کدام تابع خودش را با یک خط تازه در آخر index.js هم export کند و npm test را اجرا کند. کسی بررسی جدا لازم نیست.'));
   let quiet = 0, seen = 0, pictures = 0;
   while (quiet < 4 && Date.now() - began < 560000) {
@@ -71,7 +71,7 @@ try {
       // only the project's own tests; everything else is refused and written down
       const good = one.kind === 'command' && !one.outside && /^[^;&|]*\b(npm(\.cmd)?\s+(run\s+)?test|node\s+--test)[^;&|<>]*$/.test(one.what);
       note(good ? 'allowed:' : 'REFUSED:', now.employees.find((who) => who.id === one.employeeId)?.name, one.kind, one.what, one.unsandboxed ? '(without sandbox)' : '', one.outside ? '(outside)' : '');
-      await page.evaluate(([id, answer]) => window.engine.answerApproval(id, answer).catch(() => {}), [one.id, good ? 'once' : 'refuse']);
+      await page.evaluate(([id, answer]) => window.desk.answerApproval(id, answer).catch(() => {}), [one.id, good ? 'once' : 'refuse']);
     }
     const log = await page.evaluate(() => window.log);
     for (const [at, ...rest] of log.slice(seen)) note(`(${((at - asked) / 1000).toFixed(1)})`, rest.join(' ').slice(0, 260));
@@ -87,7 +87,7 @@ try {
   await page.locator('.enter').click();
   await page.waitForTimeout(1200);
   await shot('9-chat');
-  const said = await page.evaluate(() => window.engine.events({ types: ['message'] }));
+  const said = await page.evaluate(() => window.desk.events({ types: ['message'] }));
   note('PM:', said.filter((one) => one.employeeId === 'pm' && !one.taskId).at(-1)?.data.text);
   note('index.js:', JSON.stringify(readFileSync(join(folder, 'index.js'), 'utf8')));
   note('the user\'s Git is unchanged:', mine() === before, '| status:', git('status', '--short').trim().replaceAll('\n', ', '));

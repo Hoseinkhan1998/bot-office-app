@@ -133,7 +133,7 @@ await Promise.all(['fa', 'en'].map((language) => run(language).catch((error) => 
 async function dark(language) {
   for (const [w, h] of SIZES) {
     const { app, page } = await start({ data: `out/dark-${language}-${w}-${theme}`, size: [w, h], theme, args: ['--disable-gpu', '--disable-software-rasterizer'] });
-    await page.evaluate((chosen) => window.engine.setSettings({ language: chosen, welcomed: true }), language);
+    await page.evaluate((chosen) => window.desk.setSettings({ language: chosen, welcomed: true }), language);
     await page.reload();
     await page.waitForSelector('.status button');
     await page.waitForTimeout(700);

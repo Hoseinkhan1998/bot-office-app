@@ -6,14 +6,14 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import type { FakeAgent } from '../src/engine/adapters/fake';
 import type { Level } from '../src/shared/engine-types';
-import { asked, done, give, office, pending, person, root, task, until, type Office, type Role } from './office';
+import { asked, done, give, office, pending, person, root, task, until, type Office, type Role, team, who } from './office';
 
-const level = (o: Office, to: Level): void => void o.engine.saveEmployee({ ...person('PM', to, to === 'full' ? { agreed: true } : {}), id: 'pm' });
+const level = (o: Office, to: Level): void => void o.engine.saveEmployee(o.home, { ...person('PM', to, to === 'full' ? { agreed: true } : {}), id: 'pm' });
 const ends = (o: Office) => o.log.filter((one) => one.type === 'direct-ended').map((one) => one.data);
 const own = (o: Office) => o.engine.tasks().filter((one) => one.to === 'pm');
 const said = (o: Office): string[] => o.engine.events({ conversationId: o.chat, types: ['message'] }).filter((one) => one.taskId === null).map((one) => `${one.data['from']}: ${one.data['text']}`);
 const gate = (): { open: () => void; wait: Promise<void> } => { let open = (): void => {}; const wait = new Promise<void>((go) => { open = go; }); return { open, wait }; };
-const calm = (o: Office) => until(() => !o.engine.busy('pm') && !o.engine.state().works.length, 120_000);
+const calm = (o: Office) => until(() => !o.engine.busy(who(o, 'pm')) && !o.engine.state().works.length, 120_000);
 /** Where this session of the tool really works. */
 const at = (o: Office, name: string): string => o.adapter.opened.findLast((one) => one.instructions.includes(`You are ${name},`))!.folder;
 const put = (agent: FakeAgent, folder: string, name: string, text = name): Promise<boolean> => agent.edit(join(folder, name), () => writeFileSync(join(folder, name), text));
@@ -33,7 +33,7 @@ describe('the hands of the PM', () => {
       agent.say('done');
     };
     o = await office({ PM: work('PM'), Sara: work('Sara') }, { Sara: at_ });
-    if (at_ === 'full') o.engine.saveEmployee({ ...person('Sara', 'full', { agreed: true }), id: o.ids['Sara']! });
+    if (at_ === 'full') o.engine.saveEmployee(o.home, { ...person('Sara', 'full', { agreed: true }), id: o.ids['Sara']! });
     level(o, at_);
     o.engine.subscribe((event) => { if (event.type === 'approval') queueMicrotask(() => o.engine.answerApproval(String(event.data['id']), 'refuse')); });
     o.engine.send(o.chat, o.ids['Sara']!, 'go');
@@ -84,7 +84,7 @@ describe('the level of the PM', () => {
     db.close();
     heard = [];
     const again = await office({}, {}, o);
-    const now = () => again.engine.state().employees.find((one) => one.id === 'pm')!.level;
+    const now = () => team(again).employees.find((one) => one.id === 'pm')!.level;
     expect(now()).toBe('ask');
     for (const count of [1, 2]) { again.engine.sendToPm(again.chat, 'hello'); await until(() => heard.length === count); await calm(again); }
     expect(heard[0]).toMatch(/^From the office: the CEO changed what you may do[\s\S]*yourself[\s\S]*hello$/);
@@ -92,7 +92,7 @@ describe('the level of the PM', () => {
     level(again, 'read');
     await again.engine.close();
     const third = await office({}, {}, again);
-    expect(third.engine.state().employees.find((one) => one.id === 'pm')!.level).toBe('read');
+    expect(team(third).employees.find((one) => one.id === 'pm')!.level).toBe('read');
   });
 });
 
@@ -236,9 +236,9 @@ describe('work of the PM', () => {
     level(o, 'ask');
     o.engine.sendToPm(o.chat, 'work');
     await until(() => existsSync(join(o.folder, '1.txt')));
-    await o.engine.stopEmployee('pm');
+    await o.engine.stopEmployee(who(o, 'pm'));
     expect(own(o)[0]).toMatchObject({ status: 'stopped', evidence: { files: [{ path: '1.txt' }] } });
-    expect(o.engine.busy('pm')).toBe(false);
+    expect(o.engine.busy(who(o, 'pm'))).toBe(false);
     o.engine.continueTask(own(o)[0]!.id);
     await until(() => own(o)[0]!.status === 'accepted');
     expect(own(o)).toHaveLength(1);
@@ -284,7 +284,7 @@ describe('work of the PM', () => {
     await until(() => existsSync(join(o.folder, 'a.txt')));
     await o.engine.close();
     const again = await office(roles, {}, o);
-    expect(again.engine.busy('pm')).toBe(false);
+    expect(again.engine.busy(who(again, 'pm'))).toBe(false);
     expect(own(again)[0]!.status).toBe('interrupted');
     again.engine.continueTask(own(again)[0]!.id);
     await until(() => own(again)[0]!.status === 'accepted');

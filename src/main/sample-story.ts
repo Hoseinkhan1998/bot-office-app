@@ -309,15 +309,15 @@ export function furnish(engine: Engine, folder: string, language: Language, pati
   const words = WORDS[language];
   const looks = founders();
   const project = engine.addProject(folder);
-  const pm = engine.state().employees.find((one) => one.id === 'pm')!;
-  const { activity: _a, taskId: _t, removed: _r, ...rest } = pm;
-  engine.saveEmployee({ ...rest, provider: 'fake', model: 'pm' });
+  const pm = engine.state().teams[project.id]!.employees.find((one) => one.id === 'pm')!;
+  const { activity: _a, taskId: _t, removed: _r, projectId: _i, ...rest } = pm;
+  engine.saveEmployee(project.id, { ...rest, provider: 'fake', model: 'pm' });
   for (const [role, name, title, job] of words.people) {
     const { look, desk } = looks.find((one) => one.role === role)!;
     const person: EmployeeInput = { name, title, job, role, look, desk: desk ?? null, provider: 'fake', model: MODELS.some((one) => one.id === role) ? role : 'sample', effort: null, level: role === 'developer' ? 'ask' : role === 'reviewer' ? 'trusted' : 'read', approver: 'ceo', extra: '' };
-    engine.saveEmployee(person);
+    engine.saveEmployee(project.id, person);
   }
-  engine.setRoutes(draw('review', engine.state().employees)!);
+  engine.setRoutes(project.id, draw('review', engine.state().teams[project.id]!.employees)!);
   engine.setSettings({ language, welcomed: true, notifyDone: false, notifyNeeds: false });
   engine.newConversation(project.id, SAMPLE_MESSAGE[language].slice(0, 60));
   engine.subscribe((event) => {

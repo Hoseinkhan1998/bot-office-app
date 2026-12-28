@@ -205,3 +205,27 @@ describe('a long fast run', () => {
   });
 });
 
+
+describe('another project comes to the front', () => {
+  const people = (ids: string[]) => { const known = new DemoSource(1).list(); return known.filter((one) => one.id === 'ceo' || one.id === 'pm').concat(known.filter((one) => one.role !== 'pm' && one.role !== 'ceo').slice(0, ids.length).map((one, i) => ({ ...one, id: ids[i]!, activity: 'idle' as const }))); };
+
+  it('has its people at their desks at once, whatever the others were doing, and nobody walks out', () => {
+    const teams = [people(['a', 'b', 'c', 'd', 'e', 'f']), people(['b', 'g', 'c']), people([])];
+    let front = 0;
+    const world = new World(Object.assign(new DemoSource(1), { list: () => teams[front]! }), { seed: 9 });
+    const step = (seconds: number): void => { for (let t = 0; t < seconds; t += DT) world.step(DT); };
+    for (let i = 0; i < 60; i++) {
+      step(7 + (i * 13) % 40);
+      front = (front + 1 + (i % 2)) % teams.length;
+      world.swap();
+      const all = [...world.actors.values()];
+      expect(all.map((one) => one.id).toSorted()).toEqual(teams[front]!.map((one) => one.id).toSorted());
+      expect(all.every((one) => one.where === 'desk' && !one.leaving && !one.arriving)).toBe(true);
+      expect(new Set(all.map((one) => one.desk.id)).size).toBe(all.length);
+      expect(all.every((one) => world.desks.get(one.desk.id)!.owner === one.id)).toBe(true);
+    }
+    // and life goes on
+    step(200);
+    expect(world.actors.size).toBe(teams[front]!.length);
+  });
+});

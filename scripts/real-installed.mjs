@@ -20,7 +20,7 @@ git('init', '-q'); git('add', '-A'); git('commit', '-qm', 'start');
 {
   const { app, page } = await start({ data, fresh: false, simulated: false, project, size: [1100, 700] });
   await page.evaluate(async () => {
-    const { engine } = window;
+    const { desk: engine } = window;
     await engine.setSettings({ welcomed: true, language: 'fa' });
     const { activity: _a, taskId: _t, removed: _r, ...pm } = (await engine.state()).employees.find((one) => one.id === 'pm');
     await engine.saveEmployee({ ...pm, provider: 'codex', model: 'gpt-6-luna', effort: 'low' });
@@ -51,10 +51,10 @@ try {
   const began = Date.now(), asked = new Set();
   let now, most = 0;
   for (;;) {
-    now = await page.evaluate(() => window.engine.state());
+    now = await page.evaluate(() => window.desk.state());
     most = Math.max(most, now.tasks.filter((one) => one.status === 'running').length);
-    for (const one of now.approvals) if (one.status === 'pending' && !asked.has(one.id)) { asked.add(one.id); console.log('   asked:', one.what.slice(0, 200)); await page.evaluate((id) => window.engine.answerApproval(id, 'refuse'), one.id); }
-    for (const one of now.questions) if (!one.answer && !asked.has(one.id)) { asked.add(one.id); await page.evaluate((id) => window.engine.answerQuestion(id, 'خودتان تصمیم بگیرید.'), one.id); }
+    for (const one of now.approvals) if (one.status === 'pending' && !asked.has(one.id)) { asked.add(one.id); console.log('   asked:', one.what.slice(0, 200)); await page.evaluate((id) => window.desk.answerApproval(id, 'refuse'), one.id); }
+    for (const one of now.questions) if (!one.answer && !asked.has(one.id)) { asked.add(one.id); await page.evaluate((id) => window.desk.answerQuestion(id, 'خودتان تصمیم بگیرید.'), one.id); }
     if (now.tasks.length > 1 && now.employees.every((one) => one.activity !== 'thinking' && !one.taskId) && now.tasks.every((one) => ['accepted', 'failed', 'blocked'].includes(one.status) && !['working', 'waiting', 'joining'].includes(one.apart?.state))) break;
     if (Date.now() - began > 5 * 60_000) { check('the work ends in time', false, now.tasks.map((one) => [one.title, one.status, one.reason, one.apart])); break; }
     await wait(400);
@@ -66,7 +66,7 @@ try {
   check('the page was looked at', now.tasks.some((one) => one.evidence?.pages?.length));
   await wait(800);
   await shot('chat');
-  await page.evaluate(async () => { const { id } = (await window.engine.state()).projects[0]; await window.browser.newTab().catch(() => {}); const { page: there } = await window.browser.runnable(id); if (there) await window.browser.run(id, null, ''); });
+  await page.evaluate(async () => { const { id } = (await window.desk.state()).projects[0]; await window.browser.newTab().catch(() => {}); const { page: there } = await window.browser.runnable(id); if (there) await window.browser.run(id, null, ''); });
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'مرورگر', exact: true }).click();
   await wait(3000);

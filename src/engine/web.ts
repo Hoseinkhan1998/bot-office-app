@@ -65,6 +65,7 @@ export interface WebTab {
   end(): void;
 }
 export interface Holder {
+  projectId: string;
   employeeId: string;
   conversationId: string;
   route: Route;
@@ -78,7 +79,7 @@ export interface WebTabs {
   /** A tab the user handed over; null when it is gone or somebody has it. */
   take(tabId: string, who: Holder): Promise<WebTab | null>;
   /** The page of a tab the user wants to hand over. `own`: it is the running project of the user. */
-  offered(tabId: string): { url: string; title: string; own: boolean };
+  offered(tabId: string, projectId: string): { url: string; title: string; own: boolean };
   /** The user's Chrome is there and can be used. */
   chrome?(): boolean;
   /** The site has cookies of the user. */
@@ -92,7 +93,7 @@ export interface Words<T> { now: string; then: string | ((value: T) => string); 
 
 /** What the office around it answers. */
 export interface Desk {
-  who: { employeeId: string; conversationId: string };
+  who: { projectId: string; employeeId: string; conversationId: string };
   /** What the CEO already said about this site in this browser, for this task, this chat or always. */
   rule(site: string, where: Where): 'look' | 'use' | 'never' | undefined;
   /** The browser the CEO chose for the site. Nobody else chooses, and a task stays with it. */

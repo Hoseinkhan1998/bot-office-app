@@ -28,6 +28,7 @@ const WIDEST = 1600;
 const LONGEST = 8000;
 
 interface Page {
+  projectId: string;
   id: string;
   url: string;
   title: string;
@@ -67,7 +68,10 @@ function free(folder: string, name: string): string {
 export class Browser {
   readonly session: Session;
   private pages: Page[] = [];
-  private active = '';
+  /** The project whose tabs are seen; none before the first one. */
+  private inFront = '';
+  /** The open tab of each project. */
+  private readonly actives = new Map<string, string>();
   private bounds: Bounds | null = null;
   /** The view that is on screen now. */
   private shown: WebContentsView | null = null;
@@ -94,7 +98,7 @@ export class Browser {
     this.session = session.fromPartition('persist:browser');
     this.guard();
     this.restore();
-    this.runner = new Runner(() => this.changed(), (project, text) => { this.said[project] = (this.said[project] ?? '') + text; this.changed(); }, (address) => this.openRun(address));
+    this.runner = new Runner(() => this.changed(), (project, text) => { this.said[project] = (this.said[project] ?? '') + text; this.changed(); }, (project, address) => this.openRun(project, address));
     // after a graphics crash the office starts again and says anew where the page belongs
     // Whatever of our own page has the keyboard, the first Escape ends the pointing and does nothing else: the chat would
     // take it to close itself, and right after the click on the button nothing in the page listens for it yet.
@@ -128,11 +132,11 @@ export class Browser {
       const from = host(contents.getURL());
       const address = /^https?:/i.test(url) ? addressOf(url) : null;
       if (!address) this.notice('protocol', url.split(':')[0]!, from);
-      else if (Date.now() - page.touched > AFTER_CLICK || this.pages.length >= MOST_TABS) this.notice('popup', host(address), from);
+      else if (Date.now() - page.touched > AFTER_CLICK || this.of(page.projectId).length >= MOST_TABS) this.notice('popup', host(address), from);
       else {
         // one click, one tab
         page.touched = 0;
-        this.load(this.add(address), address);
+        this.load(this.add(address, '', true, page.projectId), address);
       }
       return { action: 'deny' };
     });
@@ -239,13 +243,39 @@ export class Browser {
 
   // ------------------------------------------------------------- tabs
 
-  private page(): Page { return this.pages.find((one) => one.id === this.active) ?? this.pages[0]!; }
+  private of(projectId: string): Page[] { return this.pages.filter((one) => one.projectId === projectId); }
+  private get active(): string { return this.actives.get(this.inFront) ?? ''; }
+  private page(): Page { const mine = this.of(this.inFront); return mine.find((one) => one.id === this.active) ?? mine[0]!; }
 
-  private add(url = '', title = '', front = true): Page {
-    const page: Page = { id: randomUUID(), url, title, view: null, loading: false, fault: null, errors: [], errorCount: 0, touched: 0, heading: '', hold: null };
+  /** Another project is looked at, and with it only its own tabs. Those from before the first project, or from before each had its own, go to it. */
+  front(projectId: string | null): void {
+    const next = projectId ?? '';
+    if (next === this.inFront && this.of(next).length) return;
+    if (this.picking) void this.pick(false);
+    if (next) {
+      this.folderOf(next);
+      const waited = this.of(''), active = this.actives.get('');
+      const mine = this.of(next).length > 0;
+      for (const page of waited) if (page.url) page.projectId = next; else this.drop(page);
+      this.pages = this.pages.filter((one) => one.projectId);
+      if (!mine && active && this.of(next).some((one) => one.id === active)) this.actives.set(next, active);
+      this.actives.delete('');
+    }
+    this.inFront = next;
+    if (!this.of(next).length) this.add();
+    // pages of a project that is off the list do not go on running unseen
+    for (const page of this.pages) if (page.projectId && page.projectId !== next && page.view && !this.known(page.projectId)) { const { hold } = page; page.hold = null; hold?.closed(); this.drop(page); }
+    this.keep();
+    this.arrange();
+    this.changed();
+  }
+  private known(projectId: string): boolean { try { this.folderOf(projectId); return true; } catch { return false; } }
+
+  private add(url = '', title = '', front = true, projectId = this.inFront): Page {
+    const page: Page = { projectId, id: randomUUID(), url, title, view: null, loading: false, fault: null, errors: [], errorCount: 0, touched: 0, heading: '', hold: null };
     this.pages.push(page);
-    if (front) this.active = page.id;
-    if (front && this.picking) void this.pick(false);
+    if (front) this.actives.set(projectId, page.id);
+    if (front && projectId === this.inFront && this.picking) void this.pick(false);
     this.keep();
     this.changed();
     return page;
@@ -253,17 +283,23 @@ export class Browser {
 
   private restore(): void {
     try {
-      const { tabs, active } = JSON.parse(readFileSync(this.kept, 'utf8')) as { tabs: { url: string; title: string }[]; active: number };
-      for (const tab of tabs.slice(0, MOST_TABS)) this.add(addressOf(String(tab.url)) ?? '', line(String(tab.title), 120));
-      this.active = this.pages[active]?.id ?? this.active;
+      const { tabs, active } = JSON.parse(readFileSync(this.kept, 'utf8')) as { tabs: { url: string; title: string; project?: string; open?: boolean }[]; active: number };
+      const open: string[] = [];
+      for (const [i, tab] of tabs.entries()) {
+        const project = typeof tab.project === 'string' ? tab.project : '';
+        if (this.of(project).length >= MOST_TABS) continue;
+        const { id } = this.add(addressOf(String(tab.url)) ?? '', line(String(tab.title), 120), true, project);
+        if (tab.open ?? i === active) open.push(id);
+      }
+      for (const page of this.pages) if (open.includes(page.id)) this.actives.set(page.projectId, page.id);
     } catch { /* nothing kept, or not readable: start with an empty tab */ }
-    if (!this.pages.length) this.add();
+    if (!this.of(this.inFront).length) this.add();
   }
 
   private keep(): void {
     // what an employee opened and nobody looked at is no tab of the user, also when the app ends suddenly
     const mine = this.pages.filter((one) => !one.hold || one.hold.stays);
-    try { writeFileSync(this.kept, JSON.stringify({ tabs: mine.map(({ url, title }) => ({ url: url === 'about:blank' ? '' : url, title })), active: Math.max(0, mine.findIndex((one) => one.id === this.active)) })); } catch { /* tabs are a comfort only */ }
+    try { writeFileSync(this.kept, JSON.stringify({ tabs: mine.map(({ id, projectId, url, title }) => ({ url: url === 'about:blank' ? '' : url, title, ...(projectId && { project: projectId }), open: this.actives.get(projectId) === id })), active: Math.max(0, mine.findIndex((one) => one.id === this.active)) })); } catch { /* tabs are a comfort only */ }
   }
 
   private load(page: Page, address: string): void {
@@ -325,7 +361,8 @@ export class Browser {
   state(): BrowserState {
     const [asked] = this.asked.filter((one) => !one.answered);
     return {
-      tabs: this.pages.map((page): Tab => {
+      projectId: this.inFront,
+      tabs: this.of(this.inFront).map((page): Tab => {
         const history = page.view?.webContents.navigationHistory;
         return { id: page.id, url: page.url, title: page.title, loading: page.loading, fault: page.fault, errors: page.errorCount, canBack: history?.canGoBack() ?? false, canForward: history?.canGoForward() ?? false, asleep: !page.view && page.url !== '', ...(page.hold && { held: { ...page.hold.grip } }) };
       }),
@@ -361,14 +398,14 @@ export class Browser {
   }
 
   newTab(): void {
-    if (this.pages.length >= MOST_TABS) throw new Problem('tabs-full', `There can be ${MOST_TABS} tabs.`, { most: MOST_TABS });
+    if (this.of(this.inFront).length >= MOST_TABS) throw new Problem('tabs-full', `There can be ${MOST_TABS} tabs.`, { most: MOST_TABS });
     this.add();
   }
 
   selectTab(id: string): void {
-    if (!this.pages.some((one) => one.id === id)) return;
+    if (!this.of(this.inFront).some((one) => one.id === id)) return;
     if (this.picking) void this.pick(false);
-    this.active = id;
+    this.actives.set(this.inFront, id);
     this.keep();
     this.changed();
   }
@@ -377,13 +414,15 @@ export class Browser {
     const at = this.pages.findIndex((one) => one.id === id);
     if (at < 0) return;
     if (this.picking && id === this.active) void this.pick(false);
-    const { hold } = this.pages[at]!;
+    const { hold, projectId } = this.pages[at]!;
+    const beside = this.of(projectId).findIndex((one) => one.id === id);
     this.pages[at]!.hold = null;
     hold?.closed();
     this.drop(this.pages[at]!);
     this.pages.splice(at, 1);
-    if (!this.pages.length) this.add();
-    else if (id === this.active) this.active = this.pages[Math.min(at, this.pages.length - 1)]!.id;
+    const left = this.of(projectId);
+    if (!left.length) this.add('', '', true, projectId);
+    else if (id === this.actives.get(projectId)) this.actives.set(projectId, left[Math.min(beside, left.length - 1)]!.id);
     this.keep();
     this.changed();
   }
@@ -391,9 +430,9 @@ export class Browser {
   // ------------------------------------------------------------- in the hands of an employee
 
   /** A new tab behind the others, or one of the user. It never comes to the front by itself. */
-  lend(id: string | null, make: (lent: Lent) => Hold): Hold {
-    if (!id && this.pages.length >= MOST_TABS) throw new Error(`The browser has ${MOST_TABS} tabs, and more do not fit. The CEO has to close one first.`);
-    const page = id ? this.pages.find((one) => one.id === id)! : this.add('', '', false);
+  lend(projectId: string, id: string | null, make: (lent: Lent) => Hold): Hold {
+    if (!id && this.of(projectId).length >= MOST_TABS) throw new Error(`The browser has ${MOST_TABS} tabs, and more do not fit. The CEO has to close one first.`);
+    const page = id ? this.pages.find((one) => one.id === id)! : this.add('', '', false, projectId);
     const hold = make({
       id: page.id, hidden: () => this.window.isMinimized(),
       line: () => (page.view ? lineOf(page.view.webContents) : null),
@@ -415,13 +454,13 @@ export class Browser {
     this.changed();
     return hold;
   }
-  free(id: string): boolean { return this.pages.some((one) => one.id === id && !one.hold && one.url !== ''); }
-  offered(id: string): { url: string; title: string; own: boolean; held: boolean } | null {
-    const page = this.pages.find((one) => one.id === id);
+  free(id: string, projectId: string): boolean { return this.of(projectId).some((one) => one.id === id && !one.hold && one.url !== ''); }
+  offered(id: string, projectId: string): { url: string; title: string; own: boolean; held: boolean } | null {
+    const page = this.of(projectId).find((one) => one.id === id);
     if (!page || !/^https?:/i.test(page.url) || page.fault) return null;
     const { hostname, origin } = new URL(page.url);
     const near = isLocal(hostname) || isNear(hostname);
-    const own = near && this.runner.runs.some((run) => run.address && new URL(run.address).origin === origin);
+    const own = near && this.runner.runs.some((run) => run.projectId === projectId && run.address && new URL(run.address).origin === origin);
     // of this computer only what runs here for the user
     return near && !own ? null : { url: page.url, title: page.title, own, held: page.hold !== null };
   }
@@ -650,17 +689,18 @@ export class Browser {
   stopRun(projectId: string): Promise<void> { return this.runner.stop(projectId); }
   output(): Record<string, string> { this.said = {}; return this.runner.output; }
 
-  private lastRun = '';
+  private readonly lastRun = new Map<string, string>();
 
   /** Uses the tab that already shows this address, or an empty one, before it opens another. */
-  private openRun(address: string): void {
+  private openRun(projectId: string, address: string): void {
     // a project may choose another port each time
-    const known = [host(address), this.lastRun];
-    this.lastRun = host(address);
-    const same = this.pages.find((one) => one.url && known.includes(host(one.url))) ?? (this.page().url ? null : this.page());
-    if (same) this.active = same.id;
-    else if (this.pages.length >= MOST_TABS) return;
-    this.load(same ?? this.add(address), address);
+    const known = [host(address), this.lastRun.get(projectId)];
+    this.lastRun.set(projectId, host(address));
+    const mine = this.of(projectId);
+    const same = mine.find((one) => one.url && known.includes(host(one.url))) ?? mine.find((one) => one.id === this.actives.get(projectId) && !one.url);
+    if (same) this.actives.set(projectId, same.id);
+    else if (mine.length >= MOST_TABS) return;
+    this.load(same ?? this.add(address, '', true, projectId), address);
   }
 
   async close(): Promise<void> {

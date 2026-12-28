@@ -14,7 +14,7 @@ import type { Eyes } from '../engine/pages';
 import type { WebTabs } from '../engine/web';
 import type { Where } from '../shared/web-types';
 import { FACES, ROLES } from '../shared/office/types';
-import { LEVELS, MOST_ATTACHED, type ApprovalAnswer, type Attachment, type EngineEvent, type EmployeeInput, type Extras, type NoteInput, type Provider, type Settings } from '../shared/engine-types';
+import { LEVELS, MOST_ATTACHED, type ApprovalAnswer, type Attachment, type Card, type EngineEvent, type EmployeeInput, type Extras, type NewTeam, type NoteInput, type Provider, type Settings, type Who } from '../shared/engine-types';
 import type { RouteInput } from '../shared/flow';
 import { openSample, SAMPLE } from './sample';
 import { furnish, openShop, sampleTeam } from './sample-story';
@@ -53,9 +53,12 @@ const employee: Schema = {
   required: ['name', 'title', 'job', 'provider', 'model', 'effort', 'level', 'approver', 'extra'],
   properties: {
     id, name: { ...short, minLength: 1 }, title: { ...short, minLength: 1 }, job: long, provider, model: short, effort: short, level: { type: 'string', enum: LEVELS }, agreed: flag, approver: id, extra: long,
-    role: { type: 'string', enum: ROLES }, skills: { type: 'array', items: id, maxItems: 5000 }, look, desk: short, projects: { type: 'array', items: id, maxItems: 1000 },
+    role: { type: 'string', enum: ROLES }, skills: { type: 'array', items: id, maxItems: 5000 }, look, desk: short,
   },
 };
+
+/** A person is always named together with the project. */
+const who: Schema = { type: 'object', required: ['projectId', 'id'], properties: { projectId: id, id } };
 
 /** What each call must look like. The window is treated as untrusted. */
 export const INPUTS: Record<Method, Schema[]> = {
@@ -82,19 +85,22 @@ export const INPUTS: Record<Method, Schema[]> = {
   changeConversation: [id, { type: 'object', properties: { title: { ...short, minLength: 1 }, to: id, archived: flag, folders: { type: 'array', items: path, maxItems: 5 } } }],
   tasks: [],
   answerApproval: [id, { type: 'string', enum: ['once', 'task', 'project', 'refuse', 'look', 'use', 'look-always', 'use-always', 'refuse-always'] }, { type: 'string', enum: ['office', 'chrome'] }],
-  forgetSite: [{ type: 'string', minLength: 1, maxLength: 300 }],
+  forgetSite: [id, { type: 'string', minLength: 1, maxLength: 300 }],
   answerQuestion: [id, { ...long, minLength: 1 }],
-  stopEmployee: [id, id],
+  stopEmployee: [who, id],
   stopAll: [id],
   continueTask: [id],
   dropWork: [id],
   apart: [id],
-  saveEmployee: [employee],
-  removeEmployee: [id],
-  setRoutes: [{ type: 'array', maxItems: 1000, items: { type: 'object', required: ['from', 'to'], properties: { from: id, to: id, kind: { type: 'string', enum: ['assign', 'pass'] }, when: { type: 'string', enum: ['always', 'success', 'failure'] }, approval: flag, retry: number, together: flag } } }],
+  saveEmployee: [id, employee],
+  removeEmployee: [who],
+  setRoutes: [id, { type: 'array', maxItems: 1000, items: { type: 'object', required: ['from', 'to'], properties: { from: id, to: id, kind: { type: 'string', enum: ['assign', 'pass'] }, when: { type: 'string', enum: ['always', 'success', 'failure'] }, approval: flag, retry: number, together: flag } } }],
+  setCards: [id, { type: 'array', maxItems: 100, items: { type: 'object', required: ['id', 'x', 'y'], properties: { id, x: { type: 'number' }, y: { type: 'number' } } } }],
+  takeTeam: [id, id, flag],
   addProject: [],
+  settleProject: [path, { type: 'object', required: ['from', 'alone', 'free'], properties: { from: id, alone: flag, free: flag } }],
   removeProject: [id],
-  setSettings: [{ type: 'object', properties: { retryLimit: number, maxAgents: number, silenceMinutes: number, approvalMinutes: number, tokenLimit: number, language: { type: 'string', enum: ['fa', 'en'] }, theme: { type: 'string', enum: ['light', 'dark', 'system'] }, notifyDone: flag, notifyNeeds: flag, lookForUpdates: flag, welcomed: flag, places: { type: 'array', maxItems: 100, items: { type: 'object', required: ['id', 'x', 'y'], properties: { id, x: { type: 'number' }, y: { type: 'number' } } } } } }],
+  setSettings: [{ type: 'object', properties: { retryLimit: number, maxAgents: number, silenceMinutes: number, approvalMinutes: number, tokenLimit: number, language: { type: 'string', enum: ['fa', 'en'] }, theme: { type: 'string', enum: ['light', 'dark', 'system'] }, notifyDone: flag, notifyNeeds: flag, lookForUpdates: flag, welcomed: flag } }],
   probe: [provider, flag],
   models: [provider],
   connect: [provider, flag],
@@ -114,7 +120,7 @@ export const INPUTS: Record<Method, Schema[]> = {
   update: [provider],
   attachment: [id],
   search: [short],
-  saveNote: [{ type: 'object', required: ['text'], properties: { id, projectId: id, text: { type: 'string', maxLength: 2000 } } }],
+  saveNote: [{ type: 'object', required: ['text'], properties: { id, projectId: id, about: { type: 'string', enum: ['ceo'] }, everywhere: flag, text: { type: 'string', maxLength: 2000 } } }],
   removeNote: [id],
   undoNote: [id],
   diff: [id],
@@ -148,12 +154,13 @@ export function inputProblem(method: Method, args: unknown[]): string | null {
   if (args.length !== schemas.length) return `${method} needs ${schemas.length} values`;
   for (const [i, schema] of schemas.entries()) {
     let value = args[i];
-    // values that may be null: a model without efforts, any desk, all projects
+    // values that may be null: a model without efforts, any desk, no team to take over
     if ((method === 'saveEmployee' || method === 'tryEmployee') && value && typeof value === 'object') {
-      value = Object.fromEntries(Object.entries(value).filter(([key, one]) => !(one === null && ['effort', 'desk', 'projects'].includes(key))));
+      value = Object.fromEntries(Object.entries(value).filter(([key, one]) => !(one === null && ['effort', 'desk'].includes(key))));
       if (!('effort' in (value as object))) value = { ...(value as object), effort: '' };
       if ((value as { skills?: unknown }).skills === 'all') value = { ...(value as object), skills: [] };
     }
+    if (method === 'settleProject' && i === 1 && value && typeof value === 'object' && (value as { from?: unknown }).from === null) value = { ...value, from: 'none' };
     // a line without a limit of its own
     if (method === 'setRoutes' && Array.isArray(value)) value = value.map((line: unknown) => (line && typeof line === 'object' ? Object.fromEntries(Object.entries(line).filter(([key, one]) => !(key === 'retry' && one === null))) : line));
     const problem = problemWith(schema, value, `${method}[${i}]`);
@@ -173,11 +180,13 @@ function notify(engine: Engine, event: EngineEvent, office: () => BrowserWindow 
   const fa = language === 'fa';
   const direct = event.type === 'direct-ended';
   if (!direct && !['approval', 'question', 'needs-ceo', 'problem', 'message'].includes(event.type)) return;
-  const { employees, conversations, projects } = engine.state();
-  const project = projects.find((one) => one.id === conversations.find((chat) => chat.id === event.conversationId)?.projectId)?.name;
+  const { teams, conversations, projects } = engine.state();
+  const projectId = conversations.find((chat) => chat.id === event.conversationId)?.projectId ?? '';
+  const project = projects.find((one) => one.id === projectId)?.name;
+  const employees = teams[projectId]?.employees ?? [];
   const who = employees.find((one) => one.id === event.employeeId)?.name ?? '';
   const needs = (event.type === 'approval' && event.data['approver'] === 'ceo') || event.type === 'question' || event.type === 'needs-ceo' || event.type === 'problem';
-  const ended = direct ? event.data['status'] === 'accepted' : event.type === 'message' && event.data['from'] === 'pm' && !employees.some((one) => one.id !== 'pm' && engine.busy(one.id, event.conversationId ?? undefined));
+  const ended = direct ? event.data['status'] === 'accepted' : event.type === 'message' && event.data['from'] === 'pm' && !employees.some((one) => one.id !== 'pm' && engine.busy(one, event.conversationId ?? undefined));
   if (!(needs && notifyNeeds && !front) && !(ended && notifyDone)) return;
   const title = needs ? (fa ? `${who} منتظر شماست` : `${who} needs you`) : direct ? (fa ? `${who} جواب داد` : `${who} answered`) : fa ? 'مدیر پروژه جواب داد' : 'Your PM answered';
   const note = new Notification({ title: project ? `${title} · ${project}` : title, body: String(event.data['what'] ?? event.data['said'] ?? event.data['text'] ?? event.data['message'] ?? '').slice(0, 140) });
@@ -193,7 +202,10 @@ function tools(folder: string): Own {
   const drives = [process.env['USERPROFILE'] ?? folder];
   // without a shop of its own it asks the real makers
   if (!process.env['BOT_OFFICE_SHOP']) return { folder, get, drives };
-  return { folder, drives, get: (url, options) => fetch(`${process.env['BOT_OFFICE_SHOP']}/${encodeURIComponent(url)}`, options), isMakers: async (_tool, path) => !/strange/i.test(path) };
+  const ask = fetch, shop = (url: string, options?: RequestInit): Promise<Response> => ask(`${process.env['BOT_OFFICE_SHOP']}/${encodeURIComponent(url)}`, options);
+  // a check asks nobody else what the newest version is either
+  globalThis.fetch = (url, options) => shop(String(url), options);
+  return { folder, drives, get: shop, isMakers: async (_tool, path) => !/strange/i.test(path) };
 }
 
 export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, web: WebTabs, office: () => BrowserWindow | null): Promise<Engine> {
@@ -247,23 +259,26 @@ export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, web: 
     changeConversation: (conversation: string, change: { title?: string; to?: string; archived?: boolean; folders?: string[] }) => engine.changeConversation(conversation, change),
     tasks: () => engine.tasks(),
     answerApproval: (approval: string, answer: ApprovalAnswer, where?: Where) => engine.answerApproval(approval, answer, where),
-    forgetSite: (site: string) => engine.forgetSite(site),
+    forgetSite: (project: string, site: string) => engine.forgetSite(project, site),
     answerQuestion: (question: string, answer: string) => engine.answerQuestion(question, answer),
-    stopEmployee: (employee: string, conversation?: string) => engine.stopEmployee(employee, conversation),
+    stopEmployee: (person: Who, conversation?: string) => engine.stopEmployee(person, conversation),
     stopAll: (conversation?: string) => engine.stopAll(conversation),
     continueTask: (task: string) => engine.continueTask(task),
     dropWork: (task: string) => engine.dropWork(task),
     apart: (project: string) => engine.apart(project),
-    saveEmployee: (employee: EmployeeInput) => engine.saveEmployee(employee),
-    removeEmployee: (employee: string) => engine.removeEmployee(employee),
-    setRoutes: (routes: RouteInput[]) => engine.setRoutes(routes),
+    saveEmployee: (project: string, employee: EmployeeInput) => engine.saveEmployee(project, employee),
+    removeEmployee: (person: Who) => engine.removeEmployee(person),
+    setRoutes: (project: string, routes: RouteInput[]) => engine.setRoutes(project, routes),
+    setCards: (project: string, cards: Card[]) => engine.setCards(project, cards),
+    takeTeam: (project: string, from: string, free: boolean) => engine.takeTeam(project, from, free),
     // the window never names a folder itself; the person picks it in the system dialog
     addProject: async () => {
       if (SAMPLE) return null;
       const window = office();
       const picked = window ? await dialog.showOpenDialog(window, { properties: ['openDirectory', 'createDirectory'] }) : null;
-      return picked?.filePaths[0] ? engine.addProject(picked.filePaths[0]) : null;
+      return picked?.filePaths[0] ? engine.offerProject(picked.filePaths[0]) : null;
     },
+    settleProject: (folder: string, team: NewTeam) => engine.settleProject(folder, team),
     removeProject: (project: string) => engine.removeProject(project),
     setSettings: (change: Partial<Settings>) => {
       const settings = engine.setSettings(change);

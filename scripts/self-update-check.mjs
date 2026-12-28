@@ -9,6 +9,7 @@ import { appendFileSync, createReadStream, cpSync, existsSync, mkdirSync, readdi
 import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import { signed } from '../src/main/updates/update-file.mjs';
+import { desk } from './desk.mjs';
 import { EXE, install, links, playground, processesOf, ps, registered, uninstall, wait } from './packaged.mjs';
 import { KEY_FILE } from './update-key.mjs';
 import { start, untilState } from './shell.mjs';
@@ -94,6 +95,7 @@ async function look(ms = 60_000) {
   let page;
   for (let i = 0; i < 200 && !page; i++) { page = browser.contexts().flatMap((one) => one.pages()).find((one) => one.url().startsWith('app://')); if (!page) await wait(100); }
   await page.waitForSelector('.app', { timeout: 60_000 });
+  await desk(page);
   return page;
 }
 const running = () => processesOf(root).filter((one) => one.name === EXE);
@@ -109,7 +111,7 @@ const ask = async (page) => { await page.evaluate(() => window.updates.look()); 
 const load = async (page) => { await page.evaluate(() => window.updates.load()); return until(page, (one) => one.phase !== 'loading'); };
 const versionOf = () => ps(`(Get-Item -LiteralPath '${join(home, EXE)}').VersionInfo.ProductVersion`);
 const still = async (page, what, fault) => { const now = await state(page); check(what, now.version === older && now.fault === fault && (await page.locator('.app').count()) === 1, now); };
-const kept = (page) => page.evaluate(async () => { const { projects, employees, notes, conversations } = await window.engine.state(); return { projects: projects.length, people: employees.map((one) => one.name).sort(), notes: notes.map((one) => one.text), talks: conversations.map((one) => one.id).sort() }; });
+const kept = (page) => page.evaluate(async () => { const { projects, employees, notes, conversations } = await window.desk.state(); return { projects: projects.length, people: employees.map((one) => one.name).sort(), notes: notes.map((one) => one.text), talks: conversations.map((one) => one.id).sort() }; });
 const pending = (where) => join(where, 'bot-office-check-updater', 'pending');
 const cached = (where) => (existsSync(pending(where)) ? readdirSync(pending(where)).filter((one) => /\.exe$/.test(one)) : []);
 
@@ -118,11 +120,11 @@ try {
   let whole;
   {
     const { app, page } = await start({ data, fresh: false, project, size: [1100, 700] });
-    await page.evaluate(async () => { const { engine } = window; await engine.setSettings({ welcomed: true, language: 'en', theme: 'light', lookForUpdates: false }); await engine.addProject(); });
+    await page.evaluate(async () => { const { desk: engine } = window; await engine.setSettings({ welcomed: true, language: 'en', theme: 'light', lookForUpdates: false }); await engine.addProject(); });
     const talk = await page.evaluate(async () => {
-      const { engine } = window, { projects: [one] } = await engine.state();
+      const { desk: engine } = window, { projects: [one] } = await engine.state();
       await engine.saveNote({ projectId: one.id, text: 'این یادداشت می‌ماند.' });
-      const sara = await engine.saveEmployee({ name: 'Sara', title: 'Writer', job: '', provider: 'fake', model: 'fake', effort: null, level: 'full', approver: 'ceo', extra: '', role: 'writer', desk: null, projects: null });
+      const sara = await engine.saveEmployee({ name: 'Sara', title: 'Writer', job: '', provider: 'fake', model: 'fake', effort: null, level: 'full', approver: 'ceo', extra: '', role: 'writer', desk: null });
       await engine.setRoutes([{ from: 'pm', to: sara.id }]);
       const id = await engine.newConversation(one.id, 'Kept');
       const talked = typeof id === 'string' ? id : id.id;
@@ -144,7 +146,7 @@ try {
   let page = await open(persian);
   await wait(6000);
   check('switched off, it asks nothing', asked.length === 0 && (await state(page)).phase === 'idle', asked);
-  await page.evaluate(() => window.engine.setSettings({ lookForUpdates: true }));
+  await page.evaluate(() => window.desk.setSettings({ lookForUpdates: true }));
   await until(page, (one) => one.phase === 'found');
   check('switched on, it finds the new one by itself', (await state(page)).offer?.version === newer, await state(page));
   check('a quiet sign says so', await page.locator('button.fresh:not(.full-sign)').isVisible());
@@ -226,7 +228,7 @@ try {
   check('the fault is gone after reading', (await state(page)).fault === null);
   await ask(page);
   // an older conversation is open, with something half written
-  await page.evaluate(async () => { const { engine } = window; await engine.newConversation((await engine.state()).projects[0].id, 'Newer'); });
+  await page.evaluate(async () => { const { desk: engine } = window; await engine.newConversation((await engine.state()).projects[0].id, 'Newer'); });
   whole = await kept(page);
   if (await page.locator('.doorway .enter').count()) await page.locator('.doorway .enter').click();
   await page.locator('textarea').first().fill('half a thought');
@@ -236,7 +238,7 @@ try {
   await page.click('button.fresh:not(.full-sign)');
   await page.locator('dialog .main').click();
   await until(page, (now) => now.phase === 'ready');
-  await page.evaluate(async (talk) => { await window.engine.sendToPm(talk, 'slow please'); }, opened.conversationId);
+  await page.evaluate(async (talk) => { await window.desk.sendToPm(talk, 'slow please'); }, opened.conversationId);
   await untilState(page, (now) => now.works.length > 0);
   await wait(3000);
   const waits = await until(page, (now) => now.hold === 'work', 5000);
@@ -245,7 +247,7 @@ try {
   const began = Date.now();
   let idle = 0;
   while (Date.now() - began < 180_000) {
-    const now = await page.evaluate(async () => (await window.engine.state()).works.length).catch(() => null);
+    const now = await page.evaluate(async () => (await window.desk.state()).works.length).catch(() => null);
     if (now === null) break;
     if (now > 0) idle = 0; else idle ||= Date.now();
     await wait(200);

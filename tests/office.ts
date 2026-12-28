@@ -6,11 +6,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach } from 'vitest';
 import { FakeAdapter, type FakeAgent } from '../src/engine/adapters/fake';
 import { Engine, type EngineOptions } from '../src/engine/engine';
-import type { Approval, EmployeeInput, EngineEvent, Level, Task, TaskKind } from '../src/shared/engine-types';
+import type { Approval, Employee, EmployeeInput, EngineEvent, Level, Task, TaskKind, Team, Who } from '../src/shared/engine-types';
 
 export type Role = (agent: FakeAgent) => Promise<void> | void;
 export interface Office {
-  engine: Engine; adapter: FakeAdapter; folder: string; file: string; chat: string; log: EngineEvent[]; clock: { now: number };
+  engine: Engine; adapter: FakeAdapter; folder: string; file: string; /** Its project. */ home: string; chat: string; log: EngineEvent[]; clock: { now: number };
   roles: Record<string, Role>; ids: Record<string, string>; extra: Partial<EngineOptions>;
 }
 
@@ -54,15 +54,16 @@ export async function office(roles: Record<string, Role>, levels: Record<string,
   const clock = old?.clock ?? { now: 1_000_000 };
   const file = join(root, 'office.sqlite');
   const engine = await Engine.start({ file, adapters: { fake: adapter }, now: () => clock.now, tick: 20, ...extra });
-  const current: Office = { engine, adapter, folder: join(root, 'project'), file, chat: old?.chat ?? '', log: [], clock, roles, ids: old?.ids ?? {}, extra };
+  const current: Office = { engine, adapter, folder: join(root, 'project'), file, home: old?.home ?? '', chat: old?.chat ?? '', log: [], clock, roles, ids: old?.ids ?? {}, extra };
   engine.subscribe((event) => current.log.push(event));
   if (!old) {
-    engine.saveEmployee({ ...person('PM', 'read'), id: 'pm' });
+    current.home = engine.addProject(current.folder).id;
+    engine.saveEmployee(current.home, { ...person('PM', 'read'), id: 'pm' });
     for (const name of Object.keys(roles)) {
-      if (name !== 'PM' && name !== 'Approver') current.ids[name] = engine.saveEmployee(person(name, levels[name])).id;
+      if (name !== 'PM' && name !== 'Approver') current.ids[name] = engine.saveEmployee(current.home, person(name, levels[name])).id;
     }
-    engine.setRoutes(Object.values(current.ids).map((to) => ({ from: 'pm', to })));
-    current.chat = engine.newConversation(engine.addProject(current.folder).id, '').id;
+    engine.setRoutes(current.home, Object.values(current.ids).map((to) => ({ from: 'pm', to })));
+    current.chat = engine.newConversation(current.home, '').id;
   }
   open.push(current);
   return current;
@@ -76,7 +77,15 @@ export async function until(what: () => boolean, ms = 60_000): Promise<void> {
     await new Promise((done) => setTimeout(done, 5));
   }
 }
-export const quiet = (o: Office) => until(() => o.engine.state().employees.every((employee) => employee.activity !== 'thinking' && !employee.taskId) && o.adapter.live <= 1);
+/** The people, lines and sites of the project of the office. */
+export const team = (o: Office, projectId = o.home): Team => o.engine.state().teams[projectId]!;
+export const who = (o: Office, id: string, projectId = o.home): Who => ({ projectId, id });
+export const named = (o: Office, name: string, projectId = o.home): Employee => team(o, projectId).employees.find((one) => one.name === name)!;
+/** What the form sends for somebody who is there. */
+export const formOf = (o: Office, name: string, projectId = o.home): EmployeeInput => { const { activity: _a, taskId: _t, removed: _r, projectId: _p, ...input } = named(o, name, projectId) as Team['employees'][number]; return input; };
+/** A second project with a copy of the same team. */
+export const beside = (o: Office, folder: string): string => { mkdirSync(folder, { recursive: true }); return o.engine.addProject(folder, { from: o.home, alone: false, free: true }).id; };
+export const quiet = (o: Office) => until(() => Object.values(o.engine.state().teams).flatMap((one) => one.employees).every((employee) => employee.activity !== 'thinking' && !employee.taskId) && o.adapter.live <= 1);
 export const task = (o: Office, id = 'T1'): Task => o.engine.tasks().find((item) => item.id === id)!;
 export const give = (agent: FakeAgent, to: string, kind: TaskKind = 'code', extra: object = {}) =>
   agent.tool('assign_task', { to, title: 'work', brief: 'do it', acceptance_criteria: ['works'], why: 'fits', kind, ...extra });

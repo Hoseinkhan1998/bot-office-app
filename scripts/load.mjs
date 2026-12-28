@@ -17,7 +17,7 @@ mkdirSync(project, { recursive: true });
 {
   const { app, page } = await start({ data, fresh: false, project });
   await page.evaluate(async () => {
-    const { engine } = window;
+    const { desk: engine } = window;
     await engine.setSettings({ welcomed: true, language: 'fa' });
     const project = await engine.addProject(), ids = [];
     for (const [name, level] of [['سارا', 'trusted'], ['امید', 'read'], ['نگار', 'read']]) ids.push((await engine.saveEmployee({ name, title: 'برنامه‌نویس', job: '', provider: 'fake', model: 'dev', effort: null, level, approver: 'ceo', extra: '', role: 'developer' })).id);
@@ -45,7 +45,7 @@ export async function cost(app, forSeconds, front) {
     first = await look(pid);
     for (const end = Date.now() + forSeconds * 1000; Date.now() < end;) { await wait(3000); last = await look(pid); gpu.push(last[2]); }
   });
-  const after = await app.page.evaluate(async () => ({ frames: window.officeDebug.frames(), unseen: window.unseen.includes('hidden'), running: (await window.engine.state()).tasks.filter((one) => one.status === 'running').length }));
+  const after = await app.page.evaluate(async () => ({ frames: window.officeDebug.frames(), unseen: window.unseen.includes('hidden'), running: (await window.desk.state()).tasks.filter((one) => one.status === 'running').length }));
   most.tasks = after.running;
   const span = last[4] - first[4];
   return { cpu: +(((last[0] - first[0]) / span / cpus().length) * 100).toFixed(1), gpu: +(gpu.reduce((a, b) => a + b, 0) / gpu.length).toFixed(1), memoryMB: last[1], gpuMemoryMB: last[3], renders: after.frames - drawn, unseen: after.unseen };
@@ -64,7 +64,7 @@ const CASES = {
 let cover;
 /** The scripted people begin, and get the next work until the app ends. */
 async function busy({ page }) {
-  await page.evaluate(() => { const again = async () => { const { conversations, tasks } = await window.engine.state(); if (!tasks.some((one) => ['waiting', 'running'].includes(one.status))) await window.engine.sendToPm(conversations[0].id, 'three slow').catch(() => {}); }; void again(); setInterval(again, 3000); });
+  await page.evaluate(() => { const again = async () => { const { conversations, tasks } = await window.desk.state(); if (!tasks.some((one) => ['waiting', 'running'].includes(one.status))) await window.desk.sendToPm(conversations[0].id, 'three slow').catch(() => {}); }; void again(); setInterval(again, 3000); });
   await wait(6000);
 }
 if (process.argv[1].endsWith('load.mjs')) {
