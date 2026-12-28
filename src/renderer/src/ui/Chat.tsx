@@ -336,6 +336,8 @@ function Timeline() {
   const name = useOffice((office) => nameOf(office.state, addressee(office), text));
   const ref = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
+  /** Where the end was when it was last gone to. */
+  const put = useRef(0);
   const busy = conversationId ? works.filter((one) => one.conversationId === conversationId) : [];
 
   const place = conversationId ? places.get(conversationId) : undefined;
@@ -353,7 +355,9 @@ function Timeline() {
   /** To the end while the user is there; otherwise what they read stays where it was, whatever changes above it. */
   const settle = (): void => {
     const box = ref.current!;
-    if (follow.current) { box.scrollTop = box.scrollHeight; return; }
+    // moved up since the last time: on a busy computer new words can come before the news of the scrolling does
+    if (follow.current && box.scrollTop < put.current - 2 && box.scrollHeight - box.scrollTop - box.clientHeight > 60) look();
+    if (follow.current) { box.scrollTop = box.scrollHeight; put.current = box.scrollTop; return; }
     const { conversationId: open } = useOffice.getState();
     const kept = open ? places.get(open) : undefined;
     const entry = kept && box.querySelector(`[data-seq="${kept.seq}"]`)?.firstElementChild;
@@ -361,10 +365,12 @@ function Timeline() {
   };
   const look = (): void => {
     const box = ref.current!;
+    // the watcher below keeps the function of the first drawing, so this asks for what is open now
+    const { conversationId, reading, timeline } = useOffice.getState();
     // an emptied box says nothing about where the user was
     if (!conversationId || reading || !timeline.length) return;
     follow.current = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
-    if (follow.current) { places.delete(conversationId); return; }
+    if (follow.current) { places.delete(conversationId); put.current = box.scrollTop; return; }
     const { top } = box.getBoundingClientRect();
     for (const one of box.querySelectorAll<HTMLElement>('[data-seq]')) {
       const spot = one.firstElementChild?.getBoundingClientRect();
@@ -377,7 +383,7 @@ function Timeline() {
     if (!fold?.matches('.facts-seen')) return;
     if ((fold as HTMLDetailsElement).open) requestAnimationFrame(look); else follow.current = false;
   };
-  useLayoutEffect(() => { follow.current = !conversationId || !places.has(conversationId); settle(); }, [conversationId, reading]);
+  useLayoutEffect(() => { follow.current = !conversationId || !places.has(conversationId); put.current = 0; settle(); }, [conversationId, reading]);
   // new words at the end
   useLayoutEffect(() => { if (follow.current) settle(); });
   useEffect(() => {

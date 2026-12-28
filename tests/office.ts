@@ -1,5 +1,6 @@
 // A small office with scripted people, shared by the engine's tests.
-import { mkdirSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { appendFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach } from 'vitest';
@@ -15,6 +16,23 @@ export interface Office {
 
 export let root = '';
 const open: Office[] = [];
+/**
+ * `rmSync` does not try again when a folder is in use, whatever `maxRetries` says (Node 22), so one glance of a virus scanner
+ * was enough to fail a test. What is held for longer is written down with everybody who could hold it, and fails.
+ */
+async function empty(folder: string): Promise<void> {
+  const from = performance.now();
+  let who = '';
+  for (;;) {
+    try { rmSync(folder, { recursive: true, force: true }); break; } catch (error) {
+      const waited = performance.now() - from;
+      if (waited > 1000 && !who && process.platform === 'win32') who = execFileSync('powershell.exe', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | Where-Object { $_.CreationDate -gt (Get-Date).AddMinutes(-3) } | ForEach-Object { "$($_.ProcessId) of $($_.ParentProcessId) $($_.Name)" }'], { encoding: 'utf8' });
+      if (waited > 10_000) throw new Error(`${(error as Error).message}\nStarted in the last minutes:\n${who}`);
+      await new Promise((done) => setTimeout(done, 20));
+    }
+  }
+  if (who) appendFileSync('out/busy.txt', `${folder} was held for ${Math.round(performance.now() - from)} ms\n${who}\n`);
+}
 beforeEach(() => {
   // not under Temp: the engine refuses projects there
   root = resolve('out/tests', `${process.pid}-${Math.random().toString(36).slice(2)}`);
@@ -22,7 +40,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   for (const office of open.splice(0)) await office.engine.close();
-  rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  await empty(root);
 });
 
 export const person = (name: string, level: Level = 'ask', extra: Partial<EmployeeInput> = {}): EmployeeInput =>

@@ -171,10 +171,10 @@ export function App() {
             </Suspense>
           </Canvas>
         </SceneBoundary>
-        <Labels />
-        {flow && <Flow />}
+        <Safe what="labels"><Labels /></Safe>
+        {flow && <Safe what="flow"><Flow /></Safe>}
         {demo ? <Panel /> : <>
-          <nav className="menu" aria-label="Bot Office">
+          <Safe what="menu"><nav className="menu" aria-label="Bot Office">
             <button type="button" title={text.hire} onClick={() => useOffice.setState({ window: { kind: 'person' } })}><Icon name="hire" /><span>{text.hire}</span></button>
             <button type="button" aria-pressed={flow} title={flow ? text.toOffice : text.flow} onClick={() => openFlow(!flow)}><Icon name={flow ? 'home' : 'flow'} /><span>{flow ? text.toOffice : text.flow}</span></button>
             <button type="button" className="web" aria-pressed={browser} title={text.web.browser} onClick={() => openBrowser(!browser)}><Icon name="globe" /><span>{text.web.browser}</span></button>
@@ -182,13 +182,11 @@ export function App() {
             <button type="button" title={text.accounts} onClick={() => useOffice.setState({ window: { kind: 'accounts' } })}><Icon name="plug" /><span>{text.accounts}</span></button>
             <button type="button" title={text.settings} onClick={() => useOffice.setState({ window: { kind: 'settings' } })}><Icon name="gear" /><span>{text.settings}</span></button>
             <button type="button" className="theme" aria-label={dark ? text.toLight : text.toDark} title={dark ? text.toLight : text.toDark} onClick={() => void act(() => engine.setSettings({ theme: dark ? 'light' : 'dark' }))}><Icon name={dark ? 'sun' : 'moon'} /></button>
-          </nav>
+          </nav></Safe>
           {simulated && <Simulated />}
-          <UpdateSign />
-          <FullSign />
-          <WebSigns />
-          {card && <PersonCard key={`${card}${cardWorks}`} id={card} brief={cardWorks} />}
-          {seen && !(flow && chat !== 'closed') && <Doorway key={chat} only={flow || chat !== 'closed'} elsewhere={chat !== 'closed'} />}
+          <Safe what="signs"><UpdateSign /><FullSign /><WebSigns /></Safe>
+          {card && <Safe what="card" of={card}><PersonCard key={`${card}${cardWorks}`} id={card} brief={cardWorks} /></Safe>}
+          {seen && !(flow && chat !== 'closed') && <Safe what="waits" of={chat}><Doorway key={chat} only={flow || chat !== 'closed'} elsewhere={chat !== 'closed'} /></Safe>}
         </>}
         {!flow && <div className="views"><IconButton icon="home" label={`${text.homeView} (Home)`} aria-pressed={atDefault} onClick={reset} /></div>}
       </main>
