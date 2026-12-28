@@ -92,6 +92,7 @@ async function run(language) {
     await locked(say('کار می‌کند', 'someone works'));
     await page.evaluate(() => window.engine.stopAll());
     await quiet();
+    await soon('the chat says whom the CEO stopped', (word) => [...document.querySelectorAll('.flow .note')].some((one) => one.textContent.includes(word)), say('اینجا کار Sara را متوقف کردید.', 'You stopped Sara here.'));
     await soon('free again', () => document.querySelector('.branches') && !document.querySelector('.branches .locked'));
     await send('sara', say('عنوان را عوض کن', 'change the title'));
     await untilState(page, (s) => s.approvals.length > 0);

@@ -167,6 +167,13 @@ describe('switching', () => {
     expect(values['more']).toBe(12);
   });
 
+  it('does not speak of a switch when only the list could not be read', async () => {
+    const branches = new Branches();
+    await branches.look(at);
+    put(at, { '.git/config': '[core\n' });
+    expect((await code(branches.list(at))).code).toBe('branch-unread');
+  });
+
   it('refuses in the middle of a merge', async () => {
     commit(at, { 'a.txt': 'main again\n' });
     try { git(at, 'merge', 'other'); } catch { /* it clashes, as it should */ }

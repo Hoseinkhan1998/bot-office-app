@@ -53,7 +53,7 @@ async function run(language) {
 
     // ---- at the end, from the list
     await (await more('tea')).click();
-    await soon('the menu has it', (word) => [...document.querySelectorAll('.little [role=menuitem]')].some((one) => one.textContent === word), say('انشعاب', 'Fork'));
+    await soon('the menu has it', (word) => [...document.querySelectorAll('.little [role=menuitem]')].some((one) => one.textContent === word), say('فورک', 'Fork'));
     await shot('menu');
     await page.locator('.little [data-do=fork]').press('Enter');
     await soon('the fork is open, with its line at the end', () => document.querySelector('.flow .entry:last-of-type .forked') !== null && (document.querySelector('.chat h2')?.textContent ?? '').includes('tea (2)'));

@@ -225,7 +225,8 @@ export class Branches {
     const head = await this.look(folder), repo = this.repo(folder);
     if (!head || !repo) throw new Problem('branch-gone', 'There is no repository here.');
     const { code, out, err } = await this.run(['for-each-ref', '--sort=-committerdate', '--format=%(refname)%00%(committerdate:unix)%00%(symref)', 'refs/heads', 'refs/remotes'], { cwd: repo.top });
-    if (code !== 0) this.refuse(err);
+    // nothing was to be changed here, so these are not the words of a switch
+    if (code !== 0) { const why = refusal(err).code; throw new Problem(why === 'branch-failed' ? 'branch-unread' : why, err); }
     const remotes = (await this.run(['remote'], { cwd: repo.top })).out.toString('utf8').split('\n').filter(Boolean).sort((a, b) => b.length - a.length);
     const all = out.toString('utf8').split('\n').filter(Boolean).map((line) => { const [ref = '', at = '', link = ''] = line.split('\0'); return { ref, at: Number(at) * 1000, link }; });
     const local = all.filter(({ ref }) => ref.startsWith(HEADS)).map(({ ref, at }) => ({ ref, name: ref.slice(HEADS.length), at }));

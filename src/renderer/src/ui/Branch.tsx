@@ -36,10 +36,12 @@ function Button({ projectId, now, filled, open, onOpen, onDone }: { projectId: s
   const [going, setGoing] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const box = useRef<HTMLDivElement>(null);
+  /** While it switches, only how that ends is worth telling. */
+  const busy = useRef(false);
   useEffect(() => {
     if (!here) { setQuery(''); setTold(null); setList(null); return; }
     let still = true;
-    void engine.branchList(projectId).then((found) => { if (still) setList(found); }, (error: unknown) => { if (still) setTold(unpack(error)); });
+    void engine.branchList(projectId).then((found) => { if (still) setList(found); }, (error: unknown) => { if (still && !busy.current) setTold(unpack(error)); });
     return () => { still = false; };
   }, [here, projectId, now.name]);
 
@@ -54,6 +56,7 @@ function Button({ projectId, now, filled, open, onOpen, onDone }: { projectId: s
   const shut = lock !== null || moving;
   const go = async (ref: string, name: string): Promise<void> => {
     if (shut) return;
+    busy.current = true;
     setGoing(name);
     setTold(null);
     try {
@@ -62,7 +65,7 @@ function Button({ projectId, now, filled, open, onOpen, onDone }: { projectId: s
     } catch (error) {
       setTold(unpack(error));
       void engine.branchList(projectId).then(setList, () => {});
-    } finally { setGoing(null); refresh(); }
+    } finally { busy.current = false; setGoing(null); refresh(); }
   };
   const wanted = query.trim().toLowerCase();
   const fits = (one: { name: string }): boolean => !wanted || one.name.toLowerCase().includes(wanted);

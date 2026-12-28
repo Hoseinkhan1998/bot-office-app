@@ -7,7 +7,7 @@ export type ProblemCode =
   | 'not-here' | 'message-gone' | 'file-large' | 'file-gone' | 'plan-waits' | 'no-compact' | 'no-answer' | 'skill-gone'
   | 'tool-busy' | 'update-failed' | 'no-winget' | 'wrong-program' | 'old-program' | 'stuck-program' | 'no-node' | 'bad-proxy' | 'no-offer'
   | 'branch-busy' | 'branch-changes' | 'branch-untracked' | 'branch-merging' | 'branch-elsewhere' | 'branch-owner' | 'branch-lock' | 'branch-disk' | 'branch-held' | 'branch-missing'
-  | 'branch-program' | 'branch-outside' | 'branch-gone' | 'branch-name' | 'branch-half' | 'branch-time' | 'branch-failed'
+  | 'branch-program' | 'branch-outside' | 'branch-gone' | 'branch-name' | 'branch-half' | 'branch-time' | 'branch-unread' | 'branch-failed'
   | 'bad-address' | 'tabs-full' | 'no-picture' | 'script-gone' | 'script-changed' | 'run-busy' | 'run-failed' | 'no-powershell' | 'chrome-port' | 'no-chrome' | 'tab-gone' | 'tab-held';
 export type Values = Record<string, string | number>;
 

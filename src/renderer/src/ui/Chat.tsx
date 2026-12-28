@@ -317,7 +317,7 @@ const Entry = memo(({ event, last }: { event: EngineEvent; last: boolean }) => {
   if (event.type === 'compacted') return <p className="note">{text.box.compacted}</p>;
   if (event.type === 'unguarded') return <p className="note">{text.unguarded}</p>;
   if (event.type === 'slept') return <p className="note">{text.slept}</p>;
-  if (event.type === 'turn-ended') return <div className="note">{whose !== 'pm' && <><b><bdi>{name}</bdi></b>: </>}{text.stoppedHere} {last && <button type="button" className="text" onClick={() => goOn(text.goOnText, whose)}>{text.goOn}</button>}</div>;
+  if (event.type === 'turn-ended') return <div className="note">{whose === 'pm' ? text.stoppedHere : <>{text.stoppedOther[0]} <b><bdi>{name}</bdi></b> {text.stoppedOther[1]}</>} {last && <button type="button" className="text" onClick={() => goOn(text.goOnText, whose)}>{text.goOn}</button>}</div>;
   if (event.type === 'problem') {
     const code = (String(data['reason']) in text.causes ? data['reason'] : 'failed') as CauseCode;
     return (
