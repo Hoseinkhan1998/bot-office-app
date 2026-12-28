@@ -6,7 +6,7 @@ import type { Probe } from '../../shared/engine-types';
 import { cleaned, faultIn } from '../words';
 import { WINGET, type Kind, type Tool } from './find';
 import { UNCHANGED, type Program, type Status } from './program';
-import type { AgentEvent, EndReason } from './types';
+import { AgentError, type AgentEvent, type EndReason, type Fork } from './types';
 
 /** The first existing file among the patterns, then the same file name on PATH. Never a shell shim. */
 export function findExe(name: string, patterns: (string | undefined)[]): string | null {
@@ -74,6 +74,12 @@ export class Speech {
   }
 
   private clear(): void { this.kept = ''; this.aside = false; }
+}
+/** The one way of forking that tool and wish have in common. */
+export function forkBy({ point, whole }: Fork, can: { point: boolean; whole: boolean }): 'point' | 'whole' {
+  if (point && can.point) return 'point';
+  if (whole && can.whole) return 'whole';
+  throw new AgentError('failed', can.whole ? 'This version cannot fork a conversation in the middle.' : 'This version cannot fork a conversation.');
 }
 export const version = (out: string): string | null => /\d+\.\d+\.\d+/.exec(out)?.[0] ?? null;
 

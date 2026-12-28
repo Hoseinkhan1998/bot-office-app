@@ -85,6 +85,45 @@ async function run(language) {
     await page.locator('.browser .missing button').click();
     await seen('"try again" brings the browser back', () => document.querySelector('.browser .address') && !document.querySelector('.browser .missing'));
 
+    await page.locator('.menu .web').click();
+
+    // ---- what lies over the office
+    await app.evaluate(({ ipcMain }) => {
+      const real = ipcMain._invokeHandlers.get('engine:state');
+      globalThis.poison = '';
+      ipcMain.removeHandler('engine:state');
+      ipcMain.handle('engine:state', async (...all) => {
+        const state = await real(...all);
+        if (globalThis.poison === 'waits') return { ...state, approvals: [{ id: 'A1', approver: 'ceo', employeeId: state.employees[1].id, taskId: null, conversationId: null, kind: 'command', what: { no: 'text' }, folder: {}, status: 'pending' }] };
+        if (globalThis.poison) return { ...state, employees: state.employees.map((one) => (one.id === 'pm' ? one : { ...one, title: { no: 'text' } })) };
+        return state;
+      });
+    });
+    const poison = async (what) => { await app.evaluate((_, one) => { globalThis.poison = one; }, what); await tell('engine:event', { seq: null, at: 1, type: 'works', conversationId: null, employeeId: null, taskId: null, simulated: true, data: {} }); };
+    await poison('waits');
+    await seen('a fault in what waits says so', (word) => document.querySelector('.doorway .card')?.textContent.includes(word), say('منتظر شماست', 'What waits for you'));
+    check('the menu and the office stay', await office());
+    await shot('waits');
+    await poison('');
+    await page.waitForTimeout(400);
+    await page.locator('.doorway .card button', { hasText: retry }).click();
+    await seen('"try again" brings the way into the chat back', () => document.querySelector('.doorway .enter'));
+    await page.locator('.labels button', { hasText: say('Developer', 'Developer') }).first().dispatchEvent('click');
+    await page.waitForSelector('.person');
+    await poison('people');
+    await seen('a fault in the card says so', (word) => document.querySelector('.person')?.textContent.includes(word), say('این کارت', 'This card'));
+    check('the menu and the office stay', await office());
+    await shot('card');
+    await page.locator('.person button').last().click();
+    await page.locator('.menu button').nth(1).click();
+    await page.waitForTimeout(600);
+    await shot('flow');
+    console.log('     ', language, 'with the drawing open:', await page.evaluate(() => [...document.querySelectorAll('.missing, .missing-note')].map((one) => one.textContent).join(' | ')) || 'no fault there');
+    await poison('');
+    await page.waitForTimeout(400);
+    for (const one of await page.locator('.flowview .missing button, .missing-note button').all()) await one.click();
+    await seen('the drawing is there again', () => document.querySelector('.flowview') && !document.querySelector('.missing, .missing-note'));
+
     check('nobody was stopped by any of it', (await page.evaluate(async () => (await window.engine.state()).works.length)) === 1);
     await page.evaluate(() => window.engine.stopAll());
     await untilState(page, (s) => !s.works.length);

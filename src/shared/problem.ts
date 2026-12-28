@@ -4,8 +4,10 @@ export type ProblemCode =
   | 'no-employee' | 'needs-name' | 'no-tool' | 'desks-full' | 'approver-self' | 'approver-level' | 'pm-stays' | 'route-self' | 'route-pm'
   | 'no-project' | 'empty-message' | 'question-closed' | 'request-closed' | 'too-wide' | 'not-stopped' | 'do-first' | 'still-working' | 'project-unjoined'
   | 'note-empty' | 'note-long' | 'note-secret' | 'note-same' | 'notes-full' | 'note-gone' | 'no-conversation'
-  | 'not-here' | 'message-gone' | 'file-large' | 'file-gone' | 'plan-waits' | 'no-compact' | 'skill-gone'
+  | 'not-here' | 'message-gone' | 'file-large' | 'file-gone' | 'plan-waits' | 'no-compact' | 'no-answer' | 'skill-gone'
   | 'tool-busy' | 'update-failed' | 'no-winget' | 'wrong-program' | 'old-program' | 'stuck-program' | 'no-node' | 'bad-proxy' | 'no-offer'
+  | 'branch-busy' | 'branch-changes' | 'branch-untracked' | 'branch-merging' | 'branch-elsewhere' | 'branch-owner' | 'branch-lock' | 'branch-disk' | 'branch-held' | 'branch-missing'
+  | 'branch-program' | 'branch-outside' | 'branch-gone' | 'branch-name' | 'branch-half' | 'branch-time' | 'branch-unread' | 'branch-failed'
   | 'bad-address' | 'tabs-full' | 'no-picture' | 'script-gone' | 'script-changed' | 'run-busy' | 'run-failed' | 'no-powershell' | 'chrome-port' | 'no-chrome' | 'tab-gone' | 'tab-held';
 export type Values = Record<string, string | number>;
 

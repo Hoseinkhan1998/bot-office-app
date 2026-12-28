@@ -6,7 +6,7 @@ import { signIn, type Outcome, type Watch } from '../login';
 import { RpcProcess } from '../process';
 import { faultIn } from '../words';
 import type { Ask } from '../rules';
-import { askVersion, describe, limits, LIST, list, reasonOf, record, remember, runUpdater, Speech, text, told, unknown, updaterOf, version } from './common';
+import { askVersion, describe, forkBy, limits, LIST, list, reasonOf, record, remember, runUpdater, Speech, text, told, unknown, updaterOf, version } from './common';
 import { Program, type Status } from './program';
 import { AgentError, type Adapter, type AgentEvent, type EndReason, type OpenOptions, type Session } from './types';
 
@@ -24,6 +24,7 @@ export class AntigravityAdapter implements Adapter {
    */
   /** As the tool says itself when it starts. */
   private images = false;
+  private forks = false;
 
   constructor(private readonly home: string) {}
 
@@ -44,6 +45,7 @@ export class AntigravityAdapter implements Adapter {
     try {
       const hello = await rpc.call<Record<string, unknown>>('initialize', { protocolVersion: 1, clientCapabilities: {} }, 30_000);
       this.images = record(record(hello['agentCapabilities'])['promptCapabilities'])['image'] === true;
+      this.forks = Boolean(record(record(hello['agentCapabilities'])['sessionCapabilities'])['fork']);
       return rpc;
     } catch (error) {
       await rpc.close();
@@ -184,7 +186,11 @@ export class AntigravityAdapter implements Adapter {
         mcpServers: [{ type: 'http', name: 'office', url: options.office.url, headers: [{ name: 'Authorization', value: `Bearer ${options.office.token}` }] }],
         _meta: { antigravity: { systemPrompt: { append: options.instructions } } },
       };
-      const opened = options.resume
+      // it copies a session as it is and knows no point inside it
+      const forked = options.fork && forkBy(options.fork, { point: false, whole: this.forks });
+      const opened = options.fork
+        ? await rpc.call<Record<string, unknown>>('session/fork', { ...params, sessionId: options.fork.id }, 90_000)
+        : options.resume
         ? await rpc.call<Record<string, unknown>>('session/load', { ...params, sessionId: options.resume }, 90_000)
         : await rpc.call<Record<string, unknown>>('session/new', params, 90_000);
       const sessionId = options.resume ?? text(opened['sessionId']);
@@ -208,6 +214,7 @@ export class AntigravityAdapter implements Adapter {
       ready = true;
       return {
         id: sessionId,
+        ...(forked && { forked }),
         tools: ['read, edit and run commands in the project', 'web search', 'office tools', ...(commands as string[]).map((name) => `built-in: /${name}`)],
         send: (input, images = []) => {
           busy = true;

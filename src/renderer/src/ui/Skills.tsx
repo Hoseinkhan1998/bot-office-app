@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Skill } from '../../../shared/engine-types';
 import { act, engine, loadSkills, useOffice } from '../store';
 import { number, useText, type Words } from '../text';
-import { focusBox } from './Composer';
+import { focusBox } from './Pop';
 import { Dialog, dirOf, Icon, Rich } from './parts';
 
 /** More rows than anybody reads only make the window slow. */

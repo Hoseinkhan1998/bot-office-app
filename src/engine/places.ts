@@ -1,15 +1,13 @@
-// Separate copies of a project, so that several people can write at once. All Git work of the office is here.
+// Separate copies of a project, so that several people can write at once. Which branch the project itself is on is in `branch.ts`.
 //
 // The project's own `.git` is only ever read. Snapshots, copies and joins live in a store of our own in the app's data folder,
 // so nothing an agent does with Git in its copy (stash, branch, commit) can reach the user's repository.
-import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { NoPlaces } from '../shared/engine-types';
-import { findExe } from './adapters/common';
+import { findGit, runGit } from './git';
 import { isInside } from './paths';
-import { cleanEnv } from './process';
 
 /** One file on its way: the blob it must have now and the blob it gets. Null means that there is no file. */
 export interface FileStep { path: string; from: string | null; to: string | null }
@@ -40,27 +38,11 @@ export class Places {
   }
 
   private async run(args: string[], { cwd, index, input, fine = [0] }: Call = {}): Promise<{ code: number; out: Buffer }> {
-    this.git ??= findExe('git', [join(process.env['ProgramFiles'] ?? 'C:\\Program Files', 'Git', 'cmd', 'git.exe')]);
+    this.git ??= findGit();
     if (!this.git) throw new Error('Git is not installed.');
-    const env = Object.fromEntries(Object.entries(cleanEnv()).filter(([key]) => !/^GIT_/i.test(key)));
-    return new Promise((done, fail) => {
-      // Reading must not refresh the user's index, and no program of any settings may start: an agent may have written them.
-      // So nothing is ever fetched, and a folder that only looks like a repository is not taken for one.
-      const child = spawn(this.git!, ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'safe.bareRepository=explicit', ...args], {
-        cwd, windowsHide: true, env: { ...env, ...WHO, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none', LC_ALL: 'C', ...(index && { GIT_INDEX_FILE: index }) },
-      });
-      const out: Buffer[] = [];
-      const err: Buffer[] = [];
-      child.stdout.on('data', (part: Buffer) => out.push(part));
-      child.stderr.on('data', (part: Buffer) => err.push(part));
-      child.on('error', fail);
-      child.on('close', (code) => {
-        if (code !== null && fine.includes(code)) done({ code, out: Buffer.concat(out) });
-        else fail(new Error(`git ${args.find((one) => !one.startsWith('-') && !one.includes('='))} failed: ${Buffer.concat(err).toString('utf8').trim().slice(0, 500)}`));
-      });
-      child.stdin.on('error', () => {});
-      child.stdin.end(input ?? '');
-    });
+    const { code, out, err } = await runGit(this.git, args, { cwd, index, input, env: WHO });
+    if (code !== null && fine.includes(code)) return { code, out };
+    throw new Error(`git ${args.find((one) => !one.startsWith('-') && !one.includes('='))} failed: ${err.slice(0, 500)}`);
   }
 
   private async list(args: string[], call?: Call): Promise<string[]> {

@@ -41,7 +41,11 @@ export type AgentEvent =
   /** How full the session is, where the tool says it. */
   | { type: 'memory'; used: number; size: number }
   | { type: 'quota'; quota: Quota[] }
+  /** The tool's own name for the end of this turn, for a fork that ends there. Comes right before it ends. */
+  | { type: 'point'; id: string }
   | { type: 'ended'; reason: EndReason; message: string; resetsAt: number | null };
+
+export interface Fork { id: string; point: string | null; whole: boolean }
 
 export interface OpenOptions {
   folder: string;
@@ -54,6 +58,11 @@ export interface OpenOptions {
   sandbox: 'read-only' | 'project';
   /** Continue this conversation instead of starting a new one. */
   resume: string | null;
+  /**
+   * Begin a new conversation that knows an old one: up to and with the turn that ended at `point`, or all of it when `whole`
+   * allows that. A tool that can do neither throws, and must never hand over more than that.
+   */
+  fork?: Fork | undefined;
   office: { url: string; token: string };
   onEvent(event: AgentEvent): void;
   /** Resolves true when the engine allows the action. Words mean no, and say what to do instead. */
@@ -74,6 +83,8 @@ export interface Session {
   stop(): Promise<void>;
   /** Ends the tool and everything it started. */
   close(): Promise<void>;
+  /** How a fork was made: it ends at the point that was asked for, or it is everything the old one had. */
+  readonly forked?: 'point' | 'whole';
 }
 
 export interface Adapter {
