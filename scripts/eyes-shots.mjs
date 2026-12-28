@@ -16,7 +16,7 @@ async function run(language) {
   writeFileSync(join(work, 'package.json'), JSON.stringify({ scripts: { dev: 'node server.cjs' } }));
   writeFileSync(join(work, 'server.cjs'), "require('http').createServer((q,r)=>require('fs').createReadStream('index.html').pipe(r.setHeader('content-type','text/html')&&r)).listen(process.env.PORT)");
   await page.evaluate(async (chosen) => {
-    const { engine } = window;
+    const { desk: engine } = window;
     await engine.setSettings({ welcomed: true, language: chosen });
     const project = await engine.addProject();
     const fa = chosen === 'fa';
@@ -28,11 +28,11 @@ async function run(language) {
   await page.waitForFunction(() => window.officeDebug && !window.old, null, { timeout: 30000 });
   await page.click('.enter');
   const steps = [['page_open', { path: '/', width: 375 }], ['page_look', { width: 1280 }], ['write', 'index.html', PAGE(true)], ['page_open', { path: '/', width: 375 }], ['page_open', { path: '/', script: 'dev' }], ['wait', 2500]];
-  await page.evaluate(async (text) => window.engine.sendToPm((await window.engine.state()).conversations[0].id, text), `eyes ${JSON.stringify(steps)} end`);
+  await page.evaluate(async (text) => window.desk.sendToPm((await window.desk.state()).conversations[0].id, text), `eyes ${JSON.stringify(steps)} end`);
   await untilState(page, (now) => now.approvals.some((one) => one.status === 'pending'));
   await page.waitForTimeout(700);
   await shot('1-may-the-script-start');
-  await page.evaluate(async () => window.engine.answerApproval((await window.engine.state()).approvals[0].id, 'once'));
+  await page.evaluate(async () => window.desk.answerApproval((await window.desk.state()).approvals[0].id, 'once'));
   await page.waitForTimeout(3300);
   await shot('2-looking');
   await untilState(page, (now) => now.tasks[0]?.status === 'accepted');

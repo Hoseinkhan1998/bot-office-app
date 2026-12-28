@@ -141,7 +141,7 @@ async function run(language) {
     await page.keyboard.press('Enter');
     await page.locator('.person .buttons button', { hasText: fa ? 'ویرایش' : 'Edit' }).click();
     await ready();
-    const blind = await page.evaluate(() => window.engine.models('fake').then((all) => all.find((one) => !one.images)?.id));
+    const blind = await page.evaluate(() => window.desk.models('fake').then((all) => all.find((one) => !one.images)?.id));
     await page.locator('dialog select').nth(1).selectOption(blind);
     await footer(2);
     await until('the PM is edited', (s) => s.employees[0].model === blind);
@@ -169,7 +169,7 @@ async function run(language) {
     await page.waitForSelector('.step');
 
     // ---- directly with one employee
-    const pmTasks = (await page.evaluate(() => window.engine.tasks())).length;
+    const pmTasks = (await page.evaluate(() => window.desk.tasks())).length;
     await page.locator('.chat [data-do=new]').click();
     await page.locator('.composer textarea').focus();
     await page.keyboard.type('@Ad');
@@ -179,7 +179,7 @@ async function run(language) {
     await say(fa ? 'سلام' : 'hi');
     await page.waitForSelector('.spent');
     check('the employee answers under their own name', (await page.locator('article.pm .who').last().innerText()).includes('Ada'));
-    check('a plain answer is no report', (await page.evaluate(() => window.engine.tasks())).length === pmTasks);
+    check('a plain answer is no report', (await page.evaluate(() => window.desk.tasks())).length === pmTasks);
     await say(fa ? 'عنوان را عوض کن' : 'change the title');
     await page.waitForSelector('.chat .card.ask');
     await page.locator('.chat .card.ask .main').click();
@@ -187,7 +187,7 @@ async function run(language) {
     await page.locator('.facts-seen > summary').click();
     await page.locator('.facts-seen .diff summary').click();
     check('its facts are folded under the answer', (await page.locator('.facts-seen .diff pre').innerText()).includes('+Tea shop') && (await page.locator('.facts-seen .commands').innerText()).includes('node --version'));
-    check('and it is a report of its own', (await page.evaluate(() => window.engine.tasks())).at(-1).direct === true);
+    check('and it is a report of its own', (await page.evaluate(() => window.desk.tasks())).at(-1).direct === true);
     await page.screenshot({ path: join(folder, 'direct.png') });
 
     // ---- a message in line, taken back, and said into the work
@@ -212,6 +212,8 @@ async function run(language) {
     await app.evaluate(({ dialog }, picked) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [picked] }); }, garden);
     await page.locator('.chat [data-do=list]').click();
     await page.locator('.chats .lines > .rest').click();
+    // the same people there too
+    await page.locator('[data-do=who]').click();
     await until('a second project', (s) => s.projects.length === 2);
     await page.locator('.recipient .to').click();
     await page.locator('.recipient [role=option]', { hasText: 'Ada' }).locator('button').click();
@@ -219,11 +221,12 @@ async function run(language) {
     await until('she works in both', (s) => s.works.length === 2 && new Set(s.works.map((one) => one.projectId)).size === 2);
     await page.waitForSelector('.chat .card.ask');
     check('the chat shows only its own work', (await page.locator('.live').count()) === 1);
-    check('her sign counts them', (await page.locator('.label .more').count()) === 1);
+    check('her sign counts only the work of this project', (await page.locator('.label .more').count()) === 0);
     await page.waitForTimeout(400);
     [x, y] = await at();
     await page.mouse.move(x, y);
-    await page.waitForSelector('.tip ul');
+    await page.waitForSelector('.tip .now');
+    check('and so does what the pointer tells', (await page.locator('.tip ul').count()) === 0 && !(await page.locator('.tip').innerText()).includes('shop'));
     await page.screenshot({ path: join(folder, 'two-works.png') });
     await page.keyboard.press('Control+Tab');
     await soon('Ctrl+Tab goes to the next conversation', () => !document.querySelector('.chat .card.ask'));
@@ -237,7 +240,7 @@ async function run(language) {
     await page.locator('.chat .card.ask .main').click();
     await until('the second is done, the first still runs', (s) => s.works.length === 1 && s.works[0].conversationId === first);
     await page.locator('.chat [data-do=full]').click();
-    await page.evaluate((id) => window.engine.stopAll(id), first);
+    await page.evaluate((id) => window.desk.stopAll(id), first);
     await until('stopped alone', (s) => !s.works.length);
 
     // ---- the account's address: hidden by a button
@@ -251,7 +254,7 @@ async function run(language) {
 
     // ---- restart: everything is still there
     // the state holds only what is open or ended a moment ago, so a slow restart would shorten it: all work is asked for
-    const works = () => page.evaluate(async () => (await window.engine.tasks()).map((one) => `${one.id} ${one.status}`).sort().join());
+    const works = () => page.evaluate(async () => (await window.desk.tasks()).map((one) => `${one.id} ${one.status}`).sort().join());
     const before = await works();
     await app.close();
     ({ app, page, problems } = await start({ data, fresh: false, size: [1366, 768] }));

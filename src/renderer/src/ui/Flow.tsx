@@ -6,7 +6,7 @@ import { create } from 'zustand';
 import type { NoPlaces, Route } from '../../../shared/engine-types';
 import { draw, DRAWINGS, lineId, lineOf, odditiesOf, type Drawing, type Oddity } from '../../../shared/flow';
 import { LIMITS } from '../../../shared/camera';
-import { act, engine, useOffice, type Passing } from '../store';
+import { act, engine, openProject, useOffice, type Passing } from '../store';
 import { number, useText, type Words } from '../text';
 import { FOLLOW, useView } from '../view';
 import { atWork } from './Chat';
@@ -14,36 +14,47 @@ import { apartWords, Face, Icon, IconButton, nameOf, usePerson, type Person } fr
 
 type Place = { id: string; x: number; y: number };
 interface Drawn { routes: Route[]; places: Place[] }
-/** What can be undone. Kept while the app is open, so that leaving the view loses nothing. */
-const useHistory = create<{ past: Drawn[]; future: Drawn[] }>()(() => ({ past: [], future: [] }));
+interface History { past: Drawn[]; future: Drawn[] }
+const BLANK: History = { past: [], future: [] };
+/** What can be undone, of each project. Kept while the app is open, so that leaving the view loses nothing. */
+const useHistory = create<Record<string, History>>()(() => ({}));
+/** Another team works there now, and the steps of the old one lead nowhere. */
+export const forgetSteps = (home: string): void => useHistory.setState({ [home]: BLANK });
+const homeNow = (): string => useOffice.getState().state.home;
 
-const now = (): Drawn => { const { routes, settings } = useOffice.getState().state; return { routes, places: settings.places }; };
+const now = (): Drawn => { const { routes, cards } = useOffice.getState().state; return { routes, places: cards }; };
 /** Draws the new state at once and saves it; what the engine refuses is taken back. */
 async function save(next: Drawn): Promise<boolean> {
-  const before = now();
+  const before = now(), home = homeNow();
   const here = new Set(useOffice.getState().state.employees.map((one) => one.id));
   // somebody may have left since a step was made
   const routes = next.routes.filter((one) => here.has(one.from) && here.has(one.to));
-  const put = ({ routes: lines, places }: Drawn): void => useOffice.setState(({ state }) => ({ state: { ...state, routes: lines, settings: { ...state.settings, places } } }));
+  const put = ({ routes: lines, places }: Drawn): void => useOffice.setState(({ state }) => {
+    const team = state.teams[home];
+    const teams = team ? { ...state.teams, [home]: { ...team, routes: lines, cards: places } } : state.teams;
+    // another project may have come to the front meanwhile
+    return { state: { ...state, teams, ...(state.home === home && { routes: lines, cards: places }) } };
+  });
   put({ routes, places: next.places });
   const done = await act(async () => {
-    if (routes !== before.routes) await engine.setRoutes(routes);
-    if (next.places !== before.places) await engine.setSettings({ places: next.places });
+    if (routes !== before.routes) await engine.setRoutes(home, routes);
+    if (next.places !== before.places) await engine.setCards(home, next.places.filter((one) => here.has(one.id)));
     return true;
   });
   if (!done) put(before);
   return done === true;
 }
 async function change(next: Partial<Drawn>): Promise<void> {
-  const before = now();
-  if (await save({ ...before, ...next })) useHistory.setState(({ past }) => ({ past: [...past, before].slice(-60), future: [] }));
+  const before = now(), home = homeNow();
+  if (await save({ ...before, ...next })) useHistory.setState((all) => ({ [home]: { past: [...(all[home]?.past ?? []), before].slice(-60), future: [] } }));
 }
 async function step(back: boolean): Promise<void> {
-  const { past, future } = useHistory.getState();
+  const home = homeNow();
+  const { past, future } = useHistory.getState()[home] ?? BLANK;
   const to = (back ? past : future).at(-1);
   if (!to) return;
   const from = now();
-  useHistory.setState(back ? { past: past.slice(0, -1), future: [...future, from] } : { past: [...past, from], future: future.slice(0, -1) });
+  useHistory.setState({ [home]: back ? { past: past.slice(0, -1), future: [...future, from] } : { past: [...past, from], future: future.slice(0, -1) } });
   await save(to);
 }
 
@@ -305,9 +316,9 @@ function Board() {
   const text = useText();
   const state = useOffice((office) => office.state);
   const passing = useOffice((office) => office.passing);
-  const { past, future } = useHistory();
+  const { past, future } = useHistory((all) => all[state.home]) ?? BLANK;
   const { line, person } = useChosen();
-  const { employees, routes, settings: { places } } = state;
+  const { employees, routes, cards: places, home, projects } = state;
   const flow = useReactFlow();
   const [moving, setMoving] = useState<Record<string, Spot>>({});
   const box = useRef<HTMLDivElement>(null);
@@ -340,7 +351,7 @@ function Board() {
   }, [routes, line, passing, odd, employees, text, joined, state.tasks]);
 
   // everything stays in sight when people come, go or are drawn anew, and when the window changes
-  const shape = `${employees.map((one) => one.id).join()}|${places.length ? 'own' : routes.map(lineId).join()}|${side}`;
+  const shape = `${home}|${employees.map((one) => one.id).join()}|${places.length ? 'own' : routes.map(lineId).join()}|${side}`;
   useEffect(() => {
     const fit = (): void => void flow.fitView({ padding: { x: '6%', top: '4%', bottom: '76px' }, maxZoom: 1.15, duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 260 });
     const timer = setTimeout(fit, 30);
@@ -362,7 +373,7 @@ function Board() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-  useEffect(() => () => useChosen.setState({ line: null, person: null }), []);
+  useEffect(() => () => { useChosen.setState({ line: null, person: null }); setMoving({}); }, [home]);
 
   const settle = useCallback((id: string, at: Spot): void => {
     // the first card moved by hand fixes the others where they are
@@ -388,6 +399,11 @@ function Board() {
           onNodesChange={(changes) => { for (const one of changes) if (one.type === 'select' && one.selected) useChosen.setState({ person: one.id, line: null }); }}
           onEdgesChange={(changes) => { for (const one of changes) if (one.type === 'select' && one.selected && !one.id.startsWith('back>')) useChosen.setState({ line: one.id, person: null }); }}
         />
+        <header className="drawnfor" dir={text.right ? 'rtl' : 'ltr'}>
+          <h2>{text.flow}</h2>
+          {projects.length > 1 ? <select aria-label={text.project} value={home} onChange={(event) => openProject(event.target.value)}>{projects.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}</select> : projects[0] && <b><bdi>{projects[0].name}</bdi></b>}
+          {projects.length > 1 && <button type="button" className="text" data-do="take" onClick={() => useOffice.setState({ who: { take: home } })}>{text.team.take}</button>}
+        </header>
         <div className="tools" dir={text.right ? 'rtl' : 'ltr'}>
           <IconButton icon="undo" label={`${text.undo} (Ctrl+Z)`} disabled={!past.length} onClick={() => void step(true)} />
           <IconButton icon="redo" label={`${text.redo} (Ctrl+Y)`} disabled={!future.length} onClick={() => void step(false)} />

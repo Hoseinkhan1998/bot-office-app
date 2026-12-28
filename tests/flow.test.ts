@@ -2,12 +2,12 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { circleOf, draw, limitOf, lineOf, odditiesOf, type RouteInput } from '../src/shared/flow';
-import { done, give, office, pending, quiet, simplePm, task, until, type Office, type Role } from './office';
+import { done, give, office, pending, quiet, simplePm, task, until, type Office, type Role, who, team } from './office';
 
 /** Lines written as "Sara>Omid". */
 const lines = (o: Office, ...all: [string, Partial<RouteInput>?][]): void => {
   const id = (name: string): string => (name === 'PM' ? 'pm' : o.ids[name]!);
-  o.engine.setRoutes(all.map(([line, rest]) => { const [from, to] = line.split('>'); return { from: id(from!), to: id(to!), ...rest }; }));
+  o.engine.setRoutes(o.home, all.map(([line, rest]) => { const [from, to] = line.split('>'); return { from: id(from!), to: id(to!), ...rest }; }));
 };
 const pass = (when: 'always' | 'success' | 'failure', rest: Partial<RouteInput> = {}): Partial<RouteInput> => ({ kind: 'pass', when, ...rest });
 const messagesToPm = (o: Office): string[] => o.log.filter((event) => event.type === 'agent-said' || event.type === 'message').map((event) => String(event.data['text']));
@@ -209,7 +209,7 @@ describe('stops for the CEO', () => {
     // nobody works on it, so a general stop leaves the question open
     await o.engine.stopAll();
     expect(pending(o)).toHaveLength(1);
-    await o.engine.stopEmployee(o.ids['Sara']!);
+    await o.engine.stopEmployee(who(o, o.ids['Sara']!));
     expect(pending(o)).toHaveLength(0);
     expect(task(o).status).toBe('stopped');
     o.engine.continueTask('T1');
@@ -279,8 +279,8 @@ describe('the drawing and the people', () => {
     let refused = '';
     const o = await start({ Sara: async (agent) => { await done(agent); }, Omid: async (agent) => { const answer = await done(agent, { verdict: undefined }); refused = answer.text; await done(agent); } }, ['PM>Sara'], ['Sara>Omid', pass('success')]);
     // someone who reads only gets the result as a review
-    const omid = o.engine.state().employees.find((one) => one.id === o.ids['Omid'])!;
-    o.engine.saveEmployee({ ...omid, level: 'read' } as never);
+    const omid = team(o).employees.find((one) => one.id === o.ids['Omid'])!;
+    o.engine.saveEmployee(o.home, { ...omid, level: 'read' } as never);
     o.engine.sendToPm(o.chat, 'go');
     await until(() => task(o, 'T2')?.status === 'accepted');
     expect(task(o, 'T2').kind).toBe('review');
@@ -290,14 +290,14 @@ describe('the drawing and the people', () => {
   it('keeps every setting of a line, and refuses lines that make no sense', async () => {
     const o = await office({ PM: () => {}, Sara: () => {}, Omid: () => {} });
     lines(o, ['PM>Sara', { approval: true, together: true }], ['Sara>Omid', pass('failure', { retry: 4, approval: true })]);
-    const [a, b] = o.engine.state().routes;
+    const [a, b] = team(o).routes;
     expect(a).toEqual({ from: 'pm', to: o.ids['Sara'], kind: 'assign', when: 'always', approval: true, retry: null, together: true });
     expect(b).toEqual({ from: o.ids['Sara'], to: o.ids['Omid'], kind: 'pass', when: 'failure', approval: true, retry: 4, together: false });
     expect(() => lines(o, ['PM>Sara', pass('always')])).toThrow();
     expect(() => lines(o, ['Sara>PM'])).toThrow();
     expect(() => lines(o, ['Sara>Sara'])).toThrow();
     expect(() => lines(o, ['Sara>Omid', { retry: 0 }])).toThrow();
-    expect(o.engine.state().routes).toHaveLength(2);
+    expect(team(o).routes).toHaveLength(2);
   });
 
   it('lets the project folder stay the only shared thing between steps', async () => {

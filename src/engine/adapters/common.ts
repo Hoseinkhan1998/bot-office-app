@@ -115,6 +115,7 @@ export async function runUpdater({ exe, args, env }: { exe: string; args: string
 /** Which program is used and how it reaches the internet. False when there is none, and then the probe says why. */
 export async function describe(program: Program, probe: Probe): Promise<boolean> {
   const found = await program.find();
+  if (program.search?.app) probe.app = true;
   if (program.chosen) probe.chosen = found?.kind === 'chosen' ? 'used' : 'broken';
   if (!found) {
     probe.missing = program.missing;

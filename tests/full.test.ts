@@ -15,7 +15,7 @@ import { asked, done, give, office, pending, person, quiet, root, simplePm, task
 
 const LEVELS: Level[] = ['read', 'ask', 'trusted', 'full'];
 /** Gives one person a level; full access with the CEO's yes. */
-const raise = (o: Office, name: string, level: Level, agreed = level === 'full'): void => void o.engine.saveEmployee({ ...person(name, level, agreed ? { agreed: true } : {}), id: o.ids[name]! });
+const raise = (o: Office, name: string, level: Level, agreed = level === 'full'): void => void o.engine.saveEmployee(o.home, { ...person(name, level, agreed ? { agreed: true } : {}), id: o.ids[name]! });
 
 const thing = (extra: Partial<Thing>): Thing => ({ frame: '', selector: '#x', print: 'p', tag: 'button', type: 'button', role: '', text: '', names: '', href: '', download: false, field: false, long: false, autocomplete: '', most: 0, opens: false, form: null, ...extra });
 const form = (extra: object = {}): NonNullable<Thing['form']> => ({ action: 'https://shop.example/in', method: 'post', role: '', button: '', fields: [], ...extra });
@@ -159,7 +159,7 @@ const o_ = (): Office => now;
 /** What the CEO decided about the site for good. */
 function allowSite(o: Office, rule: 'use' | 'never'): void {
   // the store is the engine's own; a card of an earlier task would write the same
-  (o.engine as unknown as { store: { keep(key: string, value: unknown): void } }).store.keep('sites', [{ site: 'shop.example', rule, at: 1 }]);
+  (o.engine as unknown as { store: { keep(key: string, value: unknown): void } }).store.keep(`sites ${o.home}`, [{ site: 'shop.example', rule, at: 1 }]);
 }
 
 describe('pages of this computer and its network', () => {
@@ -304,8 +304,8 @@ describe('full access', () => {
     let list = '';
     const o = await office({ PM: async (agent) => { list = (await agent.tool('team_list', {})).text; agent.say('ok'); }, Sara: () => {} }, { Sara: 'full' });
     raise(o, 'Sara', 'full');
-    o.engine.saveEmployee({ ...person('Sara', 'ask'), id: o.ids['Sara']! });
-    expect(o.engine.saveEmployee({ ...person('Sara', 'full'), id: o.ids['Sara']! })).toMatchObject({ level: 'full', agreed: true });
+    o.engine.saveEmployee(o.home, { ...person('Sara', 'ask'), id: o.ids['Sara']! });
+    expect(o.engine.saveEmployee(o.home, { ...person('Sara', 'full'), id: o.ids['Sara']! })).toMatchObject({ level: 'full', agreed: true });
     o.engine.sendToPm(o.chat, 'who is there');
     await until(() => list !== '');
     expect(list).toContain('full_access');

@@ -15,7 +15,7 @@ const setup = { data: 'out/real-flights', simulated: false, project, size: [1366
 let { app, page, problems } = await start(setup);
 const clip = await record(app, 'out/real-frames');
 const shot = (name) => page.screenshot({ path: join(out, `${name}.jpg`), type: 'jpeg', quality: 85 });
-const state = () => page.evaluate(() => window.engine.state());
+const state = () => page.evaluate(() => window.desk.state());
 const footer = (nth) => page.locator('dialog footer button').nth(nth).click();
 const form = async ({ role, tool, model }) => {
   if (role !== undefined) await page.locator('dialog .choices button').nth(role).click();
@@ -60,7 +60,7 @@ try {
   // what the engine says passed, and what set off in the office
   await page.evaluate(() => {
     window.passed = []; window.flown = new Map();
-    window.engine.subscribe((event) => {
+    window.desk.subscribe((event) => {
       const { from, to, what, status } = event.data;
       if (event.type === 'handover') window.passed.push([event.at, what === 'report' && status !== 'reported' ? 'failed' : what, from, to]);
       if (event.type === 'message' && event.taskId === null) window.passed.push(from === 'ceo' ? [event.at, 'message', 'ceo', 'pm'] : [event.at, 'answer', 'pm', 'ceo']);

@@ -3,6 +3,7 @@ import { _electron as electron } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { desk } from './desk.mjs';
 import './shortcuts.mjs';
 
 /** `fresh` empties the office first. The folder dialog answers with `project`. */
@@ -33,11 +34,12 @@ export async function start({ data = 'out/e2e', fresh = true, simulated = true, 
     BrowserWindow.getAllWindows()[0].setContentSize(w, h);
   }, { folder: work, size });
   await page.waitForFunction(() => window.officeDebug || document.querySelector('.status button'), null, { timeout: 30000 });
+  await desk(page);
   return { app, page, problems, work, folder };
 }
 
 /** The state with all work: by itself it names only what is open or ended in the last minute, so on a slow computer the list gets shorter. */
-export const wholeState = (page) => page.evaluate(async () => { const state = await window.engine.state(); return { ...state, tasks: (await window.engine.tasks?.()) ?? state.tasks }; });
+export const wholeState = (page) => page.evaluate(async () => { const state = await window.desk.state(); return { ...state, tasks: (await window.desk.tasks?.()) ?? state.tasks }; });
 /** The work that was not there when `known` was taken, whatever else ended or left the list since. */
 export const idsOf = (state) => new Set(state.tasks.map((one) => one.id));
 export const newIn = (state, known) => state.tasks.find((one) => !known.has(one.id));

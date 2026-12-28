@@ -13,6 +13,10 @@ const ROBOT = './models/robot.glb';
 
 let version = 0;
 world.subscribe(() => version++);
+/** Somebody with the same name in another project may be another robot. */
+const born = new WeakMap<object, number>();
+let births = 0;
+const bornOf = (actor: object): number => { if (!born.has(actor)) born.set(actor, ++births); return born.get(actor)!; };
 const subscribe = (changed: () => void) => world.subscribe(changed);
 
 const UP = new Vector3(0, 1, 0);
@@ -68,7 +72,7 @@ export function Robots() {
   return [...world.actors.values()].map((actor) => {
     let index = order.current.get(actor.id);
     if (index === undefined) order.current.set(actor.id, (index = order.current.size));
-    return <RobotSlot key={actor.id} actor={actor} index={index} />;
+    return <RobotSlot key={`${actor.id} ${actor.desk.id} ${bornOf(actor)}`} actor={actor} index={index} />;
   });
 }
 

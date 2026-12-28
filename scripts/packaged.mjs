@@ -5,6 +5,7 @@ import { execFile, execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
+import { desk } from './desk.mjs';
 import { playground } from './playground.mjs';
 import { shortcuts } from './shortcuts.mjs';
 
@@ -50,6 +51,7 @@ export async function open(folder, data, { env = {}, args = [], size, clean = fa
   let page;
   for (let i = 0; i < 100 && !page; i++) { page = browser.contexts().flatMap((one) => one.pages()).find((one) => one.url().startsWith('app://')); if (!page) await wait(100); }
   await page.waitForSelector('.status, .app', { timeout: 40_000 });
+  await desk(page);
   const problems = [];
   page.on('pageerror', (error) => problems.push(error.message));
   page.on('console', (message) => { if (message.type() === 'error') problems.push(message.text()); });

@@ -14,14 +14,14 @@ async function run(language) {
   const { app, page, problems } = await start({ data: `out/flow-${language}`, size: [1600, 900] });
   const check = (name, good, more = '') => { console.log(good ? 'ok  ' : 'FAIL', language, name, good ? '' : more); if (!good) failed++; };
   const shot = (name) => page.screenshot({ path: join(out, `${name}-${language}.jpg`), type: 'jpeg', quality: 84 });
-  const state = () => page.evaluate(() => window.engine.state());
+  const state = () => page.evaluate(() => window.desk.state());
   const view = () => page.evaluate(() => Object.values(window.officeDebug.view()).map((one) => one.toFixed(2)).join());
   const flow = () => page.locator('.menu button').nth(1);
   try {
     await page.evaluate(async (chosen) => {
-      await window.engine.setSettings({ language: chosen, welcomed: true });
-      const project = await window.engine.addProject();
-      await window.engine.newConversation(project.id, '');
+      await window.desk.setSettings({ language: chosen, welcomed: true });
+      const project = await window.desk.addProject();
+      await window.desk.newConversation(project.id, '');
     }, language);
     await page.reload();
     await page.waitForFunction(() => window.officeDebug);
@@ -29,8 +29,8 @@ async function run(language) {
     const colors = ['#19b3a3', '#2f7fe0', '#8fd12b', '#f5871f'];
     const ids = await page.evaluate(async ([people, own]) => {
       const made = [];
-      for (const [i, [name, role, title]] of people.entries()) made.push((await window.engine.saveEmployee({ name, title, job: '', provider: 'fake', model: 'fake', effort: null, level: role === 'developer' || role === 'writer' ? 'ask' : role === 'reviewer' ? 'trusted' : 'read', approver: 'ceo', extra: '', role, desk: null, projects: null, look: { color: own[i], antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false } })).id);
-      await window.engine.setRoutes(made.map((to) => ({ from: 'pm', to })));
+      for (const [i, [name, role, title]] of people.entries()) made.push((await window.desk.saveEmployee({ name, title, job: '', provider: 'fake', model: 'fake', effort: null, level: role === 'developer' || role === 'writer' ? 'ask' : role === 'reviewer' ? 'trusted' : 'read', approver: 'ceo', extra: '', role, desk: null, look: { color: own[i], antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false } })).id);
+      await window.desk.setRoutes(made.map((to) => ({ from: 'pm', to })));
       return made;
     }, [names, colors]);
     await page.reload();
@@ -89,15 +89,15 @@ async function run(language) {
     await page.mouse.move(card.x + 110, card.y + 90, { steps: 8 });
     await page.mouse.up();
     await page.waitForTimeout(300);
-    check('a moved card stays there', (await state()).settings.places.length === 5);
+    check('a moved card stays there', (await state()).cards.length === 5);
 
     // a drawing with everything odd in it
     await page.evaluate(async ([a, b, c]) => {
-      const { settings: _s, ...rest } = await window.engine.state();
+      const { settings: _s, ...rest } = await window.desk.state();
       const { activity: _a, taskId: _t, removed: _r, ...who } = rest.employees.find((one) => one.id === b);
-      await window.engine.saveEmployee({ ...who, level: 'read' });
-      await window.engine.setSettings({ places: [] });
-      await window.engine.setRoutes([{ from: 'pm', to: a }, { from: 'pm', to: c }, { from: a, to: b, kind: 'pass', when: 'success' }, { from: b, to: a, kind: 'pass', when: 'failure' }]);
+      await window.desk.saveEmployee({ ...who, level: 'read' });
+      await window.desk.setCards([]);
+      await window.desk.setRoutes([{ from: 'pm', to: a }, { from: 'pm', to: c }, { from: a, to: b, kind: 'pass', when: 'success' }, { from: b, to: a, kind: 'pass', when: 'failure' }]);
     }, ids);
     await page.reload();
     await page.waitForFunction(() => window.officeDebug);
@@ -114,8 +114,8 @@ async function run(language) {
     // work moves along the lines, back once and on again
     const moves = [];
     await page.exposeFunction('seen', (from, dest) => moves.push(`${from}>${dest}`));
-    await page.evaluate(() => { window.engine.subscribe((event) => { if (event.type === 'handover') window.seen(event.data.from, event.data.to); }); });
-    await page.evaluate(async (say) => { const { conversations } = await window.engine.state(); await window.engine.sendToPm(conversations[0].id, say); }, 'loop');
+    await page.evaluate(() => { window.desk.subscribe((event) => { if (event.type === 'handover') window.seen(event.data.from, event.data.to); }); });
+    await page.evaluate(async (say) => { const { conversations } = await window.desk.state(); await window.desk.sendToPm(conversations[0].id, say); }, 'loop');
     await untilState(page, (s) => s.tasks[1]?.status === 'running');
     await page.waitForTimeout(700);
     check('a folder is on the line while the work passes', (await page.locator('.folder').count()) > 0);
@@ -129,7 +129,7 @@ async function run(language) {
     check('leaving brings the camera back', (await view()) === home, `${home} ${await view()}`);
     await shot('9-office-after');
     // an approval for a hand-over, over the office
-    await page.evaluate(async (who) => { await window.engine.setRoutes([{ from: 'pm', to: who, approval: true }]); const { conversations } = await window.engine.state(); await window.engine.sendToPm(conversations[0].id, 'flow'); }, a);
+    await page.evaluate(async (who) => { await window.desk.setRoutes([{ from: 'pm', to: who, approval: true }]); const { conversations } = await window.desk.state(); await window.desk.sendToPm(conversations[0].id, 'flow'); }, a);
     await page.waitForSelector('.doorway .card.ask');
     await page.waitForTimeout(500);
     await shot('10-asks-before');

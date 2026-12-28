@@ -20,7 +20,7 @@ const office = await open(APP, join(DATA, 'office'), { env: { BOT_OFFICE_DEBUG: 
 await office.page.waitForSelector('dialog .sample-day');
 await office.page.waitForTimeout(6000);
 await office.page.screenshot({ path: 'out/sample/packaged-first.png' });
-const was = JSON.stringify(await office.page.evaluate(() => window.engine.state()));
+const was = JSON.stringify(await office.page.evaluate(() => window.desk.state()));
 await office.page.click('.sample-day button');
 for (let i = 0; i < 60 && !own().length; i++) await wait(250);
 await wait(4000);
@@ -32,7 +32,7 @@ for (let i = 0; i < 60 && own().length; i++) await wait(250);
 await wait(2500);
 check('the office is back when the window of the sample is closed', seen(office.child.pid));
 check('its folder is gone', samples().every((one) => before.includes(one)));
-check('the office is unchanged and at its first window', JSON.stringify(await office.page.evaluate(() => window.engine.state())) === was && await office.page.locator('dialog .steps').count() === 1);
+check('the office is unchanged and at its first window', JSON.stringify(await office.page.evaluate(() => window.desk.state())) === was && await office.page.locator('dialog .steps').count() === 1);
 await office.close();
 
 // the whole day, watched

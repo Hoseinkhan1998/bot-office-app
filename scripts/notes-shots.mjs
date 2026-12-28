@@ -14,7 +14,7 @@ async function run(language) {
   page.setDefaultTimeout(8000);
   const check = (name, good, more = '') => { console.log(good ? 'ok  ' : 'FAIL', language, name, good ? '' : more); if (!good) failed++; };
   const shot = async (name) => { await page.waitForTimeout(400); await page.screenshot({ path: join(out, `${name}-${language}.jpg`), type: 'jpeg', quality: 85 }); };
-  const notes = () => page.evaluate(async () => (await window.engine.state()).notes);
+  const notes = () => page.evaluate(async () => (await window.desk.state()).notes);
   const say = async (text) => {
     const before = await page.locator('.timeline .pm').count();
     await page.locator('.composer textarea').fill(text);
@@ -24,8 +24,8 @@ async function run(language) {
   };
   try {
     await page.evaluate(async (chosen) => {
-      await window.engine.setSettings({ language: chosen, welcomed: true });
-      await window.engine.newConversation((await window.engine.addProject()).id, '');
+      await window.desk.setSettings({ language: chosen, welcomed: true });
+      await window.desk.newConversation((await window.desk.addProject()).id, '');
     }, language);
     await page.reload();
     await page.waitForFunction(() => window.officeDebug);
@@ -33,7 +33,7 @@ async function run(language) {
     await page.locator('.enter').click();
     await say(fa ? 'همیشه گزارش آخر را کوتاه بنویس' : 'always keep the final report short');
     await say(fa ? 'یاد بگیر تست‌ها چطور اجرا می‌شوند' : 'learn how the checks run');
-    check('two notes, one in each list', (await notes()).map((one) => Boolean(one.projectId)).join() === 'false,true');
+    check('two notes, one in each list', (await notes()).map((one) => `${Boolean(one.projectId)} ${one.about ?? 'team'}`).join() === 'true ceo,true team');
     check('two lines in the chat, each with undo', (await page.locator('.noted button').count()) === 2);
     await shot('1-chat-lines');
     await say(fa ? 'آن یادداشت قدیمی است' : 'that note is outdated');
@@ -46,7 +46,7 @@ async function run(language) {
     await shot('3-chat-undone');
 
     await page.locator('.chat [data-do=notes]').click();
-    const field = page.locator('dialog .notes > .notefield textarea');
+    const field = page.locator('dialog .notes').first().locator('> .notefield textarea');
     await field.fill(fa ? 'به جای Postgres از SQLite استفاده می‌کنیم، چون برنامه باید بدون اینترنت کار کند.' : 'We use SQLite and not Postgres, because the app must work offline.');
     await page.keyboard.press('Enter');
     await untilState(page, (s) => s.notes.length === 3);
@@ -62,7 +62,7 @@ async function run(language) {
     check('a password is not taken', (await notes()).length === 3);
     await shot('6-refused');
     await field.fill('');
-    await page.locator('dialog .notes li').last().locator('button').last().click();
+    await page.locator('dialog .notes').first().locator('li').last().locator('button').last().click();
     await shot('7-delete');
     await page.locator('dialog .notes li .danger').click();
     await untilState(page, (s) => s.notes.length === 2);

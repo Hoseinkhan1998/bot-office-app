@@ -13,19 +13,19 @@ async function run(language) {
   let { app, page, work, problems } = await start(setup);
   const soon = async (name, test, arg, timeout = 15000) => check(name, await page.waitForFunction(test, arg, { timeout }).then(() => true, () => false));
   const states = () => page.evaluate(() => [...document.querySelectorAll('.lively .todo')].map((one) => [...one.children].map((li) => li.dataset.state).join()));
-  const send = (to, words) => page.evaluate(async ([to, words]) => { const { engine } = window; const state = await engine.state(); await engine.send(state.conversations[0].id, to === 'pm' ? 'pm' : state.employees.find((one) => one.id !== 'pm').id, words); }, [to, words]);
+  const send = (to, words) => page.evaluate(async ([to, words]) => { const { desk: engine } = window; const state = await engine.state(); await engine.send(state.conversations[0].id, to === 'pm' ? 'pm' : state.employees.find((one) => one.id !== 'pm').id, words); }, [to, words]);
   const narrow = () => page.evaluate(() => { const box = document.querySelector('.flow').parentElement; return box.scrollWidth <= box.clientWidth + 1; });
   try {
     mkdirSync(work, { recursive: true });
     for (const name of ['shop.js', 'teas.js', 'index.html']) writeFileSync(join(work, name), '\n');
     await page.evaluate(async (persian) => {
-      const { engine } = window;
+      const { desk: engine } = window;
       await engine.setSettings({ welcomed: true, language: persian ? 'fa' : 'en' });
       const project = await engine.addProject();
       await engine.newConversation(project.id, 'steps');
       const look = { color: '#19b3a3', antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false };
       const made = [];
-      for (const [name, level] of [['Sara', 'trusted'], ['Amir', 'read'], ['Leila', 'read']]) made.push(await engine.saveEmployee({ name, title: name, job: '', provider: 'fake', model: 'fake', effort: null, level, approver: 'ceo', extra: '', role: 'developer', desk: null, projects: null, look }));
+      for (const [name, level] of [['Sara', 'trusted'], ['Amir', 'read'], ['Leila', 'read']]) made.push(await engine.saveEmployee({ name, title: name, job: '', provider: 'fake', model: 'fake', effort: null, level, approver: 'ceo', extra: '', role: 'developer', desk: null, look }));
       await engine.setRoutes(made.map((one) => ({ from: 'pm', to: one.id })));
     }, fa);
     await page.reload();
@@ -91,7 +91,7 @@ async function run(language) {
     await page.locator('.unfold').first().click();
     check('one of them opens alone', (await page.locator('.lively .course').count()) === 1);
     check('nothing widens the chat with three', await narrow());
-    const before = await page.evaluate(async () => { const { engine } = window; const all = await engine.courses((await engine.state()).conversations[0].id); return all.length; });
+    const before = await page.evaluate(async () => { const { desk: engine } = window; const all = await engine.courses((await engine.state()).conversations[0].id); return all.length; });
 
     // ---- the app is closed in the middle, and everything is there again
     await untilState(page, (s) => s.works.length === 3);
@@ -101,7 +101,7 @@ async function run(language) {
     await untilState(page, (s) => s.tasks.length >= 3);
     if (!(await page.locator('.composer').count())) await page.locator('.enter').click();
     await soon('after a restart the broken lists are there', (word) => [...document.querySelectorAll('.flow .working')].filter((one) => one.textContent.includes(word)).length === 3, say('بسته شد', 'was closed here'));
-    check('and all courses', (await page.evaluate(async () => (await window.engine.courses((await window.engine.state()).conversations[0].id)).length)) >= before);
+    check('and all courses', (await page.evaluate(async () => (await window.desk.courses((await window.desk.state()).conversations[0].id)).length)) >= before);
     await page.locator('.facts-seen > summary').first().click();
     await soon('with their parts', () => document.querySelectorAll('.facts-seen .course .thought').length >= 3);
 

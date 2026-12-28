@@ -36,6 +36,7 @@ export interface SeenSite {
 export type WebDoing = 'opens' | 'looks' | 'reads' | 'clicks' | 'types' | 'scrolls' | 'waits' | 'thinks' | 'asks';
 /** An employee has this tab. */
 export interface Grip {
+  projectId: string;
   employeeId: string;
   conversationId: string;
   /** `taken`: the user has the page, and the employee waits. */

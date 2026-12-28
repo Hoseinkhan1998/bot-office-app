@@ -1,7 +1,7 @@
 // Full access: the one question before somebody gets it, and what whoever had it before must know once.
 import { useState } from 'react';
-import { isFree, type EmployeeInput } from '../../../shared/engine-types';
-import { act, engine, useOffice } from '../store';
+import { isFree } from '../../../shared/engine-types';
+import { act, engine, inputOf, useOffice } from '../store';
 import { useText } from '../text';
 import { Dialog, Face, type Person } from './parts';
 
@@ -33,7 +33,7 @@ export function FullWindow({ onClose }: { onClose: () => void }) {
   const agree = async (): Promise<void> => {
     setBusy(true);
     const done = await act(async () => {
-      for (const { activity: _a, taskId: _t, removed: _r, ...person } of people) await engine.saveEmployee({ ...person, agreed: true } satisfies EmployeeInput);
+      for (const person of people) await engine.saveEmployee(person.projectId, { ...inputOf(person), agreed: true });
       return true;
     });
     setBusy(false);

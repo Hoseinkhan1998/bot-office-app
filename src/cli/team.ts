@@ -44,19 +44,20 @@ mkdirSync(data, { recursive: true });
 const engine = await Engine.start({ file: join(data, 'office.sqlite'), adapters });
 const team = JSON.parse(readFileSync(values.team, 'utf8')) as TeamFile;
 const blank = { job: '', model: '', effort: null, level: 'ask' as const, approver: 'ceo', extra: '' };
-const known = engine.state().employees;
-const idOf = (name: string): string => (name === 'PM' ? 'pm' : engine.state().employees.find((employee) => employee.name === name)!.id);
-engine.saveEmployee({ ...blank, name: 'PM', title: 'Project manager', provider: 'codex', ...team.pm, id: 'pm' });
+const project = engine.addProject(resolve(values.project));
+const office = () => engine.state().teams[project.id]!;
+const known = office().employees;
+const idOf = (name: string): string => (name === 'PM' ? 'pm' : office().employees.find((employee) => employee.name === name)!.id);
+engine.saveEmployee(project.id, { ...blank, name: 'PM', title: 'Project manager', provider: 'codex', ...team.pm, id: 'pm' });
 for (const employee of team.employees) {
   const id = known.find((old) => old.name === employee.name)?.id;
-  engine.saveEmployee({ ...blank, ...employee, approver: 'ceo', ...(id && { id }) });
+  engine.saveEmployee(project.id, { ...blank, ...employee, approver: 'ceo', ...(id && { id }) });
 }
-for (const employee of team.employees) if (employee.approver && employee.approver !== 'ceo') engine.saveEmployee({ ...blank, ...employee, approver: idOf(employee.approver), id: idOf(employee.name) });
-engine.setRoutes((team.routes ?? team.employees.map((employee): [string, string] => ['PM', employee.name])).map(([from, to]) => ({ from: idOf(from), to: idOf(to) })));
+for (const employee of team.employees) if (employee.approver && employee.approver !== 'ceo') engine.saveEmployee(project.id, { ...blank, ...employee, approver: idOf(employee.approver), id: idOf(employee.name) });
+engine.setRoutes(project.id, (team.routes ?? team.employees.map((employee): [string, string] => ['PM', employee.name])).map(([from, to]) => ({ from: idOf(from), to: idOf(to) })));
 
-const project = engine.addProject(resolve(values.project));
 const before = engine.events({ limit: 1 }).at(-1)?.seq ?? 0;
-const names = new Map(engine.state().employees.map((employee) => [employee.id, employee.name]));
+const names = new Map(office().employees.map((employee) => [employee.id, employee.name]));
 const started = Date.now();
 const input = createInterface({ input: process.stdin, output: process.stdout });
 const print = (event: EngineEvent): void => {
@@ -97,8 +98,8 @@ const conversation = old && !values.new ? old : engine.newConversation(project.i
 const settled = (): Promise<void> => new Promise((done) => {
   let calm = 0;
   const timer = setInterval(() => {
-    const { employees, tasks } = engine.state();
-    const pm = engine.busy('pm');
+    const { tasks } = engine.state(), { employees } = office();
+    const pm = engine.busy({ projectId: project.id, id: 'pm' });
     calm = !pm && !employees.some((employee) => employee.taskId) && !tasks.some((task) => ['waiting', 'running', 'returned'].includes(task.status)) ? calm + 1 : 0;
     if (calm < 4) return;
     clearInterval(timer);

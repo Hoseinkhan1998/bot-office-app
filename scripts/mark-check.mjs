@@ -22,7 +22,7 @@ for (const [scale, language, theme] of [[1, 'fa', 'light'], [1.25, 'en', 'dark']
   const check = (what, fine, seen = '') => { if (!fine) bad++; console.log(fine ? 'ok  ' : 'BAD ', `${scale * 100} %`, what, fine ? '' : JSON.stringify(seen)); };
   const { app, page, problems } = await start({ data: `out/mark-${scale * 100}`, size: [1366, 768], theme, args: [`--force-device-scale-factor=${scale}`, '--disable-features=CalculateNativeWinOcclusion'] });
   try {
-    await page.evaluate(async (lang) => { await window.engine.setSettings({ language: lang, welcomed: true }); await window.engine.addProject(); }, language);
+    await page.evaluate(async (lang) => { await window.desk.setSettings({ language: lang, welcomed: true }); await window.desk.addProject(); }, language);
     await page.reload();
     await page.waitForFunction(() => window.officeDebug, null, { timeout: 30000 });
     await page.click('.enter');
@@ -107,7 +107,7 @@ for (const [scale, language, theme] of [[1, 'fa', 'light'], [1.25, 'en', 'dark']
     await page.locator('.composer textarea').fill('please');
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => !document.querySelector('.page-card') && document.querySelector('.me img'));
-    const sent = await page.evaluate(async () => { const { conversations } = await window.engine.state(); return (await window.engine.events({ conversationId: conversations.at(-1).id, types: ['message'] }))[0].data; });
+    const sent = await page.evaluate(async () => { const { conversations } = await window.desk.state(); return (await window.desk.events({ conversationId: conversations.at(-1).id, types: ['message'] }))[0].data; });
     check('the picture and the words of the card go along', sent.files.length === 2 && sent.files.every((one) => one.page), sent);
     await begin();
     await page.keyboard.press('Escape');

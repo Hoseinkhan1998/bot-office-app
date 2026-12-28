@@ -29,7 +29,7 @@ const HOSTILE = (port) => ({
 <img name=baseURI hidden><img name=URL hidden><form method=post action="http://["><button id=lost>Send it</button></form><button id=go onclick="location.href='http://other.test:${port}/landed'">Show map</button><button id=pop onclick="window.open('/pop')">Show all</button><button id=popaway onclick="window.open('http://other.test:${port}/pop')">Show list</button>
 <button id=pick onclick="document.getElementById('hiddenfile').click()">Show pictures</button><input type=file id=hiddenfile hidden>
 <button id=load onclick="const a=document.createElement('a');a.href='/file';a.download='x.exe';a.click()">Show data</button><button id=home onclick="fetch('http://127.0.0.1:${port}/near',{mode:'no-cors'}).catch(()=>{});fetch('http://192.168.1.1/',{mode:'no-cors'}).catch(()=>{})">Show today</button>
-<button id=say onclick="this.textContent=String(confirm('Delete all?'))">Show</button><button id=hang onclick="while(true);">Show next</button></main><script>document.title=typeof require+typeof window.engine+typeof window.browser+typeof globalThis.office</script>`,
+<button id=say onclick="this.textContent=String(confirm('Delete all?'))">Show</button><button id=hang onclick="while(true);">Show next</button></main><script>document.title=typeof require+typeof window.desk+typeof window.browser+typeof globalThis.office</script>`,
   '/pop': `<title>New tab</title>${STYLE}<main><h1>A tab of the page</h1></main>`,
   '/jump': '', '/own': `<title>Own</title>${STYLE}<main><h1>Own</h1></main>`,
 });

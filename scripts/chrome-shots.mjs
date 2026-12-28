@@ -14,7 +14,7 @@ let bad = 0;
 process.on('uncaughtException', async (error) => { console.log('BAD  stopped', error); await context?.close().catch(() => {}); await app.close().catch(() => {}); process.exit(1); });
 let context;
 await page.evaluate(async () => {
-  const { engine } = window;
+  const { desk: engine } = window;
   await engine.setSettings({ welcomed: true, language: 'fa' });
   await engine.addProject();
   const { id } = await engine.saveEmployee({ name: 'سارا', title: 'پژوهشگر', job: '', provider: 'fake', model: 'dev', effort: null, level: 'full', approver: 'ceo', extra: '', role: 'developer' });
@@ -27,10 +27,10 @@ const looks = [['fa', 'light', 1366, 768], ['en', 'dark', 1366, 768], ['fa', 'da
 /** Nothing of ours may stick out of its window. */
 const cut = () => page.evaluate(() => [...document.querySelectorAll('dialog[open], .web-ask, .web-signs')].flatMap((box) => [...box.querySelectorAll('*')].filter((one) => { const a = one.getBoundingClientRect(), b = box.getBoundingClientRect(); return a.width && (a.left < b.left - 2 || a.right > b.right + 2) && !one.closest('svg'); }).map((one) => one.className || one.tagName)));
 const wear = async ([language, theme, width, height]) => {
-  await page.evaluate(([l, t]) => window.engine.setSettings({ language: l, theme: t }), [language, theme]);
+  await page.evaluate(([l, t]) => window.desk.setSettings({ language: l, theme: t }), [language, theme]);
   await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), [width, height]);
   // settings changed from outside are seen with the next event
-  await page.evaluate(() => window.engine.forgetSite('nothing.test'));
+  await page.evaluate(() => window.desk.forgetSite('nothing.test'));
   await pause(900);
 };
 const shots = async (name, popup = null) => {
@@ -73,13 +73,13 @@ await popup.locator('button.main').click();
 await page.waitForSelector('.chrome-on');
 await shots('06-connected');
 await page.keyboard.press('Escape');
-const ask = (text, steps) => page.evaluate(async (words) => window.engine.sendToPm((await window.engine.newConversation((await window.engine.state()).projects[0].id, 'web')).id, words), `${text} eyes ${JSON.stringify(steps)} end`);
+const ask = (text, steps) => page.evaluate(async (words) => window.desk.sendToPm((await window.desk.newConversation((await window.desk.state()).projects[0].id, 'web')).id, words), `${text} eyes ${JSON.stringify(steps)} end`);
 await ask('با کروم من', [['web_open', { address: web.shop, why: 'قیمت نان را لازم دارم', use: true }], ['web_act', { action: 'type', selector: '#name', text: 'سارا' }], ['web_act', { action: 'click', selector: '#buy' }], ['web_look', {}], ['wait', 60_000]]);
 await page.waitForSelector('.web-ask .where-to');
 await shots('07-where');
-const answer = (how) => page.evaluate(async (what) => { const one = (await window.engine.state()).approvals.find((it) => it.status === 'pending'); await window.engine.answerApproval(one.id, what, 'chrome'); }, how);
+const answer = (how) => page.evaluate(async (what) => { const one = (await window.desk.state()).approvals.find((it) => it.status === 'pending'); await window.desk.answerApproval(one.id, what, 'chrome'); }, how);
 await answer('use');
-await until(async () => page.evaluate(async () => (await window.engine.state()).approvals.some((one) => one.status === 'pending' && one.web.type === 'act')));
+await until(async () => page.evaluate(async () => (await window.desk.state()).approvals.some((one) => one.status === 'pending' && one.web.type === 'act')));
 await shots('08-order');
 await answer('once');
 await until(async () => (await page.evaluate(() => window.ownChrome.state())).tabs[0]?.held.doing === 'thinks');

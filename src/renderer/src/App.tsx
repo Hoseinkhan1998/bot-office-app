@@ -13,6 +13,7 @@ import { useText } from './text';
 import { useDark } from './theme';
 import { openBrowser } from './web';
 import { Browser } from './ui/Browser';
+import { Floors, RidePictures } from './ui/Floors';
 import { Flow, openFlow } from './ui/Flow';
 import { Chat, Doorway } from './ui/Chat';
 import { Chats } from './ui/Chats';
@@ -26,7 +27,7 @@ import { NotesWindow } from './ui/Notes';
 import { BackwardWindow } from './ui/Backward';
 import { SkillsWindow } from './ui/Skills';
 import { ChromeWindow } from './ui/Chrome';
-import { Accounts, SettingsWindow, Welcome } from './ui/Windows';
+import { Accounts, SettingsWindow, Welcome, WhoWindow } from './ui/Windows';
 import { FullSign, FullWindow } from './ui/Full';
 import { UpdateSign, UpdateWindow } from './ui/Updates';
 import { WebSigns } from './ui/Web';
@@ -104,6 +105,7 @@ export function App() {
   const dark = useDark();
   const chat = useOffice((office) => office.chat);
   const card = useOffice((office) => office.card);
+  const who = useOffice((office) => office.who);
   const cardWorks = useOffice((office) => office.cardWorks);
   const flow = useOffice((office) => office.flow);
   const browser = useOffice((office) => office.browser) && !demo;
@@ -172,6 +174,7 @@ export function App() {
           </Canvas>
         </SceneBoundary>
         <Safe what="labels"><Labels /></Safe>
+        {!demo && <RidePictures />}
         {flow && <Safe what="flow"><Flow /></Safe>}
         {demo ? <Panel /> : <>
           <Safe what="menu"><nav className="menu" aria-label="Bot Office">
@@ -188,11 +191,13 @@ export function App() {
           {card && <Safe what="card" of={card}><PersonCard key={`${card}${cardWorks}`} id={card} brief={cardWorks} /></Safe>}
           {seen && !(flow && chat !== 'closed') && <Safe what="waits" of={chat}><Doorway key={chat} only={flow || chat !== 'closed'} elsewhere={chat !== 'closed'} /></Safe>}
         </>}
+        {!flow && !demo && <Safe what="signs"><Floors /></Safe>}
         {!flow && <div className="views"><IconButton icon="home" label={`${text.homeView} (Home)`} aria-pressed={atDefault} onClick={reset} /></div>}
       </main>
       {browser && <Edge which="browser" />}
       {browser && <Safe what="browser" width={wide}><Browser>{simulated && <Simulated />}</Browser></Safe>}
       {!demo && <Safe what="window" of={shown}><Windows /></Safe>}
+      {!demo && who && <Safe what="window" of={JSON.stringify(who)}><WhoWindow of={who} onClose={() => useOffice.setState({ who: null })} /></Safe>}
       <Failure />
     </div>
   );

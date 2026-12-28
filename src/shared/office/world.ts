@@ -149,6 +149,18 @@ export class World {
     this.moveDoors(dt);
   }
 
+  /** Another team works here now: its people sit at their desks at once, and the others are gone without walking out. */
+  swap(): void {
+    const records = this.source.list();
+    for (const actor of [...this.actors.values()]) {
+      const record = records.find((one) => one.id === actor.id);
+      const stays = record && (!record.desk || record.role === 'pm' || record.desk === actor.desk.id) && actor.where === 'desk' && !actor.leaving && !actor.arriving && !actor.chat && !actor.invite;
+      if (!stays) this.remove(actor);
+    }
+    for (const record of records) if (!this.actors.has(record.id)) this.enter(record, true);
+    this.reconcile();
+  }
+
   // ------------------------------------------------------------ membership
 
   private reconcile(): void {

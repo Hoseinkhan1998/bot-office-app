@@ -15,13 +15,13 @@ async function run(language) {
   const retry = say('دوباره', 'Try again');
   try {
     const [chat, person] = await page.evaluate(async (lang) => {
-      const { engine } = window;
+      const { desk: engine } = window;
       await engine.setSettings({ welcomed: true, language: lang });
       const project = await engine.addProject();
       await engine.newConversation(project.id, 'other');
       const { id } = await engine.newConversation(project.id, 'fault');
       const look = { color: '#19b3a3', antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false };
-      const sara = await engine.saveEmployee({ name: 'Sara', title: 'Developer', job: '', provider: 'fake', model: 'fake', effort: null, level: 'trusted', approver: 'ceo', extra: '', role: 'developer', desk: null, projects: null, look });
+      const sara = await engine.saveEmployee({ name: 'Sara', title: 'Developer', job: '', provider: 'fake', model: 'fake', effort: null, level: 'trusted', approver: 'ceo', extra: '', role: 'developer', desk: null, look });
       return [id, sara.id];
     }, language);
     await page.reload();
@@ -30,19 +30,19 @@ async function run(language) {
     await page.waitForTimeout(4000);
 
     // something for the reports
-    await page.evaluate(([c, to]) => window.engine.send(c, to, 'change'), [chat, person]);
+    await page.evaluate(([c, to]) => window.desk.send(c, to, 'change'), [chat, person]);
     await untilState(page, (s) => s.tasks.length > 0 && !s.works.length);
 
     // ---- the block of a course
-    await page.evaluate(([c, to, words]) => window.engine.send(c, to, words), [chat, person, say('با قدم، آهسته', 'in steps, slow')]);
+    await page.evaluate(([c, to, words]) => window.desk.send(c, to, words), [chat, person, say('با قدم، آهسته', 'in steps, slow')]);
     await page.waitForSelector('.lively .act');
     await page.waitForTimeout(1500);
-    const head = await page.evaluate(async (c) => { const { parts: _p, ...one } = (await window.engine.courses(c)).at(-1); return one; }, chat);
+    const head = await page.evaluate(async (c) => { const { parts: _p, ...one } = (await window.desk.courses(c)).at(-1); return one; }, chat);
     const patch = (acts, version) => tell('engine:event', { seq: null, at: 1, type: 'course', conversationId: chat, employeeId: person, taskId: null, simulated: true, data: { patches: [{ head: { ...head, version }, from: 0, parts: [{ n: 9000, what: 'act', kind: 'read', acts }] }] } });
     await patch(null, 1e6);
     await seen('a fault in a course says so in its place', (word) => document.querySelector('.lively .missing-part')?.textContent.includes(word), say('روند این کار نمایش داده نشد', 'could not be shown'));
     check('the line, the message box and the office stay', (await page.locator('.lively .live').count()) === 1 && (await page.locator('.composer').count()) === 1 && (await office()));
-    check('the work goes on', (await page.evaluate(async () => (await window.engine.state()).works.length)) === 1);
+    check('the work goes on', (await page.evaluate(async () => (await window.desk.state()).works.length)) === 1);
     await shot('course');
     await patch([{ name: 'a.js', state: 'ok' }], 1e6 + 1);
     await page.waitForTimeout(400);
@@ -53,7 +53,7 @@ async function run(language) {
     await tell('engine:event', { seq: 1e9, at: 1, type: 'taken-back', conversationId: chat, employeeId: null, taskId: null, simulated: true, data: { title: 'without its files' } });
     await seen('a fault in the chat says so', (word) => document.querySelector('.chat .missing')?.textContent.includes(word), say('گفت‌وگو نمایش داده نشد', 'The chat could not be shown'));
     check('the office stays, and the chat keeps its place', (await office()) && (await page.evaluate(() => document.querySelector('.chat').clientWidth)) > 300);
-    check('the work goes on behind it', (await page.evaluate(async () => (await window.engine.state()).works.length)) === 1);
+    check('the work goes on behind it', (await page.evaluate(async () => (await window.desk.state()).works.length)) === 1);
     await shot('chat');
     await page.locator('.chat .missing button').click();
     await seen('what is still wrong is said again, and nothing else breaks', () => document.querySelector('.chat .missing') && document.querySelector('.menu'));
@@ -94,8 +94,8 @@ async function run(language) {
       ipcMain.removeHandler('engine:state');
       ipcMain.handle('engine:state', async (...all) => {
         const state = await real(...all);
-        if (globalThis.poison === 'waits') return { ...state, approvals: [{ id: 'A1', approver: 'ceo', employeeId: state.employees[1].id, taskId: null, conversationId: null, kind: 'command', what: { no: 'text' }, folder: {}, status: 'pending' }] };
-        if (globalThis.poison) return { ...state, employees: state.employees.map((one) => (one.id === 'pm' ? one : { ...one, title: { no: 'text' } })) };
+        if (globalThis.poison === 'waits') return { ...state, approvals: [{ id: 'A1', approver: 'ceo', employeeId: state.teams[state.projects[0].id].employees[1].id, taskId: null, conversationId: null, kind: 'command', what: { no: 'text' }, folder: {}, status: 'pending' }] };
+        if (globalThis.poison) return { ...state, teams: Object.fromEntries(Object.entries(state.teams).map(([id, team]) => [id, { ...team, employees: team.employees.map((one) => (one.id === 'pm' ? one : { ...one, title: { no: 'text' } })) }])) };
         return state;
       });
     });
@@ -124,8 +124,8 @@ async function run(language) {
     for (const one of await page.locator('.flowview .missing button, .missing-note button').all()) await one.click();
     await seen('the drawing is there again', () => document.querySelector('.flowview') && !document.querySelector('.missing, .missing-note'));
 
-    check('nobody was stopped by any of it', (await page.evaluate(async () => (await window.engine.state()).works.length)) === 1);
-    await page.evaluate(() => window.engine.stopAll());
+    check('nobody was stopped by any of it', (await page.evaluate(async () => (await window.desk.state()).works.length)) === 1);
+    await page.evaluate(() => window.desk.stopAll());
     await untilState(page, (s) => !s.works.length);
   } catch (error) { check('ran to the end', false, error.message.slice(0, 600)); await shot('failed').catch(() => {}); }
   await app.close().catch(() => {});

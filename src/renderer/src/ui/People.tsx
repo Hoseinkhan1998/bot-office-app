@@ -4,13 +4,13 @@ import { isFree, LEVELS, MOST_EMPLOYEES, type EmployeeInput, type Level, type Pr
 import { EMPLOYEE_DESKS } from '../../../shared/office/spots';
 import { FACES, type Look } from '../../../shared/office/types';
 import { unpack } from '../../../shared/problem';
-import { act, engine, mates, openConversation, useOffice, useTasks, workKey, writeTo } from '../store';
+import { act, engine, inputOf, openConversation, useOffice, useTasks, workKey, worksOf, writeTo } from '../store';
 import { duration, TEXT, TOOLS, useText, type Template } from '../text';
 import { atWork } from './Chat';
 import { onLeft } from './Labels';
 import { SkillChoice } from './Skills';
 import { FullSure } from './Full';
-import { Chip, Dialog, dirOf, Face, IconButton, Trouble, useModels, usePerson } from './parts';
+import { Chip, Dialog, dirOf, Face, IconButton, titled, Trouble, useModels, usePerson } from './parts';
 
 const COLORS = ['#19b3a3', '#2f7fe0', '#8fd12b', '#f5871f', '#f45c95', '#8b52d9', '#e6402f', '#f2c230', '#5566e0', '#d156c9'];
 export const TEMPLATES: Template[] = ['developer', 'reviewer', 'researcher', 'designer', 'analyst', 'writer'];
@@ -33,17 +33,16 @@ export function draftOf(role: Template, provider: Provider, others: EmployeeInpu
   return {
     name: free(text.names, (name) => here.some((one) => one.name === name)), title: text.roles[role], job: text.jobs[role], provider, model: '', effort: null, level: LEVEL[role], approver: 'ceo', extra: '', role,
     look: { color: free(COLORS, (color) => here.some((one) => one.look?.color === color)), antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false, ...FACE[role] },
-    desk: desk ?? free(EMPLOYEE_DESKS.map((one) => one.id), (id) => here.some((one) => one.desk === id)), projects: null,
+    desk: desk ?? free(EMPLOYEE_DESKS.map((one) => one.id), (id) => here.some((one) => one.desk === id)),
   };
 }
 
 /** Hires one or more people and lets the PM give them work. */
-export async function hire(people: EmployeeInput[]): Promise<boolean> {
+export async function hire(people: EmployeeInput[], home = useOffice.getState().state.home): Promise<boolean> {
   return (await act(async () => {
     for (const person of people) {
-      const { id } = await engine.saveEmployee(person);
-      const { routes } = await engine.state();
-      await engine.setRoutes([...routes, { from: 'pm', to: id }]);
+      const { id } = await engine.saveEmployee(home, person);
+      await engine.setRoutes(home, [...(await engine.state()).teams[home]!.routes, { from: 'pm', to: id }]);
     }
     return true;
   })) ?? false;
@@ -86,9 +85,10 @@ export function PersonForm({ id, desk, onClose }: { id?: string; desk?: string; 
   const accounts = useOffice((office) => office.accounts);
   const old = usePerson(id);
   const pm = id === 'pm';
+  const [home] = useState(state.home);
   const [person, setPerson] = useState<EmployeeInput>(() => {
     if (!old) return draftOf('developer', usableTools()[0] ?? state.providers[0]!, [], desk);
-    const { activity: _a, taskId: _t, removed: _r, ...rest } = old;
+    const rest = inputOf(old);
     return pm ? { ...rest, name: text.pm, title: text.pm } : rest;
   });
   const [route, setRoute] = useState(old ? state.routes.some((one) => one.from === 'pm' && one.to === id) : true);
@@ -114,14 +114,14 @@ export function PersonForm({ id, desk, onClose }: { id?: string; desk?: string; 
     setSaving(true);
     const done = old
       ? await act(async () => {
-        await engine.saveEmployee({ ...person, approver });
-        const { routes } = await engine.state();
+        await engine.saveEmployee(home, { ...person, approver });
+        const { routes } = (await engine.state()).teams[home]!;
         const mine = routes.some((one) => one.from === 'pm' && one.to === old.id);
         // a line that stays keeps its settings
-        if (!pm && mine !== route) await engine.setRoutes(route ? [...routes, { from: 'pm', to: old.id }] : routes.filter((one) => !(one.from === 'pm' && one.to === old.id)));
+        if (!pm && mine !== route) await engine.setRoutes(home, route ? [...routes, { from: 'pm', to: old.id }] : routes.filter((one) => !(one.from === 'pm' && one.to === old.id)));
         return true;
       })
-      : await hire([{ ...person, approver }]);
+      : await hire([{ ...person, approver }], home);
     setSaving(false);
     if (done) onClose();
   };
@@ -132,9 +132,9 @@ export function PersonForm({ id, desk, onClose }: { id?: string; desk?: string; 
     setTrying(false);
   };
 
-  if (full) return <Dialog title={text.hireTitle} onClose={onClose}><p>{text.deskFull}</p></Dialog>;
+  if (full) return <Dialog title={titled(text.hireTitle, state)} onClose={onClose}><p>{text.deskFull}</p></Dialog>;
   return (
-    <Dialog title={old ? `${text.editTitle}: ${pm ? text.pm : old.name}` : text.hireTitle} onClose={onClose} footer={<>
+    <Dialog title={titled(old ? `${text.editTitle}: ${pm ? text.pm : old.name}` : text.hireTitle, state)} onClose={onClose} footer={<>
       <button type="button" disabled={trying || !ready} onClick={() => void tryIt()}>{text.tryIt}</button>
       {old && <span className="soft">{text.appliesNext}</span>}
       <span className="grow" />
@@ -191,13 +191,7 @@ export function PersonForm({ id, desk, onClose }: { id?: string; desk?: string; 
         <details>
           <summary>{text.advanced}</summary>
           <div className="fields">
-            {!pm && <>
-              <label className="tick"><input type="checkbox" checked={route} onChange={(event) => setRoute(event.target.checked)} />{text.fromPm}</label>
-              <fieldset className="choices"><legend>{text.projects}</legend>
-                <label className="tick"><input type="checkbox" checked={person.projects === null} onChange={(event) => change({ projects: event.target.checked ? null : state.projects.map((one) => one.id) })} />{text.allProjects}</label>
-                {person.projects && state.projects.map((project) => <label key={project.id} className="tick"><input type="checkbox" checked={person.projects!.includes(project.id)} onChange={(event) => change({ projects: event.target.checked ? [...person.projects!, project.id] : person.projects!.filter((one) => one !== project.id) })} /><bdi>{project.name}</bdi></label>)}
-              </fieldset>
-            </>}
+            {!pm && <label className="tick"><input type="checkbox" checked={route} onChange={(event) => setRoute(event.target.checked)} />{text.fromPm}</label>}
             <SkillChoice value={person.skills} onChange={(skills) => change({ skills })} />
             <label>{text.extra}<textarea rows={3} dir="auto" value={person.extra} onChange={(event) => change({ extra: event.target.value })} /></label>
           </div>
@@ -218,8 +212,7 @@ export function PersonCard({ id, brief = false }: { id: string; brief?: boolean 
   const person = usePerson(id);
   const tasks = useTasks();
   const state = useOffice((office) => office.state);
-  const barred = useOffice((office) => !mates(office.state, office.projectId).some((one) => one.id === id));
-  const works = state.works.filter((one) => one.employeeId === id);
+  const works = worksOf(state, id);
   const approver = useOffice((office) => (person && person.approver !== 'ceo' ? office.state.employees.find((one) => one.id === person.approver)?.name : undefined));
   const [sure, setSure] = useState(false);
   // opens on the other side of the office, so that it does not cover the person
@@ -227,7 +220,7 @@ export function PersonCard({ id, brief = false }: { id: string; brief?: boolean 
   const close = (): void => useOffice.setState({ card: null });
   if (!person) return null;
   const pm = id === 'pm';
-  const mine = tasks.filter((task) => task.to === id).toReversed();
+  const mine = tasks.filter((task) => task.to === id && task.projectId === state.home).toReversed();
   const now = tasks.find((task) => task.id === person.taskId);
   const name = pm ? text.pm : person.name;
   return (
@@ -238,7 +231,7 @@ export function PersonCard({ id, brief = false }: { id: string; brief?: boolean 
         <IconButton icon="close" label={text.close} autoFocus onClick={close} />
       </header>
       <p className="now"><i className="pulse" data-still={!atWork(person)} data-waiting={person.activity === 'waiting'} />{text.activities[person.activity]}{now && <> · <bdi>{now.title}</bdi></>}</p>
-      {works.length > 1 && works.map((work) => <button key={workKey(work)} type="button" className="line" onClick={() => { useOffice.setState({ card: null, chat: 'beside' }); void openConversation(work.conversationId); }}><span className="grow"><span><bdi>{state.projects.find((one) => one.id === work.projectId)?.name}</bdi></span><small><bdi>{work.title ?? state.conversations.find((one) => one.id === work.conversationId)?.title}</bdi> · {work.waits ? text.waitsFor[work.waits] : text.activities[work.activity]}</small></span></button>)}
+      {works.length > 1 && works.map((work) => <button key={workKey(work)} type="button" className="line" onClick={() => { useOffice.setState({ card: null, chat: 'beside' }); void openConversation(work.conversationId); }}><span className="grow"><span><bdi>{work.title ?? state.conversations.find((one) => one.id === work.conversationId)?.title}</bdi></span><small>{work.waits ? text.waitsFor[work.waits] : text.activities[work.activity]}</small></span></button>)}
       {!(brief && works.length > 1) && <>
       {person.job && !pm && <p dir={dirOf(person.job)}>{person.job}</p>}
       <dl>
@@ -249,10 +242,10 @@ export function PersonCard({ id, brief = false }: { id: string; brief?: boolean 
         {approver && <><dt>{text.approver}</dt><dd><bdi>{approver}</bdi></dd></>}
       </dl>
       {mine.slice(0, 3).map((task) => <button key={task.id} type="button" className="line" onClick={() => useOffice.setState({ window: { kind: 'reports', task: task.id } })}><span className="grow"><bdi>{task.title}</bdi></span><Chip status={task.status} /></button>)}
-      {sure ? <div className="card trouble"><p>{text.removeSure(name)}</p><div className="buttons"><button type="button" className="danger" onClick={() => { close(); void act(() => engine.removeEmployee(id)); }}>{text.remove}</button><button type="button" autoFocus onClick={() => setSure(false)}>{text.cancel}</button></div></div>
+      {sure ? <div className="card trouble"><p>{text.removeSure(name)}</p><div className="buttons"><button type="button" className="danger" onClick={() => { close(); void act(() => engine.removeEmployee({ projectId: state.home, id })); }}>{text.remove}</button><button type="button" autoFocus onClick={() => setSure(false)}>{text.cancel}</button></div></div>
         : <div className="buttons">
-          {!pm && <button type="button" className="main" disabled={barred} title={barred ? text.notInProject : undefined} onClick={() => { writeTo(id); useOffice.setState((old) => ({ card: null, chat: old.chat === 'closed' ? 'beside' : old.chat })); setTimeout(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus(), 50); }}>{text.message}</button>}
-          {works.length > 0 && <button type="button" onClick={() => void act(() => engine.stopEmployee(id))}>{text.stop}</button>}
+          {!pm && <button type="button" className="main" onClick={() => { writeTo(id); useOffice.setState((old) => ({ card: null, chat: old.chat === 'closed' ? 'beside' : old.chat })); setTimeout(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus(), 50); }}>{text.message}</button>}
+          {works.length > 0 && <button type="button" onClick={() => void act(() => engine.stopEmployee({ projectId: state.home, id }))}>{text.stop}</button>}
           {pm && <button type="button" className="main" onClick={() => { writeTo('pm'); useOffice.setState({ card: null, chat: 'beside' }); }}>{text.chatWithPm}</button>}
           {(!pm || mine.length > 0) && <button type="button" onClick={() => useOffice.setState({ window: { kind: 'reports', person: id } })}>{text.reports}</button>}
           <button type="button" onClick={() => useOffice.setState({ window: { kind: 'person', id } })}>{text.edit}</button>

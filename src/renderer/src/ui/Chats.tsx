@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import type { Conversation, Project } from '../../../shared/engine-types';
 import { closeList, foldProject, toggleList, useColumns } from '../columns';
 import { sample } from '../sample';
-import { act, addProject, engine, forkConversation, grouped, newest, openConversation, startConversation, useOffice } from '../store';
+import { act, addProject, engine, forgetProject, forkConversation, grouped, newest, openConversation, openNotes, startConversation, useOffice } from '../store';
 import { clock, number, useText } from '../text';
 import { focusBox } from './Pop';
 import { dirOf, Icon, IconButton } from './parts';
@@ -106,7 +106,7 @@ function Group({ project, list, all }: { project: Project; list: Conversation[];
   const hidden = folded ? [] : list.filter((one) => !shown.includes(one));
   const loud = folded ? strongest(list.filter((one) => !shown.includes(one))) : null;
   const lost = strongest(hidden);
-  const forget = (): void => { shut(); void act(async () => { await engine.removeProject(project.id); if (useOffice.getState().projectId === project.id) useOffice.setState({ projectId: null, conversationId: null, timeline: [] }); }); };
+  const forget = (): void => { shut(); void forgetProject(project.id); };
   return (
     <section aria-label={project.name} data-here={here && current === null}>
       <header onContextMenu={(event) => { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY }); }}>
@@ -120,7 +120,7 @@ function Group({ project, list, all }: { project: Project; list: Conversation[];
           <button type="button" role="menuitem" onClick={shut}>{text.cancel}</button>
           <button type="button" role="menuitem" className="remove" onClick={forget}><Icon name="close" />{text.forgetProject}</button>
         </> : <>
-          <button type="button" role="menuitem" onClick={() => { shut(); useOffice.setState({ window: { kind: 'notes', project: project.id } }); }}><Icon name="note" />{text.notes}</button>
+          <button type="button" role="menuitem" onClick={() => { shut(); openNotes(project.id); }}><Icon name="note" />{text.notes}</button>
           <p className="soft"><Icon name="folder" /><code dir="ltr">{project.folder}</code></p>
           {!sample && <button type="button" role="menuitem" className="remove" onClick={() => setSure(true)}><Icon name="close" />{text.forgetProject}</button>}
         </>}
@@ -145,7 +145,7 @@ export function Chats() {
   const wanted = query.trim().toLowerCase();
   const fits = (one: Conversation): boolean => !wanted || one.title.toLowerCase().includes(wanted) || found.includes(one.id);
   const groups = grouped(state).map(({ project, list }) => ({ project, list: list.filter(fits) })).filter(({ list }) => list.length || !wanted);
-  const old = newest(state.conversations.filter((one) => one.archived && fits(one)));
+  const old = newest(state.conversations.filter((one) => one.archived && fits(one) && state.projects.some((project) => project.id === one.projectId)));
   return (
     <nav className="chats" data-over={over} aria-label={text.chats} onKeyDown={(event) => { if (event.key !== 'Escape' || !over) return; event.stopPropagation(); closeList(); focusBox(); }}>
       <div className="top">

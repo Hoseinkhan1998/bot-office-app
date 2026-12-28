@@ -14,9 +14,9 @@ async function run(language) {
   let { app, page, work, problems } = await start(setup);
   const soon = async (name, test, arg, timeout = 15000) => check(name, await page.waitForFunction(test, arg, { timeout }).then(() => true, () => false));
   const shot = async (name) => { if (out) { mkdirSync(out, { recursive: true }); await page.waitForTimeout(400); await page.screenshot({ path: join(out, `${name}-${language}-${wide ? 'full' : 'narrow'}.png`) }); } };
-  const state = () => page.evaluate(() => window.engine.state());
+  const state = () => page.evaluate(() => window.desk.state());
   const quiet = () => untilState(page, (s) => !s.works.length && !s.queue.length, 60000);
-  const send = (id, to, words) => page.evaluate(async ([id, to, words]) => { const now = await window.engine.state(); await window.engine.send(id, to === 'pm' ? 'pm' : now.employees.find((one) => one.id !== 'pm').id, words); }, [id, to, words]);
+  const send = (id, to, words) => page.evaluate(async ([id, to, words]) => { const now = await window.desk.state(); await window.desk.send(id, to === 'pm' ? 'pm' : now.employees.find((one) => one.id !== 'pm').id, words); }, [id, to, words]);
   const shown = () => page.evaluate(() => [...document.querySelectorAll('.flow article')].map((one) => one.className + ':' + (one.querySelector(':scope > p, :scope > .rich')?.textContent ?? one.textContent)));
   const ready = async () => {
     await page.waitForFunction(() => window.officeDebug);
@@ -32,11 +32,11 @@ async function run(language) {
     mkdirSync(work, { recursive: true });
     writeFileSync(join(work, 'shop.js'), '\n');
     const first = await page.evaluate(async (persian) => {
-      const { engine } = window;
+      const { desk: engine } = window;
       await engine.setSettings({ welcomed: true, language: persian ? 'fa' : 'en' });
       const project = await engine.addProject();
       const look = { color: '#19b3a3', antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false };
-      const sara = await engine.saveEmployee({ name: 'Sara', title: 'Sara', job: '', provider: 'fake', model: 'fake', effort: null, level: 'trusted', approver: 'ceo', extra: '', role: 'developer', desk: null, projects: null, look });
+      const sara = await engine.saveEmployee({ name: 'Sara', title: 'Sara', job: '', provider: 'fake', model: 'fake', effort: null, level: 'trusted', approver: 'ceo', extra: '', role: 'developer', desk: null, look });
       await engine.setRoutes([{ from: 'pm', to: sara.id }]);
       return (await engine.newConversation(project.id, 'tea')).id;
     }, fa);
@@ -49,7 +49,7 @@ async function run(language) {
     await send(first, 'sara', say('عنوان را عوض کن', 'change the title'));
     await quiet();
     await soon('the source stands there', () => document.querySelectorAll('.flow .pm').length >= 3 && document.querySelector('.flow .step') !== null);
-    const before = await shown(), tasks = (await page.evaluate(() => window.engine.tasks())).length;
+    const before = await shown(), tasks = (await page.evaluate(() => window.desk.tasks())).length;
 
     // ---- at the end, from the list
     await (await more('tea')).click();
@@ -62,7 +62,7 @@ async function run(language) {
     check('and the card of the task with its report', (await page.locator('.flow .step .row').count()) === 1 && (await page.locator('.flow .backwards').count()) === 2, `${await page.locator('.flow .step .row').count()} ${await page.locator('.flow .backwards').count()}`);
     check('and the folded courses', (await page.locator('.flow .facts-seen').count()) >= 1);
     check('nobody began to work', (await state()).works.length === 0);
-    check('no task is counted twice', (await page.evaluate(() => window.engine.tasks())).length === tasks);
+    check('no task is counted twice', (await page.evaluate(() => window.desk.tasks())).length === tasks);
     check('nothing widens the chat', await page.evaluate(() => { const box = document.querySelector('.timeline'); return box.scrollWidth <= box.clientWidth + 1; }));
     await shot('fork');
 
@@ -87,7 +87,7 @@ async function run(language) {
     check('with nothing that came later', (await shown()).length === 2, JSON.stringify(await shown()));
     check('the source goes on', (await state()).works.some((one) => one.conversationId === first));
     check('nothing of it is seen here', (await page.locator('.live').count()) === 0);
-    await page.evaluate(() => window.engine.stopAll());
+    await page.evaluate(() => window.desk.stopAll());
     await quiet();
 
     // ---- a fork of a fork
@@ -98,12 +98,12 @@ async function run(language) {
     check('and both parts', (await shown()).length === before.length + 2);
 
     // ---- one alone is renamed and put away
-    await page.evaluate((id) => window.engine.changeConversation(id, { title: 'other', archived: true }), second);
+    await page.evaluate((id) => window.desk.changeConversation(id, { title: 'other', archived: true }), second);
     const after = (await state()).conversations;
     check('names and the archive are of one alone', after.find((one) => one.id === first).title === 'tea' && !after.find((one) => one.id === first).archived);
 
     // ---- a chat without an answer
-    await page.evaluate(async () => { const { engine } = window; const [project] = (await engine.state()).projects; await engine.newConversation(project.id, 'empty'); });
+    await page.evaluate(async () => { const { desk: engine } = window; const [project] = (await engine.state()).projects; await engine.newConversation(project.id, 'empty'); });
     // made past the window, which reads again only after what it did itself
     await page.reload();
     await ready();

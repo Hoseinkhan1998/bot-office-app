@@ -34,6 +34,8 @@ If Smart App Control is on in Windows 11, it may block the app either way until 
 
 For real work you need at least one of these tools with your own account: [Codex](https://learn.chatgpt.com/docs/codex/cli), [Claude Code](https://code.claude.com/docs/en/setup) or [Google Antigravity](https://antigravity.google/docs/cli). The version you have is fine: the office looks for it and works with older ones too. If nothing is installed, **Accounts** offers a separate copy for the office with one click, straight from the maker. Then press **Connect**. The tool's own sign-in opens; Bot Office never sees your password.
 
+The Antigravity app and `agy`, its command line tool, are two programs, and each is updated by itself. The office works with `agy`. If yours is old or missing, **Accounts** says so and shows the command that updates it.
+
 ## Try it without an account
 
 Choose **"Watch a sample day"** in the first window. A prepared team goes through one small job, from your message to the accepted report. Nothing real happens, no account is needed, and the window says "Sample" the whole time.
@@ -46,7 +48,7 @@ The [film](docs/media/film.mp4) (61 s) shows a real team instead, recorded befor
 |---|---|
 | ![Chat beside the office](docs/media/chat.jpg) | **One conversation.** You write what you want, in Persian or English. The manager turns it into tasks with clear criteria, and you get one answer with proof. |
 | ![A list of steps with ticks, thoughts and actions below it](docs/media/steps.jpg) | **Watch the work.** Longer work shows its steps, and each gets its tick when it is done. Below them stands live what the agent is thinking, saying and doing. Later it is one line that a click opens. |
-| ![Chats of several projects, a chat and the browser side by side](docs/media/projects.jpg) | **Several projects, one team.** Your chats stand on the left under their projects, the browser on the right. The same people can work in two projects at once, and a mark shows which chat works, waits for you or has something new. |
+| ![Chats of several projects, a chat and the browser side by side](docs/media/projects.jpg) | **Every project is an office of its own.** It has its own project manager, team, lines, notes and permissions, and nothing of one reaches another. A new project can start with a copy of a team you have. Several can work at once: a mark shows which chat works, waits for you or has something new. |
 | ![A forked chat, with a line where the shared part ends](docs/media/fork.jpg) | **Try it another way.** Fork a chat from any finished answer: the new one knows everything up to there, and both go on apart. If the project uses Git, the branch stands below the message box and can be switched there; whatever would lose a file is refused. |
 | ![The workflow drawing](docs/media/workflow.jpg) | **You draw who may give work to whom.** Lines with conditions, retry limits and approvals. Work never takes a way you did not draw. |
 | ![A report](docs/media/report.jpg) | **Reports are checked, not believed.** The office compares what an agent says with what really happened: changed files, commands and their results. A claim without proof is marked. |

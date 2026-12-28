@@ -20,7 +20,7 @@ const say = (...what) => console.log(`${((Date.now() - began) / 1000).toFixed(0)
 const { app, page, problems } = await start({ data: 'out/real-browser', simulated: false, project, size: [1366, 768], args: ['--disable-features=CalculateNativeWinOcclusion'] });
 const pid = await app.evaluate(() => process.pid);
 const shot = (name) => execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/window-shot.ps1', String(pid), join(out, `${name}.png`)]);
-const state = () => page.evaluate(() => window.engine.state());
+const state = () => page.evaluate(() => window.desk.state());
 const web = () => page.evaluate(() => window.browser.state());
 const until = async (what, test, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (await test()) return; await page.waitForTimeout(500); } throw new Error(`Never happened: ${what}`); };
 /** Everybody is done and the PM has answered; approvals of the CEO are only told, never given. */
@@ -30,20 +30,20 @@ const settled = async () => {
   await until('the team is done', async () => {
     const now = await state();
     const open = now.approvals.find((one) => one.status === 'pending' && one.approver === 'ceo');
-    if (open && open.id !== told) { told = open.id; say('asks the CEO:', JSON.stringify(open).slice(0, 400)); await page.evaluate((id) => window.engine.answerApproval(id, 'refuse'), open.id); }
+    if (open && open.id !== told) { told = open.id; say('asks the CEO:', JSON.stringify(open).slice(0, 400)); await page.evaluate((id) => window.desk.answerApproval(id, 'refuse'), open.id); }
     const question = now.questions.find((one) => !one.answer);
-    if (question) { say('question:', question.text); await page.evaluate((id) => window.engine.answerQuestion(id, 'Decide yourself.'), question.id); }
+    if (question) { say('question:', question.text); await page.evaluate((id) => window.desk.answerQuestion(id, 'Decide yourself.'), question.id); }
     return now.employees.every((one) => one.activity !== 'thinking' && !one.taskId) && now.tasks.length > 0 && now.tasks.every((one) => ['accepted', 'failed'].includes(one.status));
   }, 12 * 60_000);
-  const events = await page.evaluate(() => window.engine.events({ types: ['message'], limit: 200 }));
+  const events = await page.evaluate(() => window.desk.events({ types: ['message'], limit: 200 }));
   say('PM:', events.filter((one) => one.employeeId === 'pm' && !one.taskId).at(-1)?.data.text);
 };
 try {
-  const limits = await page.evaluate(async () => { const found = []; for (const one of ['codex', 'antigravity']) { const { signedIn, quota } = await window.engine.probe(one); found.push([one, signedIn, quota]); } return found; });
+  const limits = await page.evaluate(async () => { const found = []; for (const one of ['codex', 'antigravity']) { const { signedIn, quota } = await window.desk.probe(one); found.push([one, signedIn, quota]); } return found; });
   say('limits', JSON.stringify(limits));
   if (limits.some(([, signedIn, quota]) => !signedIn || quota.some((one) => /week/i.test(one.name) && one.usedPercent > 80))) throw new Error('Not enough left on the accounts.');
   await page.evaluate(async () => {
-    const { engine } = window;
+    const { desk: engine } = window;
     await engine.setSettings({ welcomed: true, language: 'fa' });
     const { activity: _a, taskId: _t, removed: _r, ...pm } = (await engine.state()).employees.find((one) => one.id === 'pm');
     await engine.saveEmployee({ ...pm, provider: 'codex', model: 'gpt-6-luna', effort: 'low' });

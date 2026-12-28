@@ -15,7 +15,7 @@ const edge: Schema = { type: 'number', minimum: 0, maximum: 20_000 };
 const far: Schema = { type: 'number', minimum: -1e7, maximum: 1e7 };
 
 export const BROWSER_INPUTS: Record<BrowserMethod, Schema[]> = {
-  state: [], still: [], freeze: [], newTab: [], back: [], forward: [], reload: [], outside: [], trustPage: [], errors: [], clear: [], stopRun: [id], output: [],
+  state: [], front: [id], still: [], freeze: [], newTab: [], back: [], forward: [], reload: [], outside: [], trustPage: [], errors: [], clear: [], stopRun: [id], output: [],
   place: [{ type: 'object', required: ['x', 'y', 'width', 'height'], properties: { x: edge, y: edge, width: edge, height: edge } }],
   go: [{ type: 'string', maxLength: 4000 }],
   selectTab: [id],
@@ -34,7 +34,7 @@ export function browserProblem(method: BrowserMethod, args: unknown[]): string |
   if (args.length !== schemas.length) return `${method} needs ${schemas.length} values`;
   for (const [i, schema] of schemas.entries()) {
     // no place for the page, and no script but the pages of the folder
-    if (args[i] === null && ((method === 'place' && i === 0) || (method === 'run' && i === 1))) continue;
+    if (args[i] === null && (((method === 'place' || method === 'front') && i === 0) || (method === 'run' && i === 1))) continue;
     const problem = problemWith(schema, args[i], `value ${i + 1}`);
     if (problem) return problem;
   }
@@ -52,6 +52,7 @@ export function startBrowser(window: BrowserWindow, engine: Promise<Engine>, tru
   const browser = new Browser(window, app.getPath('userData'), folderOf, (event: BrowserEvent) => { if (!window.isDestroyed()) window.webContents.send(BROWSER_EVENTS, event); });
   answer(BROWSER_METHODS, browserChannel, browserProblem, trusted, Promise.resolve({
     state: () => browser.state(),
+    front: (project: string | null) => browser.front(project),
     place: (bounds: Bounds | null) => browser.place(bounds),
     still: () => browser.still(),
     go: (text: string) => browser.go(text),

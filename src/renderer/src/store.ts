@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { unpack, type Told } from '../../shared/problem';
-import type { Conversation, CourseHead, CoursePatch, EngineEvent, EngineState, Hookup, Attachment, Memory, ModelInfo, Part, Probe, Provider, SkillList, Task, Work } from '../../shared/engine-types';
+import { NOWHERE, type Activity, type Attachment, type Conversation, type CourseHead, type CoursePatch, type EmployeeInput, type EngineEvent, type EngineState, type Hookup, type Memory, type ModelInfo, type NewTeam, type Part, type Probe, type Provider, type SkillList, type Task, type Team, type Work } from '../../shared/engine-types';
 
 export type Window =
   | { kind: 'person'; id?: string; desk?: string }
@@ -24,10 +24,13 @@ export interface Passing { key: number; from: string; to: string }
 /** The last thing a person was seen doing. */
 export interface Doing { kind: string; title: string }
 
+/** What the engine says, seen from the project in front: its people, lines, cards and sites stand here without asking further. */
+export interface View extends EngineState, Team { /** Whose office this is; `NOWHERE` before the first project. */ home: string }
+
 export type LiveCourse = CourseHead & { parts?: Part[] };
 
 export interface Office {
-  state: EngineState;
+  state: View;
   projectId: string | null;
   conversationId: string | null;
   timeline: EngineEvent[];
@@ -39,11 +42,13 @@ export interface Office {
   courses: Record<string, LiveCourse>;
   /** Whom a conversation that has not begun goes to. */
   to: string;
-  /** By person and by `workKey`. */
+  /** By `personKey` and by `workKey`. */
   doing: Record<string, Doing>;
   accounts: Partial<Record<Provider, Probe>>;
   chat: 'closed' | 'beside' | 'full';
   window: Window | null;
+  /** The question who works there: in a folder that becomes a project, or in one that takes over another team. */
+  who: { folder: string; name: string } | { take: string } | null;
   /** The drawing of how work moves is open. */
   flow: boolean;
   /** The browser stands on the right. */
@@ -69,13 +74,14 @@ export interface Office {
   failure: Told | null;
 }
 
-const EMPTY: EngineState = {
-  employees: [], routes: [], projects: [], conversations: [], works: [], queue: [], tasks: [], approvals: [], questions: [], former: [], providers: [], notes: [], undoable: [], sites: [], doings: {}, proxy: '', branches: {},
-  settings: { retryLimit: 3, maxAgents: 6, silenceMinutes: 10, approvalMinutes: 30, tokenLimit: 0, language: 'fa', theme: 'system', notifyDone: true, notifyNeeds: true, lookForUpdates: true, welcomed: true, places: [] },
+const NOBODY: Team = { employees: [], former: [], routes: [], cards: [], sites: [] };
+const EMPTY: View = {
+  ...NOBODY, home: NOWHERE, teams: {}, projects: [], conversations: [], works: [], queue: [], tasks: [], approvals: [], questions: [], providers: [], notes: [], undoable: [], doings: {}, proxy: '', oldCopy: null, branches: {},
+  settings: { retryLimit: 3, maxAgents: 6, silenceMinutes: 10, approvalMinutes: 30, tokenLimit: 0, language: 'fa', theme: 'system', notifyDone: true, notifyNeeds: true, lookForUpdates: true, welcomed: true },
 };
 
 export const useOffice = create<Office>()(() => ({
-  state: EMPTY, projectId: null, conversationId: null, timeline: [], reading: false, streams: {}, courses: {}, to: 'pm', doing: {}, accounts: {}, chat: 'closed', window: null, flow: false, browser: false, seen: true, covered: false, dialogs: 0, passing: [], joined: [], card: null, cardWorks: false, draft: '', cargo: NOTHING, skills: {}, failure: null,
+  state: EMPTY, projectId: null, conversationId: null, timeline: [], reading: false, streams: {}, courses: {}, to: 'pm', doing: {}, accounts: {}, chat: 'closed', window: null, who: null, flow: false, browser: false, seen: true, covered: false, dialogs: 0, passing: [], joined: [], card: null, cardWorks: false, draft: '', cargo: NOTHING, skills: {}, failure: null,
 }));
 const { setState: set, getState: get } = useOffice;
 export const engine = window.engine;
@@ -96,20 +102,28 @@ const inChat = (event: EngineEvent): boolean =>
 /** One person's work in one conversation. */
 export const workKey = (one: { conversationId: string | null; employeeId: string | null }): string => `${one.conversationId}:${one.employeeId}`;
 
-/** Of several works of one person the office shows the one of the open conversation. */
-function facing(state: EngineState, conversationId: string | null): EngineState {
+export const personKey = (projectId: string, id: string): string => `${projectId} ${id}`;
+
+/** The project in front, and of several works of one person there the one of the open conversation. */
+function facing(state: EngineState, conversationId: string | null, projectId: string | null): View {
+  const home = projectId ?? state.projects.at(-1)?.id ?? NOWHERE;
+  const view = { ...state, ...(state.teams[home] ?? NOBODY), home };
   const here = new Map(state.works.filter((one) => one.conversationId === conversationId && !one.waits).map((one) => [one.employeeId, one]));
-  return !here.size ? state : { ...state, employees: state.employees.map((one) => { const work = here.get(one.id); return work ? { ...one, activity: work.activity, taskId: work.taskId } : one; }) };
+  return !here.size ? view : { ...view, employees: view.employees.map((one) => { const work = here.get(one.id); return work ? { ...one, activity: work.activity, taskId: work.taskId } : one; }) };
 }
 
 let asked = false;
 let again = false;
 /** Reads the state once more soon; many events in a row cost one reading. */
+/** Takes what the engine says as it is now. */
+const take = (state: EngineState): void => set((old) => ({ state: facing(state, old.conversationId, old.projectId) }));
+/** Where an event happened. */
+const homeOf = (event: EngineEvent): string | null => get().state.conversations.find((one) => one.id === event.conversationId)?.projectId ?? null;
 export function refresh(): void {
   if (asked) { again = true; return; }
   asked = true;
   setTimeout(() => {
-    void engine.state().then((state) => set((old) => ({ state: facing(state, old.conversationId) })), fail).finally(() => {
+    void engine.state().then(take, fail).finally(() => {
       asked = false;
       if (again) { again = false; refresh(); }
     });
@@ -175,11 +189,13 @@ function hear(event: EngineEvent): void {
     return;
   }
   if (event.type === 'activity') {
-    const { activity, person } = event.data as { activity: Work['activity']; person: Work['activity'] };
+    const { activity, person } = event.data as { activity: Activity; person: Activity };
+    const home = homeOf(event), team = home && get().state.teams[home];
+    if (!team) return refresh();
     set((old) => ({ state: facing({
-      ...old.state, employees: old.state.employees.map((one) => (one.id === event.employeeId ? { ...one, activity: person } : one)),
+      ...old.state, teams: { ...old.state.teams, [home]: { ...team, employees: team.employees.map((one) => (one.id === event.employeeId ? { ...one, activity: person } : one)) } },
       works: old.state.works.map((one) => (workKey(one) === workKey(event) ? { ...one, activity } : one)),
-    }, old.conversationId) }));
+    }, old.conversationId, old.projectId) }));
     return;
   }
   if (event.type === 'quota') {
@@ -203,12 +219,12 @@ function hear(event: EngineEvent): void {
   }
   if (event.employeeId && event.type === 'tool-started') {
     const now = { kind: String(event.data['kind']), title: String(event.data['title']) };
-    set((old) => ({ doing: { ...old.doing, [event.employeeId!]: now, [workKey(event)]: now } }));
+    set((old) => ({ doing: { ...old.doing, [personKey(homeOf(event) ?? '', event.employeeId!)]: now, [workKey(event)]: now } }));
     return;
   }
   if (event.type === 'works' || event.type === 'queue' || event.type === 'sites') return refresh();
   if (event.seq === null) return;
-  if (event.type === 'handover') {
+  if (event.type === 'handover' && homeOf(event) === get().projectId) {
     const move: Passing = { key: event.seq, from: String(event.data['from']), to: String(event.data['to']) };
     set((old) => ({ passing: [...old.passing, move] }));
     setTimeout(() => set((old) => ({ passing: old.passing.filter((one) => one !== move) })), PASSING);
@@ -218,7 +234,7 @@ function hear(event: EngineEvent): void {
     set((old) => ({ joined: [...old.joined, id] }));
     setTimeout(() => set((old) => ({ joined: old.joined.filter((one) => one !== id) })), JOINED);
   }
-  if (event.employeeId && event.type === 'turn-started') set((old) => { const { [event.employeeId!]: _gone, [workKey(event)]: _too, ...doing } = old.doing; return { doing }; });
+  if (event.employeeId && event.type === 'turn-started') set((old) => { const { [personKey(homeOf(event) ?? '', event.employeeId!)]: _gone, [workKey(event)]: _too, ...doing } = old.doing; return { doing }; });
   if (here && speaks && (event.type === 'message' || event.type === 'turn-ended')) { delete waiting[speaks]; set((old) => { const { [speaks]: _said, ...streams } = old.streams; return { streams }; }); }
   if (here && inChat(event)) set((old) => ({ timeline: [...old.timeline, event] }));
   if (!['message', 'tool', 'permission', 'settings', 'tools', 'course'].includes(event.type)) refresh();
@@ -238,7 +254,7 @@ export async function openConversation(id: string | null, project = get().state.
     set(drafts.get(to) ?? { draft: '', to: 'pm', cargo: { ...NOTHING, plan: get().state.conversations.find((one) => one.id === id)?.plan ?? false } });
     for (const move of onMove) move(from, to);
   }
-  set((old) => ({ projectId: project, conversationId: id, timeline: [], reading: id !== null, streams: {}, courses: {}, state: facing(old.state, id) }));
+  set((old) => ({ projectId: project, conversationId: id, timeline: [], reading: id !== null, streams: {}, courses: {}, state: facing(old.state, id, project), ...(old.projectId !== project && { passing: [], card: null }) }));
   // asked for first, so that the words do not wait for anything else
   const reading = id ? engine.events({ conversationId: id, types: SHOWN, limit: 2000 }) : null;
   void watch().then(() => { refresh(); if (id) void readCourses(id); });
@@ -303,13 +319,10 @@ export function startConversation(project = get().projectId): void {
 
 /** Who gets the next message. */
 export function addressee(office: Office): string {
-  const { state, conversationId, projectId, to } = office;
+  const { state, conversationId, to } = office;
   const wanted = (conversationId ? state.conversations.find((one) => one.id === conversationId)?.to : to) ?? 'pm';
-  return mates(state, projectId).some((one) => one.id === wanted) ? wanted : 'pm';
+  return state.employees.some((one) => one.id === wanted) ? wanted : 'pm';
 }
-
-/** Who may work in this project. */
-export const mates = (state: EngineState, projectId: string | null): EngineState['employees'] => state.employees.filter((one) => one.id === 'pm' || !one.projects || (projectId !== null && one.projects.includes(projectId)));
 
 export function writeTo(id: string): void {
   const { conversationId } = get();
@@ -323,13 +336,56 @@ export function openProject(id: string): void {
   void openConversation(last?.id ?? null, id);
 }
 
-export async function addProject(): Promise<string | null> {
-  const project = await act(() => engine.addProject());
-  if (!project) return null;
-  set({ state: await engine.state() });
-  openProject(project.id);
-  return project.id;
+/** Shows a project that the engine knows and this window perhaps not yet. */
+async function enter(id: string): Promise<string> {
+  take(await engine.state());
+  openProject(id);
+  return id;
 }
+
+/** A folder from the system dialog. A new one beside others leaves a question open: who works there. */
+export async function addProject(): Promise<string | null> {
+  const added = await act(() => engine.addProject());
+  if (!added) return null;
+  if ('project' in added) return enter(added.project.id);
+  const { state } = get();
+  // with nobody but project managers there is nothing to choose
+  if (Object.values(state.teams).every((one) => one.employees.length < 2)) return settleProject(added.asks.folder, { from: state.home || null, alone: true, free: false });
+  set({ who: added.asks });
+  return null;
+}
+
+export async function settleProject(folder: string, team: NewTeam): Promise<string | null> {
+  const project = await act(() => engine.settleProject(folder, team));
+  return project ? enter(project.id) : null;
+}
+
+/** Takes a project off the list. When it was in front, another one comes there. */
+export async function forgetProject(id: string): Promise<void> {
+  await act(async () => {
+    await engine.removeProject(id);
+    const state = await engine.state();
+    if (get().projectId === id) {
+      const next = grouped(state)[0];
+      await openConversation(next?.list[0]?.id ?? null, next?.project.id ?? null);
+    }
+    take(state);
+  });
+}
+
+/** Opens the notes of a project, which comes to the front for it. */
+export function openNotes(project: string): void {
+  if (get().projectId !== project) openProject(project);
+  set({ window: { kind: 'notes', project } });
+}
+
+/** What the form sends for somebody who is there. */
+export function inputOf({ activity: _a, taskId: _t, removed: _r, projectId: _p, ...person }: Team['employees'][number]): EmployeeInput {
+  return person;
+}
+
+/** What one person of the project in front does, in all its conversations. */
+export const worksOf = (state: View, id: string): Work[] => state.works.filter((one) => one.employeeId === id && one.projectId === state.home);
 
 /** The open conversation, or a new one named after its first message. */
 export async function conversationFor(text: string): Promise<Conversation['id'] | null> {
@@ -337,7 +393,8 @@ export async function conversationFor(text: string): Promise<Conversation['id'] 
   if (conversationId) return conversationId;
   if (!projectId) return null;
   const { id } = await engine.newConversation(projectId, text.replace(/\s+/g, ' ').slice(0, 60));
-  set({ state: await engine.state(), conversationId: id, timeline: [], courses: {} });
+  set({ conversationId: id, timeline: [], courses: {} });
+  take(await engine.state());
   await watch();
   return id;
 }
@@ -376,7 +433,7 @@ export async function boot(): Promise<void> {
   const { conversationId = null, ...before } = JSON.parse(sessionStorage.getItem(KEPT) ?? '{}') as Partial<Pick<Office, 'chat' | 'draft' | 'conversationId'>>;
   engine.subscribe(hear);
   const state = await engine.state();
-  set({ state, window: state.settings.welcomed ? null : { kind: 'welcome' }, ...before });
+  set({ state: facing(state, null, null), window: state.settings.welcomed ? null : { kind: 'welcome' }, ...before });
   useOffice.subscribe(({ chat, draft, conversationId }) => sessionStorage.setItem(KEPT, JSON.stringify({ chat, draft, conversationId })));
   useOffice.subscribe((now, old) => { if (now.chat !== old.chat || now.covered !== old.covered) void watch().then(refresh); });
   const last = state.conversations.find((one) => one.id === conversationId)
@@ -385,7 +442,7 @@ export async function boot(): Promise<void> {
     await openConversation(last.id);
     // opening a conversation brings its own draft, and this page has none yet
     if (before.draft) set({ draft: before.draft });
-  } else set({ projectId: state.projects.at(-1)?.id ?? null });
+  } else await openConversation(null, state.projects.at(-1)?.id ?? null);
   checkAccounts();
 }
 

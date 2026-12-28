@@ -6,7 +6,7 @@ import { FakeAdapter, type FakeAgent } from '../src/engine/adapters/fake';
 import { employeeInstructions } from '../src/engine/prompts/employee';
 import { Store } from '../src/engine/store';
 import type { Level, TaskKind } from '../src/shared/engine-types';
-import { asked, done, give, office, pending, person, quiet, root, simplePm, task, until, type Office, type Role } from './office';
+import { asked, done, give, office, pending, person, quiet, root, simplePm, task, until, type Office, type Role, team, formOf, who, beside } from './office';
 
 describe('routes and order', () => {
   it('runs a request from the chat to an accepted report and one final answer', async () => {
@@ -21,14 +21,14 @@ describe('routes and order', () => {
   it('refuses work without a route and shows only reachable people', async () => {
     let refused = '', team = '';
     const o = await office({ PM: async (agent) => { team = (await agent.tool('team_list')).text; const answer = await give(agent, 'Reza'); refused = answer.text; expect(answer.ok).toBe(false); }, Sara: () => {}, Reza: () => {} });
-    o.engine.setRoutes([{ from: 'pm', to: o.ids['Sara']! }]);
+    o.engine.setRoutes(o.home, [{ from: 'pm', to: o.ids['Sara']! }]);
     o.engine.sendToPm(o.chat, 'go');
     await until(() => refused !== '');
     expect(refused).toMatch(/has not drawn a route/);
     expect(JSON.parse(team).people.map((one: { name: string }) => one.name)).toEqual(['Sara']);
     expect(o.engine.tasks()).toEqual([]);
     expect(o.log.some((event) => event.type === 'route-refused')).toBe(true);
-    expect(() => o.engine.setRoutes([{ from: o.ids['Sara']!, to: 'pm' }])).toThrow();
+    expect(() => o.engine.setRoutes(o.home, [{ from: o.ids['Sara']!, to: 'pm' }])).toThrow();
   });
 
   it('starts a task only after the one it waits for, and passes that report on', async () => {
@@ -104,7 +104,7 @@ describe('routes and order', () => {
       },
       Omid: async (agent) => { await agent.tool('submit_report', { status: 'blocked', summary: 'no' }); },
     });
-    o.engine.setRoutes([{ from: 'pm', to: o.ids['Sara']! }, { from: o.ids['Sara']!, to: o.ids['Omid']! }]);
+    o.engine.setRoutes(o.home, [{ from: 'pm', to: o.ids['Sara']! }, { from: o.ids['Sara']!, to: o.ids['Omid']! }]);
     o.engine.sendToPm(o.chat, 'go');
     await until(() => task(o)?.status === 'reported');
     expect(task(o, 'T3').status).toBe('blocked');
@@ -145,7 +145,7 @@ describe('routes and order', () => {
       Sara: async (agent) => { if (agent.history.length === 1) { await give(agent, 'Ali'); return; } await agent.tool('review_result', { task_id: 'T2', decision: 'accept' }); await done(agent, { summary: 'both' }); },
       Ali: async (agent) => { circle = (await give(agent, 'Sara')).text; await done(agent); },
     });
-    o.engine.setRoutes([{ from: 'pm', to: o.ids['Sara']! }, { from: o.ids['Sara']!, to: o.ids['Ali']! }, { from: o.ids['Ali']!, to: o.ids['Sara']! }]);
+    o.engine.setRoutes(o.home, [{ from: 'pm', to: o.ids['Sara']! }, { from: o.ids['Sara']!, to: o.ids['Ali']! }, { from: o.ids['Ali']!, to: o.ids['Sara']! }]);
     o.engine.sendToPm(o.chat, 'go');
     await until(() => task(o)?.status === 'accepted');
     expect(task(o, 'T2').status).toBe('accepted');
@@ -289,7 +289,7 @@ describe('permission', () => {
     o.engine.sendToPm(o.chat, 'go');
     await until(() => pending(o).length === 1);
     expect(pending(o)[0]).toMatchObject({ what: 'node a.mjs', folder: o.folder, approver: 'ceo', taskId: 'T1' });
-    expect(o.engine.state().employees.find((one) => one.name === 'Sara')?.activity).toBe('waiting');
+    expect(team(o).employees.find((one) => one.name === 'Sara')?.activity).toBe('waiting');
     o.engine.answerApproval(pending(o)[0]!.id, 'once');
     await until(() => task(o).status === 'reported');
     expect(ran).toBe(true);
@@ -390,8 +390,8 @@ describe('permission', () => {
         await done(agent);
       }, Boss: () => {}, Approver: () => { throw new Error('must not be asked'); },
     }, { Boss: 'full' });
-    const { activity: _a, taskId: _t, removed: _r, ...input } = o.engine.state().employees.find((one) => one.name === 'Sara')!;
-    o.engine.saveEmployee({ ...input, approver: o.ids['Boss']! });
+    const input = formOf(o, 'Sara');
+    o.engine.saveEmployee(o.home, { ...input, approver: o.ids['Boss']! });
     o.engine.sendToPm(o.chat, 'go');
     await until(() => pending(o).length === 1);
     expect(pending(o)[0]).toMatchObject({ approver: 'ceo', unsandboxed: true, outside: false });
@@ -430,7 +430,7 @@ describe('permission', () => {
   });
 
   it('tells Codex people which commands the sandbox stopped before in this project', () => {
-    const who = { ...person('Sara'), id: 'E1', provider: 'codex' as const, removed: false, role: 'developer' as const, look: {} as never, desk: null, projects: null };
+    const who = { ...person('Sara'), id: 'E1', projectId: 'P', provider: 'codex' as const, removed: false, role: 'developer' as const, look: {} as never, desk: null };
     const text = (walled: string[]): string => employeeInstructions(who, { id: 'P', name: 'p', folder: 'D:/p' }, { kind: 'code', reading: false, from: 'PM', notes: '', walled, next: [], pages: false, web: false, apart: null }, false);
     expect(text(['npm test'])).toMatch(/already stopped exactly these commands[\s\S]*\n  npm test\n/);
     expect(text([])).not.toContain('already stopped');
@@ -479,11 +479,11 @@ describe('permission', () => {
       Sara: async (agent) => { ran = await agent.command('node a.mjs'); await done(agent); }, Boss: () => {},
       Approver: async (agent) => { expect(await agent.tools()).toEqual(['answer_approval']); expect(agent.text).toContain('Their level is "ask"'); await agent.tool('answer_approval', { approval_id: /id: (\w+)/.exec(agent.text)![1], allow: true, reason: 'needed' }); },
     }, { Boss: 'trusted' });
-    const sara = o.engine.state().employees.find((one) => one.name === 'Sara')!;
+    const sara = team(o).employees.find((one) => one.name === 'Sara')!;
     const { activity: _a, taskId: _t, removed: _r, ...input } = sara;
-    expect(() => o.engine.saveEmployee({ ...input, approver: sara.id })).toThrow(/own requests/);
-    expect(() => o.engine.saveEmployee({ ...input, level: 'trusted', approver: o.ids['Boss']! })).toThrow(/higher level/);
-    o.engine.saveEmployee({ ...input, approver: o.ids['Boss']! });
+    expect(() => o.engine.saveEmployee(o.home, { ...input, approver: sara.id })).toThrow(/own requests/);
+    expect(() => o.engine.saveEmployee(o.home, { ...input, level: 'trusted', approver: o.ids['Boss']! })).toThrow(/higher level/);
+    o.engine.saveEmployee(o.home, { ...input, approver: o.ids['Boss']! });
     o.engine.sendToPm(o.chat, 'go');
     await until(() => task(o)?.status === 'reported');
     expect(ran).toBe(true);
@@ -497,8 +497,8 @@ describe('permission', () => {
       Sara: async (agent) => { got.push(await agent.command('node a.mjs'), await agent.command('git push', { why: 'to share it' })); await done(agent); }, Boss: () => {},
       Approver: async (agent) => { await agent.tool('answer_approval', { approval_id: /id: (\w+)/.exec(agent.text)![1], allow: true, reason: 'fine' }); },
     }, { Sara: level, Boss: 'full' });
-    const { activity: _a, taskId: _t, removed: _r, ...input } = o.engine.state().employees.find((one) => one.name === 'Sara')!;
-    if (level === 'trusted') o.engine.saveEmployee({ ...input, approver: o.ids['Boss']! });
+    const input = formOf(o, 'Sara');
+    if (level === 'trusted') o.engine.saveEmployee(o.home, { ...input, approver: o.ids['Boss']! });
     o.engine.sendToPm(o.chat, 'go');
     if (level === 'ask') { await until(() => pending(o).length === 1); o.engine.answerApproval(pending(o)[0]!.id, 'project'); }
     await until(() => pending(o)[0]?.what === 'git push');
@@ -516,12 +516,12 @@ describe('permission', () => {
       Omid: async (agent) => { await agent.command('node ..\\b.mjs'); await done(agent); }, Boss: () => {},
       Approver: async (agent) => { asked.push(/^(\w+) .*asks/.exec(agent.text)![1]!); await agent.tool('answer_approval', { approval_id: /id: (\w+)/.exec(agent.text)![1], allow: true, reason: 'fine' }); },
     }, { Sara: 'read', Omid: 'trusted', Boss: 'full' });
-    const input = (name: string) => { const { activity: _a, taskId: _t, removed: _r, ...rest } = o.engine.state().employees.find((one) => one.name === name)!; return rest; };
-    o.engine.saveEmployee({ ...input('Sara'), approver: o.ids['Omid']! });
-    o.engine.saveEmployee({ ...input('Omid'), approver: o.ids['Boss']! });
+    const input = (name: string) => { const rest = formOf(o, name); return rest; };
+    o.engine.saveEmployee(o.home, { ...input('Sara'), approver: o.ids['Omid']! });
+    o.engine.saveEmployee(o.home, { ...input('Omid'), approver: o.ids['Boss']! });
     // a circle would need somebody above and below the same person
-    expect(() => o.engine.saveEmployee({ ...input('Boss'), approver: o.ids['Sara']! })).toThrow(/higher level/);
-    o.engine.saveEmployee({ ...input('Boss'), level: 'trusted' });
+    expect(() => o.engine.saveEmployee(o.home, { ...input('Boss'), approver: o.ids['Sara']! })).toThrow(/higher level/);
+    o.engine.saveEmployee(o.home, { ...input('Boss'), level: 'trusted' });
     o.engine.sendToPm(o.chat, 'go');
     await until(() => pending(o)[0]?.approver === 'ceo');
     expect(asked).toEqual(['Sara']);
@@ -530,8 +530,8 @@ describe('permission', () => {
 
   it('gives a colleague only so much time', async () => {
     const o = await office({ PM: async (agent) => { if (agent.history.length === 1) await give(agent, 'Sara'); }, Sara: async (agent) => { await agent.command('node a.mjs'); await done(agent); }, Boss: () => {}, Approver: async (agent) => { await agent.stopped; } }, { Boss: 'full' });
-    const { activity: _a, taskId: _t, removed: _r, ...input } = o.engine.state().employees.find((one) => one.name === 'Sara')!;
-    o.engine.saveEmployee({ ...input, approver: o.ids['Boss']! });
+    const input = formOf(o, 'Sara');
+    o.engine.saveEmployee(o.home, { ...input, approver: o.ids['Boss']! });
     o.engine.sendToPm(o.chat, 'go');
     await until(() => pending(o).length === 1);
     for (let i = 0; i < 6; i++) { o.clock.now += 55_000; await new Promise((r) => setTimeout(r, 45)); }
@@ -541,8 +541,8 @@ describe('permission', () => {
 
   it('goes to the CEO when the colleague says nothing', async () => {
     const o = await office({ PM: async (agent) => { if (agent.history.length === 1) await give(agent, 'Sara'); }, Sara: async (agent) => { await agent.command('node a.mjs'); await done(agent); }, Boss: () => {}, Approver: () => {} }, { Boss: 'full' });
-    const { activity: _a, taskId: _t, removed: _r, ...input } = o.engine.state().employees.find((one) => one.name === 'Sara')!;
-    o.engine.saveEmployee({ ...input, approver: o.ids['Boss']! });
+    const input = formOf(o, 'Sara');
+    o.engine.saveEmployee(o.home, { ...input, approver: o.ids['Boss']! });
     o.engine.sendToPm(o.chat, 'go');
     await until(() => pending(o)[0]?.approver === 'ceo');
   });
@@ -607,7 +607,7 @@ describe('endings', () => {
     const o = await office({ PM: async (agent) => { started = true; await agent.stopped; } });
     o.engine.sendToPm(o.chat, 'go');
     await until(() => started);
-    await o.engine.stopEmployee('pm');
+    await o.engine.stopEmployee(who(o, 'pm'));
     expect(o.log.find((event) => event.type === 'turn-ended')?.data['reason']).toBe('stopped');
     expect(o.adapter.live).toBe(0);
   });
@@ -618,7 +618,7 @@ describe('endings', () => {
     o = await office({ PM: async (agent) => { heard.push(agent.text); if (agent.history.length === 1) { await give(agent, 'Sara'); await give(agent, 'Omid', 'review', { after: ['T1'] }); } }, Sara: busy(() => o), Omid: () => {} });
     o.engine.sendToPm(o.chat, 'go');
     await until(() => task(o, 'T2') !== undefined && existsSync(join(o.folder, 'started')));
-    await o.engine.stopEmployee(o.ids['Sara']!);
+    await o.engine.stopEmployee(who(o, o.ids['Sara']!));
     await new Promise((r) => setTimeout(r, 80));
     expect(heard).toHaveLength(1);
     expect(task(o, 'T2').status).toBe('waiting');
@@ -644,7 +644,7 @@ describe('endings', () => {
     o.engine.sendToPm(o.chat, 'go');
     await until(() => task(o, 'T2') !== undefined && existsSync(join(o.folder, 'started')));
     stopped = true;
-    await o.engine.stopEmployee(o.ids['Sara']!);
+    await o.engine.stopEmployee(who(o, o.ids['Sara']!));
     o.engine.continueTask('T1');
     await until(() => task(o, 'T2').status === 'accepted');
     expect(heard).toHaveLength(2);
@@ -677,11 +677,11 @@ describe('endings', () => {
       Sara: async (agent) => { if (agent.history.length === 1) await give(agent, 'Omid'); else { for (const [, id] of agent.text.matchAll(/^(T\d+) ".*: reported/gm)) await agent.tool('review_result', { task_id: id, decision: 'accept' }); await done(agent); } },
       Omid: async (agent) => { if (stopped) await done(agent); else await busy(() => o)(agent); },
     });
-    o.engine.setRoutes([{ from: 'pm', to: o.ids['Sara']! }, { from: o.ids['Sara']!, to: o.ids['Omid']! }]);
+    o.engine.setRoutes(o.home, [{ from: 'pm', to: o.ids['Sara']! }, { from: o.ids['Sara']!, to: o.ids['Omid']! }]);
     o.engine.sendToPm(o.chat, 'go');
     await until(() => existsSync(join(o.folder, 'started')));
     stopped = true;
-    await o.engine.stopEmployee(o.ids['Omid']!);
+    await o.engine.stopEmployee(who(o, o.ids['Omid']!));
     await new Promise((r) => setTimeout(r, 80));
     expect(task(o).status).toBe('running');
     o.engine.continueTask('T2');
@@ -771,7 +771,7 @@ describe('the local server', () => {
     await until(() => statuses.length === 5);
     expect(statuses).toEqual([200, 401, 401, 403, 400]);
     expect(new URL(kept.url).hostname).toBe('127.0.0.1');
-    await o.engine.stopEmployee('pm');
+    await o.engine.stopEmployee(who(o, 'pm'));
     await until(() => o.adapter.live <= 1);
     o.clock.now += 50_000; await new Promise((r) => setTimeout(r, 50)); o.clock.now += 50_000;
     await until(() => o.adapter.live === 0);
@@ -830,16 +830,17 @@ describe('what the screens need', () => {
     expect(o.engine.attachment(files[0]!.id)!.data).toBe(data);
   });
 
-  it('has six desks and keeps people out of projects that are not theirs', async () => {
-    const o = await office({ PM: async (agent) => { refused = (await give(agent, 'Sara')).text; }, Sara: () => {} });
+  it('has six desks in every project and knows nobody of another one', async () => {
     let refused = '';
-    const { activity: _a, taskId: _t, removed: _r, ...input } = o.engine.state().employees.find((one) => one.name === 'Sara')!;
-    o.engine.saveEmployee({ ...input, projects: [] });
-    for (let i = 0; i < 5; i++) o.engine.saveEmployee(person(`P${i}`));
-    expect(() => o.engine.saveEmployee(person('P6'))).toThrow(/desks/);
+    const o = await office({ PM: async (agent) => { refused = (await give(agent, 'Nika')).text; }, Sara: () => {} });
+    const two = beside(o, join(root, 'second'));
+    o.engine.saveEmployee(two, person('Nika'));
+    for (let i = 0; i < 5; i++) o.engine.saveEmployee(o.home, person(`P${i}`));
+    expect(() => o.engine.saveEmployee(o.home, person('P6'))).toThrow(/desks/);
     o.engine.sendToPm(o.chat, 'go');
     await until(() => refused !== '');
-    expect(refused).toMatch(/may not work in this project/);
+    expect(refused).toMatch(/nobody|no employee|There is/i);
+    expect(team(o, two).employees).toHaveLength(3);
   });
 
   it('stops a task at the token limit and says why', async () => {
@@ -854,7 +855,7 @@ describe('what the screens need', () => {
     const o = await office({ PM: () => {} });
     await expect(o.engine.tryEmployee(person('PM'), o.folder)).resolves.toMatchObject({ ok: false });
     await expect(o.engine.tryEmployee({ ...person('PM'), model: 'gone' }, o.folder)).resolves.toMatchObject({ ok: false, message: expect.stringContaining('gone') });
-    expect(o.engine.state().employees).toHaveLength(1);
+    expect(team(o).employees).toHaveLength(1);
   });
 });
 
@@ -883,9 +884,9 @@ describe('projects and the log', () => {
 
   it('removes an employee cleanly and keeps the PM', async () => {
     const o = await office({ PM: () => {}, Sara: () => {} });
-    await o.engine.removeEmployee(o.ids['Sara']!);
-    expect(o.engine.state().employees.map((one) => one.id)).toEqual(['pm']);
-    expect(o.engine.state().routes).toEqual([]);
-    await expect(o.engine.removeEmployee('pm')).rejects.toThrow();
+    await o.engine.removeEmployee(who(o, o.ids['Sara']!));
+    expect(team(o).employees.map((one) => one.id)).toEqual(['pm']);
+    expect(team(o).routes).toEqual([]);
+    await expect(o.engine.removeEmployee(who(o, 'pm'))).rejects.toThrow();
   });
 });

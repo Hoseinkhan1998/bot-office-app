@@ -11,7 +11,7 @@ import { Program } from '../src/engine/adapters/program';
 import type { Adapter } from '../src/engine/adapters/types';
 import type { Outcome, Watch } from '../src/engine/login';
 import { wayFrom } from '../src/engine/network';
-import { cleaned, faultIn, withoutName } from '../src/engine/words';
+import { cleaned, faultIn, updateFaultIn, withoutName } from '../src/engine/words';
 import type { Hookup, Probe } from '../src/shared/engine-types';
 
 const REFUSED = 'Error: could not verify saved credentials: Post "https://oauth2.googleapis.com/token": read tcp 127.0.0.1:56120->127.0.0.1:56112: wsarecv: An existing connection was forcibly closed by the remote host.';
@@ -127,4 +127,34 @@ it('gives a tool no session of another one, but the place of its settings', () =
   const before = names.map((name) => process.env[name]);
   for (const name of names) process.env[name] = 'x';
   try { expect(names.filter((name) => name in cleanEnv())).toEqual(['CODEX_HOME', 'CLAUDE_CONFIG_DIR']); } finally { names.forEach((name, i) => { if (before[i] === undefined) delete process.env[name]; else process.env[name] = before[i]; }); }
+});
+
+it('names the command that fits how the tool came here, for every tool', () => {
+  const own = { command: 'x update', byHand: false }, of = (tool: 'antigravity' | 'codex' | 'claude', ...kinds: Parameters<typeof updaterOf>[0][]) => kinds.map((kind) => updaterOf(kind, tool, own)?.command ?? null);
+  expect(of('antigravity', 'winget', 'scoop', 'maker', 'path', 'copy', null)).toEqual(['winget upgrade --id Google.AntigravityCLI --exact', 'scoop update agy', 'x update', 'x update', '', null]);
+  expect(of('codex', 'winget', 'scoop', 'pnpm', 'volta', 'bun', 'npm', 'editor')).toEqual([expect.stringMatching(/^winget upgrade --id OpenAI\.\S+ --exact$/), 'scoop update codex', 'pnpm add -g @openai/codex@latest', 'volta install @openai/codex@latest', 'bun add -g @openai/codex@latest', 'x update', null]);
+  expect(of('claude', 'winget', 'scoop', 'desktop')).toEqual(['winget upgrade --id Anthropic.ClaudeCode --exact', 'scoop update claude-code', null]);
+  // only what the tool does by itself is started from here
+  for (const kind of ['winget', 'scoop', 'pnpm', 'volta', 'bun'] as const) expect(updaterOf(kind, 'codex', own)?.byHand).toBe(true);
+});
+
+it('knows why an update did not work', () => {
+  expect(['write a.exe: There is not enough space on the disk.', 'The process cannot access the file because it is being used by another process.', 'open agy.exe: Access is denied.', 'npm error EACCES', 'dial tcp: no such host', 'EPERM: file is in use', 'odd'].map(updateFaultIn))
+    .toEqual(['space', 'inuse', 'rights', 'rights', 'network', 'inuse', null]);
+});
+
+it('an update shows its steps, says why it failed and looks again', async () => {
+  let asked = 0;
+  const { accounts, steps } = office({ probe: async () => { asked++; return probe({}); } });
+  await accounts.update('fake', async () => {});
+  expect(steps.map((one) => one?.step ?? null)).toEqual(['updating', 'checking', null]);
+  expect(asked).toBe(1);
+  await accounts.update('fake', async () => { throw new Error('open agy.exe: Access is denied.'); });
+  expect(steps.at(-1)).toMatchObject({ what: 'update', step: 'failed', fault: 'rights' });
+  expect(asked).toBe(2);
+  // the app closes while it runs, and does not wait for it
+  const never = accounts.update('fake', () => new Promise(() => {}));
+  await new Promise((done) => setTimeout(done, 10));
+  await accounts.close();
+  await never;
 });

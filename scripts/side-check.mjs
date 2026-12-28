@@ -25,23 +25,23 @@ const fits = async (what, { native, room }) => { const [all, place] = [await nat
 const order = (one) => Object.entries(one).toSorted((a, b) => a[1][0] - b[1][0]).map(([name]) => name).join(' ');
 const reload = async (page) => { await page.evaluate(() => { window.old = true; sessionStorage.clear(); location.reload(); }).catch(() => {}); await page.waitForFunction(() => window.officeDebug && !window.old, null, { timeout: 30000 }); await page.waitForTimeout(500); };
 const HIRE = async () => {
-  const { engine } = window;
+  const { desk: engine } = window;
   for (const [name, desk, level] of [['Ada', 'green', 'ask'], ['Ben', 'blue', 'read'], ['Cam', 'pink', 'read']]) {
     const { id: to } = await engine.saveEmployee({ name, title: `Role ${name}`, job: '', provider: 'fake', model: '', effort: null, level, approver: 'ceo', extra: '', look: { color: '#19b3a3', antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false }, desk, role: 'developer' });
     const { routes } = await engine.state();
     await engine.setRoutes([...routes, { from: 'pm', to }]);
   }
 };
-const project = async ({ app, page, folder }, name) => { const path = join(folder, name); mkdirSync(path, { recursive: true }); writeFileSync(join(path, 'a.txt'), 'a'); await app.evaluate(({ dialog }, picked) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [picked] }); }, path); return page.evaluate(() => window.engine.addProject().then((one) => one.id)); };
+const project = async ({ app, page, folder }, name) => { const path = join(folder, name); mkdirSync(path, { recursive: true }); writeFileSync(join(path, 'a.txt'), 'a'); await app.evaluate(({ dialog }, picked) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [picked] }); }, path); return page.evaluate(() => window.desk.addProject().then((one) => one.id)); };
 
 async function layout(language) {
   const data = `out/side-check-${language}`;
   let run = await start({ data, size: [1700, 900] });
   const { app } = run;
   let { page } = run, t = tools(run);
-  await page.evaluate((said) => window.engine.setSettings({ welcomed: true, language: said }), language);
+  await page.evaluate((said) => window.desk.setSettings({ welcomed: true, language: said }), language);
   const id = await project(run, 'shop');
-  await page.evaluate(async (at) => { for (let i = 0; i < 9; i++) { const { id: chat } = await window.engine.newConversation(at, `chat ${i}`); for (let n = 0; n < (i === 8 ? 14 : 1); n++) await window.engine.sendToPm(chat, i === 8 ? 'table' : 'hello'); await new Promise((done) => setTimeout(done, 20)); } }, id);
+  await page.evaluate(async (at) => { for (let i = 0; i < 9; i++) { const { id: chat } = await window.desk.newConversation(at, `chat ${i}`); for (let n = 0; n < (i === 8 ? 14 : 1); n++) await window.desk.sendToPm(chat, i === 8 ? 'table' : 'hello'); await new Promise((done) => setTimeout(done, 20)); } }, id);
   await untilState(page, (s) => !s.works.length);
   await reload(page);
   const say = (what) => `${language}: ${what}`;
@@ -132,14 +132,14 @@ async function layout(language) {
       await filled.focus(); await page.keyboard.press('Escape'); await page.waitForTimeout(150);
       check(say('and leaves the window filled'), order(await t.where()) === 'browser');
       // something new in the open chat is not read while nobody sees it, and a question comes to the front
-      const chat = await page.evaluate(async () => { const { conversations } = await window.engine.state(); return conversations.find((one) => one.title === 'chat 7').id; });
-      await page.evaluate((to) => window.engine.sendToPm(to, 'ask'), chat);
+      const chat = await page.evaluate(async () => { const { conversations } = await window.desk.state(); return conversations.find((one) => one.title === 'chat 7').id; });
+      await page.evaluate((to) => window.desk.sendToPm(to, 'ask'), chat);
       await untilState(page, (s) => s.questions.length > 0);
       await page.waitForTimeout(400);
       check(say('what waits is to be seen while the browser fills the window'), await page.locator('.browser .doorway .card').isVisible());
       await fits(say('with a card below it'), t);
-      const [asked] = (await page.evaluate(() => window.engine.state())).questions;
-      await page.evaluate((one) => window.engine.answerQuestion(one, 'a'), asked.id);
+      const [asked] = (await page.evaluate(() => window.desk.state())).questions;
+      await page.evaluate((one) => window.desk.answerQuestion(one, 'a'), asked.id);
       await untilState(page, (s) => !s.questions.length && !s.works.length);
       await page.waitForTimeout(300);
     }
@@ -170,7 +170,7 @@ async function layout(language) {
   await page.locator('.chats section > header').hover();
   await page.locator('.chats section > header > .quiet').first().click();
   await page.locator('.little button.remove').click();
-  check(say('taking a project out asks first'), (await page.locator('.little button').count()) === 2 && (await page.evaluate(() => window.engine.state())).projects.length === 1);
+  check(say('taking a project out asks first'), (await page.locator('.little button').count()) === 2 && (await page.evaluate(() => window.desk.state())).projects.length === 1);
   await page.keyboard.press('Escape');
   await page.locator('.chats [data-do=list]').click();
   check(say('the list folds away'), order(await t.where()) === 'talk browser', await t.where());
@@ -247,7 +247,7 @@ async function layout(language) {
 async function projects() {
   const run = await start({ data: 'out/side-check-two', size: [1700, 900] });
   const { page } = run, t = tools(run);
-  await page.evaluate(() => window.engine.setSettings({ welcomed: true, language: 'en', maxAgents: 6 }));
+  await page.evaluate(() => window.desk.setSettings({ welcomed: true, language: 'en', maxAgents: 6 }));
   await page.evaluate(HIRE);
   const [shop, garden] = [await project(run, 'shop'), await project(run, 'garden')];
   await reload(page);
@@ -261,8 +261,8 @@ async function projects() {
   await plus('shop');
   await say('three notes about tea');
   await untilState(page, (s) => s.approvals.length === 6);
-  const chats = Object.fromEntries((await page.evaluate(() => window.engine.state())).conversations.map((one) => [one.projectId === shop ? 'shop' : 'garden', one.id]));
-  check('six pieces of work at once by three people', (await page.evaluate(() => window.engine.state())).works.filter((one) => one.employeeId !== 'pm').length === 6);
+  const chats = Object.fromEntries((await page.evaluate(() => window.desk.state())).conversations.map((one) => [one.projectId === shop ? 'shop' : 'garden', one.id]));
+  check('six pieces of work at once by three people', (await page.evaluate(() => window.desk.state())).works.filter((one) => one.employeeId !== 'pm').length === 6);
   await page.waitForTimeout(300);
   check('both chats say that they wait', (await page.locator('.chats li [data-state=waits]').count()) === 2);
   const strip = page.locator('.elsewhere-waits');
@@ -284,7 +284,7 @@ async function projects() {
   await page.locator('.chats li', { hasText: 'seeds' }).locator('.open').click();
   for (let i = 0; i < 3; i++) { await page.locator('.card.ask .main').first().click(); await page.waitForTimeout(250); }
   await untilState(page, (s) => !s.works.length);
-  const tasks = await page.evaluate(() => window.engine.tasks());
+  const tasks = await page.evaluate(() => window.desk.tasks());
   check('the other one finishes', tasks.filter((one) => one.conversationId === chats.garden).every((one) => one.status === 'accepted') && tasks.filter((one) => one.conversationId === chats.shop).every((one) => one.status === 'stopped'), tasks.map((one) => one.status));
   // and the stopped project begins again beside the finished one
   await page.locator('.chats li', { hasText: 'tea' }).locator('.open').click();
@@ -297,7 +297,7 @@ async function projects() {
   for (let i = 0; i < 3; i++) { await page.locator('.card.ask .main').first().click(); await page.waitForTimeout(250); }
   await untilState(page, (s) => !s.works.length);
   for (const [name, own, foreign] of [['shop', /tea|cups/, /seeds/], ['garden', /seeds/, /tea|cups/]]) {
-    const all = JSON.stringify(await page.evaluate((id) => window.engine.events({ conversationId: id, limit: 5000 }), chats[name]));
+    const all = JSON.stringify(await page.evaluate((id) => window.desk.events({ conversationId: id, limit: 5000 }), chats[name]));
     check(`${name}: everything is in its own chat`, own.test(all) && !foreign.test(all) && !all.includes(name === 'shop' ? 'garden' : 'shop'));
   }
   void garden;
@@ -309,15 +309,15 @@ async function projects() {
 async function speed() {
   const run = await start({ data: 'out/side-check-speed', size: [1700, 900] });
   const { page } = run, t = tools(run);
-  await page.evaluate(() => window.engine.setSettings({ welcomed: true, language: 'en', maxAgents: 6 }));
+  await page.evaluate(() => window.desk.setSettings({ welcomed: true, language: 'en', maxAgents: 6 }));
   const id = await project(run, 'shop');
   await page.evaluate(async (at) => {
-    for (const name of ['one', 'two']) { const { id: chat } = await window.engine.newConversation(at, name); for (let i = 0; i < 150; i++) { await window.engine.sendToPm(chat, i % 3 ? 'table' : 'links'); for (;;) { await new Promise((done) => setTimeout(done, 15)); if (!(await window.engine.state()).works.length) break; } } }
+    for (const name of ['one', 'two']) { const { id: chat } = await window.desk.newConversation(at, name); for (let i = 0; i < 150; i++) { await window.desk.sendToPm(chat, i % 3 ? 'table' : 'links'); for (;;) { await new Promise((done) => setTimeout(done, 15)); if (!(await window.desk.state()).works.length) break; } } }
   }, id);
   await reload(page);
   await page.locator('.enter').click(); await t.press('full');
   await page.waitForTimeout(3000);
-  const counts = await page.evaluate(async () => { const all = []; for (const one of (await window.engine.state()).conversations) all.push((await window.engine.events({ conversationId: one.id, types: ['message'], limit: 5000 })).length); return all; });
+  const counts = await page.evaluate(async () => { const all = []; for (const one of (await window.desk.state()).conversations) all.push((await window.desk.events({ conversationId: one.id, types: ['message'], limit: 5000 })).length); return all; });
   const measure = () => page.evaluate(async () => {
     const times = [], longest = [];
     let long = 0;

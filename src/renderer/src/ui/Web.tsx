@@ -6,13 +6,13 @@ import { CHROME_TAB } from '../../../shared/chrome-types';
 import type { Approval, ApprovalAnswer } from '../../../shared/engine-types';
 import type { Grip, SeenSite, SentField, WebAsk, Where } from '../../../shared/web-types';
 import { ownChrome, useChrome } from '../chrome';
-import { act, engine, useOffice } from '../store';
+import { act, engine, openConversation, useOffice } from '../store';
 import { clock, number, useText } from '../text';
-import { browser, openBrowser, useWeb, web } from '../web';
+import { browser, openBrowser, toFront, useWeb, web } from '../web';
 import { Face, Icon, IconButton, nameOf, Picture, type Person } from './parts';
 
 /** The tab somebody works in now, if there is one. */
-const heldBy = (employeeId: string, conversationId?: string): { id: string } | undefined => [...useWeb.getState().state.tabs, ...useChrome.getState().tabs].find((tab) => tab.held?.employeeId === employeeId && (!conversationId || tab.held.conversationId === conversationId));
+const heldBy = (projectId: string, employeeId: string, conversationId?: string): { id: string } | undefined => [...useWeb.getState().state.tabs, ...useChrome.getState().tabs].find((tab) => tab.held?.projectId === projectId && tab.held.employeeId === employeeId && (!conversationId || tab.held.conversationId === conversationId));
 
 export function goToTab(id: string): void {
   if (id.startsWith(CHROME_TAB)) return void act(() => ownChrome.show(id));
@@ -34,7 +34,7 @@ function Values({ values, more }: { values: SentField[]; more: number }) {
 }
 
 /** The question about a website. Only the user answers it. */
-export function WebCard({ approval, web: ask, person, name, from }: { approval: Approval; web: WebAsk; person: Person | undefined; name: string; from: ReactNode }) {
+export function WebCard({ approval, web: ask, person, home, name, from }: { approval: Approval; web: WebAsk; person: Person | undefined; home: string; name: string; from: ReactNode }) {
   const all = useText();
   const text = all.sites;
   const [busy, setBusy] = useState(false);
@@ -43,7 +43,7 @@ export function WebCard({ approval, web: ask, person, name, from }: { approval: 
   const choice = ask.type === 'site' && ask.chrome !== undefined && ask.chrome !== 'away' && ready;
   const [where, setWhere] = useState<Where>(ask.type === 'site' && ask.chrome === 'wanted' ? 'chrome' : 'office');
   const there: Where = choice ? where : ask.where ?? 'office';
-  const mine = (one: { held?: { employeeId: string; conversationId: string } }): boolean => one.held?.employeeId === approval.employeeId && (!approval.conversationId || one.held.conversationId === approval.conversationId);
+  const mine = (one: { held?: Grip }): boolean => one.held?.projectId === home && one.held.employeeId === approval.employeeId && (!approval.conversationId || one.held.conversationId === approval.conversationId);
   const inOffice = useWeb((now) => now.state.tabs.find(mine)), inChrome = useChrome((now) => now.tabs.find(mine));
   const tab = inOffice ?? inChrome;
   // signed in as the user, looking is the safer beginning
@@ -87,7 +87,13 @@ export function WebCard({ approval, web: ask, person, name, from }: { approval: 
           <button type="button" disabled={busy} onClick={() => void answer('refuse')}>{all.refuse}</button>
           {tab && <button type="button" className="text" onClick={() => goToTab(tab.id)}>{text.showPage}</button>}
         </> : <>
-          <button type="button" className="main" disabled={busy} onClick={() => void answer('once').then((fine) => { const mine = fine && heldBy(approval.employeeId, approval.conversationId); if (mine) goToTab(mine.id); })}>{text.goThere}</button>
+          <button type="button" className="main" disabled={busy} onClick={() => void answer('once').then(async (fine) => {
+            if (!fine) return;
+            // its tabs are seen only with its project
+            if (useOffice.getState().projectId !== home) { await openConversation(approval.conversationId ?? null, home); await toFront(); }
+            const mine = heldBy(home, approval.employeeId, approval.conversationId);
+            if (mine) goToTab(mine.id);
+          })}>{text.goThere}</button>
           <button type="button" disabled={busy} onClick={() => void answer('refuse')}>{text.notNow}</button>
         </>}
       </div>
@@ -112,7 +118,7 @@ export function HoldBar({ tab }: { tab: Tab }) {
       <span className="grow" role="status"><b><bdi>{name}</bdi></b> · {taken ? text.youHave : held.state === 'paused' ? text.paused : <>{text.doing[held.doing]}{held.detail && held.doing !== 'asks' && <> <bdi className="soft">{held.detail}</bdi></>}</>}</span>
       {held.state === 'works' ? <button type="button" onClick={() => hold('pause')}>{text.pause}</button> : <button type="button" className="main" onClick={() => hold('give')}><Icon name="play" />{taken ? text.giveBack(name) : text.goOn}</button>}
       {!taken && <button type="button" onClick={() => hold('take')}><Icon name="point" />{text.takeOver}</button>}
-      <button type="button" className="danger" onClick={() => void act(() => engine.stopEmployee(held.employeeId, held.conversationId))}><Icon name="stop" />{all.stop}</button>
+      <button type="button" className="danger" onClick={() => void act(() => engine.stopEmployee({ projectId: held.projectId, id: held.employeeId }, held.conversationId))}><Icon name="stop" />{all.stop}</button>
     </div>
   );
 }
@@ -124,7 +130,7 @@ export function WebSigns() {
   const state = useOffice((office) => office.state);
   const tabs = useWeb((now) => now.state.tabs);
   const chrome = useChrome((now) => now.tabs);
-  const held: { id: string; url: string; held?: Grip }[] = [...tabs.filter((one) => one.held), ...chrome];
+  const held: { id: string; url: string; held?: Grip }[] = [...tabs, ...chrome].filter((one) => one.held?.projectId === state.home);
   if (!held.length) return null;
   return (
     <div className="web-signs">{held.map((tab) => {
@@ -143,12 +149,13 @@ export function WebSigns() {
 /** What the user decided about sites for good, with a way back. */
 export function SiteList() {
   const text = useText().sites;
-  const sites = useOffice((office) => office.state.sites);
+  const { sites, home, projects } = useOffice((office) => office.state);
+  const project = projects.length > 1 && projects.find((one) => one.id === home)?.name;
   return (
-    <fieldset className="site-list"><legend>{text.title}</legend>
+    <fieldset className="site-list"><legend>{text.title}{project && <> · <bdi>{project}</bdi></>}</legend>
       <p className="soft">{text.listNote}</p>
       {!sites.length ? <p className="soft">{text.listEmpty}</p> : [...new Set(sites.map((one) => one.site))].sort((a, b) => a.localeCompare(b)).map((site) => (
-        <div key={site} className="row"><bdi dir="ltr" className="grow site">{site}</bdi><span className="soft">{sites.filter((one) => one.site === site).map((one) => `${one.where === 'chrome' ? 'Chrome: ' : ''}${text.rules[one.rule]}`).join(' · ')}</span><IconButton icon="close" label={`${text.takeBack}: ${site}`} onClick={() => void act(() => engine.forgetSite(site))} /></div>
+        <div key={site} className="row"><bdi dir="ltr" className="grow site">{site}</bdi><span className="soft">{sites.filter((one) => one.site === site).map((one) => `${one.where === 'chrome' ? 'Chrome: ' : ''}${text.rules[one.rule]}`).join(' · ')}</span><IconButton icon="close" label={`${text.takeBack}: ${site}`} onClick={() => void act(() => engine.forgetSite(home, site))} /></div>
       ))}
     </fieldset>
   );

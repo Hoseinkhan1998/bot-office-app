@@ -11,7 +11,7 @@ writeFileSync(join(project, 'index.html'), '<!doctype html><title>Shop</title><b
 {
   const { app, page } = await start({ data, fresh: false, project });
   await page.evaluate(async () => {
-    const { engine } = window;
+    const { desk: engine } = window;
     await engine.setSettings({ welcomed: true, language: 'en' });
     await engine.addProject();
     const { id } = await engine.saveEmployee({ name: 'Sara', title: 'Developer', job: '', provider: 'fake', model: 'dev', effort: null, level: 'trusted', approver: 'ceo', extra: '', role: 'developer' });
@@ -24,7 +24,7 @@ const check = (what, fine, seen) => { if (!fine) bad++; console.log(fine ? 'ok  
 const { page, show, close } = await plain({ data });
 const run = async (steps) => {
   const before = idsOf(await wholeState(page));
-  await page.evaluate(async (text) => { const { projects } = await window.engine.state(); await window.engine.sendToPm((await window.engine.newConversation(projects[0].id, 'eyes')).id, text); }, `eyes ${JSON.stringify(steps)} end`);
+  await page.evaluate(async (text) => { const { projects } = await window.desk.state(); await window.desk.sendToPm((await window.desk.newConversation(projects[0].id, 'eyes')).id, text); }, `eyes ${JSON.stringify(steps)} end`);
   const began = Date.now();
   for (; Date.now() - began < 120_000; await new Promise((done) => setTimeout(done, 100))) {
     const task = newIn(await wholeState(page), before);

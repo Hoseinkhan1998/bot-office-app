@@ -6,7 +6,7 @@ import { itemFiles, itemText, markWords } from '../../../shared/page-item';
 import { Problem } from '../../../shared/problem';
 import { useColumns } from '../columns';
 import { sample } from '../sample';
-import { act, addressee, conversationFor, engine, loadSkills, mates, NOTHING, startConversation, useOffice, writeTo, type Cargo } from '../store';
+import { act, addressee, conversationFor, engine, inputOf, loadSkills, NOTHING, startConversation, useOffice, worksOf, writeTo, type Cargo } from '../store';
 import { number, percent, sizeOf, TOOLS, useText } from '../text';
 import { attach, browser, startMarking, useWeb, web } from '../web';
 import { FullSure } from './Full';
@@ -99,8 +99,7 @@ function Choice({ icon, name, note, onClick, on }: { icon: Parameters<typeof Ico
 
 /** The same person with something changed; what the engine finds out by itself stays out. */
 async function savePerson(person: Person, some: Partial<EmployeeInput>): Promise<void> {
-  const { activity: _a, taskId: _t, removed: _r, ...rest } = person;
-  await act(() => engine.saveEmployee({ ...rest, ...some }));
+  await act(() => engine.saveEmployee(person.projectId, { ...inputOf(person), ...some }));
 }
 
 /** Model and effort. A person without a model gets one only when the user chooses. */
@@ -248,7 +247,7 @@ export function Composer() {
   const commands: { key: string; name: string; note: string; words: string; icon: Parameters<typeof Icon>[0]['name']; run: () => void }[] = [
     { key: 'plan', ...say.commands.plan, icon: 'list', run: togglePlan },
     { key: 'new', ...say.commands.new, icon: 'plus', run: () => startConversation() },
-    ...(works && conversationId ? [{ key: 'stop', ...say.commands.stop, icon: 'stop' as const, run: () => void act(() => engine.stopEmployee(to, conversationId)) }] : []),
+    ...(works && conversationId ? [{ key: 'stop', ...say.commands.stop, icon: 'stop' as const, run: () => void act(() => engine.stopEmployee({ projectId: state.home, id: to }, conversationId)) }] : []),
     { key: 'model', ...say.commands.model, icon: 'gear', run: () => setPop('model') },
     { key: 'skills', ...say.commands.skills, icon: 'spark', run: openSkills },
     ...(projectId ? [{ key: 'notes', ...say.commands.notes, icon: 'note' as const, run: () => useOffice.setState({ window: { kind: 'notes', project: projectId } }) }] : []),
@@ -256,13 +255,13 @@ export function Composer() {
     ...(compacts ? [{ key: 'compact', ...say.commands.compact, icon: 'box' as const, run: () => void compact() }] : []),
   ];
 
-  const people = mates(state, projectId);
+  const people = state.employees;
   const list: Option[] = [];
   if (whom !== null) for (const one of people) {
     if (![one.id === 'pm' ? `${text.pm} pm` : one.name, one.id === 'pm' ? '' : one.title].some((word) => word.toLowerCase().includes(whom.toLowerCase()))) continue;
     list.push({
       key: one.id, group: path === null ? '' : text.toWhom, name: nameOf(state, one.id, text), face: <Face look={one.look} size={30} />, note: <>{one.id === 'pm' ? '' : <>{one.title} · </>}<bdi>{TOOLS[one.provider]}</bdi></>,
-      sign: <>{state.works.some((work) => work.employeeId === one.id) && <small className="busy"><i className="pulse" /> {text.worksNow}</small>}{one.id === to && <Icon name="check" />}</>,
+      sign: <>{worksOf(state, one.id).length > 0 && <small className="busy"><i className="pulse" /> {text.worksNow}</small>}{one.id === to && <Icon name="check" />}</>,
       pick: () => { writeTo(one.id); if (picking) { setPicking(false); area.current?.focus(); } else replace(before.length, ''); },
     });
   }
@@ -401,7 +400,7 @@ export function Composer() {
             {compacts && <button type="button" onClick={() => void compact()}>{say.commands.compact.name}</button>}
             {person && quota && quota.length > 0 && <><b><bdi>{TOOLS[person.provider]}</bdi></b><Quotas quota={quota} /></>}
           </Pop>}
-          {works && !full ? <button type="button" className="main round halt" aria-label={`${text.stop} · ${name}`} title={`${text.stop} · ${name}`} onClick={() => void act(() => engine.stopEmployee(to, conversationId!))}><Icon name="stop" /></button>
+          {works && !full ? <button type="button" className="main round halt" aria-label={`${text.stop} · ${name}`} title={`${text.stop} · ${name}`} onClick={() => void act(() => engine.stopEmployee({ projectId: state.home, id: to }, conversationId!))}><Icon name="stop" /></button>
             : <button type="submit" className="main round" disabled={!projectId || sending || blind || crowded || !full} aria-label={text.send} title={text.send}><Icon name="send" /></button>}
         </div>
       </div>

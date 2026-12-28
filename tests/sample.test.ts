@@ -22,7 +22,7 @@ async function day(language: Language, patience = 5): Promise<{ engine: Engine; 
   return { engine, log, shop, chat: engine.state().conversations[0]!.id };
 }
 const over = (engine: Engine): boolean => {
-  const { employees } = engine.state();
+  const { employees } = Object.values(engine.state().teams)[0]!;
   const tasks = engine.tasks();
   return tasks.length === 3 && tasks.every((task) => ['accepted', 'stopped', 'blocked', 'failed'].includes(task.status)) && employees.every((one) => !one.taskId && one.activity !== 'thinking');
 };
@@ -34,7 +34,7 @@ describe('the sample day', () => {
       const { engine, log, shop, chat } = await day(language);
       engine.sendToPm(chat, SAMPLE_MESSAGE[language]);
       await until(() => over(engine), 120_000);
-      const { employees } = engine.state();
+      const { employees } = Object.values(engine.state().teams)[0]!;
       const approvals = asked(join(root, 'sample', 'sample.sqlite'));
       const tasks = engine.tasks();
       expect(tasks.map((task) => task.status)).toEqual(['accepted', 'accepted', 'accepted']);

@@ -32,27 +32,27 @@ const drawn = (page) => page.evaluate(() => new Promise((resolve) => {
 for (const [name, args] of [['vsync 1', []], ['vsync 2', []], ['vsync 3', []]]) {
   const { app, page } = await start({ data: 'out/course-perf', args });
   const ids = await page.evaluate(async (look) => {
-    const { engine } = window;
+    const { desk: engine } = window;
     await engine.setSettings({ welcomed: true, maxAgents: 10 });
     // an office has six desks: seven in the talk that is seen, the PM among them, and three of them in another one as well
     const project = await engine.addProject();
     await engine.newConversation(project.id, 'other');
     await engine.newConversation(project.id, 'ten');
     const made = [];
-    for (let i = 0; i < 6; i++) made.push((await engine.saveEmployee({ name: `P${i}`, title: `Reader ${i}`, job: '', provider: 'fake', model: '', effort: null, level: 'read', approver: 'ceo', extra: '', role: 'developer', desk: null, projects: null, look })).id);
+    for (let i = 0; i < 6; i++) made.push((await engine.saveEmployee({ name: `P${i}`, title: `Reader ${i}`, job: '', provider: 'fake', model: '', effort: null, level: 'read', approver: 'ceo', extra: '', role: 'developer', desk: null, look })).id);
     return made;
   }, look);
   await page.reload();
   await page.waitForFunction(() => window.officeDebug);
   if (!(await page.locator('.composer').count())) await page.locator('.enter').click();
   await page.waitForTimeout(5000);
-  const [chat, other] = await page.evaluate(async () => { const all = (await window.engine.state()).conversations; return ['ten', 'other'].map((title) => all.find((one) => one.title === title).id); });
+  const [chat, other] = await page.evaluate(async () => { const all = (await window.desk.state()).conversations; return ['ten', 'other'].map((title) => all.find((one) => one.title === title).id); });
   await page.waitForTimeout(500);
   const all = [...ids, 'pm'].map((id) => [chat, id]).concat(ids.slice(0, 3).map((id) => [other, id]));
-  const go = async (words) => { for (const [c, id] of all) await page.evaluate(([where, to, what]) => window.engine.send(where, to, what), [c, id, words]); await untilState(page, (s) => s.works.filter((one) => !one.waits).length >= 9, 60000); await page.waitForTimeout(4000); };
+  const go = async (words) => { for (const [c, id] of all) await page.evaluate(([where, to, what]) => window.desk.send(where, to, what), [c, id, words]); await untilState(page, (s) => s.works.filter((one) => !one.waits).length >= 9, 60000); await page.waitForTimeout(4000); };
   await go('yourself slow');
   console.log(name, 'ten at work, nothing thought ', JSON.stringify(await frames(page)));
-  await page.evaluate((c) => window.engine.stopAll(), chat);
+  await page.evaluate((c) => window.desk.stopAll(), chat);
   await untilState(page, (s) => !s.works.length);
   await go('yourself, long, slow, in steps');
   console.log(name, 'ten thinking, folded         ', JSON.stringify(await frames(page)));
@@ -66,7 +66,7 @@ for (const [name, args] of [['vsync 1', []], ['vsync 2', []], ['vsync 3', []]]) 
 const data = 'out/course-perf-long';
 let { app, page } = await start({ data });
 const talk = await page.evaluate(async () => {
-  const { engine } = window;
+  const { desk: engine } = window;
   await engine.setSettings({ welcomed: true });
   const project = await engine.addProject();
   const { id } = await engine.newConversation(project.id, 'long');

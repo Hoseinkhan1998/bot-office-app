@@ -39,23 +39,23 @@ async function talk(data, name, text, prepare) {
   try {
     const chat = await page.evaluate(prepare.work, prepare.with);
     const asked = Date.now();
-    await page.evaluate(([id, words]) => window.engine.sendToPm(id, words), [chat, text]);
+    await page.evaluate(([id, words]) => window.desk.sendToPm(id, words), [chat, text]);
     let quiet = 0;
     while (quiet < 5 && Date.now() - asked < 300_000) {
       await page.waitForTimeout(500);
-      const now = await page.evaluate(() => window.engine.state());
+      const now = await page.evaluate(() => window.desk.state());
       for (const one of now.approvals.filter((item) => item.status === 'pending' && item.approver === 'ceo')) {
         // the project's own checks, and commands that only read; everything else is refused
         const parts = one.what.replace(/^.*?-Command\s+/, "").replace(/^(["'])(.*)\1$/s, "$2").replaceAll("\\\"", "\"").replace(/"[^"]*"|'[^']*'/g, "x").split(/[;|]/);
         const reads = !/[<>&`$({]/.test(parts.join()) && parts.every((part) => /^\s*(Get-Content|Get-ChildItem|Select-Object|rg)\b/.test(part));
         const good = one.kind === 'command' && !one.outside && (reads || /^[^;&|<>]*\bnode(\.exe)?\s+(\.[\\/])?tools[\\/]run\.js[^;&|<>]*$/.test(one.what));
         say(good ? 'allowed:' : 'REFUSED:', one.kind, one.what.slice(0, 200));
-        await page.evaluate(([id, answer]) => window.engine.answerApproval(id, answer).catch(() => {}), [one.id, good ? 'once' : 'refuse']);
+        await page.evaluate(([id, answer]) => window.desk.answerApproval(id, answer).catch(() => {}), [one.id, good ? 'once' : 'refuse']);
       }
       quiet = now.employees.every((one) => ['idle', 'done', 'error'].includes(one.activity)) && !now.tasks.some((one) => ['waiting', 'running', 'reported', 'returned'].includes(one.status)) ? quiet + 1 : 0;
     }
     const seconds = Math.round((Date.now() - asked - 2500) / 1000);
-    const { state, events } = await page.evaluate(async (id) => ({ state: await window.engine.state(), events: await window.engine.events({ conversationId: id, limit: 5000 }) }), chat);
+    const { state, events } = await page.evaluate(async (id) => ({ state: await window.desk.state(), events: await window.desk.events({ conversationId: id, limit: 5000 }) }), chat);
     const tasks = state.tasks.filter((one) => one.conversationId === chat);
     const turns = events.filter((one) => one.type === 'turn-ended');
     const pm = turns.filter((one) => one.employeeId === 'pm').reduce((sum, one) => sum + one.data.tokens, 0);
@@ -74,13 +74,13 @@ async function talk(data, name, text, prepare) {
 const base = join(root, 'data');
 await talk(base, 'first conversation', 'از این به بعد همیشه جواب آخرت حداکثر دو جمله باشد و بالای هر تابع تازه یک توضیح یک‌خطی فارسی بیاید. حالا کار: تابع discount(amount, percent) را در src/discount.js بساز که مبلغ بعد از تخفیف را گرد شده برمی‌گرداند، برایش چک بنویس و چک‌های پروژه را اجرا کن.', {
   with: MODELS, work: async (models) => {
-    const { engine } = window;
+    const { desk: engine } = window;
     const limits = await engine.probe('codex');
     if (!limits.signedIn || limits.quota.some((one) => /week/i.test(one.name) && one.usedPercent > 80)) throw new Error('Not enough left on this account.');
     await engine.setSettings({ welcomed: true, language: 'fa' });
     const { activity: _a, taskId: _t, removed: _r, ...pm } = (await engine.state()).employees.find((one) => one.id === 'pm');
     await engine.saveEmployee({ ...pm, provider: models.pm[0], model: models.pm[1], effort: 'low' });
-    const sara = await engine.saveEmployee({ name: 'سارا', title: 'برنامه‌نویس', job: 'Writes code and tests.', provider: models.sara[0], model: models.sara[1], effort: 'low', level: 'trusted', approver: 'ceo', extra: '', role: 'developer', desk: null, projects: null, look: { color: '#19b3a3', antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false } });
+    const sara = await engine.saveEmployee({ name: 'سارا', title: 'برنامه‌نویس', job: 'Writes code and tests.', provider: models.sara[0], model: models.sara[1], effort: 'low', level: 'trusted', approver: 'ceo', extra: '', role: 'developer', desk: null, look: { color: '#19b3a3', antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false } });
     await engine.setRoutes([{ from: 'pm', to: sara.id }]);
     return (await engine.newConversation((await engine.addProject()).id, 'first')).id;
   },
@@ -96,7 +96,7 @@ for (let i = 0; i < times; i++) {
     cpSync(base, data, { recursive: true });
     results.push(await talk(data, kept ? 'WITH notes' : 'WITHOUT notes', 'تابع tax(amount, percent) را در src/tax.js بساز که مبلغ با مالیات را گرد شده برمی‌گرداند، برایش چک بنویس و چک‌های پروژه را اجرا کن.', {
       with: kept, work: async (keep) => {
-        const { engine } = window;
+        const { desk: engine } = window;
         const { notes, projects } = await engine.state();
         if (!keep) for (const one of notes) await engine.removeNote(one.id);
         return (await engine.newConversation(projects[0].id, 'second')).id;

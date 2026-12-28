@@ -2,10 +2,10 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Branches, commitOf, headOf, refusal, repoOf } from '../src/engine/branch';
 import { Problem } from '../src/shared/problem';
-import { office, pending, root, until, type Office } from './office';
+import { office, pending, root, until, type Office, who } from './office';
 
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', ['-c', 'user.name=u', '-c', 'user.email=u@localhost', '-c', 'core.autocrlf=false', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const put = (folder: string, files: Record<string, string>): void => { for (const [name, text] of Object.entries(files)) { mkdirSync(join(folder, name, '..'), { recursive: true }); writeFileSync(join(folder, name), text); } };
@@ -78,7 +78,12 @@ describe('reading', () => {
 });
 
 describe('a slow place', () => {
+  // the clock moves only by hand: on a busy computer real time would make the quick drive look slow too
+  afterEach(() => { vi.useRealTimers(); });
+
   it('holds nobody up, is asked for one thing at a time and rarely, and tells the news when it is quick again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const pass = (ms: number): Promise<unknown> => vi.advanceTimersByTimeAsync(ms);
     let slow = true, asked = 0, under = 0, most = 0;
     const waiting: (() => void)[] = [];
     const branches = new Branches({
@@ -86,9 +91,10 @@ describe('a slow place', () => {
       text: async (path) => (path.endsWith('commondir') ? null : path.startsWith('Z:') ? 'ref: refs/heads/far' : 'ref: refs/heads/near'),
     });
     const [near, far, other] = ['C:\\near', 'Z:\\far', 'Z:\\other'];
-    const began = performance.now();
-    const all = await Promise.all([branches.glance(near), branches.glance(far)]);
-    expect(performance.now() - began).toBeLessThan(3000);
+    const first = Promise.all([branches.glance(near), branches.glance(far)]);
+    // a second is the most that anybody waits for it
+    await pass(1000);
+    const all = await first;
     expect(all[0]).toMatchObject({ name: 'near' });
     expect(all[1]).toBeUndefined();
     const before = asked;
@@ -97,8 +103,8 @@ describe('a slow place', () => {
     expect([asked, most]).toEqual([before, 1]);
     slow = false;
     waiting.splice(0).forEach((go) => go());
-    await until(() => under === 0);
-    await new Promise((next) => setTimeout(next, 50));
+    await pass(50);
+    expect(under).toBe(0);
     // one slow answer may only be a busy computer, so it is asked again at once
     const once = asked;
     expect(await branches.glance(far)).toMatchObject({ name: 'far' });
@@ -106,11 +112,15 @@ describe('a slow place', () => {
     // two in a row are a slow drive, which is left alone for a while
     for (let i = 0; i < 2; i++) {
       slow = true;
-      await branches.glance(far);
+      const late = branches.glance(far);
+      await pass(1000);
+      await late;
+      // clearly longer than a glance, not just at its end
+      await pass(200);
       slow = false;
       waiting.splice(0).forEach((go) => go());
-      await until(() => under === 0);
-      await new Promise((next) => setTimeout(next, 50));
+      await pass(50);
+      expect(under).toBe(0);
     }
     const twice = asked;
     expect(await branches.glance(far)).toMatchObject({ name: 'far' });
@@ -329,7 +339,7 @@ describe('the office and the branch', () => {
     expect(now(o).lock).toMatchObject({ why: 'apart' });
     inside.store.remove('places', 'T1');
     inside.store.keep('queue', [{ id: 'Q1', conversationId: o.chat, to: 'pm', text: 'x', files: [], at: 0 }]);
-    expect(now(o).lock).toEqual({ why: 'line', who: ['pm'] });
+    expect(now(o).lock).toEqual({ why: 'line', who: [who(o, 'pm')] });
     inside.store.keep('queue', []);
     expect(now(o).lock).toBeNull();
   });
@@ -339,18 +349,18 @@ describe('the office and the branch', () => {
     let o!: Office;
     o = await office({ PM: () => {}, Sara: async (agent) => { if (agent.text.includes('ask')) await agent.command('node x.mjs'); else await wait; agent.say('ok'); } });
     mkdirSync(join(at, 'below'));
-    const second = o.engine.addProject(join(at, 'below'));
+    const second = o.engine.addProject(join(at, 'below'), { from: o.home, alone: false, free: false });
     const other = o.engine.newConversation(second.id, 'other').id;
     await until(() => Object.keys(o.engine.state().branches).length === 2 && now(o).lock === null);
     o.engine.send(other, o.ids['Sara']!, 'long work');
-    expect(now(o).lock).toEqual({ why: 'works', who: [o.ids['Sara']] });
+    expect(now(o).lock).toEqual({ why: 'works', who: [{ projectId: second.id, id: o.ids['Sara'] }] });
     expect((await code(o.engine.switchBranch(project(o), 'refs/heads/other'))).code).toBe('branch-busy');
     expect(on(at)).toBe('main');
     open();
     await until(() => now(o).lock === null);
     o.engine.send(o.chat, o.ids['Sara']!, 'ask');
     await until(() => pending(o).length === 1);
-    expect(now(o).lock).toEqual({ why: 'waits', who: [o.ids['Sara']] });
+    expect(now(o).lock).toEqual({ why: 'waits', who: [{ projectId: o.home, id: o.ids['Sara'] }] });
     o.engine.answerApproval(pending(o)[0]!.id, 'refuse');
     await until(() => now(o).lock === null);
   });

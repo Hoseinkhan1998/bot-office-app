@@ -5,17 +5,17 @@ import { start, untilState } from './shell.mjs';
 for (const [name, args] of [['uncapped', ['--disable-gpu-vsync', '--disable-frame-rate-limit']], ['vsync', []]]) {
   const { app, page } = await start({ data: 'out/chat-perf', args });
   await page.evaluate(async () => {
-    await window.engine.setSettings({ welcomed: true, maxAgents: 6 });
-    const { id } = await window.engine.addProject();
+    await window.desk.setSettings({ welcomed: true, maxAgents: 6 });
+    const { id } = await window.desk.addProject();
     const look = { color: '#19b3a3', antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false };
     for (const [i, desk] of ['green', 'blue', 'pink', 'purple', 'orange', 'red'].entries()) {
-      const { id: to } = await window.engine.saveEmployee({ name: `P${i}`, title: `Developer ${i}`, job: '', provider: 'fake', model: '', effort: null, level: i ? 'read' : 'ask', approver: 'ceo', extra: '', look, desk, role: 'developer' });
-      const { routes } = await window.engine.state();
-      await window.engine.setRoutes([...routes, { from: 'pm', to }]);
+      const { id: to } = await window.desk.saveEmployee({ name: `P${i}`, title: `Developer ${i}`, job: '', provider: 'fake', model: '', effort: null, level: i ? 'read' : 'ask', approver: 'ceo', extra: '', look, desk, role: 'developer' });
+      const { routes } = await window.desk.state();
+      await window.desk.setRoutes([...routes, { from: 'pm', to }]);
     }
     // a long conversation above
-    const { id: chat } = await window.engine.newConversation(id, 'perf');
-    for (let i = 0; i < 25; i++) { await window.engine.sendToPm(chat, 'table'); await new Promise((done) => setTimeout(done, 60)); }
+    const { id: chat } = await window.desk.newConversation(id, 'perf');
+    for (let i = 0; i < 25; i++) { await window.desk.sendToPm(chat, 'table'); await new Promise((done) => setTimeout(done, 60)); }
   });
   await page.reload();
   await page.waitForFunction(() => window.officeDebug);
@@ -51,6 +51,6 @@ for (const [name, args] of [['uncapped', ['--disable-gpu-vsync', '--disable-fram
     requestAnimationFrame(tick);
   }), typing);
   console.log(name, 'resting', JSON.stringify(await measure(false)));
-  console.log(name, 'typing ', JSON.stringify(await measure(true)), 'working', await page.evaluate(() => window.engine.state().then((s) => s.tasks.filter((one) => one.status === 'running').length)));
+  console.log(name, 'typing ', JSON.stringify(await measure(true)), 'working', await page.evaluate(() => window.desk.state().then((s) => s.tasks.filter((one) => one.status === 'running').length)));
   await app.close();
 }
