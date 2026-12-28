@@ -3,6 +3,7 @@
 // another program and only sees the office beside it, about 30 are enough. While the camera moves every picture is drawn. A window that is hidden or covered gets no turn from the browser, so nothing is drawn there.
 import { useThree } from '@react-three/fiber';
 import { useEffect } from 'react';
+import { drawing } from '../ride';
 import { live, useView } from '../view';
 
 /** A picture is due after this many ms: 60 a second or a little more, whatever the screen can do evenly. */
@@ -32,6 +33,7 @@ export function Pace({ drawn }: { drawn: boolean }) {
       // one slow picture says nothing, a few quick ones say that it is over, and a longer gap means that the window was away
       if (drew && now - last < 1000) took += (now - last - took) * (now - last < SLOW / 2 ? 0.5 : 0.1);
       drew = false;
+      drawing.slow = took > SLOW;
       const due = took > SLOW ? took * 4 : document.hasFocus() ? DUE : DUE_BESIDE;
       if (now - last < due && !pace.everyFrame && !moving()) return;
       drew = true;

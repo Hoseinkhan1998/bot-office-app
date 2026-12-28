@@ -1,4 +1,5 @@
 // The one office: where its robots come from and the world that acts it out.
+import { changeFloor, endRide } from './ride';
 import { DemoSource } from '../../shared/office/demo';
 import { Flights, passedBy } from '../../shared/office/flight';
 import { LiveSource } from '../../shared/office/live';
@@ -20,8 +21,10 @@ export const flights = new Flights(world);
 // before the scene is told that its people changed: those of another project sit there already, and nobody walks out for it
 if (!demo) useOffice.subscribe((now, before) => {
   if (now.state === before.state) return;
+  const moved = now.state.home !== before.state.home;
+  if (moved) changeFloor(now, before, world.reduced);
   live.follow(now.state, now.state.home);
-  if (now.state.home !== before.state.home) { flights.clear(); world.swap(); }
+  if (moved) { flights.clear(); world.swap(); }
 });
 if (demo) demo.onPassed = (passed) => flights.send(passed);
 else engine.subscribe((event) => {
@@ -32,6 +35,7 @@ else engine.subscribe((event) => {
 });
 useOffice.subscribe((now, before) => {
   world.calm = now.flow || !now.seen;
+  if (world.calm) endRide();
   if (now.flow !== before.flow || now.seen !== before.seen) flights.watch(demo !== null || (now.seen && !now.flow));
 });
 query.addEventListener('change', () => (world.reduced = query.matches));

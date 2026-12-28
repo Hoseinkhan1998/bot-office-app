@@ -13,6 +13,7 @@ import { useText } from './text';
 import { useDark } from './theme';
 import { openBrowser } from './web';
 import { Browser } from './ui/Browser';
+import { Floors, RidePictures } from './ui/Floors';
 import { Flow, openFlow } from './ui/Flow';
 import { Chat, Doorway } from './ui/Chat';
 import { Chats } from './ui/Chats';
@@ -173,6 +174,7 @@ export function App() {
           </Canvas>
         </SceneBoundary>
         <Safe what="labels"><Labels /></Safe>
+        {!demo && <RidePictures />}
         {flow && <Safe what="flow"><Flow /></Safe>}
         {demo ? <Panel /> : <>
           <Safe what="menu"><nav className="menu" aria-label="Bot Office">
@@ -189,6 +191,7 @@ export function App() {
           {card && <Safe what="card" of={card}><PersonCard key={`${card}${cardWorks}`} id={card} brief={cardWorks} /></Safe>}
           {seen && !(flow && chat !== 'closed') && <Safe what="waits" of={chat}><Doorway key={chat} only={flow || chat !== 'closed'} elsewhere={chat !== 'closed'} /></Safe>}
         </>}
+        {!flow && !demo && <Safe what="signs"><Floors /></Safe>}
         {!flow && <div className="views"><IconButton icon="home" label={`${text.homeView} (Home)`} aria-pressed={atDefault} onClick={reset} /></div>}
       </main>
       {browser && <Edge which="browser" />}

@@ -8,10 +8,11 @@ import type { Actor } from '../../../shared/office/world';
 import { demo, world } from '../office';
 import { personKey, useOffice, worksOf } from '../store';
 import { number, TOOLS, useText } from '../text';
+import { SIGN } from '../scene/Sign';
 import { FOLLOW, live, onPress, useView } from '../view';
 import { Face } from './parts';
 
-type Hit = { kind: 'person' | 'works' | 'mark' | 'desk'; id: string };
+type Hit = { kind: 'person' | 'works' | 'mark' | 'desk' | 'sign'; id: string };
 const useHover = create<{ hit: Hit | null; x: number; y: number }>()(() => ({ hit: null, x: 0, y: 0 }));
 
 interface Box { x: number; y: number; w: number; h: number }
@@ -35,6 +36,8 @@ export function LabelDriver() {
   useFrame((_, delta) => {
     size = viewport;
     const placed: Box[] = [];
+    // the buttons of the floors stand at one side
+    const { projects, settings } = useOffice.getState().state, room = projects.length > 1 ? 60 : 2, side = settings.language === 'fa' ? { left: room, right: 2 } : { left: 2, right: room };
     // those in front choose first; whoever is behind moves up
     for (const actor of [...world.actors.values()].sort((a, b) => b.z - a.z)) {
       const label = labels.get(actor.id);
@@ -46,7 +49,7 @@ export function LabelDriver() {
       if (!shown) continue;
       const home = Math.max(2, y - label.h);
       // comes down softly once there is room again
-      const box: Box = { x: Math.min(Math.max(2, x - label.w / 2), size.width - label.w - 2), y: home - label.raise * Math.exp(-delta / 0.15), w: label.w, h: label.h };
+      const box: Box = { x: Math.min(Math.max(side.left, x - label.w / 2), size.width - label.w - side.right), y: home - label.raise * Math.exp(-delta / 0.15), w: label.w, h: label.h };
       for (let tries = 0; tries < 12; tries++) {
         const other = placed.find((one) => overlap(box, one));
         if (!other) break;
@@ -81,6 +84,11 @@ function hitAt(clientX: number, clientY: number): Hit | null {
     const [, foot] = at([actor.x, 0.12, actor.z]);
     if (Math.abs(x - cx) < Math.abs(side - cx) && y > top && y < foot) return { kind: 'person', id: actor.id };
   }
+  if (!demo && useOffice.getState().state.projects.length) {
+    const { at: [sx, sy, sz], width, height } = SIGN;
+    const [left, top] = at([sx - width / 2, sy + height / 2, sz]), [right, low] = at([sx + width / 2, sy - height / 2, sz]);
+    if (x > Math.min(left, right) && x < Math.max(left, right) && y > top && y < low) return { kind: 'sign', id: 'sign' };
+  }
   if (!demo) {
     for (const desk of EMPLOYEE_DESKS) {
       if (world.desks.get(desk.id)?.owner) continue;
@@ -109,7 +117,7 @@ export function flyTo(id: string): void {
 
 function open(hit: Hit | null): void {
   if (demo) return;
-  if (!hit || hit.id === 'ceo') useOffice.setState({ card: null });
+  if (!hit || hit.id === 'ceo' || hit.kind === 'sign') useOffice.setState({ card: null });
   else if (hit.kind === 'desk') useOffice.setState({ card: null, window: { kind: 'person', desk: hit.id } });
   else if (hit.kind === 'mark') useOffice.setState((old) => ({ card: null, chat: old.chat === 'closed' ? 'beside' : old.chat }));
   else useOffice.setState({ card: hit.id, cardWorks: hit.kind === 'works' });
@@ -153,7 +161,7 @@ export function Labels() {
       frame = 0;
       if (!inside) return;
       const hit = canvas.classList.contains('dragging') ? null : hitAt(x, y);
-      canvas.style.cursor = hit && hit.id !== 'ceo' && !demo ? 'pointer' : '';
+      canvas.style.cursor = hit && hit.id !== 'ceo' && hit.kind !== 'sign' && !demo ? 'pointer' : '';
       const old = useHover.getState();
       if (old.hit?.id !== hit?.id || old.hit?.kind !== hit?.kind) useHover.setState({ hit, x, y });
     };
@@ -198,9 +206,9 @@ function Tip() {
     if (!hit || !ref.current) return setPlace(null);
     const actor = world.actors.get(hit.id);
     const desk = EMPLOYEE_DESKS.find((one) => one.id === hit.id);
-    const [x, y] = actor ? at([actor.x, headOf(actor) * 0.6, actor.z]) : desk ? at([desk.home[0], 0.9, desk.home[1]]) : [0, 0];
+    const [x, y] = actor ? at([actor.x, headOf(actor) * 0.6, actor.z]) : desk ? at([desk.home[0], 0.9, desk.home[1]]) : at([SIGN.at[0] + SIGN.width / 2, SIGN.at[1], SIGN.at[2]]);
     const { offsetWidth: w, offsetHeight: h } = ref.current;
-    const gap = 56;
+    const gap = hit.kind === 'sign' ? 12 : 56;
     setPlace({ left: x + gap + w < size.width ? x + gap : Math.max(8, x - gap - w), top: Math.min(Math.max(8, y - h / 2), size.height - h - 8) });
   }, [hit]);
   if (!hit || demo) return null;
@@ -209,7 +217,7 @@ function Tip() {
   const task = person?.taskId ? state.tasks.find((one) => one.id === person.taskId) : undefined;
   return (
     <div ref={ref} className="tip" style={place ?? { visibility: 'hidden' }}>
-      {hit.kind === 'desk' ? text.hireHere : hit.id === 'ceo' ? text.ceoNote : person && <>
+      {hit.kind === 'sign' ? <bdi>{state.projects.find((one) => one.id === state.home)?.name}</bdi> : hit.kind === 'desk' ? text.hireHere : hit.id === 'ceo' ? text.ceoNote : person && <>
         <div className="who"><Face look={person.look} size={30} /><div><b>{person.id === 'pm' ? text.pm : person.name}</b><small>{person.id === 'pm' ? '' : person.title}</small></div></div>
         {person.job && <p dir="auto" className="job">{person.job}</p>}
         <p><bdi>{TOOLS[person.provider]}</bdi>{person.model && <> · <bdi>{person.model}</bdi></>}{person.effort && <> · <bdi>{person.effort}</bdi></>}</p>

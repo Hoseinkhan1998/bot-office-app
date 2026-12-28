@@ -16,6 +16,8 @@
   --shadow-chat: 0 0 24px rgb(45 28 12 / 22%); --shadow-node: 0 5px 18px rgb(45 28 12 / 20%); --shadow-window: 0 24px 80px rgb(30 18 8 / 40%);
   --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23756a5e' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='m5.500 8 4.500 4.500L14.500 8'/%3E%3C/svg%3E");
   --unlit: #1b1410;
+  /* the edge of a floor, as one sees it go by between two offices: planks, steel, and the dark under it */
+  --slab-wood: #b0733c; --slab-seam: #7a4a22; --slab-steel: #2f7d74; --slab-lit: #4ea297; --slab-deep: #1c524c; --slab-dark: #17110c;
   --bar: auto;
   color-scheme: light;
 }
@@ -36,6 +38,7 @@
     --shadow-chat: 0 0 0 1px rgb(255 255 255 / 12%), 0 0 24px rgb(0 0 0 / 45%); --shadow-node: 0 5px 18px rgb(0 0 0 / 42%); --shadow-window: 0 0 0 1px rgb(255 255 255 / 12%), 0 24px 80px rgb(0 0 0 / 62%);
     --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23b0b0ad' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='m5.500 8 4.500 4.500L14.500 8'/%3E%3C/svg%3E");
     /* seen for a moment before the office is drawn */
+    --slab-wood: #b0733c; --slab-seam: #7a4a22; --slab-steel: #2f7d74; --slab-lit: #4ea297; --slab-deep: #1c524c; --slab-dark: #17110c;
     --unlit: #181818;
     --bar: #5a5a5a transparent;
     color-scheme: dark;

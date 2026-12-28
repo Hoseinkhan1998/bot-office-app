@@ -4,6 +4,8 @@ import { cityTexture } from '../textures';
 let night: Texture | null = null;
 /** How much day there is outside; Daylight writes it. */
 export const outside = { value: 1 };
+/** How much lower the city lies than from the first floor, as a share of its picture; the sign of the floor writes it. */
+export const depth = { value: 0 };
 
 /**
  * A window pane that shows the city as if it lay far behind the glass: the view
@@ -16,6 +18,7 @@ export function cityMaterial(plane: number[], uvRect: number[]): MeshBasicMateri
   const uniforms = {
     cityNight: { value: night ??= cityTexture(true) },
     outside,
+    depth,
     cityOrigin: { value: new Vector3().fromArray(plane, 0) },
     cityU: { value: new Vector3().fromArray(plane, 3) },
     cityV: { value: new Vector3().fromArray(plane, 6) },
@@ -29,14 +32,14 @@ export function cityMaterial(plane: number[], uvRect: number[]): MeshBasicMateri
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nvarying vec3 vPane;\nuniform sampler2D cityNight;\nuniform float outside;\nuniform vec3 cityOrigin;\nuniform vec3 cityU;\nuniform vec3 cityV;\nuniform vec4 cityRect;',
+        '#include <common>\nvarying vec3 vPane;\nuniform sampler2D cityNight;\nuniform float outside;\nuniform float depth;\nuniform vec3 cityOrigin;\nuniform vec3 cityU;\nuniform vec3 cityV;\nuniform vec4 cityRect;',
       )
       .replace(
         '#include <map_fragment>',
         `vec3 ray = vPane - cameraPosition;
         vec3 away = cross(cityU, cityV);
         vec3 hit = cameraPosition + ray * (dot(cityOrigin - cameraPosition, away) / dot(ray, away)) - cityOrigin;
-        vec2 at = clamp(vec2(dot(hit, cityU) / dot(cityU, cityU), dot(hit, cityV) / dot(cityV, cityV)), 0.0, 1.0);
+        vec2 at = clamp(vec2(dot(hit, cityU) / dot(cityU, cityU), dot(hit, cityV) / dot(cityV, cityV) + depth), 0.0, 1.0);
         vec2 spot = mix(cityRect.xy, cityRect.zw, at);
         vec2 there = vec2(spot.x, 1.0 - spot.y);
         // the evening: the day turns to gold, the sky burns low over the roofs, and the windows of the night come through

@@ -759,3 +759,21 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 .chrome-limits ul { margin-top: 8px; color: var(--soft); }
 .chrome-begin details code { overflow-wrap: anywhere; }
 @media (max-width: 640px) { .chrome-steps li { grid-template-columns: 1fr; } }
+
+/* ---------------------------------------------------------------- the floors of the building */
+.stage > .ride-still, .stage > .ride-slab { position: absolute; inset: 0 0 auto; width: 100%; pointer-events: none; will-change: transform; }
+/* cut, never stretched, when the chat opens beside it in the same moment */
+.stage > .ride-still { height: 100%; object-fit: cover; transition: none; }
+.stage > .ride-still[hidden], .stage > .ride-slab[hidden] { display: none; }
+.ride-slab { box-sizing: border-box; height: clamp(84px, 13%, 150px); background: linear-gradient(var(--slab-seam) 0 3%, var(--slab-wood) 3% 15%, var(--slab-seam) 15% 18%, var(--slab-dark) 18% 22%, var(--slab-lit) 22% 26%, var(--slab-steel) 26% 34%, var(--slab-deep) 34% 37%, var(--slab-steel) 37% 72%, var(--slab-lit) 72% 74%, var(--slab-steel) 74% 82%, var(--slab-deep) 82% 86%, var(--slab-dark) 86%); }
+.ride-slab i { position: absolute; inset-inline: 0; height: 9px; background: radial-gradient(circle at 50% 40%, var(--slab-lit) 0 2.5px, var(--slab-deep) 3.5px 4.5px, transparent 5px) 0 0 / 46px 9px repeat-x; }
+.ride-slab i:first-child { top: 27%; }
+.ride-slab i:last-child { top: 74%; }
+/* above the button that brings the view back, one narrow panel as in a lift */
+.floors { position: absolute; bottom: 68px; inset-inline-end: 16px; display: grid; gap: 2px; max-height: min(40%, 236px); padding: 3px; overflow: hidden auto; scrollbar-width: none; border-radius: 12px; background: var(--paper); box-shadow: var(--shadow-low); }
+.app .floors button { position: relative; justify-content: center; width: 32px; min-width: 0; height: 32px; padding: 0; border: 0; border-radius: 9px; background: none; color: var(--soft); font-size: 13.5px; font-weight: 600; }
+.app .floors button:hover { background: var(--hover); color: var(--ink); }
+.app .floors button[aria-current='true'] { background: var(--fill); color: var(--on-fill); }
+.floors button[data-news]::after { content: ''; position: absolute; top: 4px; inset-inline-end: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.floors button[data-news='waits']::after { width: 9px; height: 9px; top: 2px; inset-inline-end: 2px; background: var(--mark); box-shadow: 0 0 0 2px var(--paper); }
+.floors button[aria-current='true'][data-news='works']::after { background: var(--on-fill); }
