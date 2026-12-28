@@ -15,7 +15,7 @@ const FONT = "'Vazirmatn Variable', 'Segoe UI', 'Segoe UI Emoji', sans-serif";
 const DENSITY = 420;
 
 /** From the steel beam before the kitchen: seen from the usual place it is free there of the menu, the clock, the plants and all titles. */
-export const SIGN = { at: unproject(705, 130, 11.6), width: 2.15, height: 0.64, beam: 4.5 };
+export const SIGN = { at: unproject(694, 130, 11.6), width: 1.95, height: 0.64, beam: 4.5 };
 /** So much of its own colour the lamp above gives it at night. */
 const LAMP = 0.32;
 const WARM = '#ffd9a8';
