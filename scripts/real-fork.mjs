@@ -1,13 +1,14 @@
 // Forks with the user's own accounts and the smallest model: the PM hears two words, a fork after the first one must know only that, the
 // source and a fork of everything know both, and what is told to one side stays there. Then the same once in a direct talk, and the news of
-// another branch. About ten short turns. Usage: node scripts/real-fork.mjs <claude|antigravity|codex> <new folder> <new data folder> <folder for pictures>
+// another branch. About ten short turns. With `compacted` instead: the source is summed up after the first word, and the fork from before that
+// must still be right. Usage: node scripts/real-fork.mjs <claude|antigravity|codex> <new folder> <new data folder> <folder for pictures> [compacted]
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { start } from './shell.mjs';
 import { playground } from './playground.mjs';
 
-const [tool, folder, office, out] = process.argv.slice(2);
+const [tool, folder, office, out, only] = process.argv.slice(2);
 if (!out) throw new Error('Usage: node scripts/real-fork.mjs <tool> <new folder> <data folder> <output folder>');
 const root = playground(folder), data = playground(office), project = join(root, 'tea-shop');
 if (existsSync(root) || existsSync(data)) throw new Error('Both folders must be new.');
@@ -22,7 +23,7 @@ const began = Date.now();
 const note = (...what) => console.log(`${((Date.now() - began) / 1000).toFixed(1)}s`, tool, ...what);
 let bad = 0;
 const check = (name, good) => { note(good ? 'ok  ' : 'FAIL', name); if (!good) bad++; };
-const { app, page, problems } = await start({ data, fresh: false, simulated: false, project, size: [1366, 768] });
+let { app, page, problems } = await start({ data, fresh: false, simulated: false, project, size: [1366, 768] });
 try {
   await page.evaluate(() => { localStorage.setItem('address-hidden', '1'); });
   const account = await page.evaluate((one) => window.engine.probe(one), tool);
@@ -82,6 +83,30 @@ try {
     check(`${name}: the source knows its two and nothing of the forks`, /TULIP/.test(inSource) && /ANCHOR/.test(inSource) && !/COPPER/.test(inSource));
     return source;
   };
+  if (only === 'compacted') {
+    const source = await page.evaluate(async (id) => (await window.engine.newConversation(id, 'compacted')).id, projectId);
+    await say(source, 'pm', 'The code word is TULIP. Answer only with "ok" and use no tools.');
+    const first = (await answers(source)).at(-1).seq;
+    await say(source, 'pm', 'A second code word is ANCHOR. Answer only with "ok" and use no tools.');
+    if (tool === 'claude') {
+      // the office cannot ask Claude Code for it, but the tool does it by itself in long talks; here its own command does
+      const native = (await page.evaluate((id) => window.engine.events({ conversationId: id, limit: 3000 }), source)).findLast((one) => one.type === 'turn-ended').data.session.native;
+      // the window lets go of the session first
+      await app.close();
+      const said = execFileSync('claude', ['-p', '--resume', native, '--setting-sources', '""', '--strict-mcp-config', '--model', 'haiku', '--output-format', 'json', '/compact'], { cwd: project, encoding: 'utf8', shell: true, timeout: 180_000, stdio: ['ignore', 'pipe', 'pipe'] });
+      note('compacted by the tool:', said.replace(/\s+/g, ' ').slice(0, 260));
+      ({ app, page, problems } = await start({ data, fresh: false, simulated: false, project, size: [1366, 768] }));
+    } else { await page.evaluate((id) => window.engine.compact(id, 'pm'), source); note('compacted by the office'); }
+    await say(source, 'pm', 'A third code word is COPPER. Answer only with "ok" and use no tools.');
+    for (const [name, seq, know, not] of [['before it', first, /TULIP/, /ANCHOR|COPPER/], ['at the end', undefined, /TULIP[^]*ANCHOR[^]*COPPER/, /PEPPER/]]) {
+      const fork = (await page.evaluate(([id, at]) => (at ? window.engine.fork(id, at) : window.engine.fork(id)), [source, seq])).id;
+      const answer = await say(fork, 'pm', ASK);
+      check(`compacted: a fork ${name} is right`, know.test(answer) && !not.test(answer));
+      const all = await page.evaluate((id) => window.engine.events({ conversationId: id, limit: 3000 }), fork);
+      for (const one of all.filter((it) => ['agent-opened', 'fork-lost', 'problem'].includes(it.type))) note('  ', one.type, JSON.stringify({ ...one.data, tools: undefined }).slice(0, 260));
+    }
+    throw null;
+  }
   await round('PM', 'pm');
   const direct = await round('direct', sara);
   await page.evaluate((id) => window.engine.switchBranch(id, 'refs/heads/summer'), projectId);
@@ -92,6 +117,6 @@ try {
   await page.screenshot({ path: join(out, `real-${tool}.jpg`), type: 'jpeg', quality: 88 });
   check('no problems in the window', problems.length === 0);
   if (problems.length) note(problems);
-} catch (error) { check(`the run: ${error.message}`, false); } finally { await app.close().catch(() => {}); }
+} catch (error) { if (error) check(`the run: ${error.message}`, false); } finally { await app.close().catch(() => {}); }
 note(bad ? `${bad} failed` : 'all passed');
 process.exit(bad ? 1 : 0);

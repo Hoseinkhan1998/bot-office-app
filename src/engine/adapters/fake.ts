@@ -52,6 +52,8 @@ export class FakeAdapter implements Adapter {
   remembers = true;
   /** How it can fork a talk. */
   forks = { point: true, whole: true };
+  /** A fork that fails late: while it opens, or on the first words said into it. */
+  forkDies: 'opening' | 'speaking' | null = null;
   version = '0.0.0';
   /** A version that is out and not here yet. */
   latest: string | null = null;
@@ -85,6 +87,11 @@ export class FakeAdapter implements Adapter {
     this.histories.set(id, history);
     this.opened.push(options);
     this.live++;
+    if (fork && this.forkDies === 'opening') {
+      await new Promise((done) => setTimeout(done, 50));
+      this.live--;
+      throw new AgentError('failed', 'No message found with this name.');
+    }
     let turn = 0;
     let busy = false;
     let release = (): void => {};
@@ -155,6 +162,7 @@ export class FakeAdapter implements Adapter {
           stopped: new Promise<void>((done) => { release = done; }),
         };
         emit({ type: 'thinking' });
+        if (fork && turn === 1 && this.forkDies === 'speaking') { setTimeout(() => end(mine, 'crashed', 'The tool ended by itself.'), 50); return; }
         this.script(agent, { model: options.model, folder: options.folder }).then(
           () => { emit({ type: 'usage', input: 10, cached: 0, output: 5, total: 15 }); if (this.remembers) emit({ type: 'memory', used: Math.min(180_000, 24_000 * history.length), size: 200_000 }); end(mine, 'completed'); },
           (error: Error) => end(mine, 'failed', error.message),

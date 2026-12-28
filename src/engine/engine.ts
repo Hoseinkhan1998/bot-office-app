@@ -147,6 +147,10 @@ interface Run {
   texts: Texts;
   /** The branch and the commit of the project's folder then, and whether it was seen on another one since. */
   stood: { at: string; commit: string | null; left: boolean } | null;
+  /** The first words said into a fork, as long as nothing came back: if it dies on them, they are said once more, in the other way. */
+  second: { text: string; images: Attachment[] } | null;
+  /** The session of the source was of no use, so only the log of the office is left. */
+  plain: boolean;
   commands: SeenCommand[];
   edits: Evidence['files'];
   allowedEdits: Set<string>;
@@ -190,7 +194,7 @@ interface Run {
 
 /** What was seen in one round of a task; a new round begins with nothing. */
 const round = () => ({
-  cuts: 0, reminded: false, mended: false, broken: [], looked: new Map(), pointed: new Map(), acted: false, before: null, stood: null, texts: new Map(), commands: [], edits: [], allowedEdits: new Set<string>(), beyond: new Map(), gitFiles: null, unsandboxed: new Set<string>(), denied: new Map(), walls: new Set<string>(),
+  cuts: 0, reminded: false, mended: false, broken: [], looked: new Map(), pointed: new Map(), acted: false, before: null, stood: null, second: null, plain: false, texts: new Map(), commands: [], edits: [], allowedEdits: new Set<string>(), beyond: new Map(), gitFiles: null, unsandboxed: new Set<string>(), denied: new Map(), walls: new Set<string>(),
   read: new Map(), opening: new Map(), walled: null, shared: false, ms: 0, tokens: 0, report: null, pages: null, held: null, granted: new Set<string>(), web: null, came: new Map<string, unknown>(), skills: new Set<string>(),
 });
 
@@ -574,9 +578,12 @@ export class Engine {
     try {
       let news = false;
       const projects = this.store.all('projects');
-      for (const { id, folder } of projects) {
-        const now = await this.branches.look(folder).catch(() => null);
+      const found = new Map(await Promise.all(projects.map(async ({ id, folder }) => [id, await this.branches.glance(folder)] as const)));
+      for (const { id } of projects) {
         if (this.closed) return;
+        const now = found.get(id);
+        // a place that is slow to answer says nothing new for now
+        if (now === undefined) continue;
         const old = this.heads.get(id);
         if (now?.at === old?.at) continue;
         news = true;
@@ -646,6 +653,7 @@ export class Engine {
     this.live('works', { conversationId: null, taskId: null }, {});
     const work = this.branches.switch(project.folder, ref).finally(async () => {
       while (this.looking) await new Promise((next) => setTimeout(next, 5));
+      await this.branches.look(project.folder).catch(() => null);
       await this.lookAtBranches();
       this.switching.delete(top);
       this.live('works', { conversationId: null, taskId: null }, {});
@@ -2610,7 +2618,12 @@ export class Engine {
       const until = this.paused.get(run.employee.provider) ?? 0;
       if (until > this.now()) throw new AgentError('limit', REASONS.limit, until);
       if (this.overBudget(run, 0)) throw new AgentError('budget', '');
-      if (!run.session) text = await this.open(run, text);
+      run.second = null;
+      if (!run.session) {
+        const said = text;
+        text = await this.open(run, said);
+        if (run.session!.forked) run.second = { text: said, images: [...run.images] };
+      }
       if (run.turn !== turn) return;
       if (turn.cut) return this.finish(run, turn, turn.cut, '');
       turn.lastSign = this.now();
@@ -2626,6 +2639,19 @@ export class Engine {
       const known = error instanceof AgentError ? error : new AgentError('failed', (error as Error).message);
       this.finish(run, turn, known.reason, known.message, known.resetsAt);
     }
+  }
+
+  /** The fork died on its first words without a sign: the talk goes along in words instead, and the CEO has nothing to say again. */
+  private async otherWay(run: Run, turn: Turn, { text, images }: { text: string; images: Attachment[] }, why: string): Promise<void> {
+    run.second = null;
+    this.log('fork-lost', run, { why });
+    await this.closeSession(run);
+    if (run.turn !== turn) return;
+    if (turn.cut) return this.finish(run, turn, turn.cut, '');
+    this.store.dropSession(run.key);
+    run.plain = true;
+    run.images.unshift(...images);
+    await this.speak(run, turn, text);
   }
 
   /** Opens the tool, continuing the old conversation when there is one. Returns the first message to send. */
@@ -2650,7 +2676,8 @@ export class Engine {
     const key = talks(run) && run.folder !== run.project.folder ? `${run.key}@${run.folder}` : run.key;
     const old = run.role === 'approver' ? undefined : this.store.session(key);
     // the first words in a fork: what they know of the shared part lies in a session of the source
-    const from = !old && key === run.key && (run.role === 'pm' || run.role === 'direct') ? this.inherited(run.conversationId, employee.id) : null;
+    const known = !old && key === run.key && (run.role === 'pm' || run.role === 'direct') ? this.inherited(run.conversationId, employee.id) : null;
+    const from = known && run.plain ? 'lost' : known;
     const instructions = (run.role === 'pm' ? pmInstructions(employee, project, this.pmNotes(project.id), this.store.session(run.key) || from ? [] : this.earlier(run), hands)
       : run.role === 'approver' ? APPROVER
       : employeeInstructions(employee, project, { kind: task!.kind, ...hands!, from: this.nameOf(task!.from), direct: run.role === 'direct', notes: notesText('What the team knows about this project:', this.notesOf(project.id)), next: this.nextOf(employee.id, this.linesOf(run)) }, this.canAssign(run))) + more;
@@ -2771,6 +2798,8 @@ export class Engine {
       return;
     }
     if (event.type !== 'ended') turn.offline = null;
+    if (run.second && event.type === 'ended' && (event.reason === 'crashed' || event.reason === 'failed') && !turn.cut && !this.closed) return void this.otherWay(run, turn, run.second, event.message);
+    if (event.type !== 'usage' && !(event.type === 'thinking' && !event.text)) run.second = null;
     switch (event.type) {
       case 'delta':
         this.show(run.employee.id, 'thinking', run);

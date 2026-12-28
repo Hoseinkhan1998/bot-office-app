@@ -199,6 +199,8 @@ export class Store {
     return this.db.prepare('SELECT provider, native FROM sessions WHERE key = ?').get(key) as { provider: string; native: string } | undefined;
   }
 
+  dropSession(key: string): void { this.db.prepare('DELETE FROM sessions WHERE key = ?').run(key); }
+
   setSession(key: string, provider: string, native: string): void {
     this.db.prepare('INSERT INTO sessions VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET provider = excluded.provider, native = excluded.native').run(key, provider, native);
   }

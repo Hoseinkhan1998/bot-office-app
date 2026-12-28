@@ -2,7 +2,8 @@
 // made, deleted, joined or committed here, except the local branch that follows one of the server.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { readFile, stat } from 'node:fs/promises';
+import { dirname, join, parse, resolve } from 'node:path';
 import type { BranchList } from '../shared/engine-types';
 import { Problem, type ProblemCode } from '../shared/problem';
 import { findGit, gitNow, runGit, type Answer, type Call } from './git';
@@ -14,17 +15,24 @@ export interface Repo { top: string; own: string; common: string }
 export interface Head { name: string; detached: boolean; /** What `HEAD` stands on, whole. */ at: string }
 
 const read = (path: string): string | null => { try { return readFileSync(path, 'utf8').trim(); } catch { return null; } };
+/** Reading that does not hold the engine, however long the place takes. */
+export interface Files { text(path: string): Promise<string | null>; isFolder(path: string): Promise<boolean | null> }
+const FILES: Files = {
+  text: (path) => readFile(path, 'utf8').then((words) => words.trim(), () => null),
+  isFolder: (path) => stat(path).then((one) => one.isDirectory(), () => null),
+};
 const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const HEADS = 'refs/heads/';
 
 /** The repository this folder lies in, by its files alone: a `.git` that is a folder, or a file that says where the real one is. */
-export function repoOf(folder: string): Repo | null {
+export async function repoOf(folder: string, files: Files = FILES): Promise<Repo | null> {
   for (let top = resolve(folder); ; top = dirname(top)) {
     const at = join(top, '.git');
-    let own: string | null = null;
-    try { own = statSync(at).isDirectory() ? at : resolve(top, /^gitdir:\s*(.+)$/m.exec(read(at) ?? '')?.[1]?.trim() ?? '\0'); } catch { /* not here */ }
-    if (own && existsSync(join(own, 'HEAD'))) {
-      const shared = read(join(own, 'commondir'));
+    const there = await files.isFolder(at);
+    const link = there === false ? /^gitdir:\s*(.+)$/m.exec((await files.text(at)) ?? '')?.[1]?.trim() : undefined;
+    const own = there ? at : link ? resolve(top, link) : null;
+    if (own && (await files.isFolder(join(own, 'HEAD'))) === false) {
+      const shared = await files.text(join(own, 'commondir'));
       return { top, own, common: shared ? resolve(own, shared) : own };
     }
     if (dirname(top) === top) return null;
@@ -32,8 +40,8 @@ export function repoOf(folder: string): Repo | null {
 }
 
 /** Read from the one small file that says it. */
-export function headOf({ own }: Pick<Repo, 'own'>): Head | null {
-  const head = read(join(own, 'HEAD'));
+export const headOf = ({ own }: Pick<Repo, 'own'>): Head | null => headFrom(read(join(own, 'HEAD')));
+function headFrom(head: string | null): Head | null {
   if (!head) return null;
   const ref = /^ref:\s*(.+)$/.exec(head)?.[1];
   if (ref) return { name: ref.startsWith(HEADS) ? ref.slice(HEADS.length) : ref, detached: false, at: ref };
@@ -56,6 +64,11 @@ const WAYS = /^(?:core\.(?:sshcommand|askpass|gitproxy)|credential\.(?:.*\.)?hel
 /** So long may a switch take, and so long everything that only reads. */
 const SWITCH = 300_000;
 const READ = 20_000;
+/** The look every second waits so long for a drive. One that took longer twice in a row is left alone for ten times that, at most half a minute; once may only be a busy computer. */
+const GLANCE = 1000;
+const REST = 30_000;
+/** Readings that hang hold a thread of Node each, and it has four. */
+const STUCK = 2;
 /** Names that mean something else to Git than a branch, however they are written. */
 const TAKEN = new Set(['-', '@']);
 
@@ -86,6 +99,42 @@ export class Branches {
   /** Where a folder's repository is, and whether that one keeps the folder out. Looked for again now and then. */
   private readonly known = new Map<string, { repo: Repo | null; at: number }>();
 
+  private readonly last = new Map<string, Head | null>();
+  private readonly newest = new Map<string, number>();
+  private order = 0;
+  /** Every drive or share by itself: whether somebody still waits for it, and until when it is left alone. */
+  private readonly drives = new Map<string, { waits: boolean; rests: number; slow: number; known: boolean }>();
+
+  constructor(private readonly files: Files = FILES) {}
+
+  /**
+   * The same for the look every second: never waits long, and asks a slow drive rarely and one thing at a time. Undefined when
+   * there is no answer yet.
+   */
+  async glance(folder: string): Promise<Head | null | undefined> {
+    const root = parse(resolve(folder)).root.toLowerCase();
+    const drive = this.drives.get(root) ?? { waits: false, rests: 0, slow: 0, known: false };
+    this.drives.set(root, drive);
+    const stuck = [...this.drives.values()].filter((one) => one.waits).length;
+    if (drive.waits || performance.now() < drive.rests || ((!drive.known || drive.slow > 0) && stuck >= STUCK)) return this.last.get(folder);
+    const began = performance.now();
+    let took = 0;
+    // only the drive is measured, not how long Git takes to start
+    const work = this.files.isFolder(folder).then(() => { took = performance.now() - began; return this.look(folder); }).catch(() => null).finally(() => {
+      drive.waits = false;
+      drive.known = true;
+      drive.slow = took > GLANCE ? drive.slow + 1 : 0;
+      if (drive.slow > 1) drive.rests = performance.now() + Math.min(REST, took * 10);
+    });
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<'late'>((done) => { timer = setTimeout(() => done('late'), GLANCE); });
+    const answer = await Promise.race([work, late]);
+    clearTimeout(timer);
+    if (answer !== 'late') return answer;
+    drive.waits = true;
+    return this.last.get(folder);
+  }
+
   /** Git may be installed while the office runs. */
   private exe(): string | null {
     if (!this.looked || (!this.git && performance.now() - this.looked > 10_000)) { this.looked = performance.now(); this.git = findGit(); }
@@ -98,22 +147,30 @@ export class Branches {
 
   /** The branch of a folder now; null without Git, without a repository, or where the repository around it ignores the folder. */
   async look(folder: string): Promise<Head | null> {
+    const mine = ++this.order;
     if (!this.exe()) return null;
     const old = this.known.get(folder);
-    if (!old || performance.now() - old.at > 10_000 || (old.repo && !existsSync(join(old.repo.own, 'HEAD')))) {
-      let repo = repoOf(folder);
+    if (!old || performance.now() - old.at > 10_000 || (old.repo && (await this.files.isFolder(join(old.repo.own, 'HEAD'))) !== false)) {
+      let repo = await repoOf(folder, this.files);
       if (repo && repo.top !== resolve(folder)) {
         const same = old?.repo?.own === repo.own;
         if (!same && (await this.run(['check-ignore', '-q', '.'], { cwd: folder }).catch(() => null))?.code === 0) repo = null;
       }
       this.known.set(folder, { repo, at: performance.now() });
     }
-    return this.now(folder);
+    const repo = this.repo(folder);
+    const head = repo && headFrom(await this.files.text(join(repo.own, 'HEAD')));
+    // one that began earlier and took longer knows less
+    if (mine < (this.newest.get(folder) ?? 0)) return this.last.get(folder) ?? null;
+    this.newest.set(folder, mine);
+    this.last.set(folder, head);
+    return head;
   }
 
   /** The same from what is known of the place already, for a moment that cannot wait. */
   now(folder: string): Head | null {
-    const repo = this.repo(folder);
+    const repo = this.repo(folder), drive = this.drives.get(parse(resolve(folder)).root.toLowerCase());
+    if (drive && (drive.waits || drive.slow > 0)) return this.last.get(folder) ?? null;
     return repo && headOf(repo);
   }
 

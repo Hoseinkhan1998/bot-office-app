@@ -22,7 +22,7 @@ const repo = (folder: string): string => {
 };
 const code = async (work: Promise<unknown>): Promise<Problem> => work.then(() => { throw new Error('It was not refused.'); }, (error: Problem) => { if (!(error instanceof Problem)) throw error; return error; });
 const text = (folder: string, name: string): string => readFileSync(join(folder, name), 'utf8').replaceAll('\r\n', '\n');
-const on = (folder: string): string => headOf(repoOf(folder)!)!.name;
+const on = (folder: string): string => git(folder, 'branch', '--show-current');
 
 describe('reading', () => {
   it('finds the branch from the root, from below it, detached, unborn and in a second working folder', async () => {
@@ -33,13 +33,13 @@ describe('reading', () => {
     expect(await branches.look(join(at, 'deep', 'er'))).toMatchObject({ name: 'main' });
     git(at, 'worktree', 'add', '-q', join(root, 'second'), 'other');
     expect(await branches.look(join(root, 'second'))).toMatchObject({ name: 'other' });
-    expect(commitOf(repoOf(join(root, 'second'))!, headOf(repoOf(join(root, 'second'))!)!)).toBe(git(at, 'rev-parse', 'other'));
+    expect(commitOf((await repoOf(join(root, 'second')))!, headOf((await repoOf(join(root, 'second')))!)!)).toBe(git(at, 'rev-parse', 'other'));
     git(at, 'switch', '-q', '--detach');
     const whole = git(at, 'rev-parse', 'HEAD');
     expect(await branches.look(at)).toMatchObject({ name: whole.slice(0, 7), detached: true, at: whole });
     git(at, 'pack-refs', '--all');
     git(at, 'switch', '-q', 'main');
-    expect(commitOf(repoOf(at)!, headOf(repoOf(at)!)!)).toBe(whole);
+    expect(commitOf((await repoOf(at))!, headOf((await repoOf(at))!)!)).toBe(whole);
     const empty = join(root, 'empty');
     mkdirSync(empty);
     git(empty, 'init', '-q', '-b', 'first');
@@ -74,6 +74,62 @@ describe('reading', () => {
     await new Branches().switch(at, 'refs/remotes/origin/team/شاخه').catch(() => {});
     expect(on(at)).toBe('team/شاخه');
     expect(git(at, 'rev-parse', '--symbolic-full-name', '@{u}')).toBe('refs/remotes/origin/team/شاخه');
+  });
+});
+
+describe('a slow place', () => {
+  it('holds nobody up, is asked for one thing at a time and rarely, and tells the news when it is quick again', async () => {
+    let slow = true, asked = 0, under = 0, most = 0;
+    const waiting: (() => void)[] = [];
+    const branches = new Branches({
+      isFolder: async (path) => { if (path.startsWith('D:') || path.startsWith('C:')) return path.endsWith('.git') ? true : false; asked++; under++; most = Math.max(most, under); if (slow) await new Promise<void>((go) => waiting.push(go)); under--; return path.endsWith('.git') ? true : false; },
+      text: async (path) => (path.endsWith('commondir') ? null : path.startsWith('Z:') ? 'ref: refs/heads/far' : 'ref: refs/heads/near'),
+    });
+    const [near, far, other] = ['C:\\near', 'Z:\\far', 'Z:\\other'];
+    const began = performance.now();
+    const all = await Promise.all([branches.glance(near), branches.glance(far)]);
+    expect(performance.now() - began).toBeLessThan(3000);
+    expect(all[0]).toMatchObject({ name: 'near' });
+    expect(all[1]).toBeUndefined();
+    const before = asked;
+    for (let i = 0; i < 20; i++) expect(await Promise.all([branches.glance(near), branches.glance(far), branches.glance(other)])).toMatchObject([{ name: 'near' }, undefined, undefined]);
+    // not one more question while the first is open, also not for a neighbour on the same drive
+    expect([asked, most]).toEqual([before, 1]);
+    slow = false;
+    waiting.splice(0).forEach((go) => go());
+    await until(() => under === 0);
+    await new Promise((next) => setTimeout(next, 50));
+    // one slow answer may only be a busy computer, so it is asked again at once
+    const once = asked;
+    expect(await branches.glance(far)).toMatchObject({ name: 'far' });
+    expect(asked).toBeGreaterThan(once);
+    // two in a row are a slow drive, which is left alone for a while
+    for (let i = 0; i < 2; i++) {
+      slow = true;
+      await branches.glance(far);
+      slow = false;
+      waiting.splice(0).forEach((go) => go());
+      await until(() => under === 0);
+      await new Promise((next) => setTimeout(next, 50));
+    }
+    const twice = asked;
+    expect(await branches.glance(far)).toMatchObject({ name: 'far' });
+    expect(asked).toBe(twice);
+    expect(branches.now(far)).toMatchObject({ name: 'far' });
+  });
+
+  it('a late answer from before does not hide a newer one', async () => {
+    let head = 'old', hold: (() => void) | null = null, first = true;
+    const branches = new Branches({
+      isFolder: async (path) => path.endsWith('.git'),
+      text: async (path) => { if (path.endsWith('commondir')) return null; const was = head; if (first) { first = false; await new Promise<void>((go) => { hold = go; }); } return `ref: refs/heads/${was}`; },
+    });
+    const late = branches.look('C:\\one');
+    await until(() => hold !== null);
+    head = 'new';
+    expect(await branches.look('C:\\one')).toMatchObject({ name: 'new' });
+    hold!();
+    expect(await late).toMatchObject({ name: 'new' });
   });
 });
 
@@ -169,7 +225,7 @@ describe('switching', () => {
     const branches = new Branches();
     for (const name of names) {
       await branches.switch(at, `refs/heads/${name}`);
-      expect(headOf(repoOf(at)!)!.name).toBe(name);
+      expect(headOf((await repoOf(at))!)!.name).toBe(name);
       await branches.switch(at, 'refs/heads/main');
     }
     git(at, 'update-ref', 'refs/heads/-', 'other');

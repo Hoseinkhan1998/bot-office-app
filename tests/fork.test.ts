@@ -258,6 +258,46 @@ describe('tasks of the shared part', () => {
   });
 });
 
+describe('a fork that fails', () => {
+  for (const when of ['opening', 'speaking'] as const) {
+    it(`${when}: the first message arrives once, with the talk in words`, async () => {
+      const heard: string[][] = [];
+      const o = await office({ PM: listener(heard) });
+      await say(o, o.chat, 'tulip');
+      const fork = o.engine.fork(o.chat);
+      o.adapter.forkDies = when;
+      const before = heard.length, opened = o.adapter.opened.length;
+      o.engine.sendToPm(fork.id, 'FIRST', [{ name: 'a.png', mime: 'image/png', data: 'AAAA' }]);
+      await until(() => heard.length > before);
+      await quiet(o);
+      expect(heard).toHaveLength(before + 1);
+      // one new session after the fork that failed, and it got everything in one message
+      expect(o.adapter.opened.slice(opened).map((one) => one.fork !== undefined)).toEqual([true, false]);
+      const got = heard.at(-1)!;
+      expect(got).toHaveLength(1);
+      expect(got[0]!.split('FIRST')).toHaveLength(2);
+      expect(got[0]).toContain('tulip');
+      // the CEO sees one message and one answer, and no trouble
+      expect(words(o, fork.id).filter((one) => one === 'FIRST')).toHaveLength(1);
+      expect(events(o, fork.id).filter((one) => one.type === 'problem')).toEqual([]);
+      expect(events(o, fork.id).filter((one) => one.type === 'turn-ended' && one.data['shared'] === undefined)).toHaveLength(1);
+      // and from there it goes on in the new session
+      await say(o, fork.id, 'SECOND');
+      expect(heard.at(-1)).toHaveLength(2);
+    });
+  }
+
+  it('is not said again once anything came back', async () => {
+    const heard: string[][] = [];
+    const o = await office({ PM: (agent) => { heard.push([...agent.history]); agent.say('half'); if (heard.length === 2) agent.end('crashed', 'gone'); } });
+    await say(o, o.chat, 'tulip');
+    const fork = o.engine.fork(o.chat);
+    await say(o, fork.id, 'FIRST');
+    expect(heard).toHaveLength(2);
+    expect(events(o, fork.id).some((one) => one.type === 'problem')).toBe(true);
+  });
+});
+
 describe('the source and the fork', () => {
   it('are renamed and archived each alone', async () => {
     const o = await office({ PM: (agent) => agent.say('ok') });
