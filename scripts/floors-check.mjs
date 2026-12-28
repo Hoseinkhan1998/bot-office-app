@@ -213,6 +213,26 @@ async function run(language) {
     await page.mouse.move(5, 400);
     check('no error in the window', !problems.length, problems);
 
+    // ---- nothing else lies on the buttons, on a wide and on the narrowest stage
+    for (const [w, h] of [[1920, 1080], [1366, 768], [960, 640]]) for (const open of [false, true]) {
+      await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), [w, h]);
+      const there = await page.locator('.chat').isVisible().catch(() => false);
+      if (there !== open) await page.locator(open ? '.enter' : '.chat [data-do=close]').first().dispatchEvent('click');
+      await settle(900);
+      const hit = await page.evaluate(() => {
+        const bar = document.createElement('div');
+        bar.className = 'web-signs';
+        bar.innerHTML = '<div class="web-sign"><span>A page that waits for an answer</span></div>';
+        document.querySelector('.stage').append(bar);
+        const box = (one) => one.getBoundingClientRect(), mine = box(document.querySelector('.floors'));
+        const over = [...document.querySelectorAll('.stage > .web-signs, .stage > .doorway > *, .stage > .views, .stage > .menu, .stage > .simulated, .label')].filter((one) => { const b = box(one); return getComputedStyle(one).visibility !== 'hidden' && b.width && b.left < mine.right && mine.left < b.right && b.top < mine.bottom && mine.top < b.bottom; }).map((one) => one.className);
+        bar.remove();
+        return over;
+      });
+      check(`nothing lies on the buttons, ${w}x${h}, chat ${open ? 'open' : 'closed'}`, !hit.length, hit);
+    }
+    await shot('narrow');
+
     // ---- speed and memory
     await page.evaluate(() => window.officeDebug.setTime(null));
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1920, 1080));

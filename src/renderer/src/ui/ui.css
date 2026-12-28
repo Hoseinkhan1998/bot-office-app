@@ -777,3 +777,6 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 .floors button[data-news]::after { content: ''; position: absolute; top: 4px; inset-inline-end: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .floors button[data-news='waits']::after { width: 9px; height: 9px; top: 2px; inset-inline-end: 2px; background: var(--mark); box-shadow: 0 0 0 2px var(--paper); }
 .floors button[aria-current='true'][data-news='works']::after { background: var(--on-fill); }
+/* what else stands in this corner makes room */
+.stage:has(> .floors) .web-signs { inset-inline-end: 64px; max-width: min(300px, calc(100% - 80px)); }
+@container stage (max-width: 560px) { .stage:has(> .floors) > .doorway { width: calc(100% - 128px); } }
