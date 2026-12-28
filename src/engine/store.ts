@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import type { Approval, Attachment, Conversation, Course, CourseHead, Employee, EngineEvent, FileDiff, Note, Project, Question, Route, Settings, Task, Who } from '../shared/engine-types';
+import type { Proposal } from '../shared/hiring';
 import type { FileStep } from './places';
 import { lineOf } from '../shared/flow';
 import { apartOffices, copyBefore, dropCopy } from './apart-offices';
@@ -44,6 +45,7 @@ export const MIGRATIONS: (string | ((db: DatabaseSync, copy: string | null) => v
    CREATE INDEX courses_task ON courses (task);
    CREATE INDEX courses_key ON courses (key);`,
   apartOffices,
+  `CREATE TABLE proposals (id TEXT PRIMARY KEY, data TEXT NOT NULL);`,
 ];
 /** Before this one the data is copied. */
 const COPIED = MIGRATIONS.indexOf(apartOffices);
@@ -130,6 +132,7 @@ interface Kinds {
   tasks: StoredTask;
   approvals: Approval;
   questions: Question;
+  proposals: Proposal;
   places: Place;
   memory: Note;
 }

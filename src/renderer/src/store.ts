@@ -5,7 +5,8 @@ import { unpack, type Told } from '../../shared/problem';
 import { NOWHERE, type Activity, type Attachment, type Conversation, type CourseHead, type CoursePatch, type EmployeeInput, type EngineEvent, type EngineState, type Hookup, type Memory, type ModelInfo, type NewTeam, type Part, type Probe, type Provider, type SkillList, type Task, type Team, type Work } from '../../shared/engine-types';
 
 export type Window =
-  | { kind: 'person'; id?: string; desk?: string }
+  /** With `proposal`, somebody the PM proposed there, who is not hired by it. */
+  | { kind: 'person'; id?: string; desk?: string; proposal?: string }
   | { kind: 'reports'; task?: string; person?: string }
   | { kind: 'accounts' } | { kind: 'settings' } | { kind: 'chrome' } | { kind: 'update' } | { kind: 'full' } | { kind: 'welcome' }
   /** What the team knows about this project. */
@@ -76,7 +77,7 @@ export interface Office {
 
 const NOBODY: Team = { employees: [], former: [], routes: [], cards: [], sites: [] };
 const EMPTY: View = {
-  ...NOBODY, home: NOWHERE, teams: {}, projects: [], conversations: [], works: [], queue: [], tasks: [], approvals: [], questions: [], providers: [], notes: [], undoable: [], doings: {}, proxy: '', oldCopy: null, branches: {},
+  ...NOBODY, home: NOWHERE, teams: {}, projects: [], conversations: [], works: [], queue: [], tasks: [], approvals: [], questions: [], proposals: [], providers: [], notes: [], undoable: [], doings: {}, proxy: '', oldCopy: null, branches: {},
   settings: { retryLimit: 3, maxAgents: 6, silenceMinutes: 10, approvalMinutes: 30, tokenLimit: 0, language: 'fa', theme: 'system', notifyDone: true, notifyNeeds: true, lookForUpdates: true, welcomed: true },
 };
 
@@ -92,7 +93,7 @@ const PASSING = 2400;
 const JOINED = 9000;
 
 /** What the chat shows; everything else belongs to the reports. */
-const SHOWN = ['direct-ended', 'course', 'message', 'task', 'question', 'problem', 'needs-ceo', 'slept', 'unguarded', 'turn-ended', 'note', 'taken-back', 'compacted', 'forked'];
+const SHOWN = ['direct-ended', 'course', 'message', 'task', 'question', 'proposal', 'problem', 'needs-ceo', 'slept', 'unguarded', 'turn-ended', 'note', 'taken-back', 'compacted', 'forked'];
 const inChat = (event: EngineEvent): boolean =>
   SHOWN.includes(event.type)
   && (event.type !== 'task' || event.data['title'] !== undefined)

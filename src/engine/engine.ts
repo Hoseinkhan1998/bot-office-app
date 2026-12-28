@@ -19,16 +19,19 @@ import { Branches, commitOf } from './branch';
 import { FOR_FORK, sharedPart, tailOf, turnOf } from './fork';
 import { Places } from './places';
 import { accessOf, accessNews, employeeInstructions, readingRule } from './prompts/employee';
-import { pmInstructions, pmNews } from './prompts/pm';
+import { HIRING_NEWS, pmInstructions, pmNews } from './prompts/pm';
 import { Problem } from '../shared/problem';
 import { founders } from '../shared/office/demo';
-import { lineId, lineOf, limitOf, workOf, type RouteInput } from '../shared/flow';
+import { lineId, lineOf, limitOf, placesFor, workOf, type RouteInput } from '../shared/flow';
 import type { Look } from '../shared/office/types';
 import { humanOnly, pays } from './human';
 import { changesOffice, namedIn } from './own';
 import { unguarded } from './process';
 import { startsPages } from './scripts';
 import { decide, isReading, leaves, unwrapShell, type Ask, type Beyond } from './rules';
+import { lostLines, oneLine, optionsFor, plain, readTeam, unfitOf, type Wanted, type World } from './hiring';
+import { approverOf, linesNow, MOST, PROPOSED_LEVELS, staying, type Proposal, type ProposalEnd, type Proposed } from '../shared/hiring';
+import { EMPLOYEE_DESKS } from '../shared/office/spots';
 import { filesOf, fits, readSkill, Skills, type Found } from './skills';
 import { Store, type Place, type StoredConversation, type StoredTask } from './store';
 import { PAGE_TOOLS, SKILL_TOOLS, WEB_TOOLS, type ToolName } from './tools';
@@ -100,6 +103,10 @@ interface Turn {
   point: string | null;
   /** What the PM is told along the way; kept for later when this turn does not end well. */
   notes: string[];
+  /** The CEO wrote something in it or before it, and it did not begin with news of the office alone. */
+  byCeo: boolean;
+  /** It read what can be hired. */
+  options: boolean;
   /** Said by the CEO in the middle of the work, to a tool that takes no words then: this turn ends and the next one begins with it. */
   onward: { text: string; images: Attachment[] } | null;
 }
@@ -115,6 +122,8 @@ interface Run {
   folder: string;
   taskId: string | null;
   inbox: string[];
+  /** Something in the inbox comes from the CEO. */
+  byCeo: boolean;
   images: Attachment[];
   session: Session | null;
   token: string | null;
@@ -405,6 +414,7 @@ export class Engine {
       tasks: this.shownTasks(this.store.tasksIn([...OPEN, 'reported'], this.watched, this.now() - JUST)),
       approvals: this.store.pendingApprovals().map((approval) => this.asProject(approval.taskId, { ...approval, conversationId: this.chatOf(approval) })),
       questions: this.store.all('questions').filter((one) => one.answer === null || one.conversationId === this.watched),
+      proposals: this.store.all('proposals').filter((one) => (one.status === 'open' && projects.has(this.homeOf(one.conversationId) ?? '')) || one.conversationId === this.watched),
       settings: this.settings(),
       notes: this.store.all('memory').filter((note) => !note.projectId || projects.has(note.projectId)),
       undoable: [...this.undos.keys()],
@@ -478,6 +488,7 @@ export class Engine {
     const asks = new Set([
       ...this.store.pendingApprovals().filter((one) => one.approver === CEO).map((one) => this.chatOf(one)),
       ...this.store.all('questions').filter((one) => one.answer === null).map((one) => one.conversationId),
+      ...this.store.all('proposals').filter((one) => one.status === 'open').map((one) => one.conversationId),
     ]);
     return this.store.all('conversations').map(({ known: _k, opened: _o, shared: _s, answered, seen, trouble, ...one }) => ({
       ...one, state: asks.has(one.id) ? 'waits' : busy.has(one.id) ? 'works' : trouble ? 'failed' : answered && answered > (seen ?? 0) ? 'new' : null,
@@ -888,6 +899,7 @@ export class Engine {
       this.store.put('conversations', fork);
       for (const event of events) this.store.log({ ...event, conversationId: fork.id });
       this.store.log({ seq: null, at: now, type: 'forked', conversationId: fork.id, employeeId: null, taskId: null, simulated: end.simulated, data: { from: source.id, seq: end.seq, title: source.title } });
+      if (part.asked) this.store.addNote(fork.id, 'The proposal of people that was open belongs to the conversation this one was forked from. Here none is open.');
       if (left.length) this.store.addNote(fork.id, `The CEO forked this conversation. What was still under way (${left.join(', ')}) belongs to the conversation it was forked from: you will not hear of it here, so do not wait for it.`);
       for (const note of unheard) {
         if (note.type === 'taken-back') {
@@ -1133,6 +1145,7 @@ export class Engine {
     if (to === PM) {
       const run = this.pmRun(conversationId);
       run.images.push(...images);
+      run.byCeo = true;
       log(null);
       return this.post(run, text);
     }
@@ -1196,7 +1209,7 @@ export class Engine {
     }
     this.log('message', { conversationId, employeeId: null, taskId: null }, { from: CEO, ...(to !== PM && { to }), text: message.text, ...carried(message), ...(run.role === 'direct' && { task: run.taskId }), now: true });
     if (run.role === 'task') this.store.addNote(conversationId, `The CEO said to ${this.nameOf(run.project.id, to)} in the middle of ${run.taskId}: ${clean(message.text).slice(0, 300)}`);
-    if (taken) return;
+    if (taken) { turn.byCeo = true; return; }
     turn.onward = { text, images };
     await this.cut(run, 'stopped');
   }
@@ -1214,7 +1227,160 @@ export class Engine {
     if (!question || question.answer !== null) throw new Problem('question-closed', 'This question is no longer open.');
     this.store.put('questions', { ...question, answer });
     this.log('question-answered', { conversationId: question.conversationId, employeeId: PM, taskId: null }, { id, answer });
-    this.post(this.pmRun(question.conversationId), `The CEO answers your question "${question.text}":\n${answer}`);
+    const run = this.pmRun(question.conversationId);
+    run.byCeo = true;
+    this.post(run, `The CEO answers your question "${question.text}":\n${answer}`);
+  }
+
+  // ---------------------------------------------------------------- people the PM proposes
+
+  private openProposal(conversationId: string): Proposal | undefined {
+    return this.store.all('proposals').find((one) => one.conversationId === conversationId && one.status === 'open');
+  }
+
+  /** What can be hired now. Every tool is asked anew, since a limit or a sign-in may have changed. */
+  private async worldOf(projectId: string): Promise<World> {
+    const tools: World['tools'] = new Map(await Promise.all((Object.keys(this.adapters) as Provider[]).map(async (provider) => {
+      const probe = await this.accounts.probe(provider).catch(() => null);
+      const models = probe?.signedIn ? await this.adapter(provider).models().catch(() => null) : null;
+      return [provider, { signedIn: probe?.signedIn === true, models, quota: probe?.quota ?? [] }] as const;
+    })));
+    return { ...this.peopleNow(projectId), tools };
+  }
+
+  private peopleNow(projectId: string): Pick<World, 'people' | 'routes'> {
+    return { people: this.store.people(projectId).filter((one) => !one.removed), routes: this.store.routes(projectId) };
+  }
+
+  /** Only the CEO's own words lead to a proposal, never a report. */
+  private mayPropose(run: Run): Turn {
+    if (!run.turn?.byCeo) throw new Error('Refused: people are proposed only when the CEO asks for them, and this turn did not begin with a message of the CEO. Go on with the people who are there.');
+    return run.turn;
+  }
+
+  private async hiringOptions(run: Run): Promise<unknown> {
+    const turn = this.mayPropose(run);
+    const world = await this.worldOf(run.project.id);
+    turn.options = true;
+    return optionsFor(world);
+  }
+
+  private async propose(run: Run, args: Wanted): Promise<unknown> {
+    const turn = this.mayPropose(run);
+    if (!turn.options) throw new Error('Call hiring_options first: it says what can be hired here and how.');
+    const world = await this.worldOf(run.project.id);
+    if (run.turn !== turn || turn.cut || !this.store.get('projects', run.project.id)) throw new Error('Your turn is over. This was not recorded.');
+    const proposal: Proposal = { id: newId('H'), conversationId: run.conversationId, version: 1, ...readTeam(args, { ...world, ...this.peopleNow(run.project.id) }, () => newId('N')), status: 'open', unfit: [], at: this.now() };
+    const old = this.openProposal(run.conversationId);
+    if (old) this.decide(old, 'replaced');
+    this.store.put('proposals', proposal);
+    this.log('proposal', { conversationId: run.conversationId, employeeId: PM, taskId: null }, { id: proposal.id, text: proposal.why });
+    return { shown: true, note: 'The CEO sees all of it on a card and decides there. Nobody is hired yet. Say in one or two sentences why this team, without listing it again, and end your turn; the decision reaches you as a message.' };
+  }
+
+  private decide(proposal: Proposal, status: ProposalEnd, more: Partial<Proposal> = {}): Proposal {
+    const was = { ...proposal, ...more, status, unfit: [], version: proposal.version + 1 };
+    this.store.put('proposals', was);
+    this.log('proposal-decided', { conversationId: proposal.conversationId, employeeId: PM, taskId: null }, { id: proposal.id, was });
+    return was;
+  }
+
+  /** An open proposal of a project that is here. */
+  private proposalOf(id: string, version?: number): { proposal: Proposal; projectId: string } {
+    const proposal = this.store.get('proposals', id);
+    if (!proposal || proposal.status !== 'open') throw new Problem('proposal-closed', 'This proposal is no longer open.');
+    const projectId = this.homeOf(proposal.conversationId);
+    if (!projectId || !this.store.get('projects', projectId)) throw new Problem('no-project', 'This project was removed.');
+    if (version !== undefined && proposal.version !== version) throw new Problem('proposal-changed', 'This proposal was changed in the meantime. Look at it again.');
+    return { proposal, projectId };
+  }
+
+  /** Writes a changed proposal down and shows it. Marks of what did not fit are looked at again. */
+  private async reworked(id: string, change: (proposal: Proposal, projectId: string) => Proposal): Promise<void> {
+    const { proposal, projectId } = this.proposalOf(id);
+    const next = { ...change(proposal, projectId), version: proposal.version + 1 };
+    this.store.put('proposals', next);
+    this.live('works', { conversationId: null, taskId: null }, {});
+    if (!proposal.unfit.length) return;
+    const world = await this.worldOf(projectId);
+    const now = this.store.get('proposals', id);
+    if (now?.status !== 'open' || now.version !== next.version) return;
+    this.store.put('proposals', { ...now, unfit: unfitOf(now, { ...world, ...this.peopleNow(projectId) }) });
+    this.live('works', { conversationId: null, taskId: null }, {});
+  }
+
+  async changeProposed(id: string, personId: string, input: EmployeeInput): Promise<void> {
+    await this.reworked(id, (proposal, projectId) => {
+      const old = proposal.people.find((one) => one.id === personId);
+      if (!old) throw new Problem('no-employee', 'This person is not in the proposal.');
+      const name = oneLine(input.name), title = oneLine(input.title), job = plain(input.job);
+      if (!name || !title) throw new Problem('needs-name', 'A name and a role title are needed.');
+      if (name.length > MOST.name || title.length > MOST.title || job.length > MOST.job) throw new Problem('proposal-long', `At most ${MOST.name} letters for a name, ${MOST.title} for a title and ${MOST.job} for the job.`, { name: MOST.name, title: MOST.title, job: MOST.job });
+      if (!this.adapters[input.provider]) throw new Problem('no-tool', 'This tool is not available.');
+      // full access has its own question, about somebody who is there
+      if (!(PROPOSED_LEVELS as string[]).includes(input.level) || input.agreed) throw new Problem('too-wide', 'Full access cannot be part of a proposal. It can be given in the form once the person is here.');
+      const { people } = this.peopleNow(projectId), others = [...people, ...staying(proposal).filter((one) => one.id !== personId)];
+      if (['pm', 'ceo', ...others.map((one) => one.name.toLowerCase())].includes(name.toLowerCase())) throw new Problem('name-taken', 'This name is taken.');
+      const person: Proposed = {
+        ...old, name, title, job, extra: plain(input.extra), provider: input.provider, model: input.model, effort: input.effort, level: input.level, role: input.role && input.role !== 'pm' && input.role !== 'ceo' ? input.role : old.role, look: input.look ?? old.look,
+        ...(input.skills && { skills: input.skills }), approver: input.approver, edited: true,
+      };
+      if (!input.skills) delete person.skills;
+      if (person.approver !== CEO && approverOf(person, others) !== person.approver) throw new Problem('approver-level', 'The approver must be an employee with a higher level.');
+      return { ...proposal, people: proposal.people.map((one) => (one.id === personId ? person : one.approver === personId ? { ...one, approver: approverOf(one, [person]) } : one)) };
+    });
+  }
+
+  async leaveOut(id: string, personId: string, out: boolean): Promise<void> {
+    await this.reworked(id, (proposal) => {
+      if (!proposal.people.some((one) => one.id === personId)) throw new Problem('no-employee', 'This person is not in the proposal.');
+      return { ...proposal, people: proposal.people.map(({ out: _out, ...one }) => (one.id === personId ? { ...one, ...(out && { out: true as const }) } : { ...one, ...(_out && { out: _out }) })) };
+    });
+  }
+
+  /** The only way from a proposal to people. All of it happens or nothing. */
+  async hireProposed(id: string, version: number): Promise<boolean> {
+    const { projectId } = this.proposalOf(id, version);
+    const world = await this.worldOf(projectId);
+    // the window may have asked twice, or somebody else decided meanwhile
+    const { proposal } = this.proposalOf(id, version);
+    const now = { ...world, ...this.peopleNow(projectId) };
+    const people = staying(proposal);
+    if (!people.length) throw new Problem('proposal-empty', 'Nobody is left in this proposal.');
+    const unfit = unfitOf(proposal, now);
+    if (unfit.length) {
+      const lost = lostLines(proposal, now);
+      this.store.put('proposals', { ...proposal, version: version + 1, unfit, lines: proposal.lines.filter((one) => !lost.includes(one)) });
+      this.live('works', { conversationId: null, taskId: null }, {});
+      return false;
+    }
+    const lines = linesNow(proposal, { employees: now.people, routes: now.routes });
+    const ids = new Map(people.map((one) => [one.id, newId('E')]));
+    const idOf = (one: string): string => ids.get(one) ?? one;
+    const desks = EMPLOYEE_DESKS.map((one) => one.id).filter((desk) => !now.people.some((one) => one.desk === desk));
+    const done = { ...proposal, lines };
+    this.store.together(() => {
+      for (const { why: _why, out: _out, edited: _edited, id: own, ...one } of people) {
+        this.store.putPerson({ ...one, projectId, id: idOf(own), approver: idOf(approverOf(one, [...now.people, ...people])), desk: desks.shift() ?? null, removed: false });
+      }
+      const routes = [...now.routes, ...lines.map((one) => ({ ...one, from: idOf(one.from), to: idOf(one.to) }))];
+      this.setRoutes(projectId, routes);
+      const cards = this.store.kept<Card[]>(`cards ${projectId}`) ?? [];
+      // nothing was moved by hand: then the drawing arranges everybody by itself
+      if (cards.length) this.store.keep(`cards ${projectId}`, [...cards, ...placesFor([...ids.values()], this.peopleNow(projectId).people, routes, cards)]);
+      this.decide(done, 'hired', { hired: Object.fromEntries(ids) });
+    });
+    const out = proposal.people.filter((one) => one.out).map((one) => one.name);
+    this.post(this.pmRun(proposal.conversationId), `From the office: the CEO said yes. New in the team: ${people.map((one) => `${one.name} (${idOf(one.id)}, ${one.title}${one.edited ? ', changed by the CEO' : ''})`).join(', ')}.${out.length ? ` Left out by the CEO: ${out.join(', ')}.` : ''} team_list knows them and their lines. When the CEO's message also asked for work, go on with it now. If it did not, say in one sentence that they are here, begin nothing, and end your turn.`);
+    return true;
+  }
+
+  declineProposed(id: string, wish: string | null): void {
+    const { proposal } = this.proposalOf(id);
+    if (wish !== null && !wish.trim()) throw new Problem('empty-message', 'The message is empty.');
+    this.decide(proposal, wish === null ? 'refused' : 'another');
+    if (wish !== null) return this.send(proposal.conversationId, PM, wish);
+    this.post(this.pmRun(proposal.conversationId), 'From the office: the CEO said no to your proposal. Nobody was hired. Do not propose people again unless the CEO asks for it. When the CEO\'s message also asked for work, do it with the people who are there or yourself. If it did not, answer in one short sentence and end your turn.');
   }
 
   answerApproval(id: string, answer: ApprovalAnswer, where: Where = 'office'): void {
@@ -1755,7 +1921,7 @@ export class Engine {
   private toolsOf(run: Run): ToolName[] {
     if (run.role === 'approver') return ['answer_approval'];
     const skills = ['set_steps' as const, ...(this.skillsOf(run).length ? SKILL_TOOLS : [])];
-    if (run.role === 'pm') return ['team_list', 'assign_task', 'review_result', 'read_report', 'ask_ceo', 'save_note', 'remove_note', ...(handy(run.employee) && this.eyes ? PAGE_TOOLS : []), ...(handy(run.employee) && this.web ? WEB_TOOLS : []), ...skills];
+    if (run.role === 'pm') return ['team_list', 'assign_task', 'review_result', 'read_report', 'ask_ceo', 'hiring_options', 'propose_team', 'save_note', 'remove_note', ...(handy(run.employee) && this.eyes ? PAGE_TOOLS : []), ...(handy(run.employee) && this.web ? WEB_TOOLS : []), ...skills];
     if (run.role === 'direct') return [...(this.eyes ? PAGE_TOOLS : []), ...(this.web ? WEB_TOOLS : []), ...skills];
     return ['submit_report', ...skills, ...(this.eyes ? PAGE_TOOLS : []), ...(this.web ? WEB_TOOLS : []), ...(this.canAssign(run) ? (['team_list', 'assign_task', 'review_result'] as const) : [])];
   }
@@ -1830,6 +1996,8 @@ export class Engine {
         this.log('question', run, { id: question.id, text: question.text, options: question.options });
         return { question_id: question.id, note: 'The CEO sees it now. End your turn; the answer arrives as a message.' };
       }
+      case 'hiring_options': return this.hiringOptions(run);
+      case 'propose_team': return this.propose(run, args as unknown as Wanted);
       case 'answer_approval': {
         const approval = this.store.get('approvals', String(args['approval_id']));
         if (!approval || approval.status !== 'pending') throw new Error('This request is no longer open.');
@@ -2395,7 +2563,7 @@ export class Engine {
     if (!employee || employee.removed) throw new Problem('no-employee', 'This employee no longer works here.');
     if (!project) throw new Problem('no-project', 'This project was removed.');
     const run: Run = {
-      key, role, employee, conversationId, project, folder: project.folder, taskId, inbox: [], images: [], session: null, token: null, cutOff: false, moves: false, turn: null, closing: null,
+      key, role, employee, conversationId, project, folder: project.folder, taskId, inbox: [], byCeo: false, images: [], session: null, token: null, cutOff: false, moves: false, turn: null, closing: null,
       idleSince: this.now(), activity: 'idle', waits: null, since: this.now(), opened: '', course: null, ...round(),
     };
     this.runs.set(key, run);
@@ -2743,7 +2911,9 @@ export class Engine {
     const text = [...(stale ? [`From the office: the notes were changed. They are now:\n${this.pmNotes(run.project.id) || 'none'}`] : []), ...(away.length ? [`From the office: since this conversation last went on, you also did this, in a separate copy that is part of the project now or was thrown away:\n${away.map((note) => `- ${note}`).join('\n')}`] : []), ...(beside.length ? [`From the office, only for you to know: meanwhile the CEO worked directly with people of the team.${beside.length > MOST_DIRECT ? ` The last ${MOST_DIRECT} of ${beside.length} times:` : ''}\n${beside.slice(-MOST_DIRECT).map((note) => `- ${note}`).join('\n')}\nThat is settled between them. Do not judge it, repeat it or hand it out again.`] : []), ...(heard.length ? [`From the office, only for you to know:\n${heard.map((note) => `- ${note}`).join('\n')}\nA stopped task goes on when the CEO says so. Do not return it, replace it or hand it out again unless the CEO asks you to.`] : []), ...run.inbox].join('\n\n');
     const branch = this.branchNews(run);
     run.inbox = [];
-    const turn: Turn = { onward: null, point: null, notes, startedAt: this.now(), lastSign: this.now(), asking: 0, cut: null, offline: null, endAs: 'stopped', text: '', tokens: 0 };
+    const { byCeo } = run;
+    run.byCeo = false;
+    const turn: Turn = { byCeo, options: false, onward: null, point: null, notes, startedAt: this.now(), lastSign: this.now(), asking: 0, cut: null, offline: null, endAs: 'stopped', text: '', tokens: 0 };
     run.turn = turn;
     run.waits = null;
     run.since = this.now();
@@ -2885,6 +3055,12 @@ export class Engine {
       this.store.setSession(key, employee.provider, run.session.id);
       if (told !== access) this.store.keep(`told ${key}`, access);
     }
+    // a talk from before 1.9 still has the rule in it that nobody may be proposed
+    const knows = `hires ${key}`;
+    if (run.role === 'pm' && !this.store.kept(knows)) {
+      if ((old && !lost) || forked) text = `${HIRING_NEWS}\n\n${text}`;
+      this.store.keep(knows, true);
+    }
     if (news) text = `${news}\n\n${text}`;
     this.log('agent-opened', run, { provider: employee.provider, resumed: old !== undefined && !lost, ...(forked && { forked }), tools: run.session.tools });
     return lost ? `${this.recap(run)}\n\n${text}` : text;
@@ -2896,7 +3072,7 @@ export class Engine {
    */
   private recap(run: Run): string {
     const pm = run.role === 'pm';
-    const said = run.role === 'direct' ? this.saidBefore(run) : this.store.events({ conversationId: run.conversationId, types: pm ? ['message', 'task', 'question-answered', 'question'] : ['message'], limit: 1000 })
+    const said = run.role === 'direct' ? this.saidBefore(run) : this.store.events({ conversationId: run.conversationId, types: pm ? ['message', 'task', 'question-answered', 'question', 'proposal', 'proposal-decided'] : ['message'], limit: 1000 })
       .filter((event) => (pm ? event.taskId === null || event.data['title'] !== undefined : event.taskId === run.taskId));
     // the message of now is written down already
     if (pm && said.at(-1)?.type === 'message' && said.at(-1)!.data['from'] === CEO) said.pop();
@@ -2919,6 +3095,8 @@ export class Engine {
     const name = (id: unknown): string => (id === CEO ? 'CEO' : this.nameOf(projectId, String(id)));
     if (type === 'message') return pm && data['to'] ? `(${name(data['from'])} to ${name(data['to'])}, not to you: ${cut(clean(String(data['text'])), 300)})` : `${name(data['from'])}: ${cut(data['text'], most)}`;
     if (type === 'question') return `You asked the CEO: ${cut(data['text'], 600)}${data['answer'] ? ` The answer: ${cut(data['answer'], 600)}` : ''}`;
+    if (type === 'proposal' && !data['was']) return `You proposed people to the CEO: ${cut(data['text'], 600)}`;
+    if (type === 'proposal-decided' || type === 'proposal') { const was = data['was'] as Proposal, { status } = was; return `(You proposed to hire ${(status === 'hired' ? staying(was) : was.people).map((one) => `${one.name}, ${one.title}`).join('; ')}. ${{ hired: 'The CEO said yes.', refused: 'The CEO said no.', another: 'The CEO wanted another proposal.', replaced: 'You replaced it by another proposal.', open: '' }[status]})`; }
     if (type === 'question-answered') return `The CEO answered your question: ${cut(data['answer'], 600)}`;
     const task = (data['was'] as Task | undefined) ?? this.store.get('tasks', taskId!);
     return task ? `(Task ${task.id} "${cut(task.title, 120)}" to ${this.nameOf(projectId, employeeId!)}: ${task.status}${task.report ? `. ${cut(clean(task.report.summary), 400)}` : ''})` : null;
@@ -3198,6 +3376,7 @@ export class Engine {
     if (onward && reason === 'stopped') {
       // the same work goes on with what the CEO just said
       run.inbox.unshift(onward.text);
+      run.byCeo = true;
       run.images.push(...onward.images);
     } else if (run.role === 'pm') {
       if (reason !== 'completed') {
@@ -3206,7 +3385,7 @@ export class Engine {
         this.store.put('conversations', { ...this.store.get('conversations', run.conversationId)!, known: '' });
       }
       if (run.taskId) {
-        if (run.moves && reason === 'completed') return this.moveOut(run);
+        if (run.moves && reason === 'completed') { run.byCeo ||= turn.byCeo; return this.moveOut(run); }
         run.moves = false;
         this.settleTask(run, reason, why, turn.endAs, resetsAt, turn.text);
         // it waits for an answer, or has to mend something first
@@ -3235,7 +3414,7 @@ export class Engine {
     }
     const undecided = this.childrenOf(run).filter((task) => task.status === 'reported' && task.delivered);
     const children = this.childrenOf(run);
-    const asked = this.store.all('questions').some((question) => question.conversationId === run.conversationId && question.answer === null);
+    const asked = this.store.all('questions').some((question) => question.conversationId === run.conversationId && question.answer === null) || this.openProposal(run.conversationId) !== undefined;
     if (this.moving(children) || run.inbox.length || asked) { run.reminded = false; return; }
     const stuck = this.stuckIn(children);
     if (!run.reminded && (undecided.length || stuck.length)) {

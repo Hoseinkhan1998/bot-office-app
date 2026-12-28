@@ -1,9 +1,10 @@
 import { MOST_STEPS, NOTE_LENGTH, TASK_KINDS } from '../shared/engine-types';
 import { WIDTH } from './pages';
 import type { Schema } from './check';
+import { JOBS, PROPOSED_LEVELS } from '../shared/hiring';
 
 export interface Tool { name: string; description: string; inputSchema: Schema }
-export type ToolName = 'team_list' | 'assign_task' | 'submit_report' | 'review_result' | 'read_report' | 'ask_ceo' | 'save_note' | 'remove_note' | 'answer_approval' | 'page_open' | 'page_look' | 'page_act' | 'web_open' | 'web_look' | 'web_read' | 'web_act' | 'find_skill' | 'read_skill' | 'set_steps';
+export type ToolName = 'team_list' | 'assign_task' | 'submit_report' | 'review_result' | 'read_report' | 'ask_ceo' | 'hiring_options' | 'propose_team' | 'save_note' | 'remove_note' | 'answer_approval' | 'page_open' | 'page_look' | 'page_act' | 'web_open' | 'web_look' | 'web_read' | 'web_act' | 'find_skill' | 'read_skill' | 'set_steps';
 export const SKILL_TOOLS = ['find_skill', 'read_skill'] as const satisfies ToolName[];
 export const PAGE_TOOLS = ['page_open', 'page_look', 'page_act'] as const satisfies ToolName[];
 export const WEB_TOOLS = ['web_open', 'web_look', 'web_read', 'web_act'] as const satisfies ToolName[];
@@ -114,6 +115,29 @@ export const TOOLS: Record<ToolName, Tool> = {
     name: 'ask_ceo',
     description: 'Ask the CEO one question. It is shown in the chat and the answer reaches you as a message, so end your turn after asking.',
     inputSchema: { type: 'object', required: ['question'], properties: { question: { ...line, description: 'In the language of the CEO.' }, options: { ...lines, maxItems: 6 } } },
+  },
+  hiring_options: {
+    name: 'hiring_options',
+    description: 'Only when the CEO asks for people or a team: what can be hired here now, and how to propose it. Read it before propose_team.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  propose_team: {
+    name: 'propose_team',
+    description: 'Shows the CEO a proposal of people to hire. It hires nobody; only the CEO can.',
+    inputSchema: {
+      type: 'object', required: ['summary', 'people'],
+      properties: {
+        summary: { ...line, description: 'One sentence for the whole.' },
+        people: { type: 'array', minItems: 1, maxItems: 20, items: {
+          type: 'object', required: ['name', 'role', 'title', 'job', 'tool', 'model', 'level', 'why'],
+          properties: { name: line, role: { type: 'string', enum: JOBS }, title: line, job: { type: 'string', maxLength: 20_000 }, tool: line, model: line, effort: { type: 'string', maxLength: 100 }, level: { type: 'string', enum: PROPOSED_LEVELS }, approver: line, why: line },
+        } },
+        lines: { type: 'array', maxItems: 40, items: {
+          type: 'object', required: ['from', 'to', 'kind'],
+          properties: { from: line, to: line, kind: { type: 'string', enum: ['assign', 'pass', 'beside'] }, when: { type: 'string', enum: ['always', 'success', 'failure'] } },
+        } },
+      },
+    },
   },
   find_skill: {
     name: 'find_skill',

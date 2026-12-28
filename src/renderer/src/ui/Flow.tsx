@@ -4,13 +4,14 @@ import { BaseEdge, ConnectionMode, EdgeLabelRenderer, Handle, Position, ReactFlo
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { create } from 'zustand';
 import type { NoPlaces, Route } from '../../../shared/engine-types';
-import { draw, DRAWINGS, lineId, lineOf, odditiesOf, type Drawing, type Oddity } from '../../../shared/flow';
+import { CARD, draw, DRAWINGS, GAP, layout, lineId, lineOf, odditiesOf, type Drawing, type Oddity } from '../../../shared/flow';
 import { LIMITS } from '../../../shared/camera';
 import { act, engine, openProject, useOffice, type Passing } from '../store';
 import { number, useText, type Words } from '../text';
 import { FOLLOW, useView } from '../view';
 import { atWork } from './Chat';
 import { apartWords, Face, Icon, IconButton, nameOf, usePerson, type Person } from './parts';
+import { join, meaningOf } from './meaning';
 
 type Place = { id: string; x: number; y: number };
 interface Drawn { routes: Route[]; places: Place[] }
@@ -66,34 +67,6 @@ export function openFlow(open: boolean): void {
   if (open) { before = goal; move(() => ({ azimuth: 0, elevation: LIMITS.elevationMax, zoom: 1, u: 0, v: 0 }), FOLLOW.rise); }
   else if (before) { const back = before; move(() => back, FOLLOW.rise); }
   useOffice.setState({ flow: open, card: null });
-}
-
-// ------------------------------------------------------------- where the cards stand
-
-const CARD = { width: 188, height: 62 };
-const GAP = { x: 372, y: 118 };
-/** Columns by how many steps someone is away from the PM. Whoever nobody reaches stands below. */
-function layout(people: Person[], routes: Route[]): Map<string, { x: number; y: number }> {
-  const depth = new Map([['pm', 0]]);
-  for (let step = 0; [...depth.values()].includes(step); step++) {
-    for (const line of routes) if (depth.get(line.from) === step && !depth.has(line.to)) depth.set(line.to, step + 1);
-  }
-  const lost = people.filter((one) => !depth.has(one.id));
-  const columns = new Map<number, Person[]>();
-  for (const one of people) if (depth.has(one.id)) columns.set(depth.get(one.id)!, [...(columns.get(depth.get(one.id)!) ?? []), one]);
-  const places = new Map<string, { x: number; y: number }>();
-  const most = Math.max(...[...columns.values()].map((one) => one.length));
-  for (const [column, those] of [...columns].sort(([a], [b]) => a - b)) {
-    // beside whoever sends work to them, so that a chain is a straight row; never on top of each other
-    const wished = those.map((one, i) => {
-      const above = routes.find((line) => line.to === one.id && depth.get(line.from) === column - 1);
-      return { one, y: column > 1 && above ? places.get(above.from)!.y : (i - (those.length - 1) / 2) * GAP.y };
-    }).sort((a, b) => a.y - b.y);
-    let last = -Infinity;
-    for (const { one, y } of wished) { last = Math.max(y, last + GAP.y); places.set(one.id, { x: column * GAP.x, y: last }); }
-  }
-  lost.forEach((one, i) => places.set(one.id, { x: (i + 1) * (CARD.width + 40), y: ((most - 1) / 2) * GAP.y + 150 }));
-  return places;
 }
 
 // ------------------------------------------------------------- cards and lines
@@ -176,27 +149,6 @@ const EDGES = { line: Line };
 const useChosen = create<{ line: string | null; person: string | null }>()(() => ({ line: null, person: null }));
 
 // ------------------------------------------------------------- what it means
-
-const join = (names: string[], text: Words): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(text.comma)} ${text.and} ${names.at(-1)}`);
-
-/** The whole drawing as sentences, in the order work moves. */
-export function meaningOf(routes: Route[], name: (id: string) => string, text: Words): string[] {
-  const said: string[] = [];
-  const mine = routes.filter((one) => one.from === 'pm');
-  const names = (some: Route[]): string => join(some.map((one) => name(one.to)), text);
-  const together = mine.filter((one) => one.together);
-  const single = mine.filter((one) => !one.together || together.length < 2);
-  if (together.length > 1) said.push(text.meansTogether(names(together)));
-  if (single.length) said.push(text.meansGives(names(single), single.length > 1));
-  const asked = mine.filter((one) => one.approval);
-  if (asked.length) said.push(text.meansAsked(names(asked)));
-  for (const line of routes.filter((one) => one.from !== 'pm').sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'pass' ? -1 : 1))) {
-    const [from, to] = [name(line.from), name(line.to)];
-    said.push([line.kind === 'assign' ? text.meansHelps(from, to) : text.meansPasses[line.when](from, to), line.approval && text.meansYes, line.retry !== null && text.meansLimit(number(line.retry))].filter(Boolean).join(' '));
-  }
-  if (routes.some((one) => one.kind === 'pass')) said.push(text.meansEnd);
-  return said;
-}
 
 function Warning({ odd, name }: { odd: Oddity; name: (id: string) => string }) {
   const text = useText();
