@@ -1,12 +1,12 @@
 // The conversation with the PM: messages, live lines, what waits for the user, and the box to write in.
 import { memo, startTransition, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { type Approval, type ApprovalAnswer, type CauseCode, type EngineEvent, type EngineState, type Evidence, type Question, type SentFile, type TaskStatus, type Work } from '../../../shared/engine-types';
+import { type Approval, type ApprovalAnswer, type CauseCode, type EngineEvent, type EngineState, type Evidence, type Question, type SentFile, type Task, type TaskStatus, type Work } from '../../../shared/engine-types';
 import { unwrapShell } from '../../../shared/shell';
 import { NoteLine } from './Notes';
 import { SAMPLE_WAIT } from '../../../shared/sample';
 import { sample } from '../sample';
 import { closeList, fillWindow, toggleList, useColumns } from '../columns';
-import { act, addProject, addressee, engine, type LiveCourse, openConversation, startConversation, useOffice, workKey, writeTo } from '../store';
+import { act, addProject, addressee, engine, forkConversation, type LiveCourse, openConversation, startConversation, useOffice, workKey, writeTo } from '../store';
 import { openBrowser } from '../web';
 import { Chats } from './Chats';
 import { Composer, focusBox, sayAgain } from './Composer';
@@ -193,7 +193,7 @@ export function Backwards({ task }: { task: string }) {
 /** Folded under a direct answer: what the office itself saw of the work. */
 function DirectFacts({ data }: { data: Record<string, unknown> }) {
   const text = useText();
-  const { task: id, acted, status, files, outside = [], commands, ms, tokens, warnings, skills = [], course } = data as unknown as Pick<Evidence, 'files' | 'outside' | 'commands' | 'ms' | 'tokens' | 'skills'> & { task: string; acted: boolean; status: TaskStatus; warnings: string[]; course?: string };
+  const { task: id, acted, status, files, outside = [], commands, ms, tokens, warnings, skills = [], course, shared } = data as unknown as Pick<Evidence, 'files' | 'outside' | 'commands' | 'ms' | 'tokens' | 'skills'> & { task: string; acted: boolean; status: TaskStatus; warnings: string[]; course?: string; shared?: number };
   const [open, setOpen] = useState(false);
   const task = useOffice((office) => office.state.tasks.find((one) => one.id === id));
   const how = useOffice((office) => (course ? office.courses[course] : undefined));
@@ -215,7 +215,7 @@ function DirectFacts({ data }: { data: Record<string, unknown> }) {
         {open && <div>{seen}</div>}
       </details>}
       {files.length > 0 && <Backwards task={id} />}
-      {task && <ApartLine task={task} />}
+      {task && !shared && <ApartLine task={task} />}
     </>
   );
 }
@@ -232,11 +232,12 @@ function CourseLine({ id }: { id: string }) {
   return course ? <Folded rounds={[course]} /> : null;
 }
 
-function TaskLine({ id }: { id: string }) {
+/** `was`: a finished task of the chat this one was forked from, as it was then. */
+function TaskLine({ id, was, via }: { id: string; was?: Task | undefined; via?: string | undefined }) {
   const text = useText();
   const rounds = useRounds(id);
   const state = useOffice((office) => office.state);
-  const task = state.tasks.find((one) => one.id === id);
+  const task = was ?? state.tasks.find((one) => one.id === id);
   if (!task) return null;
   const stays = state.employees.some((one) => one.id === task.to);
   const page = task.evidence?.pages?.at(-1);
@@ -244,11 +245,11 @@ function TaskLine({ id }: { id: string }) {
   return (
     <div className="step">
       <div className="row">
-        <b>{task.via && <span className="soft">{nameOf(state, state.tasks.find((one) => one.id === task.via)?.to ?? '', text)} {text.right ? '←' : '→'} </span>}{nameOf(state, task.to, text)}</b>
+        <b>{task.via && <span className="soft">{nameOf(state, via ?? state.tasks.find((one) => one.id === task.via)?.to ?? '', text)} {text.right ? '←' : '→'} </span>}{nameOf(state, task.to, text)}</b>
         <span className="grow"><bdi>{task.title}</bdi></span>
         <Chip status={task.status} />
         <button type="button" className="text" onClick={open}>{text.showReport}</button>
-        {stays && canContinue(task.status) && <button type="button" className="text" onClick={() => void act(() => engine.continueTask(id))}>{text.continueTask}</button>}
+        {stays && !was && canContinue(task.status) && <button type="button" className="text" onClick={() => void act(() => engine.continueTask(id))}>{text.continueTask}</button>}
       </div>
       {task.why && <p className="why" dir={dirOf(task.why)}>{task.why}</p>}
       {canContinue(task.status) && (task.cause ? <p className="why">{causeText(text, task.cause)}</p> : task.reason && <p className="why" dir={dirOf(task.reason)}>{task.reason}</p>)}
@@ -256,6 +257,20 @@ function TaskLine({ id }: { id: string }) {
       {!task.via && <ApartLine task={task} />}
       {(task.evidence?.files.length ?? 0) > 0 && !['queued', 'running'].includes(task.status) && <Backwards task={id} />}
       {page && <button type="button" className="glance" aria-label={text.lookedAt} onClick={open}><Picture id={page.picture} name={page.path} /></button>}
+    </div>
+  );
+}
+
+/** Where the shared part ends, and the way back to it. */
+function ForkLine({ data }: { data: Record<string, unknown> }) {
+  const text = useText();
+  const from = String(data['from']);
+  const title = useOffice((office) => office.state.conversations.find((one) => one.id === from)?.title);
+  const go = (): void => { places.set(from, { seq: String(data['seq']), top: 60 }); void openConversation(from); };
+  return (
+    <div className="note forked">
+      <Icon name="fork" /><span>{text.forkedFrom} {title === undefined ? <bdi>{String(data['title'])}</bdi> : <button type="button" className="text" title={text.forkedOpen} onClick={go}><bdi>{title}</bdi></button>}</span>
+      <small>{text.forkedFiles}</small>
     </div>
   );
 }
@@ -272,7 +287,7 @@ const Entry = memo(({ event, last }: { event: EngineEvent; last: boolean }) => {
   if (event.type === 'course') return <CourseLine id={String(data['id'])} />;
   if (event.type === 'message') {
     const said = String(data['text']);
-    if (data['from'] !== 'ceo') return <article className="pm">{data['from'] !== 'pm' && <Speaker id={String(data['from'])} />}<Rich text={said} /><div className="acts"><CopyButton small read={() => said} /></div></article>;
+    if (data['from'] !== 'ceo') return <article className="pm">{data['from'] !== 'pm' && <Speaker id={String(data['from'])} />}<Rich text={said} /><div className="acts"><CopyButton small read={() => said} /><IconButton icon="fork" label={text.forkHere} data-do="fork" onClick={() => void forkConversation(event.conversationId!, event.seq!).then((made) => { if (made) focusBox(); })} /></div></article>;
     const files = (data['files'] ?? []) as SentFile[];
     const skills = (data['skills'] ?? []) as { id: string; name: string }[];
     const page = data['tab'] as { url: string; title: string } | undefined;
@@ -285,8 +300,13 @@ const Entry = memo(({ event, last }: { event: EngineEvent; last: boolean }) => {
       </article>
     );
   }
-  if (event.type === 'task') return <TaskLine id={event.taskId!} />;
-  if (event.type === 'question') return question?.answer ? <div className="step"><p><bdi>{question.text}</bdi></p><p className="why">{text.answered}: <bdi>{question.answer}</bdi></p></div> : null;
+  if (event.type === 'task') return <TaskLine id={event.taskId!} was={data['was'] as Task | undefined} via={data['viaTo'] as string | undefined} />;
+  if (event.type === 'question') {
+    // one of the shared part brings its answer along
+    const answer = data['answer'] ?? question?.answer;
+    return answer ? <div className="step"><p><bdi>{String(data['text'])}</bdi></p><p className="why">{text.answered}: <bdi>{String(answer)}</bdi></p></div> : null;
+  }
+  if (event.type === 'forked') return <ForkLine data={data} />;
   // the finished task beside it already says what happened to the letters
   if (event.type === 'needs-ceo' && event.data['why'] === 'damaged') return null;
   if (event.type === 'needs-ceo' && event.data['why'] === 'git') return <p className="note">{text.gitOpened} <code dir="ltr">{String(event.data['reason'])}</code></p>;

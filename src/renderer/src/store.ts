@@ -86,7 +86,7 @@ const PASSING = 2400;
 const JOINED = 9000;
 
 /** What the chat shows; everything else belongs to the reports. */
-const SHOWN = ['direct-ended', 'course', 'message', 'task', 'question', 'problem', 'needs-ceo', 'slept', 'unguarded', 'turn-ended', 'note', 'taken-back', 'compacted'];
+const SHOWN = ['direct-ended', 'course', 'message', 'task', 'question', 'problem', 'needs-ceo', 'slept', 'unguarded', 'turn-ended', 'note', 'taken-back', 'compacted', 'forked'];
 const inChat = (event: EngineEvent): boolean =>
   SHOWN.includes(event.type)
   && (event.type !== 'task' || event.data['title'] !== undefined)
@@ -247,6 +247,15 @@ export async function openConversation(id: string | null, project = get().state.
   if (get().conversationId !== id) return;
   // events that came while reading are already there
   set((old) => ({ reading: false, timeline: [...events.filter(inChat), ...old.timeline.filter((event) => event.seq! > (events.at(-1)?.seq ?? 0))] }));
+}
+
+/** A new conversation that knows this one up to an answer, or up to the last one, opened at once. */
+export async function forkConversation(id: string, seq?: number): Promise<boolean> {
+  const made = await engine.fork(id, ...(seq === undefined ? [] : [seq])).catch((error: unknown) => { fail(error); return null; });
+  if (!made) return false;
+  set((old) => ({ chat: old.chat === 'closed' ? 'beside' : old.chat, state: { ...old.state, conversations: [...old.state.conversations.filter((one) => one.id !== made.id), made] } }));
+  await openConversation(made.id, made.projectId);
+  return true;
 }
 
 /** Asked for once the engine knows what is open, so that nothing falls between this answer and the first news. */
