@@ -164,9 +164,9 @@ export class Program<A = unknown> {
     return found;
   }
   async able(): Promise<A> { return (await this.used()).able; }
-  /** What to start, with which arguments and variables. */
-  async line(args: string[]): Promise<{ exe: string; args: string[]; env: Record<string, string> }> {
-    const { path, node } = await this.used();
+  /** What to start, with which arguments and variables. `old`: also one that is too old for the office, to renew it. */
+  async line(args: string[], old = false): Promise<{ exe: string; args: string[]; env: Record<string, string> }> {
+    const { path, node } = (old && !(await this.find()) && this.old) || await this.used();
     return { exe: node ?? path, args: node ? [path, ...args] : args, env: { ...UNCHANGED, ...(await this.way()).env, ...this.extra } };
   }
   get missing(): Missing {
@@ -176,8 +176,10 @@ export class Program<A = unknown> {
   }
   /** The best program that is here and still cannot be used. */
   get nearest(): Trial<A> | null { return this.trials.find((one) => one.how !== 'fine' && one.how !== 'broken') ?? null; }
-  /** Whose it is, also when the user pointed at it. */
-  get owner(): Kind | null { return this.found && (this.found.kind === 'copy' ? 'copy' : kindOf(this.found.path, this.found.kind)); }
+  /** The one that is only too old. */
+  private get old(): Trial<A> | null { const { nearest } = this; return nearest?.how === 'unfit' ? nearest : null; }
+  /** Whose it is, also when the user pointed at it. Of the one that is used, or of one that is too old. */
+  get owner(): Kind | null { const one = this.found ?? this.old; return one && (one.kind === 'copy' ? 'copy' : kindOf(one.path, one.kind)); }
 
   way(): Promise<Way> { return wayFor(this.tool); }
   async run(args: string[], ms?: number, env: Record<string, string> = {}): ReturnType<typeof runOnce> {

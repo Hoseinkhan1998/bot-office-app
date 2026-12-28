@@ -203,7 +203,7 @@ export function search(tool: Tool, world: World, chosen: string | null = null, c
     .filter(({ path }) => !seen.has(path.toLowerCase()) && seen.add(path.toLowerCase()));
   const app = tool === 'claude' ? existsSync(join(local, 'AnthropicClaude')) || existsSync(join(local, 'Claude-Data')) || names(join(local, 'Packages')).some((one) => /^Claude_/i.test(one))
     : tool === 'codex' ? existsSync(join(local, 'OpenAI/Codex')) || names(join(local, 'Packages')).some((one) => /^OpenAI\.(?:Codex|ChatGPT)/i.test(one))
-      : existsSync(join(local, 'Programs/Antigravity'));
+      : existsSync(join(local, 'Programs/Antigravity')) || existsSync(join(programs, 'Antigravity'));
   return { places, candidates, old: candidates.length ? null : oldPackage(tool, world, [join(at('NPM_CONFIG_PREFIX', join(roaming, 'npm')), 'node_modules'), join(programs, 'nodejs/node_modules')]), app };
 }
 

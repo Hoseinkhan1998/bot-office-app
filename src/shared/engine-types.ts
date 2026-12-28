@@ -346,6 +346,8 @@ export interface Probe {
   stuck?: { path: string; words: string };
   /** The version of the one that cannot be used. */
   unfit?: string;
+  /** The maker's desktop app is here too, which is another program. */
+  app?: true;
   /** Works, but an old version cannot say this. */
   without?: ('quota' | 'effort' | 'thinking')[];
   /** Nobody can say now whether somebody is signed in; `signedIn` is what was known before. */
@@ -367,16 +369,16 @@ export interface Probe {
 }
 
 /** Why a service was not reached, with the cleaned words of the tool. */
-export interface Fault { fault: 'network' | 'proxy' | 'certificate' | 'time' | 'other'; words: string }
+export interface Fault { fault: 'network' | 'proxy' | 'certificate' | 'time' | 'rights' | 'inuse' | 'space' | 'other'; words: string }
 /** A sign-in or an installation that runs, or how the last one went. */
-export interface Hookup { what: 'login' | 'install' | 'copy' | 'search' | 'choose'; step: 'loading' | 'searching' | 'opening' | 'waiting' | 'window' | 'checking' | 'failed' | 'late' | 'cancelled'; words: string; fault: Fault['fault'] | null; /** How much of a copy is here. */ percent?: number | null }
+export interface Hookup { what: 'login' | 'install' | 'copy' | 'search' | 'choose' | 'update'; step: 'loading' | 'updating' | 'searching' | 'opening' | 'waiting' | 'window' | 'checking' | 'failed' | 'late' | 'cancelled'; words: string; fault: Fault['fault'] | null; /** How much of a copy is here. */ percent?: number | null }
 /** What loading a copy of the office's own would mean. */
 export interface CopyOffer { version: string; bytes: number | null; from: string }
 
 /** Whose account a tool uses. Read while the window shows it; never stored, logged, exported or given to an agent. */
 export interface Identity { address: string | null; plan: string | null }
 /** The newest version of a tool and the maker's own way to get it. `byHand`: this way of installing it cannot update itself from here. */
-export interface Newest { version: string; command: string; byHand: boolean }
+export interface Newest { /** Null when nobody could be asked. */ version: string | null; command: string; byHand: boolean }
 
 export type Activity =
   | 'idle' | 'thinking' | 'coding' | 'designing' | 'data' | 'writing'

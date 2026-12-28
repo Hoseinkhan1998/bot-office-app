@@ -12,9 +12,8 @@ import { NoteList } from './Notes';
 import { UpdateSettings } from './Updates';
 import { ChromeSettings } from './Chrome';
 import { SiteList } from './Web';
-import { Dialog, Face, Icon, IconButton, Trouble, usePerson } from './parts';
+import { CopyButton, Dialog, Face, Icon, IconButton, Trouble, usePerson } from './parts';
 
-const updating = new Set<Provider>();
 /** Whether the address may be seen is a wish of this window; the address itself is kept nowhere. */
 const VEILED = 'address-hidden';
 
@@ -38,36 +37,25 @@ function Whose({ provider }: { provider: Provider }) {
   );
 }
 
-/** A quiet line when the maker has something newer. Nothing is started before the exact command was seen. */
-function Newer({ provider, version, own }: { provider: Provider; version: string | null; own: boolean }) {
-  const text = useText();
+/** A quiet line when the maker has something newer, or when the one that is here is too old. Nothing is started before the exact command was seen. */
+function Newer({ provider, probe, busy }: { provider: Provider; probe: Probe; busy: boolean }) {
+  const text = useText(), { account, hookup } = text;
+  const version = probe.version ?? probe.unfit ?? null, own = probe.from === 'copy', old = !probe.installed;
   const [found, setFound] = useState<Newest | null>(null);
   const [sure, setSure] = useState(false);
-  const [busy, setBusy] = useState(updating.has(provider));
   useEffect(() => {
     let here = true;
     void engine.newest(provider).then((one) => { if (here) setFound(one); }, () => {});
     return () => { here = false; };
-  }, [provider]);
-  if (busy) return <p className="soft" role="status"><i className="pulse" /> {text.account.running}</p>;
-  if (!found || !version || !isNewer(found.version, version)) return null;
-  const run = async (): Promise<void> => {
-    updating.add(provider);
-    setBusy(true);
-    setSure(false);
-    await act(async () => {
-      const probe = await engine.update(provider);
-      forgetModels(provider);
-      useOffice.setState((old) => ({ accounts: { ...old.accounts, [provider]: probe } }));
-    });
-    updating.delete(provider);
-    setBusy(false);
-  };
+  }, [provider, version]);
+  if (busy || !found || !version || !(old || (found.version && isNewer(found.version, version)))) return null;
+  const mark = (one: string): string => `\u2068${one}\u2069`;
   return (
     <div className="newer">
-      <p className="row"><span className="grow">{text.account.newer(`\u2068${found.version}\u2069`)}</span>{!sure && <button type="button" onClick={() => setSure(true)}>{text.account.update}</button>}</p>
-      {sure && <>{!own && <><p className="soft">{found.byHand ? text.account.byHand : text.account.sure}</p><pre className="command" dir="ltr">{found.command}</pre></>}
-        <div className="buttons">{!found.byHand && <button type="button" className="main" onClick={() => void run()}>{text.account.run}</button>}<button type="button" onClick={() => setSure(false)}>{found.byHand ? text.close : text.cancel}</button></div></>}
+      <p className="row"><span className="grow">{!old ? account.newer(mark(found.version!)) : found.version ? account.older(mark(version), mark(found.version)) : account.olderBlind(mark(version))}</span>{!sure && <button type="button" onClick={() => setSure(true)}>{account.update}</button>}</p>
+      {!old && probe.app && provider === 'antigravity' && <p className="soft">{hookup.twoPrograms}</p>}
+      {sure && <>{!own && <><p className="soft">{found.byHand ? account.byHand : account.sure}</p><div className="row"><pre className="command grow" dir="ltr">{found.command}</pre><CopyButton small read={() => found.command} /></div></>}
+        <div className="buttons">{!found.byHand && <button type="button" className="main" onClick={() => { setSure(false); void act(async () => show(provider, await engine.update(provider))); }}>{account.run}</button>}<button type="button" onClick={() => setSure(false)}>{found.byHand ? text.close : text.cancel}</button></div></>}
     </div>
   );
 }
@@ -113,14 +101,14 @@ function Progress({ provider, doing }: { provider: Provider; doing: Hookup }) {
     const hidden = doing.what === 'login' && (doing.step === 'opening' || doing.step === 'waiting');
     return (
       <div className="fields" role="status">
-        <div className="row"><p className="soft grow"><i className="pulse" /> {doing.what === 'install' && doing.step === 'window' ? hookup.installing : hookup.steps[doing.step as keyof typeof hookup.steps]}{doing.percent != null && <> {percent(doing.percent)}</>}</p>{doing.what !== 'choose' && cancel}</div>
-        {doing.what === 'choose' && <Slow />}
+        <div className="row"><p className="soft grow"><i className="pulse" /> {doing.what === 'install' && doing.step === 'window' ? hookup.installing : hookup.steps[doing.step as keyof typeof hookup.steps]}{doing.percent != null && <> {percent(doing.percent)}</>}</p>{doing.what !== 'choose' && doing.what !== 'update' && cancel}</div>
+        {(doing.what === 'choose' || doing.what === 'update') && <Slow />}
         {hidden && <div className="row"><p className="soft grow">{hookup.codeHint}</p>{own}</div>}
       </div>
     );
   }
-  const said = { login: doing.step === 'late' ? hookup.late : hookup.failed, install: hookup.notInstalled, copy: hookup.notLoaded, choose: hookup.searchFailed, search: doing.step === 'late' ? hookup.searchLate : hookup.searchFailed }[doing.what];
-  const again = { login: () => engine.connect(provider), install: null, choose: null, copy: () => engine.useCopy(provider), search: () => engine.searchComputer(provider) }[doing.what];
+  const said = { login: doing.step === 'late' ? hookup.late : hookup.failed, install: hookup.notInstalled, copy: hookup.notLoaded, choose: hookup.searchFailed, update: hookup.notUpdated, search: doing.step === 'late' ? hookup.searchLate : hookup.searchFailed }[doing.what];
+  const again = { login: () => engine.connect(provider), install: null, choose: null, update: () => engine.update(provider), copy: () => engine.useCopy(provider), search: () => engine.searchComputer(provider) }[doing.what];
   return (
     <div className="warn" role="alert">
       <p>{said}{doing.fault && doing.fault !== 'other' && <> <Why provider={provider} fault={doing.fault} /></>}</p>
@@ -203,7 +191,7 @@ function Account({ provider }: { provider: Provider }) {
       </div>
       {probe?.signedIn && !probe.unchecked && <Whose provider={provider} />}
       {!probe && <Slow />}
-      {probe && !probe.installed && (stuck ? <div className="warn"><p>{why}</p><Said words={[probe.stuck?.path, probe.stuck?.words].filter(Boolean).join('\n')} /><div className="buttons">{again}</div></div> : <p className="soft">{why}</p>)}
+      {probe && !probe.installed && (stuck ? <div className="warn"><p>{why}</p><Said words={[probe.stuck?.path, probe.stuck?.words].filter(Boolean).join('\n')} /><div className="buttons">{again}</div></div> : <p className="soft">{why}{probe.missing === 'unfit' && probe.app && provider === 'antigravity' && <> {hookup.twoPrograms}</>}</p>)}
       {doing && <Progress provider={provider} doing={doing} />}
       {fault && !busy && !(doing && unknown) && <div className="warn"><p>{probe?.offline ? hookup.offline : unknown ? hookup.uncheckedNote : hookup.knownNote} <Why provider={provider} fault={fault.fault} /></p><Said words={fault.words} /><div className="buttons">{again}</div></div>}
       {probe?.installed && probe.through === 'unfit' && <p className="warn">{hookup.unfit}</p>}
@@ -213,8 +201,10 @@ function Account({ provider }: { provider: Provider }) {
       {probe?.signedIn && <Quotas quota={probe.quota} />}
       {probe?.installed && probe.without?.includes('thinking') && <p className="soft">{text.course.noThoughts}</p>}
       {probe?.signedIn && !probe.quota.length && !fault && <p className="soft">{probe.without?.includes('quota') ? hookup.noQuota : text.unknownQuota}</p>}
-      {probe?.installed && <Newer provider={provider} version={probe.version} own={probe.from === 'copy'} />}
+      {probe?.installed && <Newer provider={provider} probe={probe} busy={busy} />}
       {probe && !sample && <Ways provider={provider} probe={probe} busy={busy} main={!probe.installed} />}
+      {/* the office's own copy is offered first */}
+      {probe?.missing === 'unfit' && !sample && <Newer provider={provider} probe={probe} busy={busy} />}
       {probe?.personalFile && <p className="soft">{text.personalFile[0]} <code dir="ltr">{probe.personalFile}</code> {text.personalFile[1]}</p>}
     </section>
   );

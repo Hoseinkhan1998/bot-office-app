@@ -1,7 +1,7 @@
 // What a tool said, fit to be shown and copied: no address, link, code, token or name of the user in it.
 import { homedir, userInfo } from 'node:os';
 
-export type FaultKind = 'network' | 'proxy' | 'certificate' | 'time' | 'other';
+export type FaultKind = 'network' | 'proxy' | 'certificate' | 'time' | 'rights' | 'inuse' | 'space' | 'other';
 
 const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -29,6 +29,13 @@ export function cleaned(out: string, most = 300): string {
   return last.length > most ? `${last.slice(0, most - 1)}…` : last;
 }
 
+/** Why an updater could not put the new program in its place, or not even get it. */
+export function updateFaultIn(text: string): FaultKind | null {
+  if (/no space left|not enough (?:disk )?space|disk (?:is )?full|ENOSPC/i.test(text)) return 'space';
+  if (/used by another process|sharing violation|EBUSY|ETXTBSY|(?:file|program|executable|resource) (?:is )?(?:busy|in use)/i.test(text)) return 'inuse';
+  if (/EACCES|EPERM|access is denied|permission denied|(?:as|an) administrator|elevat(?:ed|ion)|read-only file/i.test(text)) return 'rights';
+  return faultIn(text);
+}
 /** Why something could not be reached, or null when the words speak of something else. */
 export function faultIn(text: string): FaultKind | null {
   if (/certificate|x509|self.signed|unable to (?:verify|get local issuer)|CERT_|SSL|tls: /i.test(text)) return 'certificate';

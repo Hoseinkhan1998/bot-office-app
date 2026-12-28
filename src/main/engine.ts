@@ -202,7 +202,10 @@ function tools(folder: string): Own {
   const drives = [process.env['USERPROFILE'] ?? folder];
   // without a shop of its own it asks the real makers
   if (!process.env['BOT_OFFICE_SHOP']) return { folder, get, drives };
-  return { folder, drives, get: (url, options) => fetch(`${process.env['BOT_OFFICE_SHOP']}/${encodeURIComponent(url)}`, options), isMakers: async (_tool, path) => !/strange/i.test(path) };
+  const ask = fetch, shop = (url: string, options?: RequestInit): Promise<Response> => ask(`${process.env['BOT_OFFICE_SHOP']}/${encodeURIComponent(url)}`, options);
+  // a check asks nobody else what the newest version is either
+  globalThis.fetch = (url, options) => shop(String(url), options);
+  return { folder, drives, get: shop, isMakers: async (_tool, path) => !/strange/i.test(path) };
 }
 
 export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, web: WebTabs, office: () => BrowserWindow | null): Promise<Engine> {

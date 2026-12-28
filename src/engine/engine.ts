@@ -1400,7 +1400,7 @@ export class Engine {
       if (this.closed) return null;
       this.store.keep(`newest:${provider}`, known);
     }
-    return known.version ? { version: known.version, ...updater } : null;
+    return { version: known.version, ...updater };
   }
 
   async update(provider: Provider): Promise<Probe> {
@@ -1408,8 +1408,7 @@ export class Engine {
     return this.closing(provider, async () => {
       if ((await adapter.updater())?.byHand !== false) throw new Problem('tool-busy', 'Somebody works with this tool now.');
       if (adapter.program?.owner === 'copy') return this.accounts.copy(provider);
-      await adapter.update();
-      return this.accounts.probe(provider);
+      return this.accounts.update(provider, () => adapter.update());
     });
   }
 

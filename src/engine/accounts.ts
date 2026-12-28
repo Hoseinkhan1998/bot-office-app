@@ -14,7 +14,7 @@ import { until, type Outcome } from './login';
 import { proxyOf, useProxy } from './network';
 import { runInWindow } from './process';
 import { madeBy, signerOf } from './signature';
-import { cleaned, faultIn, withoutName } from './words';
+import { cleaned, faultIn, updateFaultIn, withoutName } from './words';
 
 /** Where the office keeps tools of its own, and how it loads them. The last two only a check replaces. */
 export interface Own { folder: string; get: Fetch; drives?: string[]; isMakers?: (tool: Tool, path: string) => Promise<boolean> }
@@ -124,8 +124,8 @@ export class Accounts {
         if (outcome.step === 'failed' || outcome.step === 'late') doing = { what, step: outcome.step, words: outcome.words, fault: outcome.fault };
         return await this.probe(provider);
       } catch (error) {
-        const words = cleaned((error as Error).message);
-        doing = { what, step: 'failed', words, fault: faultIn(words) };
+        const said = (error as Error).message, words = cleaned(said);
+        doing = { what, step: 'failed', words, fault: what === 'update' ? updateFaultIn(said) : faultIn(words) };
         this.last.set(provider, { step: 'failed', words, fault: doing.fault, code: null, what });
         return await this.probe(provider);
       } finally {
@@ -275,6 +275,22 @@ export class Accounts {
       const code = await window.ended;
       program.forget();
       return (await program.find()) ? { step: 'done', words: '', fault: null, code } : { step: 'failed', words: '', fault: null, code };
+    });
+  }
+
+  /** The tool's own updater, whose end is waited for unless the app closes. Then it is looked at anew. */
+  async update(provider: Provider, work: () => Promise<void>): Promise<Probe> {
+    const { program } = this.adapter(provider);
+    const now = await this.first(provider);
+    if (now) return now.over;
+    return this.begin(provider, 'update', false, async (signal, step) => {
+      step('updating');
+      const left = new Promise<'left'>((end) => signal.addEventListener('abort', () => end('left')));
+      if ((await Promise.race([work(), left])) === 'left') return { step: 'cancelled', words: '', fault: null, code: null };
+      step('checking');
+      program?.forget();
+      // one that is still too old was not renewed, whatever its updater said
+      return !program || (await program.find()) ? { step: 'done', words: '', fault: null, code: 0 } : { step: 'failed', words: '', fault: null, code: 0 };
     });
   }
 

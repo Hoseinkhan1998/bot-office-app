@@ -34,6 +34,8 @@ If Smart App Control is on in Windows 11, it may block the app either way until 
 
 For real work you need at least one of these tools with your own account: [Codex](https://learn.chatgpt.com/docs/codex/cli), [Claude Code](https://code.claude.com/docs/en/setup) or [Google Antigravity](https://antigravity.google/docs/cli). The version you have is fine: the office looks for it and works with older ones too. If nothing is installed, **Accounts** offers a separate copy for the office with one click, straight from the maker. Then press **Connect**. The tool's own sign-in opens; Bot Office never sees your password.
 
+The Antigravity app and `agy`, its command line tool, are two programs, and each is updated by itself. The office works with `agy`. If yours is old or missing, **Accounts** says so and shows the command that updates it.
+
 ## Try it without an account
 
 Choose **"Watch a sample day"** in the first window. A prepared team goes through one small job, from your message to the accepted report. Nothing real happens, no account is needed, and the window says "Sample" the whole time.

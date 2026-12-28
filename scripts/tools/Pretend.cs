@@ -14,7 +14,13 @@ static class Pretend {
     }
     if (mode == "blocked") { Console.Error.WriteLine("This program is blocked by group policy."); return 5; }
     if (mode == "slow" && all == "--version") Thread.Sleep(24000);
-    if (all == "--version") { Console.WriteLine(name == "claude" ? "2.1.400 (Claude Code)" : name == "codex" ? "codex-cli 0.180.0" : "1.6.4"); return 0; }
+    if (all == "--version") { Console.WriteLine(name == "claude" ? "2.1.400 (Claude Code)" : name == "codex" ? "codex-cli 0.180.0" : File.Exists(Here(".ver")) ? File.ReadAllText(Here(".ver")).Trim() : "1.6.4"); return 0; }
+    if (all == "update") {
+      // what stands in its file is what goes wrong; without one it becomes the newest
+      Thread.Sleep(2500); string wrong = File.Exists(Here(".update")) ? File.ReadAllText(Here(".update")).Trim() : "";
+      if (wrong != "") { Console.Error.WriteLine(wrong); return 1; }
+      File.WriteAllText(Here(".ver"), "1.6.4"); File.WriteAllText(Here(".txt"), "ok"); Console.WriteLine("Updated to 1.6.4"); return 0;
+    }
     if (all == "--help" && name == "claude") { foreach (var one in "input-format output-format setting-sources mcp-config strict-mcp-config disable-slash-commands tools session-id resume no-chrome chrome effort".Split(' ')) Console.WriteLine("  --" + one + " <x>"); Console.WriteLine("  --permission-mode <mode>  (choices: \"manual\", \"plan\")\n\nCommands:\n  auth   Sign in"); return 0; }
     if (all == "--help") { Console.WriteLine("Usage of agy.exe:\n  login  Sign in\n  usage  Limits\n" + (mode == "old" ? "" : "  acp   Start the server")); return 0; }
     if (all.StartsWith("app-server generate-json-schema")) { File.WriteAllText(Path.Combine(a[a.Length - 1], "ServerNotification.json"), "mcpServer/startupStatus/updated"); return 0; }

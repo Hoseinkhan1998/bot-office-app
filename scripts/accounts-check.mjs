@@ -32,6 +32,8 @@ const env = {
 const open = async (data, fresh = true, size = [1366, 768]) => {
   const office = await start({ data: join('out/accounts-check', data), fresh, simulated: false, env, size });
   await office.app.evaluate(({ session }) => session.defaultSession.setProxy({ proxyRules: 'http=127.0.0.1:9;https=127.0.0.1:9' }));
+  // the clipboard belongs to the user
+  await office.app.evaluate(({ clipboard }) => { let kept = ''; clipboard.writeText = (words) => { kept = words; }; clipboard.readText = () => kept; });
   await office.page.evaluate(() => window.desk.setSettings({ welcomed: true, language: 'en', theme: 'light' }));
   await office.page.reload();
   return office;
