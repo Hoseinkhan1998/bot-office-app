@@ -55,7 +55,10 @@ export interface Run {
   code: number | null;
 }
 
+/** The browser as one project has it. */
 export interface BrowserState {
+  /** Empty before the first project. */
+  projectId: string;
   tabs: Tab[];
   active: string;
   picking: boolean;
@@ -109,6 +112,8 @@ export type BrowserEvent =
 export interface BrowserApi {
   state(): Promise<BrowserState>;
   subscribe(listener: (event: BrowserEvent) => void): () => void;
+  /** The project in front, whose tabs are seen; null without one. */
+  front(projectId: string | null): Promise<void>;
   /** Puts the page there; null takes it away. A page lies above everything the window draws itself. */
   place(bounds: Bounds | null): Promise<void>;
   /** Takes the page away and leaves a picture of it, so that a window of the office can be seen. */

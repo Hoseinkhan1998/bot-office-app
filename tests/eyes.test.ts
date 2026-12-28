@@ -10,7 +10,7 @@ import { startsPages } from '../src/engine/scripts';
 import { snapshot } from '../src/engine/watch';
 import { lineOf } from '../src/shared/flow';
 import type { Level } from '../src/shared/engine-types';
-import { asked, done, give, office, pending, person, quiet, root, simplePm, task, until, type Office, type Role } from './office';
+import { asked, done, give, office, pending, person, quiet, root, simplePm, task, until, type Office, type Role, team, who } from './office';
 
 const LONG = 120_000;
 const fetched = (url: string): Promise<string> => new Promise((ok, fail) => { get(url, (response) => { let all = ''; response.setEncoding('utf8').on('data', (part: string) => { all += part; }).on('end', () => ok(all)); }).on('error', fail); });
@@ -150,7 +150,7 @@ describe('the page of a task', () => {
       await done(agent);
     };
     const o = await start({ PM: simplePm(async (agent) => { await give(agent, 'Sara'); await give(agent, 'Omid'); }), Sara: works('Sara'), Omid: works('Omid') }, { Sara: 'trusted', Omid: 'trusted' });
-    o.engine.setRoutes(Object.values(o.ids).map((to) => lineOf({ from: 'pm', to, together: true })));
+    o.engine.setRoutes(o.home, Object.values(o.ids).map((to) => lineOf({ from: 'pm', to, together: true })));
     put(o, { 'word.txt': 'project', 'server.cjs': SERVER, 'package.json': scripts({ dev: 'node server.cjs' }), '.gitignore': 'pid.txt' });
     execFileSync('git', ['init', '-q'], { cwd: o.folder });
     o.engine.sendToPm(o.chat, 'go');
@@ -243,11 +243,11 @@ describe('starting a script for a page', () => {
     put(o, { ...files, 'package.json': scripts({ dev: 'node server.cjs', prebad: 'npm publish', bad: 'node server.cjs' }) });
     const other = o as unknown as { engine: { adapters: Record<string, unknown> } };
     other.engine.adapters['codex'] = o.adapter;
-    o.engine.saveEmployee({ ...person('Sara', 'trusted', { provider: 'codex' }), id: o.ids['Sara']! });
+    o.engine.saveEmployee(o.home, { ...person('Sara', 'trusted', { provider: 'codex' }), id: o.ids['Sara']! });
     o.engine.sendToPm(o.chat, 'go');
     await until(() => pending(o).length === 1);
     expect(pending(o)[0]).toMatchObject({ what: 'node server.cjs', unsandboxed: true, approver: 'ceo' });
-    o.engine.saveEmployee({ ...person('Sara', 'full'), id: o.ids['Sara']! });
+    o.engine.saveEmployee(o.home, { ...person('Sara', 'full'), id: o.ids['Sara']! });
     o.engine.answerApproval(pending(o)[0]!.id, 'once');
     await until(() => pending(o).some((one) => one.human), 120_000);
     expect(pending(o)[0]!.what).toBe('(npm publish) && (node server.cjs)');
@@ -272,7 +272,7 @@ describe('starting a script for a page', () => {
     expect(said[0]).toMatch(/End your turn now/);
     await new Promise((ok) => setTimeout(ok, 100));
     expect(pending(o)).toHaveLength(1);
-    expect(o.engine.state().employees.find((one) => one.id === o.ids['Sara'])).toMatchObject({ activity: 'waiting', taskId: 'T1' });
+    expect(team(o).employees.find((one) => one.id === o.ids['Sara'])).toMatchObject({ activity: 'waiting', taskId: 'T1' });
     // nobody reminded it of the report meanwhile
     expect(said).toHaveLength(1);
     o.engine.answerApproval(pending(o)[0]!.id, answer);
@@ -286,10 +286,10 @@ describe('starting a script for a page', () => {
     put(o, files);
     o.engine.sendToPm(o.chat, 'go');
     await until(() => o.log.some((event) => event.type === 'turn-ended' && event.employeeId === o.ids['Sara']));
-    await o.engine.stopEmployee(o.ids['Sara']!);
+    await o.engine.stopEmployee(who(o, o.ids['Sara']!));
     expect(pending(o)).toHaveLength(0);
     expect(task(o).status).toBe('stopped');
-    expect(o.engine.state().employees.find((one) => one.id === o.ids['Sara'])!.taskId).toBeNull();
+    expect(team(o).employees.find((one) => one.id === o.ids['Sara'])!.taskId).toBeNull();
   });
 
   it.each(['end', 'stop', 'close'] as const)('ends the server with the task: %s', async (how) => {
@@ -300,7 +300,7 @@ describe('starting a script for a page', () => {
     await until(() => eyes.opened.length === 1, 120_000);
     const pid = Number((await import('node:fs')).readFileSync(join(o.folder, 'pid.txt'), 'utf8'));
     expect(alive(pid)).toBe(true);
-    if (how === 'stop') await o.engine.stopEmployee(o.ids['Sara']!);
+    if (how === 'stop') await o.engine.stopEmployee(who(o, o.ids['Sara']!));
     if (how === 'close') await o.engine.close();
     agentDone = true;
     await until(() => !alive(pid) && eyes.live === 0, 120_000);

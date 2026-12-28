@@ -7,7 +7,7 @@ import type { FakeAgent } from '../src/engine/adapters/fake';
 import { forkBy } from '../src/engine/adapters/common';
 import { claudeCan } from '../src/engine/adapters/claude';
 import type { EngineEvent } from '../src/shared/engine-types';
-import { done, give, office, simplePm, task, until, type Office } from './office';
+import { done, give, office, simplePm, task, until, type Office, team, who } from './office';
 
 const SECRET = 'PINEAPPLE';
 const events = (o: Office, chat: string): EngineEvent[] => o.engine.events({ conversationId: chat, limit: 5000 });
@@ -15,7 +15,7 @@ const words = (o: Office, chat: string): string[] => events(o, chat).filter((one
 const answers = (o: Office, chat: string): EngineEvent[] => events(o, chat).filter((one) => one.type === 'message' && one.taskId === null && one.data['from'] !== 'ceo');
 const turns = (o: Office, chat: string): number => events(o, chat).filter((one) => one.type === 'turn-ended').length;
 /** Nobody works. Each chat keeps a person of its own alive. */
-const quiet = (o: Office) => until(() => o.engine.state().employees.every((one) => one.activity !== 'thinking' && !one.taskId) && o.engine.state().works.length === 0);
+const quiet = (o: Office) => until(() => team(o).employees.every((one) => one.activity !== 'thinking' && !one.taskId) && o.engine.state().works.length === 0);
 /** Says something and waits until the turn is over. */
 const say = async (o: Office, chat: string, text: string, to = 'pm'): Promise<void> => {
   const before = turns(o, chat);
@@ -92,7 +92,7 @@ describe('what a fork shares', () => {
     const o = await office({ PM: async (agent) => { if (agent.text.includes(SECRET)) await wait; agent.say('ok'); } });
     await say(o, o.chat, 'one');
     o.engine.send(o.chat, 'pm', SECRET);
-    await until(() => o.engine.busy('pm'));
+    await until(() => o.engine.busy(who(o, 'pm')));
     const fork = o.engine.fork(o.chat);
     expect(words(o, fork.id)).toEqual(['one', 'ok']);
     expect(o.engine.state().conversations.find((one) => one.id === fork.id)!.state).not.toBe('works');

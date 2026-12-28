@@ -7,7 +7,7 @@ import { claudeCan, ClaudeReader } from '../src/engine/adapters/claude';
 import { CodexReader } from '../src/engine/adapters/codex';
 import type { AgentEvent } from '../src/engine/adapters/types';
 import type { Course, CoursePatch, EngineEvent, Part, Step } from '../src/shared/engine-types';
-import { done, give, office, quiet, simplePm, task, until, type Office } from './office';
+import { done, give, office, quiet, simplePm, task, until, type Office, who } from './office';
 
 const recorder = (steps: Step[] = []): Recorder => new Recorder({ id: 'K1', key: 'pm:C1', conversationId: 'C1', employeeId: 'pm', taskId: null, simulated: true }, 0, steps);
 const states = (one: { steps: Step[] } | undefined | null): string => one?.steps.map((step) => step.state).join() ?? '';
@@ -229,7 +229,7 @@ describe('in the office', () => {
     } });
     o.engine.sendToPm(o.chat, 'go');
     await until(() => o.engine.coursesOf('T1').some((one) => one.steps.length === 3));
-    await o.engine.stopEmployee(o.ids['Sara']!);
+    await o.engine.stopEmployee(who(o, o.ids['Sara']!));
     expect(o.engine.coursesOf('T1')).toMatchObject([{ ended: 'stopped' }]);
     o.engine.continueTask('T1');
     await until(() => ['reported', 'accepted'].includes(task(o).status));

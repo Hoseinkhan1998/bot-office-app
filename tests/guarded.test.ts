@@ -7,7 +7,7 @@ import { humanOnly } from '../src/engine/human';
 import { guarded } from '../src/engine/paths';
 import { Places } from '../src/engine/places';
 import type { Level } from '../src/shared/engine-types';
-import { done, give, office, pending, root, simplePm, task, until, type Office, type Role } from './office';
+import { done, give, office, pending, root, simplePm, task, until, type Office, type Role, team } from './office';
 
 const LONG = 120_000;
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', ['-c', 'user.name=u', '-c', 'user.email=u@example.com', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -91,7 +91,7 @@ describe('an employee who edits Git\'s own files', () => {
     const hook = join(root, 'project', path);
     const Sara: Role = async (agent) => { await agent.edit(hook, () => put(hook, 'exit 1')); await done(agent, { changes: ['x'] }); };
     const o = await office({ PM: simplePm(async (agent) => { await give(agent, 'Sara'); }), Sara, Omid: async () => {} }, { Sara: level, Omid: 'full' });
-    if (approver !== 'ceo') o.engine.saveEmployee({ ...o.engine.state().employees.find((one) => one.name === 'Sara')!, approver: o.ids[approver]! });
+    if (approver !== 'ceo') o.engine.saveEmployee(o.home, { ...team(o).employees.find((one) => one.name === 'Sara')!, approver: o.ids[approver]! });
     git(o.folder, 'init', '-q');
     o.engine.sendToPm(o.chat, 'go');
     await until(() => pending(o).length === 1 || ['accepted', 'failed'].includes(task(o)?.status), LONG);

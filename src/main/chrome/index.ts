@@ -52,7 +52,7 @@ export class Browsers implements WebTabs {
   chrome(): boolean { return this.mine?.ready ?? false; }
   open(who: Holder, where: Where): Promise<WebTab> { return where === 'chrome' ? this.there.open(who) : this.hands.open(who); }
   take(tab: string, who: Holder): Promise<WebTab | null> { return tab.startsWith(CHROME_TAB) ? this.there.take(tab, who) : this.hands.take(tab, who); }
-  offered(tab: string): { url: string; title: string; own: boolean } { return tab.startsWith(CHROME_TAB) ? this.there.offered(tab) : this.hands.offered(tab); }
+  offered(tab: string, projectId: string): { url: string; title: string; own: boolean } { return tab.startsWith(CHROME_TAB) ? this.there.offered(tab) : this.hands.offered(tab, projectId); }
   known(site: string): Promise<boolean> { return this.hands.known(site); }
   numbers(host: string): Promise<string[]> { return this.hands.numbers(host); }
 }
@@ -67,9 +67,9 @@ export function startChrome(window: BrowserWindow, engine: Promise<Engine>, hand
     source: app.isPackaged ? join(process.resourcesPath, 'extension') : join(app.getAppPath(), 'out/extension'), folder,
     keeper: keeperAt(join(home, 'pairing')),
     numbers: (host) => hands.numbers(host),
-    nameOf: (employee) => ready?.state().employees.find((one) => one.id === employee)?.name ?? '',
+    nameOf: ({ projectId, employeeId }) => ready?.state().teams[projectId]?.employees.find((one) => one.id === employeeId)?.name ?? '',
     language: () => ready?.state().settings.language ?? 'en',
-    stop: (all) => { for (const one of all) void ready?.stopEmployee(one.employeeId, one.conversationId).catch((error: Error) => console.error(error.message)); },
+    stop: (all) => { for (const one of all) void ready?.stopEmployee({ projectId: one.projectId, id: one.employeeId }, one.conversationId).catch((error: Error) => console.error(error.message)); },
     tell: (event: ChromeEvent) => { if (!window.isDestroyed()) window.webContents.send(CHROME_EVENTS, event); },
   }, ports);
   answer(CHROME_METHODS, chromeChannel, chromeProblem, trusted, Promise.resolve({

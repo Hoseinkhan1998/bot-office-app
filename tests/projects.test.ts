@@ -38,7 +38,7 @@ async function team(hold: (name: string, where: string, agent: FakeAgent) => Pro
   }, { Ben: 'ask', Cam: 'ask' });
   o.engine.setSettings({ maxAgents: 6 });
   mkdirSync(join(root, 'second'), { recursive: true });
-  const second = o.engine.newConversation(o.engine.addProject(join(root, 'second')).id, 'second').id;
+  const second = o.engine.newConversation(o.engine.addProject(join(root, 'second'), { from: o.home, alone: false, free: false }).id, 'second').id;
   return Object.assign(o, { second });
 }
 const begin = async (o: Office & { second: string }): Promise<void> => {

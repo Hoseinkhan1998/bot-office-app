@@ -5,7 +5,7 @@ import { expect, test } from 'vitest';
 import { usageOf } from '../src/engine/adapters/claude';
 import { Engine } from '../src/engine/engine';
 import { isNewer } from '../src/shared/version';
-import { office, root, until } from './office';
+import { office, root, until, who } from './office';
 
 test('the usage of Claude Code reads like that of the others', () => {
   const resets = '2026-12-25T12:20:00.000Z';
@@ -55,7 +55,7 @@ test('nothing is updated under the hands of someone who works, and nobody starts
   await until(() => o.adapter.live === 1);
   await expect(o.engine.update('fake')).rejects.toMatchObject({ code: 'tool-busy' });
   go();
-  await until(() => !o.engine.busy('pm'));
+  await until(() => !o.engine.busy(who(o, 'pm')));
   let end = (): void => {};
   o.adapter.latest = '1.0.0';
   o.adapter.update = async () => { expect(o.adapter.live).toBe(0); await new Promise<void>((done) => { end = done; }); o.adapter.version = '1.0.0'; };
@@ -77,7 +77,8 @@ test('an office with the old limit of three gets six, another choice stays', asy
     await first.close();
     // as 1.0.0 left it
     const db = new DatabaseSync(file);
-    db.exec('DROP TABLE kept; DROP TABLE courses; PRAGMA user_version = 6;');
+    db.exec(`DROP TABLE kept; DROP TABLE courses; DROP TABLE people; DROP TABLE lines; DROP TABLE away; CREATE TABLE employees (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+      CREATE TABLE routes ("from" TEXT NOT NULL, "to" TEXT NOT NULL, data TEXT NOT NULL DEFAULT '{}', PRIMARY KEY ("from", "to")); PRAGMA user_version = 6;`);
     db.close();
     const next = await Engine.start({ file, adapters: {} });
     expect(next.settings().maxAgents).toBe(now);

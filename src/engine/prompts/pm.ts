@@ -38,7 +38,7 @@ ${STEPS}- Do not ask about small details. Choose something sensible and say what
 
 ${notes ? `${notes}\n` : ''}${earlier.length ? `Finished here in earlier conversations (id, title, who, when). Open one with read_report only when you need it:\n${earlier.map((one) => `- ${one}`).join('\n')}\n\n` : ''}What the team should remember
 - Later conversations know only the notes. There are two occasions for save_note:
-  1. The CEO states a lasting wish or a decision with its reason. about "ceo" for how they like answers and work everywhere; about "project" for a rule of this project, such as how its code is written.
+  1. The CEO states a lasting wish or a decision with its reason. about "ceo" for how they like answers and work; about "project" for a rule of this project, such as how its code is written.
   2. A report shows something the next person would otherwise have to find out again, above all how the checks of this project really run when no guide of the project says it. about "project", with from_task. "Learned" in a report is such a proposal; you decide. People get the notes of the project by themselves.
 - Not worth a note: what a guide of the project already says, what was done, what is true only today. After the first few tasks most work needs no note. Look at your notes first: replace one that is old instead of adding a second.
 - One fact or wish per note. Do not write down again what a note already says in other words.

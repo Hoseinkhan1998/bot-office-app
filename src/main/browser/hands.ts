@@ -75,7 +75,7 @@ export class Hold implements WebTab {
 
   constructor(private readonly lent: Lent, private readonly who: Holder, private readonly numbers: (host: string) => Promise<string[]>, given: boolean) {
     this.keep = given;
-    this.grip = { employeeId: who.employeeId, conversationId: who.conversationId, state: 'works', doing: 'thinks', detail: '' };
+    this.grip = { projectId: who.projectId, employeeId: who.employeeId, conversationId: who.conversationId, state: 'works', doing: 'thinks', detail: '' };
   }
 
   // ------------------------------------------------------------- talking to the page
@@ -653,13 +653,13 @@ export class Hands implements WebTabs {
   }
   private get session(): Session { return this.here.session; }
 
-  async open(who: Holder): Promise<WebTab> { return this.here.lend(null, (lent) => new Hold(lent, who, (host) => this.numbers(host), false)); }
+  async open(who: Holder): Promise<WebTab> { return this.here.lend(who.projectId, null, (lent) => new Hold(lent, who, (host) => this.numbers(host), false)); }
   async take(tabId: string, who: Holder): Promise<WebTab | null> {
-    if (!this.here.free(tabId)) return null;
-    return this.here.lend(tabId, (lent) => new Hold(lent, who, (host) => this.numbers(host), true));
+    if (!this.here.free(tabId, who.projectId)) return null;
+    return this.here.lend(who.projectId, tabId, (lent) => new Hold(lent, who, (host) => this.numbers(host), true));
   }
-  offered(tabId: string): { url: string; title: string; own: boolean } {
-    const found = this.here.offered(tabId);
+  offered(tabId: string, projectId: string): { url: string; title: string; own: boolean } {
+    const found = this.here.offered(tabId, projectId);
     if (!found) throw new Problem('tab-gone', 'This tab is not there any more, or it shows no website.');
     if (found.held) throw new Problem('tab-held', 'Somebody already works in this tab.');
     return found;

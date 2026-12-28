@@ -17,9 +17,15 @@ export const LEVELS: Level[] = ['read', 'ask', 'trusted', 'full'];
 export const TASK_KINDS: TaskKind[] = ['code', 'design', 'data', 'writing', 'research', 'review'];
 export const PM = 'pm';
 export const CEO = 'ceo';
+/** The place of a team that waits for a first project. */
+export const NOWHERE = 'none';
+/** So many work at once on this computer, whatever the projects allow. */
+export const MOST_AT_ONCE = 12;
 
-export interface Employee {
-  id: string;
+/** A person is a person in one project. The same id in another one is somebody else. */
+export interface Who { projectId: string; id: string }
+
+export interface Employee extends Who {
   name: string;
   /** Role title, such as "Developer". */
   title: string;
@@ -37,8 +43,6 @@ export interface Employee {
   role: Role;
   look: Look;
   desk: string | null;
-  /** Projects this person may work in; null means all of them. */
-  projects: string[] | null;
   /** Skills this person may look up without being told: all that are on, or these. Missing: only what comes with a message. */
   skills?: 'all' | string[];
   removed: boolean;
@@ -80,10 +84,14 @@ export interface Route {
   together: boolean;
 }
 export interface Project { id: string; name: string; folder: string }
-/** Something the team remembers. Without a project it is about the CEO, counts everywhere and only the PM reads it. */
+/**
+ * Something the team remembers. `about` the CEO: how the CEO likes things, which only the PM reads. Without a project it is also
+ * about the CEO and counts in every project; only the CEO makes one so.
+ */
 export interface Note {
   id: string;
   projectId: string | null;
+  about?: 'ceo';
   text: string;
   at: number;
   /** Who it came from: `ceo`, or a person's id. */
@@ -94,7 +102,8 @@ export interface Note {
 /** What a list and a note can hold. */
 export const MOST_NOTES = 40;
 export const NOTE_LENGTH = 300;
-export interface NoteInput { id?: string; projectId?: string; text: string }
+/** `everywhere`: it counts in all projects, and `projectId` is the one it comes from or goes back to. */
+export interface NoteInput { id?: string; projectId?: string; about?: 'ceo'; everywhere?: boolean; text: string }
 
 export interface Conversation {
   id: string; projectId: string; title: string; createdAt: number;
@@ -402,11 +411,11 @@ export interface Settings {
   lookForUpdates: boolean;
   /** The first-start path was finished or skipped. */
   welcomed: boolean;
-  /** Where the user put the cards of the drawing. */
-  places: { id: string; x: number; y: number }[];
 }
+/** Where the user put a card of the drawing. */
+export interface Card { id: string; x: number; y: number }
 
-/** Desks for employees. */
+/** Desks for employees, in each project. */
 export const MOST_EMPLOYEES = 6;
 /** Largest attachment, in characters as sent. */
 export const MOST_ATTACHED = 8_000_000;
@@ -414,7 +423,7 @@ export const MOST_ATTACHED = 8_000_000;
 export const MOST_KEPT = 200_000_000;
 
 /** Why the branch of a folder cannot be changed now, and who is the reason. */
-export interface BranchLock { why: 'works' | 'waits' | 'line' | 'apart' | 'switching'; who: string[] }
+export interface BranchLock { why: 'works' | 'waits' | 'line' | 'apart' | 'switching'; who: Who[] }
 export interface BranchNow { name: string; /** On a commit and no branch: `name` is that commit, in short. */ detached: boolean; lock: BranchLock | null }
 export interface BranchList {
   local: { ref: string; name: string; at: number }[];
@@ -424,9 +433,26 @@ export interface BranchList {
   changed: number;
 }
 
-export interface EngineState {
+/** The office of one project. */
+export interface Team {
   employees: (Employee & { activity: Activity; taskId: string | null })[];
+  /** People who left; their reports stay. */
+  former: Employee[];
   routes: Route[];
+  /** The cards of the drawing that the user moved. */
+  cards: Card[];
+  /** What the CEO decided about websites for good. */
+  sites: SiteChoice[];
+}
+
+/** Who works in a new project: the team of `from`, or `alone` a PM with the same tool. `free`: whoever has full access there gets it here too. */
+export interface NewTeam { from: string | null; alone: boolean; free: boolean }
+/** The folder is a project now, or it is a new one and somebody must say who works there. */
+export type Added = { project: Project } | { asks: { folder: string; name: string } };
+
+export interface EngineState {
+  /** By project; without any project the one team waits under `NOWHERE`. */
+  teams: Record<string, Team>;
   projects: Project[];
   conversations: Conversation[];
   /** Everything under way or in line, the oldest first. */
@@ -441,12 +467,8 @@ export interface EngineState {
   questions: Question[];
   settings: Settings;
   notes: Note[];
-  /** What the CEO decided about websites for good. */
-  sites: SiteChoice[];
   /** Changes of notes that can still be taken back. */
   undoable: string[];
-  /** People who left; their reports stay. */
-  former: Employee[];
   /** Tools this office can use. */
   providers: Provider[];
   /** Tools that are being connected or installed, or where that did not work. */
@@ -457,8 +479,8 @@ export interface EngineState {
   branches: Record<string, BranchNow>;
 }
 
-type Optional = 'role' | 'look' | 'desk' | 'projects' | 'skills';
-export type EmployeeInput = Omit<Employee, 'id' | 'removed' | Optional> & Partial<Pick<Employee, Optional>> & { id?: string };
+type Optional = 'role' | 'look' | 'desk' | 'skills';
+export type EmployeeInput = Omit<Employee, 'id' | 'projectId' | 'removed' | Optional> & Partial<Pick<Employee, Optional>> & { id?: string };
 export type Tried = { ok: true; answer: string; ms: number } | { ok: false; code: CauseCode; message: string };
 
 /** What the renderer may ask for. There is deliberately no general "run a command". */
@@ -560,10 +582,10 @@ export interface EngineApi {
   /** `where`: the browser the user chose for a website. */
   answerApproval(approvalId: string, answer: ApprovalAnswer, where?: Where): Promise<void>;
   /** The next employee who wants to use this site asks again. */
-  forgetSite(site: string): Promise<void>;
+  forgetSite(projectId: string, site: string): Promise<void>;
   answerQuestion(questionId: string, answer: string): Promise<void>;
-  /** Stops what this person does, everywhere or only in one conversation. */
-  stopEmployee(employeeId: string, conversationId?: string): Promise<void>;
+  /** Stops what this person does in the project, or only in one conversation. */
+  stopEmployee(who: Who, conversationId?: string): Promise<void>;
   stopAll(conversationId?: string): Promise<void>;
   continueTask(taskId: string): Promise<void>;
   /** Throws away the separate copy of a task that nobody works on. What it changed there is gone. */
@@ -574,11 +596,16 @@ export interface EngineApi {
   switchBranch(projectId: string, ref: string): Promise<void>;
   /** Why people cannot work in separate copies of this project; null when they can. */
   apart(projectId: string): Promise<NoPlaces | null>;
-  saveEmployee(employee: EmployeeInput): Promise<Employee>;
-  removeEmployee(employeeId: string): Promise<void>;
-  setRoutes(routes: RouteInput[]): Promise<void>;
+  saveEmployee(projectId: string, employee: EmployeeInput): Promise<Employee>;
+  removeEmployee(who: Who): Promise<void>;
+  setRoutes(projectId: string, routes: RouteInput[]): Promise<void>;
+  setCards(projectId: string, cards: Card[]): Promise<void>;
+  /** The team of `from` takes the place of the one here. */
+  takeTeam(projectId: string, from: string, free: boolean): Promise<void>;
   /** Opens the system folder picker; null when the user cancels. */
-  addProject(): Promise<Project | null>;
+  addProject(): Promise<Added | null>;
+  /** The answer to who works in the new project. */
+  settleProject(folder: string, team: NewTeam): Promise<Project>;
   removeProject(projectId: string): Promise<void>;
   setSettings(settings: Partial<Settings>): Promise<Settings>;
   /** `anew` also looks for the program again. */
