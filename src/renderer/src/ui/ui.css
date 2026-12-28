@@ -792,7 +792,9 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 .offer p, .offered p { margin: 0; overflow-wrap: anywhere; }
 .offer details p, .offered details p { margin-top: 6px; }
 .offer .job, .offered .job { white-space: pre-wrap; }
-.offer .meaning, .offered .meaning { margin: 4px 0 0; padding-inline-start: 18px; }
+.offer .meaning, .offered .meaning { margin: 4px 0 0; padding: 0; list-style: none; }
+.offer .names .chip, .offered .names .chip { display: inline-block; margin-inline-start: 6px; }
 .offered .faces { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .offered .faces span { display: inline-flex; align-items: center; gap: 5px; }
 .offered .icon { width: 15px; height: 15px; vertical-align: -3px; color: var(--good); }
+.app .offer .people .row button { min-height: 26px; padding-inline: 0; margin-inline-end: 10px; }

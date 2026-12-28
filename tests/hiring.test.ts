@@ -109,6 +109,19 @@ describe('what the PM may propose', () => {
     expect(names(o)).toEqual(['Sara']);
   });
 
+  it('is not tried again in the turn in which the CEO said no', async () => {
+    let again: boolean | null = null, go = (): void => {};
+    const gone = new Promise<void>((done) => { go = done; });
+    const o = await office({ PM: async (agent) => { if (agent.history.length > 1) return; await propose(agent); await gone; again = (await agent.tool('propose_team', TEAM)).ok; } });
+    o.engine.sendToPm(o.chat, 'hire');
+    await until(() => open(o) !== undefined);
+    o.engine.declineProposed(open(o).id, null);
+    go();
+    await until(() => again !== null);
+    expect(again).toBe(false);
+    expect(open(o)).toBeUndefined();
+  });
+
   it('hires nobody, whatever else the PM tries', async () => {
     let tools: string[] = [];
     const tried: boolean[] = [];

@@ -145,6 +145,8 @@ export function inputProblem(method: Method, args: unknown[]): string | null {
   if (method === 'sendToPm' && args.length === 2) args = [...args, []];
   if (method === 'send' && args.length === 3) args = [...args, []];
   if (method === 'send' && args.length === 4) args = [...args, {}];
+  // a plain no
+  if (method === 'declineProposed' && args[1] === null) args = [args[0], 'no'];
   // up to the last finished answer
   if (method === 'fork' && args.length === 1) args = [...args, 0];
   // skills of the user alone, without a project

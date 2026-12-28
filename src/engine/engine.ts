@@ -1282,6 +1282,9 @@ export class Engine {
     const was = { ...proposal, ...more, status, unfit: [], version: proposal.version + 1 };
     this.store.put('proposals', was);
     this.log('proposal-decided', { conversationId: proposal.conversationId, employeeId: PM, taskId: null }, { id: proposal.id, was });
+    // the turn that proposed may still be going on, and gets no second try out of a yes or a no
+    const { turn } = this.pmRun(proposal.conversationId);
+    if (turn && status !== 'replaced') turn.byCeo = false;
     return was;
   }
 

@@ -64,6 +64,8 @@ sequenceDiagram
 
 The manager can also do the work itself, by the same rules and in a copy of its own when a colleague is writing. It is the usual way and not the only one: the user can also write straight to one employee, without a line and without a review, and the manager hears of it afterwards. Several conversations in several projects run at the same time, and the same employee can work in more than one.
 
+When the user asks for people, the manager reads what can be hired here now (tools that are signed in, their models, free desks) and hands in a proposal, which the engine checks like something from a stranger. It can do no more than that: people and lines come only from the user's yes on that very card, all in one step or not at all, and after everything was checked again.
+
 Agents never wait inside an open turn for somebody else. They end their turn, and the office wakes them with a message. That keeps usage down and makes every step survive a restart.
 
 ## Three tools, one interface

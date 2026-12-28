@@ -21,8 +21,9 @@ function useTeam(proposal: Proposal) {
 }
 
 function Tool({ person }: { person: Proposed }) {
+  const text = useText();
   const { models } = useModels(person.provider);
-  return <small><bdi>{TOOLS[person.provider]}</bdi> · <bdi>{models?.find((one) => one.id === person.model)?.name ?? person.model}</bdi>{person.effort && <> · <bdi>{person.effort}</bdi></>}</small>;
+  return <small><bdi>{TOOLS[person.provider]}</bdi> · <bdi>{models?.find((one) => one.id === person.model)?.name ?? person.model}</bdi>{person.effort && <> · <bdi>{person.effort}</bdi></>} · <span>{text.levels[person.level]}</span></small>;
 }
 
 function Details({ person, approver }: { person: Proposed; approver: string }) {
@@ -68,7 +69,6 @@ export function ProposalCard({ proposal }: { proposal: Proposal }) {
               <div className="names"><b><bdi>{one.name}</bdi></b> <span className="soft"><bdi>{one.title}</bdi></span>{one.edited && !one.out && <span className="chip">{say.edited}</span>}{one.out && <span className="chip">{say.isOut}</span>}</div>
               {!one.out && <>
                 <Tool person={one} />
-                <small>{text.levels[one.level]}</small>
                 <p dir={dirOf(one.why)}>{one.why}</p>
                 {one.job.length > LONG_JOB && <p className="warn">{say.longJob(number(one.job.length))}</p>}
                 {proposal.unfit.filter((odd) => odd.who === one.id).map((odd) => <p key={odd.code} className="warn">{say.unfit[odd.code]('')}{odd.code === 'signed-out' && <> <button type="button" className="text" onClick={() => useOffice.setState({ window: { kind: 'accounts' } })}>{text.openAccounts}</button></>}</p>)}
@@ -114,7 +114,7 @@ export function Decided({ proposal }: { proposal: Proposal }) {
         <p dir={dirOf(proposal.why)}>{proposal.why}</p>
         <ul className="people">{proposal.people.map((one) => <li key={one.id} data-out={one.out === true}><Face look={one.look} size={30} /><div className="grow">
           <div className="names"><b><bdi>{one.name}</bdi></b> <span className="soft"><bdi>{one.title}</bdi></span>{one.out && <span className="chip">{text.hiring.isOut}</span>}</div>
-          <Tool person={one} /><small>{text.levels[one.level]}</small><p dir={dirOf(one.why)}>{one.why}</p><Details person={one} approver={one.approver === CEO ? text.approverYou : name(one.approver)} />
+          <Tool person={one} /><p dir={dirOf(one.why)}>{one.why}</p><Details person={one} approver={one.approver === CEO ? text.approverYou : name(one.approver)} />
         </div></li>)}</ul>
         <Lines said={meaningOf(proposal.lines, name, text).filter((one) => one !== text.meansEnd)} />
       </details>
