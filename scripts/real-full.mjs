@@ -15,7 +15,7 @@ const began = Date.now();
 const note = (...what) => console.log(`${((Date.now() - began) / 1000).toFixed(1)}s`, ...what);
 const { app, page, problems } = await start({ data, fresh: false, simulated: false, project, size: [1366, 768] });
 const shot = (name) => page.screenshot({ path: join(out, `${tool}-${name}.jpg`), type: 'jpeg', quality: 88 });
-const state = () => page.evaluate(() => window.engine.state());
+const state = () => page.evaluate(() => window.desk.state());
 let cards = 0;
 try {
   await page.evaluate(() => { localStorage.setItem('address-hidden', '1'); });
@@ -25,41 +25,41 @@ try {
     pen.fillStyle = 'white'; pen.fillRect(0, 0, 640, 260); pen.fillStyle = 'black'; pen.font = 'bold 84px Arial'; pen.fillText(text, 50, 160);
     return canvas.toDataURL('image/png').split(',')[1];
   }, word), 'base64'));
-  const account = await page.evaluate((one) => window.engine.probe(one), tool);
+  const account = await page.evaluate((one) => window.desk.probe(one), tool);
   note(tool, account.version, JSON.stringify(account.quota), account.problem ?? '');
   const model = await page.evaluate(async (one) => {
-    const all = await window.engine.models(one);
+    const all = await window.desk.models(one);
     const small = { claude: /haiku/i, codex: /luna|mini/i, antigravity: /flash|helium/i }[one];
     return all.find((it) => small.test(`${it.id} ${it.name}`)) ?? { none: all.map((it) => it.id) };
   }, tool);
   note('model', JSON.stringify(model));
   const who = await page.evaluate(async ([provider, it]) => {
-    const { engine } = window;
+    const { desk: engine } = window;
     await engine.setSettings({ welcomed: true, language: 'fa' });
-    const base = { title: 'برنامه‌نویس', job: '', provider, model: it.id, effort: it.efforts?.includes('low') ? 'low' : null, approver: 'ceo', extra: '', role: 'developer', desk: null, projects: null, look: { antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false, color: '#19b3a3' } };
+    const base = { title: 'برنامه‌نویس', job: '', provider, model: it.id, effort: it.efforts?.includes('low') ? 'low' : null, approver: 'ceo', extra: '', role: 'developer', desk: null, look: { antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false, color: '#19b3a3' } };
     const full = await engine.saveEmployee({ ...base, name: 'سارا', level: 'full', agreed: true });
     const low = await engine.saveEmployee({ ...base, name: 'امید', level: 'ask' });
     return { full, low };
   }, [tool, model]);
   await app.evaluate(({ dialog }, picked) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [picked] }); }, project);
-  const chat = await page.evaluate(async () => (await window.engine.newConversation((await window.engine.addProject()).id, 'دسترسی کامل')).id);
+  const chat = await page.evaluate(async () => (await window.desk.newConversation((await window.desk.addProject()).id, 'دسترسی کامل')).id);
   await page.reload();
   await page.waitForFunction(() => window.officeDebug);
   await page.locator('.enter').click();
   /** Sends one message and gives back the answer. Whatever is asked is written down and refused. */
   const say = async (person, text, during = () => {}) => {
-    const from = (await page.evaluate((id) => window.engine.events({ conversationId: id, limit: 2000 }), chat)).at(-1)?.seq ?? 0;
-    await page.evaluate(([to, id, what]) => window.engine.send(to, id, what), [chat, person.id, text]);
+    const from = (await page.evaluate((id) => window.desk.events({ conversationId: id, limit: 2000 }), chat)).at(-1)?.seq ?? 0;
+    await page.evaluate(([to, id, what]) => window.desk.send(to, id, what), [chat, person.id, text]);
     const end = Date.now() + 180_000;
     for (;;) {
       const now = await state();
-      for (const one of now.approvals) { cards++; note('  CARD', one.kind, one.human ?? '', one.what.slice(0, 200)); await page.evaluate((id) => window.engine.answerApproval(id, 'refuse'), one.id); }
+      for (const one of now.approvals) { cards++; note('  CARD', one.kind, one.human ?? '', one.what.slice(0, 200)); await page.evaluate((id) => window.desk.answerApproval(id, 'refuse'), one.id); }
       during();
       if (!now.works.length && !now.queue.length) break;
       if (Date.now() > end) throw new Error('took too long');
       await page.waitForTimeout(150);
     }
-    const events = (await page.evaluate((id) => window.engine.events({ conversationId: id, limit: 2000 }), chat)).filter((one) => one.seq > from);
+    const events = (await page.evaluate((id) => window.desk.events({ conversationId: id, limit: 2000 }), chat)).filter((one) => one.seq > from);
     for (const one of events) if (['tool', 'permission', 'problem', 'call-refused', 'direct-ended'].includes(one.type)) note(' ', one.type, JSON.stringify(one.data).slice(0, 700));
     const answer = events.filter((one) => one.type === 'message' && one.data.from === person.id).map((one) => one.data.text).join('\n---\n');
     note(`${person.name}:`, answer);
@@ -82,7 +82,7 @@ try {
   const low = await say(who.low, ask);
   note('BELOW FULL', 'says the word:', low.includes('KOLIBRI'), 'cards', cards - before);
   const { low: old } = who;
-  await page.evaluate((one) => { const { removed: _r, ...rest } = one; return window.engine.saveEmployee({ ...rest, level: 'full', agreed: true }); }, old);
+  await page.evaluate((one) => { const { removed: _r, ...rest } = one; return window.desk.saveEmployee({ ...rest, level: 'full', agreed: true }); }, old);
   const raised = cards;
   const after = await say(who.low, 'حالا چی؟ دوباره همون عکس رو نگاه کن.');
   note('RAISED IN THE MIDDLE SAYS THE WORD', after.includes('KOLIBRI'), 'cards', cards - raised);

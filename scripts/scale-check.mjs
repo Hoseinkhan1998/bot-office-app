@@ -29,7 +29,7 @@ for (const [scale, language] of [[1.25, 'fa'], [1.25, 'en'], [1.5, 'fa'], [1.5, 
   const data = join(root, `data-${scale}-${language}`);
   {
     const { app, page } = await start({ data, fresh: false, simulated: false, project, size: [1100, 700] });
-    await page.evaluate(async (chosen) => { const { engine } = window; await engine.setSettings({ language: chosen, welcomed: true }); await engine.newConversation((await engine.addProject()).id, 'x'); }, language);
+    await page.evaluate(async (chosen) => { const { desk: engine } = window; await engine.setSettings({ language: chosen, welcomed: true }); await engine.newConversation((await engine.addProject()).id, 'x'); }, language);
     await app.close();
   }
   const { page, close, problems } = await open(resolve('release/win-unpacked'), data, { args: [`--force-device-scale-factor=${scale}`] });

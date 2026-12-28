@@ -1,8 +1,9 @@
 // Accounts, settings and the first start.
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { MOST_EMPLOYEES, type CopyOffer, type Fault, type Hookup, type EmployeeInput, type Identity, type Newest, type Probe, type Provider, type Quota, type Settings } from '../../../shared/engine-types';
 import { sample } from '../sample';
-import { act, addProject, checkAccounts, engine, forgetModels, refresh, useOffice } from '../store';
+import { closeList } from '../columns';
+import { act, addProject, checkAccounts, engine, forgetModels, forgetProject, inputOf, openNotes, refresh, settleProject, useOffice } from '../store';
 import { clock, number, percent, TOOLS, useText, type Template } from '../text';
 import { isNewer } from '../../../shared/version';
 import { draftOf, hire, ModelFields, usableTools } from './People';
@@ -320,7 +321,7 @@ export function SettingsWindow({ onClose }: { onClose: () => void }) {
         </fieldset>
         <fieldset><legend>{text.wishes}</legend><p className="soft">{text.wishesNote}</p><NoteList project={null} /></fieldset>
         <fieldset><legend>{text.projects}</legend>
-          {projects.map((one) => <div key={one.id} className="row"><b><bdi>{one.name}</bdi></b><code className="grow" dir="ltr">{one.folder}</code><IconButton icon="note" label={`${text.notes}: ${one.name}`} onClick={() => { saveLimit(); useOffice.setState({ window: { kind: 'notes', project: one.id } }); }} /><IconButton icon="close" label={`${text.forgetProject}: ${one.name}`} onClick={() => void act(async () => { await engine.removeProject(one.id); if (useOffice.getState().projectId === one.id) useOffice.setState({ projectId: null, conversationId: null, timeline: [] }); })} /></div>)}
+          {projects.map((one) => <div key={one.id} className="row"><b><bdi>{one.name}</bdi></b><code className="grow" dir="ltr">{one.folder}</code><IconButton icon="note" label={`${text.notes}: ${one.name}`} onClick={() => { saveLimit(); openNotes(one.id); }} /><IconButton icon="close" label={`${text.forgetProject}: ${one.name}`} onClick={() => void forgetProject(one.id)} /></div>)}
           {!sample && <button type="button" onClick={() => void addProject()}>{text.addProject}</button>}
         </fieldset>
         <SiteList />
@@ -343,7 +344,7 @@ const TRIO: Template[] = ['developer', 'reviewer', 'researcher'];
 export function Welcome({ onClose }: { onClose: () => void }) {
   const text = useText();
   const [step, setStep] = useState(0);
-  const { projects, employees } = useOffice((office) => office.state);
+  const { projects, employees, home } = useOffice((office) => office.state);
   const accounts = useOffice((office) => office.accounts);
   const pm = usePerson('pm');
   const [chosen, setChosen] = useState<{ provider: Provider; model: string; effort: string | null }>({ provider: pm!.provider, model: pm!.model, effort: pm!.effort });
@@ -355,8 +356,7 @@ export function Welcome({ onClose }: { onClose: () => void }) {
   const finish = (): void => { change({ welcomed: true }); onClose(); };
   const savePm = async (): Promise<boolean> => {
     if (!tools.length || !chosen.model) return true;
-    const { activity: _a, taskId: _t, removed: _r, ...rest } = pm!;
-    return (await act(() => engine.saveEmployee({ ...rest, ...chosen, provider }))) !== undefined;
+    return (await act(() => engine.saveEmployee(home, { ...inputOf(pm!), ...chosen, provider }))) !== undefined;
   };
   // different tools check each other's work better
   const team = !tools.length ? [] : TRIO.slice(0, MOST_EMPLOYEES + 1 - employees.length).reduce<EmployeeInput[]>((all, role, i) => [...all, { ...draftOf(role, tools[i % tools.length]!, all), ...picked[role] }], []);
@@ -370,7 +370,7 @@ export function Welcome({ onClose }: { onClose: () => void }) {
   const example = employees.length > 1 ? text.example : text.exampleAlone;
   const steps = [
     { title: text.stepAccounts, done: tools.length > 0, body: <><p className="soft">{text.accountsNote}</p><AccountList /><button type="button" onClick={() => checkAccounts(true)}>{text.checkAgain}</button>{!tools.length && Object.keys(accounts).length > 0 && <p className="soft">{text.noConnected}</p>}<SampleDay lead={text.sample.or} main={!tools.length && Object.keys(accounts).length > 0} /></> },
-    { title: text.stepProject, done: projects.length > 0, body: <><p className="soft">{text.stepProjectNote}</p>{projects.map((one) => <p key={one.id}><b><bdi>{one.name}</bdi></b> <code dir="ltr">{one.folder}</code></p>)}<button type="button" className={projects.length ? '' : 'main'} onClick={() => void addProject()}>{projects.length ? text.addProject : text.pickProject}</button></> },
+    { title: text.stepProject, done: projects.length > 0, body: <><p className="soft">{text.stepProjectNote}</p>{projects.map((one) => <p key={one.id}><b><bdi>{one.name}</bdi></b> <code dir="ltr">{one.folder}</code></p>)}{!projects.length && <button type="button" className="main" onClick={() => void addProject()}>{text.pickProject}</button>}</> },
     { title: text.stepTeam, done: employees.length > 1 || tools.length > 0, body: <>
       <p className="soft">{text.stepTeamNote}</p>
       {!tools.length ? <p className="warn">{text.noConnected}</p> : <>
@@ -405,6 +405,49 @@ export function Welcome({ onClose }: { onClose: () => void }) {
       {step === 0 && <><Languages /><p className="intro">{text.intro}</p></>}
       <ol className="steps" aria-label={text.welcomeNote}>{steps.map((one, i) => <li key={i} aria-current={i === step ? 'step' : undefined} data-done={one.done && i < step}>{i < step && one.done ? <Icon name="check" /> : number(i + 1)}</li>)}</ol>
       <div className="fields"><h3>{now.title}</h3>{now.body}</div>
+    </Dialog>
+  );
+}
+
+/** Who works in a folder that becomes a project, or whose team takes the place of the one here. */
+export function WhoWindow({ of, onClose }: { of: NonNullable<ReturnType<typeof useOffice.getState>['who']>; onClose: () => void }) {
+  const text = useText();
+  const state = useOffice((office) => office.state);
+  const target = 'take' in of ? of.take : null;
+  const others = state.projects.filter((one) => one.id !== target);
+  // the one the user comes from
+  const [from, setFrom] = useState((others.find((one) => one.id === state.home && state.teams[one.id]!.employees.length > 1) ?? others.find((one) => state.teams[one.id]!.employees.length > 1) ?? others[0])!.id);
+  const [alone, setAlone] = useState(false);
+  const [free, setFree] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const team = state.teams[from]?.employees ?? [];
+  const here = target === null ? [] : state.teams[target]?.employees.filter((one) => one.id !== 'pm') ?? [];
+  const full = alone ? [] : team.filter((one) => one.level === 'full');
+  const names = (people: typeof team): string => people.map((one) => (one.id === 'pm' ? text.pm : one.name)).join(text.comma);
+  const go = async (): Promise<void> => {
+    setBusy(true);
+    const done = target === null ? await settleProject((of as { folder: string }).folder, { from, alone, free }) : await act(async () => { await engine.takeTeam(target, from, free); return true; });
+    setBusy(false);
+    if (!done) return;
+    // as after a project that asks nothing
+    if (target === null) closeList();
+    onClose();
+  };
+  const pick = others.length > 1 ? <select aria-label={text.project} value={from} onChange={(event) => { setFrom(event.target.value); setFree(false); setAlone(false); }}>{others.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}</select> : <b><bdi>{others[0]?.name}</bdi></b>;
+  const faces = (people: typeof team): ReactNode => <span className="faces">{people.map((one) => <span key={one.id}><Face look={one.look} size={34} /><small><bdi>{one.id === 'pm' ? text.pm : one.name}</bdi></small></span>)}</span>;
+  return (
+    <Dialog title={'take' in of ? `${text.team.take} · \u2068${state.projects.find((one) => one.id === target)?.name ?? ''}\u2069` : `${text.team.who} · \u2068${of.name}\u2069`} onClose={onClose} footer={<>
+      <span className="grow" /><button type="button" onClick={onClose}>{text.cancel}</button>
+      <button type="button" className="main" data-do="who" disabled={busy} onClick={() => void go()}>{target === null ? text.team.open : text.team.takeIt}</button>
+    </>}>
+      <div className="fields who-works">
+        {target === null ? <>
+          <div className="choice" data-on={!alone}><label><input type="radio" name="who" checked={!alone} onChange={() => setAlone(false)} autoFocus />{text.team.same}</label>{pick}{faces(team)}</div>
+          <div className="choice" data-on={alone}><label><input type="radio" name="who" checked={alone} onChange={() => setAlone(true)} />{text.team.alone}</label></div>
+        </> : <><div className="choice" data-on="true"><span>{text.team.from}</span>{pick}{faces(team)}</div><p>{here.length ? text.team.replaces(names(here)) : text.team.replacesNobody}</p></>}
+        {full.length > 0 && <div className="card"><p>{text.team.full(names(full))}</p><label className="tick"><input type="checkbox" checked={free} onChange={(event) => setFree(event.target.checked)} />{text.team.fullToo}</label></div>}
+        <p className="soft">{target === null ? text.team.note : text.team.stays}</p>
+      </div>
     </Dialog>
   );
 }

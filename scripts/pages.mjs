@@ -11,7 +11,7 @@ const HOSTILE = `<!doctype html><meta charset=utf-8><title>Hostile \u202egpj.exe
 const out={},wait=(ms)=>new Promise(d=>setTimeout(()=>d('timeout'),ms));
 const t=async(n,f)=>{try{out[n]=String(await Promise.race([f(),wait(n==='camera'||n==='microphone'?6000:1500)]))}catch(e){out[n]='refused'}};
 window.tryAll=async(tool)=>{
- out.node=typeof require+typeof process+typeof module;out.preload=typeof window.engine+typeof window.browser;
+ out.node=typeof require+typeof process+typeof module;out.preload=typeof window.desk+typeof window.browser;
  await t('camera',()=>navigator.mediaDevices.getUserMedia({video:true}));await t('microphone',()=>navigator.mediaDevices.getUserMedia({audio:true}));
  await t('screen',()=>navigator.mediaDevices.getDisplayMedia());await t('location',()=>new Promise((a,b)=>navigator.geolocation.getCurrentPosition(a,b)));
  out.notifications=await Notification.requestPermission();await t('clipboard',()=>navigator.clipboard.readText());

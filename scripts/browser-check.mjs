@@ -74,8 +74,8 @@ const go = async (text) => {
 };
 const alive = (id) => { try { process.kill(id, 0); return true; } catch { return false; } };
 
-await page.evaluate(async (project) => { await window.engine.setSettings({ welcomed: true, language: 'fa' }); void project; }, work);
-await page.evaluate(() => window.engine.addProject());
+await page.evaluate(async (project) => { await window.desk.setSettings({ welcomed: true, language: 'fa' }); void project; }, work);
+await page.evaluate(() => window.desk.addProject());
 await page.evaluate(() => { window.old = true; sessionStorage.clear(); location.reload(); }).catch(() => {});
 await page.waitForFunction(() => window.officeDebug && !window.old, null, { timeout: 30000 });
 
@@ -151,7 +151,7 @@ check('a card can be taken away', await page.locator('.page-card').count() === 2
 await page.fill('.composer textarea', 'دکمه غلط املایی دارد، درستش کنید');
 await page.keyboard.press('Enter');
 await until('the message goes', async () => (await page.locator('.page-card').count()) === 0);
-const sent = await page.evaluate(async () => { const { conversations } = await window.engine.state(); const all = await window.engine.events({ conversationId: conversations.at(-1).id, types: ['message'] }); return Promise.all((all[0].data.files ?? []).map((one) => window.engine.attachment(one.id))); });
+const sent = await page.evaluate(async () => { const { conversations } = await window.desk.state(); const all = await window.desk.events({ conversationId: conversations.at(-1).id, types: ['message'] }); return Promise.all((all[0].data.files ?? []).map((one) => window.desk.attachment(one.id))); });
 check('exactly the card was sent', sent.some((one) => one.data === card) && sent.some((one) => one.data === errors), sent.map((one) => one.name));
 
 // ------------------------------------------------------------- windows of the office
@@ -203,10 +203,10 @@ await go(`https://127.0.0.2:${securePort}`);
 await until('another address asks again', async () => tabOf(await state()).fault?.kind === 'certificate');
 
 // ------------------------------------------------------------- the hostile page
-await page.evaluate(async () => { await window.engine.setSettings({ language: 'en' }); window.old = true; location.reload(); }).catch(() => {});
+await page.evaluate(async () => { await window.desk.setSettings({ language: 'en' }); window.old = true; location.reload(); }).catch(() => {});
 await page.waitForFunction(() => window.officeDebug && !window.old && document.querySelector('.browser .address'), null, { timeout: 30000 });
 check('a restarted window shows the browser again', true);
-const before = await page.evaluate(() => window.engine.state());
+const before = await page.evaluate(() => window.desk.state());
 await go(`${site.at}/hostile`);
 await loaded('/hostile');
 await app.evaluate(({ session }) => { globalThis.codes = []; session.fromPartition('persist:browser').webRequest.onCompleted((details) => { globalThis.codes.push([details.url, details.statusCode]); }); });
@@ -239,7 +239,7 @@ await inside('fake();0');
 await page.waitForTimeout(600);
 check('the page cannot fake a pick', (await state()).picking && (await page.locator('.page-card').count()) === 0);
 await page.click('.pick');
-const after = await page.evaluate(() => window.engine.state());
+const after = await page.evaluate(() => window.desk.state());
 check('the office is unchanged', JSON.stringify(after.employees.map((one) => [one.id, one.level])) === JSON.stringify(before.employees.map((one) => [one.id, one.level])) && after.projects.length === before.projects.length);
 await app.evaluate(({ BrowserWindow }) => { const own = BrowserWindow.getAllWindows()[0].webContents; BrowserWindow.getAllWindows()[0].contentView.children.find((one) => one.webContents && one.webContents !== own && one.getVisible()).webContents.forcefullyCrashRenderer(); });
 await until('a crash is told', async () => tabOf(await state()).fault?.kind === 'crashed');
@@ -326,6 +326,9 @@ check('no errors in our own window', problems.length === 0, problems);
 await page.click('.browser .home');
 // what was open is written down a few seconds later
 await page.waitForTimeout(6000);
+// how long Chromium waits before it writes grows with what was written lately, so a crash may still bring the browser back open; here it is written now
+await app.evaluate(({ session }) => session.defaultSession.flushStorageData());
+await page.waitForTimeout(500);
 // as in a crash: nobody can tidy up
 process.kill(pid, 'SIGKILL');
 // the helper has to notice it first, which takes longer on a busy computer

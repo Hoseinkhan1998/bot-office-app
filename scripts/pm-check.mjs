@@ -18,7 +18,7 @@ for (const [language, theme] of [['fa', 'dark'], ['en', 'light']]) {
   const state = () => wholeState(page);
   const yes = async () => {
     await untilState(page, (s) => s.approvals.some((one) => one.status === 'pending' && one.employeeId === 'pm'));
-    await page.evaluate(async () => { const { engine } = window; await engine.answerApproval((await engine.state()).approvals.find((one) => one.status === 'pending').id, 'once'); });
+    await page.evaluate(async () => { const { desk: engine } = window; await engine.answerApproval((await engine.state()).approvals.find((one) => one.status === 'pending').id, 'once'); });
   };
   try {
     // ---- the first start, hiring nobody
@@ -85,8 +85,8 @@ for (const [language, theme] of [['fa', 'dark'], ['en', 'light']]) {
     writeFileSync(join(work, 'one.txt'), 'one');
     execFileSync('git', ['init', '-q'], { cwd: work });
     await page.evaluate(async (persian) => {
-      const { engine } = window;
-      const { id } = await engine.saveEmployee({ name: persian ? 'سارا' : 'Sara', title: persian ? 'نویسنده' : 'Writer', job: '', provider: 'fake', model: 'fake', effort: null, level: 'trusted', approver: 'ceo', extra: '', role: 'writer', desk: null, projects: null, look: { color: '#19b3a3', antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false } });
+      const { desk: engine } = window;
+      const { id } = await engine.saveEmployee({ name: persian ? 'سارا' : 'Sara', title: persian ? 'نویسنده' : 'Writer', job: '', provider: 'fake', model: 'fake', effort: null, level: 'trusted', approver: 'ceo', extra: '', role: 'writer', desk: null, look: { color: '#19b3a3', antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false } });
       await engine.setRoutes([{ from: 'pm', to: id }]);
     }, fa);
     await say(fa ? 'یادداشت را بده به سارا و عنوان را خودت بنویس، هر دو کنار هم.' : 'Give the note to Sara and write the title yourself, both of you beside each other.');

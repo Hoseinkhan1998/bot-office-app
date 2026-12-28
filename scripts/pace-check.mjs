@@ -3,7 +3,7 @@
 import { start } from './shell.mjs';
 
 const { app, page } = await start({ data: 'out/pace-check', size: [1366, 768], args: ['--disable-features=CalculateNativeWinOcclusion'] });
-await page.evaluate(() => window.engine.setSettings({ welcomed: true }));
+await page.evaluate(() => window.desk.setSettings({ welcomed: true }));
 await page.waitForTimeout(3000);
 let bad = 0;
 const check = (what, fine, seen) => { if (!fine) bad++; console.log(fine ? 'ok  ' : 'BAD ', what, JSON.stringify(seen)); };

@@ -24,14 +24,14 @@ async function run(language, theme) {
   const press = (what) => page.locator(`.chat > header [data-do=${what}]`).click();
   const folders = [say('فروشگاه چای', 'tea-shop'), say('باغچه', 'garden'), say('سایت شخصی', 'home-page')].map((one) => join(resolve(`out/side-${name}`), one));
   for (const one of folders) { mkdirSync(one, { recursive: true }); writeFileSync(join(one, 'readme.md'), '# Demo\n'); }
-  await page.evaluate((said) => window.engine.setSettings({ welcomed: true, language: said, maxAgents: 6 }), language);
+  await page.evaluate((said) => window.desk.setSettings({ welcomed: true, language: said, maxAgents: 6 }), language);
   const projects = [];
   for (const one of folders) {
     await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, one);
-    projects.push((await page.evaluate(() => window.engine.addProject())).id);
+    projects.push((await page.evaluate(() => window.desk.addProject())).id);
   }
   await page.evaluate(async ([ids, persian]) => {
-    const { engine } = window;
+    const { desk: engine } = window;
     const look = (color) => ({ color, antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false });
     const hire = async (who, title, desk, color, role, level) => { const { id: to } = await engine.saveEmployee({ name: who, title, job: '', provider: 'fake', model: '', effort: null, level, approver: 'ceo', extra: '', look: look(color), desk, role }); const { routes } = await engine.state(); await engine.setRoutes([...routes, { from: 'pm', to }]); };
     await hire(persian ? 'سارا' : 'Sara', persian ? 'توسعه‌دهنده' : 'Developer', 'green', '#19b3a3', 'developer', 'ask');
@@ -64,7 +64,7 @@ async function run(language, theme) {
   await page.locator('.chats .open').nth(2).hover();
   await shot('1-full-list-browser');
   // ---- two projects at work: one waits for a yes, one is busy
-  const ask = async (title, text) => page.evaluate(async ([wanted, words]) => { const { id } = (await window.engine.state()).conversations.find((one) => one.title === wanted); await window.engine.sendToPm(id, words); }, [title, text]);
+  const ask = async (title, text) => page.evaluate(async ([wanted, words]) => { const { id } = (await window.desk.state()).conversations.find((one) => one.title === wanted); await window.desk.sendToPm(id, words); }, [title, text]);
   await ask(say('منوی تازه برای صفحهٔ اول', 'A new menu for the first page'), say('سه یادداشت slow بنویسید', 'three slow notes'));
   await ask(say('تقویم کاشت گوجه و خیار', 'When to plant tomatoes'), say('یک یادداشت بنویسید', 'write a note'));
   await untilState(page, (s) => s.approvals.length > 0 && s.works.length >= 3);

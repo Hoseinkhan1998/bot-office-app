@@ -19,16 +19,16 @@ for (const level of ['full', 'trusted']) {
   const { app, page, problems } = await start({ data: `out/near-${level}`, size: [1366, 768] });
   try {
     await page.evaluate(async (chosen) => {
-      const { engine } = window;
+      const { desk: engine } = window;
       await engine.setSettings({ welcomed: true, language: 'en' });
       const project = await engine.addProject();
-      const { id } = await engine.saveEmployee({ name: 'Sara', title: 'Dev', job: '', provider: 'fake', model: 'dev', effort: null, level: chosen, agreed: chosen === 'full', approver: 'ceo', extra: '', role: 'developer', desk: null, projects: null, look: { antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false, color: '#19b3a3' } });
+      const { id } = await engine.saveEmployee({ name: 'Sara', title: 'Dev', job: '', provider: 'fake', model: 'dev', effort: null, level: chosen, agreed: chosen === 'full', approver: 'ceo', extra: '', role: 'developer', desk: null, look: { antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false, color: '#19b3a3' } });
       await engine.setRoutes([{ from: 'pm', to: id }]);
       await engine.newConversation(project.id, 'x');
     }, level);
     const web = (address) => ['web_open', { address, why: 'x', use: true }];
     const steps = [web(`localhost:${port}`), ['wait', 1200], ['web_look', {}], ['web_act', { action: 'click', selector: 'a', why: 'x' }], web(`http://localhost:${port}/bounce`), web('http://127.0.0.1:47631/')];
-    await page.evaluate(async (text) => window.engine.sendToPm((await window.engine.state()).conversations[0].id, text), `eyes ${JSON.stringify(steps)} end`);
+    await page.evaluate(async (text) => window.desk.sendToPm((await window.desk.state()).conversations[0].id, text), `eyes ${JSON.stringify(steps)} end`);
     const now = await untilState(page, (it) => ['accepted', 'failed', 'reported'].includes(it.tasks[0]?.status));
     const said = JSON.stringify((now ?? await wholeState(page)).tasks[0]);
     if (level === 'full') {

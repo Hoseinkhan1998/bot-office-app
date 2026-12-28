@@ -25,7 +25,7 @@ const prepare = async (data, language) => {
   writeFileSync(join(project, 'server.mjs'), "import { createServer } from 'node:http';\ncreateServer((q, r) => r.end('shop')).listen(0, '127.0.0.1', function () { console.log('http://localhost:' + this.address().port); });\n");
   writeFileSync(join(project, 'package.json'), JSON.stringify({ scripts: { dev: 'node server.mjs' } }));
   const { app, page } = await start({ data, fresh: false, simulated: false, project, size: [1100, 700] });
-  await page.evaluate(async (chosen) => { const { engine } = window; await engine.setSettings({ language: chosen }); const one = await engine.addProject(); await engine.newConversation(one.id, 'x'); }, language);
+  await page.evaluate(async (chosen) => { const { desk: engine } = window; await engine.setSettings({ language: chosen }); const one = await engine.addProject(); await engine.newConversation(one.id, 'x'); }, language);
   await app.close();
 };
 
@@ -46,16 +46,16 @@ for (const language of ['fa', 'en']) {
   await prepare(join(root, `data-${language}`), language);
   const { page, close, problems } = await open(app, join(root, `data-${language}`), { env: BARE, clean: true, size: [1366, 768] });
   await page.waitForSelector('dialog[open]');
-  const probes = await page.evaluate(async () => Object.fromEntries(await Promise.all(['codex', 'antigravity', 'claude'].map(async (one) => [one, await window.engine.probe(one).then((it) => it, (error) => error.message)]))));
+  const probes = await page.evaluate(async () => Object.fromEntries(await Promise.all(['codex', 'antigravity', 'claude'].map(async (one) => [one, await window.desk.probe(one).then((it) => it, (error) => error.message)]))));
   check(`${language}: no tool is found`, Object.values(probes).every((one) => one.installed === false), probes);
   await wait(1500);
   await shot(page, `bare-welcome-${language}`);
   console.log((await page.locator('dialog[open]').innerText()).replaceAll('\n', ' | ').slice(0, 900));
-  await page.evaluate(() => window.engine.setSettings({ welcomed: true }));
+  await page.evaluate(() => window.desk.setSettings({ welcomed: true }));
   await page.reload();
   await page.waitForSelector('.status, .app');
   await page.waitForSelector('canvas');
-  await page.evaluate(async () => { const { conversations } = await window.engine.state(); await window.engine.sendToPm(conversations[0].id, 'سلام'); });
+  await page.evaluate(async () => { const { conversations } = await window.desk.state(); await window.desk.sendToPm(conversations[0].id, 'سلام'); });
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: language === 'fa' ? /پیام به مدیر پروژه/ : /Message your PM/ }).first().click();
   await page.waitForSelector('.trouble', { timeout: 20_000 }).catch(() => {});
@@ -73,15 +73,15 @@ for (const language of ['fa', 'en']) {
   for (const one of ['taskkill.exe', 'mswsock.dll', 'cmd.exe']) copyFileSync(join(system, 'System32', one), join(fake, 'System32', one));
   await prepare(data, 'fa');
   const { page, close, problems } = await open(app, data, { env: { SystemRoot: fake }, size: [1366, 768] });
-  const said = await page.evaluate(async () => { const [one] = (await window.engine.state()).projects; return window.browser.run(one.id, 'dev', 'node server.mjs').then(() => 'started', (error) => error.message); });
+  const said = await page.evaluate(async () => { const [one] = (await window.desk.state()).projects; return window.browser.run(one.id, 'dev', 'node server.mjs').then(() => 'started', (error) => error.message); });
   await wait(4000);
   check('without PowerShell a script does not start, with the reason', said.includes('no-powershell'), said);
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: /پیام به مدیر پروژه/ }).first().click();
-  await page.evaluate(async () => { const { conversations } = await window.engine.state(); await window.engine.sendToPm(conversations[0].id, 'فقط بگو سلام.'); });
-  for (let i = 0; i < 200 && !(await page.evaluate(async () => (await window.engine.events({ limit: 50 })).some((one) => one.type === 'turn-ended'))); i++) await wait(300);
+  await page.evaluate(async () => { const { conversations } = await window.desk.state(); await window.desk.sendToPm(conversations[0].id, 'فقط بگو سلام.'); });
+  for (let i = 0; i < 200 && !(await page.evaluate(async () => (await window.desk.events({ limit: 50 })).some((one) => one.type === 'turn-ended'))); i++) await wait(300);
   await wait(1000);
-  const events = await page.evaluate(() => window.engine.events({ limit: 50 }));
+  const events = await page.evaluate(() => window.desk.events({ limit: 50 }));
   check('and the chat says it once', events.filter((one) => one.type === 'unguarded').length === 1, events.map((one) => one.type));
   console.log(JSON.stringify(events.filter((one) => ['message', 'problem'].includes(one.type)).map((one) => one.data)).slice(0, 700), problems);
   await shot(page, 'no-powershell');

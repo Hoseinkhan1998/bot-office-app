@@ -15,24 +15,24 @@ async function run(language) {
   const { app, page, problems, work } = await start({ data: `out/apart-${language}`, size: [1600, 900] });
   const check = (name, good, more = '') => { console.log(good ? 'ok  ' : 'FAIL', language, name, good ? '' : more); if (!good) failed++; };
   const shot = (name) => page.screenshot({ path: join(out, `${name}-${language}.jpg`), type: 'jpeg', quality: 84 });
-  const say = (words) => page.evaluate(async (text) => { const { conversations } = await window.engine.state(); await window.engine.sendToPm(conversations[0].id, text); }, words);
-  const state = () => page.evaluate(() => window.engine.state());
+  const say = (words) => page.evaluate(async (text) => { const { conversations } = await window.desk.state(); await window.desk.sendToPm(conversations[0].id, text); }, words);
+  const state = () => page.evaluate(() => window.desk.state());
   const ready = async () => { await page.waitForFunction(() => window.officeDebug); await page.waitForTimeout(1200); };
   try {
     execFileSync('git', ['init', '-q'], { cwd: work });
     writeFileSync(join(work, 'note.md'), '# Note\n\nempty\n');
     await page.evaluate(async (chosen) => {
-      await window.engine.setSettings({ language: chosen, welcomed: true });
-      const project = await window.engine.addProject();
-      await window.engine.newConversation(project.id, '');
+      await window.desk.setSettings({ language: chosen, welcomed: true });
+      const project = await window.desk.addProject();
+      await window.desk.newConversation(project.id, '');
     }, language);
     await page.reload();
     await ready();
     const names = fa ? [['سارا', 'developer', 'برنامه‌نویس'], ['امیر', 'writer', 'نویسنده']] : [['Sara', 'developer', 'Developer'], ['Amir', 'writer', 'Writer']];
     await page.evaluate(async (people) => {
       const made = [];
-      for (const [i, [name, role, title]] of people.entries()) made.push((await window.engine.saveEmployee({ name, title, job: '', provider: 'fake', model: 'fake', effort: null, level: 'ask', approver: 'ceo', extra: '', role, desk: null, projects: null, look: { color: ['#19b3a3', '#f5871f'][i], antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false } })).id);
-      await window.engine.setRoutes(made.map((to) => ({ from: 'pm', to, together: true })));
+      for (const [i, [name, role, title]] of people.entries()) made.push((await window.desk.saveEmployee({ name, title, job: '', provider: 'fake', model: 'fake', effort: null, level: 'ask', approver: 'ceo', extra: '', role, desk: null, look: { color: ['#19b3a3', '#f5871f'][i], antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false } })).id);
+      await window.desk.setRoutes(made.map((to) => ({ from: 'pm', to, together: true })));
     }, names);
     await page.reload();
     await ready();
@@ -66,7 +66,7 @@ async function run(language) {
 
     await say(fa ? 'کنار هم دوباره' : 'beside each other again');
     await untilState(page, (s) => s.tasks.length === 6 && s.tasks.slice(4).every((one) => one.apart?.state === 'separate'));
-    await page.evaluate(() => window.engine.stopAll());
+    await page.evaluate(() => window.desk.stopAll());
     await untilState(page, (s) => s.tasks[5].apart?.state === 'kept');
     await page.waitForTimeout(500);
     await page.locator('.apart[data-state=kept] button.text').last().click();

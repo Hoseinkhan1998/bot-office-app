@@ -21,13 +21,13 @@ try {
   const mine = () => JSON.stringify([git('status', '--porcelain', 'a.txt'), git('ls-files', '-s'), git('for-each-ref'), git('stash', 'list')]);
   const before = mine();
   await page.evaluate(async () => {
-    const { engine } = window;
+    const { desk: engine } = window;
     await engine.setSettings({ welcomed: true, language: 'en' });
     const project = await engine.addProject();
     await engine.newConversation(project.id, 'crash');
     const look = { color: '#19b3a3', antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false };
     const made = [];
-    for (const name of ['Sara', 'Amir']) made.push(await engine.saveEmployee({ name, title: 'Writer', job: '', provider: 'fake', model: 'fake', effort: null, level: 'ask', approver: 'ceo', extra: '', role: 'writer', desk: null, projects: null, look }));
+    for (const name of ['Sara', 'Amir']) made.push(await engine.saveEmployee({ name, title: 'Writer', job: '', provider: 'fake', model: 'fake', effort: null, level: 'ask', approver: 'ceo', extra: '', role: 'writer', desk: null, look }));
     await engine.setRoutes(made.map((one) => ({ from: 'pm', to: one.id, together: true })));
     await engine.sendToPm((await engine.state()).conversations[0].id, 'write a note beside each other until the crash');
   });
@@ -45,9 +45,9 @@ try {
   await untilState(page, (s) => s.tasks.length === 2 && s.tasks.every((one) => one.status === 'interrupted' && one.apart?.state === 'kept'));
   check('both tasks are half done and their copies are kept', true);
   await page.waitForTimeout(1500);
-  check('nobody started by itself', await page.evaluate(async () => (await window.engine.state()).employees.every((one) => !one.taskId)));
+  check('nobody started by itself', await page.evaluate(async () => (await window.desk.state()).employees.every((one) => !one.taskId)));
   check('the project has nothing half done', notes() === 0);
-  await page.evaluate(async () => { for (const one of (await window.engine.state()).tasks) await window.engine.continueTask(one.id); });
+  await page.evaluate(async () => { for (const one of (await window.desk.state()).tasks) await window.desk.continueTask(one.id); });
   await untilState(page, (s) => s.tasks.every((one) => one.apart?.state === 'joined'));
   check('after "continue" both are in the project', notes() === 2, String(notes()));
   check('the user\'s Git is as it was', mine() === before);
@@ -56,7 +56,7 @@ try {
   check('no copy is left', !existsSync(home) || readdirSync(home).every((one) => !readdirSync(join(home, one)).some((name) => /^T/.test(name))));
 
   // the PM itself, in the middle of its own work
-  await page.evaluate(async () => { const { engine } = window; await engine.sendToPm((await engine.newConversation((await engine.state()).projects[0].id, 'own')).id, 'do it yourself'); });
+  await page.evaluate(async () => { const { desk: engine } = window; await engine.sendToPm((await engine.newConversation((await engine.state()).projects[0].id, 'own')).id, 'do it yourself'); });
   await untilState(page, (s) => s.approvals.some((one) => one.status === 'pending' && one.employeeId === 'pm'));
   const own = await app.evaluate(() => process.pid);
   process.kill(own, 'SIGKILL');
@@ -65,9 +65,9 @@ try {
   ({ app, page } = await start({ ...setup, fresh: false }));
   await untilState(page, (s) => s.works.length === 0 && s.conversations.some((one) => one.title === 'own' && one.state === 'failed'));
   check('the work of the PM is broken off and nothing goes on by itself', true);
-  await page.evaluate(async () => { const { engine } = window; await engine.sendToPm((await engine.state()).conversations.find((one) => one.title === 'own').id, 'go on yourself'); });
+  await page.evaluate(async () => { const { desk: engine } = window; await engine.sendToPm((await engine.state()).conversations.find((one) => one.title === 'own').id, 'go on yourself'); });
   await untilState(page, (s) => s.approvals.some((one) => one.status === 'pending' && one.employeeId === 'pm'));
-  await page.evaluate(async () => { const { engine } = window; await engine.answerApproval((await engine.state()).approvals.find((one) => one.status === 'pending').id, 'once'); });
+  await page.evaluate(async () => { const { desk: engine } = window; await engine.answerApproval((await engine.state()).approvals.find((one) => one.status === 'pending').id, 'once'); });
   await untilState(page, (s) => s.tasks.some((one) => one.to === 'pm' && one.status === 'accepted'));
   check('after "go on" the PM finishes it', existsSync(join(work, 'title.txt')));
 } catch (error) { check(error.message.slice(0, 500), false); }

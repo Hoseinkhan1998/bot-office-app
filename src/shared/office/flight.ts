@@ -130,7 +130,11 @@ export class Flights {
 
   watch(seen: boolean): void {
     this.seen = seen;
-    if (seen) return;
+    if (!seen) this.clear();
+  }
+
+  /** What is on its way belongs to people who are not here any more. */
+  clear(): void {
     this.active.length = this.waiting.length = 0;
     this.since = Infinity;
   }

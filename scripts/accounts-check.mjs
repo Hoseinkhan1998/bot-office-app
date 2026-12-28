@@ -32,7 +32,7 @@ const env = {
 const open = async (data, fresh = true, size = [1366, 768]) => {
   const office = await start({ data: join('out/accounts-check', data), fresh, simulated: false, env, size });
   await office.app.evaluate(({ session }) => session.defaultSession.setProxy({ proxyRules: 'http=127.0.0.1:9;https=127.0.0.1:9' }));
-  await office.page.evaluate(() => window.engine.setSettings({ welcomed: true, language: 'en', theme: 'light' }));
+  await office.page.evaluate(() => window.desk.setSettings({ welcomed: true, language: 'en', theme: 'light' }));
   await office.page.reload();
   return office;
 };
@@ -101,7 +101,7 @@ await shot('failed');
 await press('codex', 'Close');
 
 mode('agy', 'wait');
-await page.evaluate(() => { void window.engine.connect('antigravity'); void window.engine.connect('antigravity'); void window.engine.connect('antigravity'); });
+await page.evaluate(() => { void window.desk.connect('antigravity'); void window.desk.connect('antigravity'); void window.desk.connect('antigravity'); });
 check('waiting is said', await says('agy', 'Finish signing in in your browser'));
 await shot('waiting');
 await page.waitForTimeout(500);
@@ -127,7 +127,7 @@ await anew();
 check('no network is no lost account', (await says('agy', 'You were signed in before')) && (await row('agy').locator('.chip').first().innerText()) === 'Signed in');
 await shot('no-network');
 
-const report = await page.evaluate(() => window.engine.toolReport());
+const report = await page.evaluate(() => window.desk.toolReport());
 check('the report tells it, without anything personal', /could not be checked \(network\)/.test(report) && /\[editor\]/.test(report) && !/@example|https?:\/\/|boss|secret/.test(report));
 writeFileSync(join(base, 'report.txt'), report);
 check('it is on the clipboard', (await app.evaluate(({ clipboard }) => clipboard.readText())).replaceAll('\r', '') === report.replaceAll('\r', ''));
@@ -137,7 +137,7 @@ await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => (
 rmSync(dirname(AT.codex), { recursive: true });
 await anew();
 await says('codex', /was not found/);
-check('a wrong program is refused', await page.evaluate(() => window.engine.chooseProgram('codex').then(() => false, () => true)));
+check('a wrong program is refused', await page.evaluate(() => window.desk.chooseProgram('codex').then(() => false, () => true)));
 // looked for everywhere: what Windows cannot name is only shown
 const odd = join(home, 'strange things', 'codex.exe'); mkdirSync(dirname(odd)); copyFileSync(tool, odd);
 await ways('codex');
@@ -194,13 +194,13 @@ check('a blocked program is not called missing', (await says('codex', 'Windows d
 await row('codex').locator('.warn summary').click();
 check('with its path and its words', /codex\.exe[\s\S]*blocked by group policy/.test(await row('codex').locator('.warn pre').innerText()));
 await shot('blocked');
-check('the report tells the code, the time and the words', /tried: .*codex\.exe.*Windows did not let it start, exit code 5, [\d.]+ s, it said: This program is blocked/.test(await page.evaluate(() => window.engine.toolReport())));
+check('the report tells the code, the time and the words', /tried: .*codex\.exe.*Windows did not let it start, exit code 5, [\d.]+ s, it said: This program is blocked/.test(await page.evaluate(() => window.desk.toolReport())));
 mode('codex', 'slow'); utimesSync(AT.codex, 3, 3);
 await press('codex', 'Try again');
 check('a slow one is waited for, and that is said', await says('codex', 'This takes longer than usual', 20000));
 await shot('slow');
 check('and it is used', await says('codex', '0.180.0', 90000));
-check('the answer of a slow one is kept', await page.evaluate(async () => { const began = Date.now(); await window.engine.probe('codex', true); return Date.now() - began < 15000; }));
+check('the answer of a slow one is kept', await page.evaluate(async () => { const began = Date.now(); await window.desk.probe('codex', true); return Date.now() - began < 15000; }));
 rmSync(dirname(AT.codex), { recursive: true }); mode('codex', 'ok'); await anew();
 await says('codex', /was not found/);
 
@@ -209,14 +209,14 @@ await ways('claude');
 check('a signed-in tool can get a copy too', await row('claude').getByRole('button', { name: 'Use a separate copy for the office' }).count() === 1);
 await shot('ways-signed-in');
 await page.evaluate(async () => {
-  const pm = (await window.engine.state()).employees.find((one) => one.id === 'pm');
+  const pm = (await window.desk.state()).employees.find((one) => one.id === 'pm');
   const { activity: _a, taskId: _t, removed: _r, ...rest } = pm;
-  await window.engine.saveEmployee({ ...rest, provider: 'claude', model: '', effort: null });
+  await window.desk.saveEmployee({ ...rest, provider: 'claude', model: '', effort: null });
 });
 await page.getByRole('dialog').getByRole('button', { name: /^Close$/ }).first().click();
 const shopFolder = join(home, 'shop'); mkdirSync(shopFolder);
 await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, shopFolder);
-await page.evaluate(() => window.engine.addProject());
+await page.evaluate(() => window.desk.addProject());
 await page.reload();
 await page.locator('button.enter').click();
 await page.fill('.composer textarea', 'Hello');
@@ -239,7 +239,7 @@ out('claude'); mode('claude', 'ok'); await anew();
 await press('claude', 'Connect');
 check('and the tool gets it', (await says('claude', /^Signed in$/)) && logins('claude').at(-1).endsWith('http://127.0.0.1:2'));
 await shot('proxy');
-await page.evaluate(() => window.engine.setProxy(''));
+await page.evaluate(() => window.desk.setProxy(''));
 
 const mine = join(home, 'my tools', 'codex.exe'); mkdirSync(dirname(mine)); copyFileSync(tool, mine);
 await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, mine);
@@ -252,30 +252,30 @@ check('and can be taken back', await says('codex', /was not found/));
 
 for (const [name, language, theme, size] of [['fa-light', 'fa', 'light', [1366, 768]], ['fa-dark', 'fa', 'dark', [1366, 768]], ['en-dark', 'en', 'dark', [1366, 768]], ['fa-narrow', 'fa', 'light', [900, 640]], ['en-narrow', 'en', 'light', [900, 640]]]) {
   await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), size);
-  await page.evaluate((some) => window.engine.setSettings(some), { language, theme });
+  await page.evaluate((some) => window.desk.setSettings(some), { language, theme });
   await page.reload();
   out('claude'); mode('claude', 'wait');
   await accounts();
   await row('claude').locator('.chip').waitFor();
-  await page.evaluate(() => { void window.engine.connect('claude'); });
+  await page.evaluate(() => { void window.desk.connect('claude'); });
   await page.waitForTimeout(1500);
   const wide = await page.evaluate(() => { const box = document.querySelector('dialog, [role="dialog"]'); return [...box.querySelectorAll('*')].filter((one) => one.scrollWidth > one.clientWidth + 1 && getComputedStyle(one).overflowX !== 'visible').map((one) => one.className || one.tagName); });
   check(`${name}: nothing is cut off ${wide}`, !wide.length);
   await shot(name);
-  await page.evaluate(() => window.engine.cancelConnect('claude'));
+  await page.evaluate(() => window.desk.cancelConnect('claude'));
 }
 
 // the first start has the same rows
-await page.evaluate(() => window.engine.setSettings({ welcomed: false, language: 'fa' }));
+await page.evaluate(() => window.desk.setSettings({ welcomed: false, language: 'fa' }));
 await page.reload();
 await row('claude').locator('.chip').waitFor();
 check('the first start can look again', await page.getByRole('dialog').getByRole('button', { name: 'بررسی دوباره' }).count() === 1);
 await shot('first-start');
-await page.evaluate(() => window.engine.setSettings({ welcomed: true }));
+await page.evaluate(() => window.desk.setSettings({ welcomed: true }));
 await page.reload();
 
 // closing the app while a sign-in waits
-await page.evaluate(() => { void window.engine.connect('claude'); });
+await page.evaluate(() => { void window.desk.connect('claude'); });
 await page.waitForTimeout(1500);
 const last = logins('claude').at(-1);
 check('it waits', lives(last));

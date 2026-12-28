@@ -27,7 +27,7 @@ const shot = async (page, name) => { await page.mouse.move(1, 1); await page.wai
 async function demo() {
   const setup = { data: 'out/media/demo', env: { BOT_OFFICE_DEMO: '1' }, simulated: true };
   const { app, page } = await start(setup);
-  await page.evaluate(async () => { await window.engine.setSettings({ welcomed: true, language: 'en' }); window.old = true; location.reload(); }).catch(() => {});
+  await page.evaluate(async () => { await window.desk.setSettings({ welcomed: true, language: 'en' }); window.old = true; location.reload(); }).catch(() => {});
   const office = async (work) => {
     await page.waitForFunction(() => window.officeDebug && !window.old, null, { timeout: 30_000 });
     await page.waitForTimeout(2500);
@@ -100,7 +100,7 @@ function gif(frames, fps, width = 960) {
 
 async function day(language, work) {
   const { app, page } = await start({ data: `out/media/sample-${language}`, args: [`--sample=${language}`, `--sample-theme=${language === 'en' ? 'light' : 'dark'}`] });
-  const folder = await page.evaluate(async () => (await window.engine.state()).projects[0].folder);
+  const folder = await page.evaluate(async () => (await window.desk.state()).projects[0].folder);
   try {
     if (language === 'en') { rmSync(join(WORK, 'shop'), { recursive: true, force: true }); cpSync(folder, join(WORK, 'shop'), { recursive: true }); }
     await until(page, (now) => now.approvals.some((one) => one.status === 'pending'));
@@ -118,13 +118,13 @@ async function day(language, work) {
 
 async function sample() {
   await day('en', async (app, page) => {
-    writeFileSync(join(WORK, 'people.json'), JSON.stringify((await page.evaluate(() => window.engine.state())).employees));
+    writeFileSync(join(WORK, 'people.json'), JSON.stringify((await page.evaluate(() => window.desk.state())).employees));
     await shot(page, 'chat.jpg');
     // a condition and an approval, drawn as a user would find them
     await page.evaluate(async () => {
-      const { routes, employees } = await window.engine.state();
+      const { routes, employees } = await window.desk.state();
       const id = (role) => employees.find((one) => one.role === role).id;
-      await window.engine.setRoutes(routes.map(({ id: _id, ...line }) => (line.from === id('developer') && line.to === id('reviewer') ? { ...line, approval: true } : line)));
+      await window.desk.setRoutes(routes.map(({ id: _id, ...line }) => (line.from === id('developer') && line.to === id('reviewer') ? { ...line, approval: true } : line)));
       window.old = true; location.reload();
     }).catch(() => {});
     await page.waitForFunction(() => window.officeDebug && !window.old, null, { timeout: 30_000 });
@@ -141,7 +141,7 @@ async function sample() {
     await page.waitForSelector('.browser .screen');
     await page.waitForTimeout(800);
     await page.screenshot({ path: join(WORK, 'browser-0.jpg'), type: 'jpeg' });
-    const project = (await page.evaluate(() => window.engine.state())).projects[0].id;
+    const project = (await page.evaluate(() => window.desk.state())).projects[0].id;
     await page.evaluate((id) => window.browser.run(id, null, ''), project);
     await page.waitForTimeout(2500);
     const inside = (code) => app.evaluate(({ webContents }, text) => webContents.getAllWebContents().find((one) => /127\.0\.0\.1|localhost/.test(one.getURL())).executeJavaScript(text), code);
@@ -175,13 +175,13 @@ async function film() {
   const { app, page } = await start({ data: 'out/media/real', simulated: false, project: PROJECT });
   const began = Date.now();
   const note = (...what) => console.log(`${((Date.now() - began) / 1000).toFixed(1)}s`, ...what);
-  const state = () => page.evaluate(() => window.engine.state());
+  const state = () => page.evaluate(() => window.desk.state());
   try {
     await page.waitForFunction(() => document.querySelectorAll('.account .chip').length === 3, null, { timeout: 60_000 });
     note((await page.locator('.account').allInnerTexts()).join(' / ').replace(/\s+/g, ' ').slice(0, 700));
     const people = JSON.parse(readFileSync(join(WORK, 'people.json'), 'utf8'));
     await page.evaluate(async (all) => {
-      const { engine } = window;
+      const { desk: engine } = window;
       // without this a personal file of the tool may decide the language
       const ENGLISH = 'Write everything in English: answers, titles, briefs, reports.';
       const pm = (await engine.state()).employees.find((one) => one.id === 'pm');
@@ -214,7 +214,7 @@ async function film() {
     let moves = 0, answers = 0, quiet = 0;
     while (quiet < 5 && Date.now() - began < 720_000) {
       await page.waitForTimeout(400);
-      const seen = await page.evaluate(async () => (await window.engine.events({ types: ['handover'] })).map((one) => [one.data.from, one.data.to, one.data.what]));
+      const seen = await page.evaluate(async () => (await window.desk.events({ types: ['handover'] })).map((one) => [one.data.from, one.data.to, one.data.what]));
       if (seen.length > moves) { note('hand-over', JSON.stringify(seen.slice(moves))); moves = seen.length; mark(600, 3600); }
       const now = await state();
       const waiting = now.approvals.filter((one) => one.status === 'pending');

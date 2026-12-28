@@ -24,7 +24,7 @@ writeFileSync(join(project, 'package.json'), JSON.stringify({ scripts: { dev: 'n
 // the folder dialog of Windows cannot be answered from here, so the app from the sources puts the project into the office first
 {
   const { app, page } = await start({ data, fresh: false, simulated: false, project, size: [1100, 700] });
-  await page.evaluate(async () => { const { engine } = window; await engine.setSettings({ welcomed: true, language: 'fa', theme: 'light' }); await engine.addProject(); });
+  await page.evaluate(async () => { const { desk: engine } = window; await engine.setSettings({ welcomed: true, language: 'fa', theme: 'light' }); await engine.addProject(); });
   await app.close();
 }
 
@@ -56,9 +56,9 @@ try {
     check('NODE_OPTIONS and a loose app folder are ignored', !existsSync(mark));
     check('--inspect opens nothing', !(await answers('http://127.0.0.1:9377/json')));
     await wait(1500);
-    const found = await page.evaluate(async () => ({ dark: matchMedia('(prefers-color-scheme: dark)').matches, debug: 'officeDebug' in window, url: location.href, fake: await window.engine.probe('fake').then(() => 'answered', (error) => error.message), projects: (await window.engine.state()).projects.length }));
+    const found = await page.evaluate(async () => ({ dark: matchMedia('(prefers-color-scheme: dark)').matches, debug: 'officeDebug' in window, url: location.href, fake: await window.desk.probe('fake').then(() => 'answered', (error) => error.message), projects: (await window.desk.state()).projects.length }));
     check('no switch for developers works', !existsSync(other) && !found.debug && !found.dark && found.url === 'app://office/index.html' && found.fake !== 'answered' && found.projects === 1, found);
-    const about = await page.evaluate(() => window.engine.about());
+    const about = await page.evaluate(() => window.desk.about());
     check('it knows its version and has the licences', about.version === /Setup-(.+)\.exe$/.exec(installer())[1] && about.notices, about);
     check('the scene is drawn', await page.waitForSelector('canvas', { timeout: 30_000 }).then(() => true));
     check('no errors in the window', problems.length === 0, problems);
@@ -80,7 +80,7 @@ try {
   // ---- installing over the running app
   {
     const { page, gone } = await open(home, data);
-    await page.evaluate(async () => { const [one] = (await window.engine.state()).projects; await window.engine.saveNote({ projectId: one.id, text: 'این یادداشت می‌ماند.' }); await window.browser.run(one.id, 'dev', 'node server.mjs'); });
+    await page.evaluate(async () => { const [one] = (await window.desk.state()).projects; await window.desk.saveNote({ projectId: one.id, text: 'این یادداشت می‌ماند.' }); await window.browser.run(one.id, 'dev', 'node server.mjs'); });
     for (let i = 0; i < 100 && !existsSync(join(project, 'pid.txt')); i++) await wait(200);
     const pid = Number(readFileSync(join(project, 'pid.txt'), 'utf8'));
     check('a program of the project runs in the app', alive(pid));
@@ -90,7 +90,7 @@ try {
     check(`the old one ended by itself (${((Date.now() - began) / 1000).toFixed(0)} s)`, code === 0, code);
     check('and what it had started', !alive(pid) && processesOf(root).length === 0, processesOf(root));
     const again = await open(home, data);
-    const kept = await again.page.evaluate(async () => { const { projects, notes } = await window.engine.state(); return { projects: projects.length, notes: notes.map((one) => one.text) }; });
+    const kept = await again.page.evaluate(async () => { const { projects, notes } = await window.desk.state(); return { projects: projects.length, notes: notes.map((one) => one.text) }; });
     check('the office is still there', kept.projects === 1 && kept.notes.includes('این یادداشت می‌ماند.'), kept);
     // removing it while it runs
     await uninstall(home);

@@ -389,6 +389,16 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 .settings .row small { display: block; }
 .settings code { overflow: hidden; color: var(--soft); text-overflow: ellipsis; white-space: nowrap; }
 .tick { display: flex; align-items: center; gap: 8px; }
+.notes + h3 { margin-top: 22px; }
+.notes .everywhere { width: fit-content; color: var(--soft); font-size: 12.5px; }
+.who-works .choice { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 14px; border: 1.5px solid var(--line); border-radius: 14px; background: var(--raised); }
+.who-works .choice[data-on='true'] { border-color: var(--accent); }
+.app .who-works .choice > label { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 14px; }
+.app .who-works .choice > label > input { width: auto; }
+.who-works p { margin: 0; }
+.faces { display: flex; flex-wrap: wrap; flex-basis: 100%; gap: 12px; }
+.faces > span { display: grid; justify-items: center; gap: 2px; max-width: 112px; }
+.faces small { max-width: 100%; overflow: hidden; color: var(--soft); text-overflow: ellipsis; white-space: nowrap; }
 .three { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
 .app fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .app fieldset > * + * { margin-top: 6px; }
@@ -487,6 +497,9 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 .tools { position: absolute; bottom: 16px; left: 50%; display: flex; align-items: center; gap: 2px; max-width: calc(100% - 24px); padding: 4px 14px 4px 6px; border-radius: 14px; background: var(--paper); box-shadow: var(--shadow-low); translate: -50% 0; white-space: nowrap; }
 .tools[dir='rtl'] { padding: 4px 6px 4px 14px; }
 .tools .soft { margin-inline-start: 8px; overflow: hidden; text-overflow: ellipsis; }
+.drawnfor { position: absolute; top: 8px; left: 50%; z-index: 1; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 24px); padding: 4px 14px; border-radius: 14px; background: var(--paper); box-shadow: var(--shadow-low); translate: -50% 0; white-space: nowrap; }
+.drawnfor h2 { margin: 0; font-size: 14px; }
+.drawnfor select, .drawnfor b { min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .board .empty { position: absolute; inset: 0; align-content: end; padding-bottom: 90px; pointer-events: none; }
 .board .empty > * { pointer-events: auto; }
 .node { position: relative; display: flex; align-items: center; gap: 9px; box-sizing: border-box; padding: 6px 12px; border: 1.5px solid var(--line); border-radius: 16px; background: var(--paper); box-shadow: var(--shadow-node); cursor: grab; }
@@ -554,7 +567,7 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 
 @container stage (max-width: 900px) { .meansbox { width: 264px; } }
 /* no room side by side: what the lines mean stands below the drawing */
-@container stage (max-width: 700px) { .flowview { flex-direction: column; } .stage:has(> .doorway > .card) .meansbox { display: none; } .flowview .board { min-height: 0; } .app .flowview .meansbox { align-self: stretch; width: auto; max-height: 38%; margin: 0 10px 10px; } .tools .soft { display: none; } }
+@container stage (max-width: 700px) { .drawnfor { left: 10px; translate: none; } [dir='rtl'] .drawnfor { right: 10px; left: auto; } .drawnfor h2 { display: none; } .drawnfor select { max-width: 150px; } .flowview { flex-direction: column; } .stage:has(> .doorway > .card) .meansbox { display: none; } .flowview .board { min-height: 0; } .app .flowview .meansbox { align-self: stretch; width: auto; max-height: 38%; margin: 0 10px 10px; } .tools .soft { display: none; } }
 @media (prefers-reduced-motion: reduce) { .flowview { animation: none; } .stage canvas { transition: none; } .folder { animation: none; offset-distance: 50%; } }
 @media (prefers-reduced-motion: reduce) { .pulse, .lively .todo [data-state='now'] i::after { animation: none; } }
 

@@ -29,11 +29,11 @@ for (const language of ['fa', 'en']) for (const theme of ['dark', 'light']) {
   const size = (w, h) => app.evaluate(({ BrowserWindow }, [a, b]) => BrowserWindow.getAllWindows()[0].setContentSize(a, b), [w, h]);
   try {
     const { ids, chats } = await page.evaluate(async (chosen) => {
-      const { engine } = window;
+      const { desk: engine } = window;
       await engine.setSettings({ language: chosen, welcomed: true });
       const project = await engine.addProject();
       const made = [];
-      for (const [title, role, color] of [['Developer', 'developer', '#19b3a3'], ['Reviewer', 'reviewer', '#2f7fe0'], ['Researcher', 'researcher', '#8fd12b']]) made.push((await engine.saveEmployee({ name: title, title, job: '', provider: 'fake', model: 'fake', effort: null, level: 'ask', approver: 'ceo', extra: '', role, desk: null, projects: null, look: { color, antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false } })).id);
+      for (const [title, role, color] of [['Developer', 'developer', '#19b3a3'], ['Reviewer', 'reviewer', '#2f7fe0'], ['Researcher', 'researcher', '#8fd12b']]) made.push((await engine.saveEmployee({ name: title, title, job: '', provider: 'fake', model: 'fake', effort: null, level: 'ask', approver: 'ceo', extra: '', role, desk: null, look: { color, antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false } })).id);
       await engine.setRoutes([{ from: 'pm', to: made[0] }, { from: made[0], to: made[1], kind: 'pass', when: 'success' }, { from: made[1], to: made[0], kind: 'pass', when: 'failure' }]);
       return { ids: made, chats: [(await engine.newConversation(project.id, 'Prices')).id, (await engine.newConversation(project.id, 'Colours')).id] };
     }, language);
@@ -42,7 +42,7 @@ for (const language of ['fa', 'en']) for (const theme of ['dark', 'light']) {
     await page.waitForTimeout(15000);
 
     // ---- two works of one person: the sign leads to both in one click
-    await page.evaluate(async ([to, [one, two]]) => { await window.engine.send(one, to, 'slow, please', []); await window.engine.send(two, to, 'slow too', []); }, [ids[0], chats]);
+    await page.evaluate(async ([to, [one, two]]) => { await window.desk.send(one, to, 'slow, please', []); await window.desk.send(two, to, 'slow too', []); }, [ids[0], chats]);
     await untilState(page, (state) => state.works.length === 2);
     await page.waitForSelector('.label .more');
     await page.waitForTimeout(400);
@@ -94,7 +94,7 @@ for (const language of ['fa', 'en']) for (const theme of ['dark', 'light']) {
     if (language === 'en') {
       await page.evaluate(() => { document.querySelector('.browser') && window.scrollTo(0, 0); });
       const before = await paper(page);
-      await page.evaluate((next) => window.engine.setSettings({ theme: next }), theme === 'dark' ? 'light' : 'dark');
+      await page.evaluate((next) => window.desk.setSettings({ theme: next }), theme === 'dark' ? 'light' : 'dark');
       await page.waitForFunction((old) => getComputedStyle(document.documentElement).getPropertyValue('--paper').trim() !== old, before, { timeout: 1000 });
       check(`${name} the other theme at once`, true);
     }
@@ -105,19 +105,19 @@ for (const language of ['fa', 'en']) for (const theme of ['dark', 'light']) {
 // ---- the button itself, and the next start without a word from outside
 {
   const first = await start({ data: 'out/theme-kept', theme: 'light', size: [1200, 800] });
-  await first.page.evaluate(() => window.engine.setSettings({ welcomed: true }));
+  await first.page.evaluate(() => window.desk.setSettings({ welcomed: true }));
   await first.page.reload();
   await first.page.waitForSelector('.menu .theme');
   // the office has been drawn
   await first.page.waitForTimeout(6000);
   await first.page.locator('.menu .theme').click();
   await first.page.waitForFunction(() => matchMedia('(prefers-color-scheme: dark)').matches, null, { timeout: 1000 });
-  check('the button makes it dark', (await first.page.evaluate(() => window.engine.state())).settings.theme === 'dark');
+  check('the button makes it dark', (await first.page.evaluate(() => window.desk.state())).settings.theme === 'dark');
   await first.app.close();
   const second = await start({ data: 'out/theme-kept', fresh: false, theme: '', size: [1200, 800] });
   check('the next start is dark from its first page', await second.page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches));
   check('and Windows knows it', (await second.app.evaluate(({ nativeTheme }) => nativeTheme.themeSource)) === 'dark');
-  await second.page.evaluate(() => window.engine.setSettings({ theme: 'system' }));
+  await second.page.evaluate(() => window.desk.setSettings({ theme: 'system' }));
   const follows = await second.app.evaluate(({ nativeTheme }) => nativeTheme.themeSource);
   check('like Windows is handed to Windows', follows === 'system', follows);
   await second.app.close();

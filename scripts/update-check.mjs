@@ -15,10 +15,13 @@ let failed = 0;
 const check = (name, good, more = '') => { console.log(good ? 'ok  ' : 'BAD ', name, good ? '' : JSON.stringify(more).slice(0, 1500)); if (!good) failed++; };
 /** What a person would miss. */
 const kept = (page) => page.evaluate(async () => {
-  const { engine } = window;
+  const { desk: engine } = window;
   const { employees, conversations, notes, routes, projects, tasks, settings } = await engine.state();
   const events = [];
   for (const one of conversations) events.push(await engine.events({ conversationId: one.id, limit: 1000 }));
+  // since 1.8 a person belongs to one project, and where the cards stand is no setting any more
+  for (const one of employees) { delete one.projects; delete one.projectId; }
+  delete settings.places;
   return { employees, conversations, notes, routes, projects, tasks, settings, events };
 });
 /** Whatever the old one knew and the new one knows differently. New things are none. */
@@ -52,7 +55,7 @@ const lost = (before, after, at = '') => (before !== null && typeof before === '
 }
 {
   const first = await open(old, data, { size: [1366, 768] });
-  const was = (await first.page.evaluate(() => window.engine.about())).version;
+  const was = (await first.page.evaluate(() => window.desk.about())).version;
   await first.page.waitForSelector('canvas');
   const before = await kept(first.page);
   console.log(`   version ${was}: ${before.employees.length} people, ${before.conversations.length} chats, ${before.tasks.length} tasks, ${before.notes.length} notes, ${before.events.flat().length} events`);
@@ -62,14 +65,14 @@ const lost = (before, after, at = '') => (before !== null && typeof before === '
   const other = join(root, 'other');
   const env = { BOT_OFFICE_DEBUG: '1', BOT_OFFICE_DATA: other, BOT_OFFICE_SIMULATED: '1', BOT_OFFICE_TIME: '23:30', BOT_OFFICE_THEME: 'dark' };
   const { page, problems, close } = await open(fresh, data, { env, size: [1366, 768] });
-  const now = (await page.evaluate(() => window.engine.about())).version;
+  const now = (await page.evaluate(() => window.desk.about())).version;
   await page.waitForSelector('canvas');
   await wait(4000);
   const after = await kept(page);
   console.log(`   version ${now}`);
   check('it is a newer one', now !== was, now);
   for (const part of Object.keys(before)) check(`all ${part} are still there`, lost(before[part], after[part]).length === 0, lost(before[part], after[part]));
-  await page.evaluate(() => window.engine.setSettings({ theme: 'light' }));
+  await page.evaluate(() => window.desk.setSettings({ theme: 'light' }));
   await wait(500);
   check('the switches for time, theme and data do nothing', !existsSync(other) && await page.evaluate(() => location.href === 'app://office/index.html' && !('officeDebug' in window) && !matchMedia('(prefers-color-scheme: dark)').matches));
   await page.locator('.enter').click();

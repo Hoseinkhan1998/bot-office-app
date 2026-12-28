@@ -13,7 +13,7 @@ for (const language of ['fa', 'en']) {
   try {
     writeFileSync(join(work, 'menu.js'), "h = '<h2>منو</h2>';\n");
     await page.evaluate(async (chosen) => {
-      const { engine } = window;
+      const { desk: engine } = window;
       await engine.setSettings({ welcomed: true, language: chosen });
       const project = await engine.addProject();
       const { id } = await engine.saveEmployee({ name: chosen === 'fa' ? 'سارا' : 'Sara', title: 'Dev', job: '', provider: 'fake', model: 'dev', effort: null, level: 'trusted', approver: 'ceo', extra: '', role: 'developer' });
@@ -23,9 +23,9 @@ for (const language of ['fa', 'en']) {
     }, language).catch(() => {});
     await page.waitForFunction(() => window.officeDebug && !window.old, null, { timeout: 30000 });
     await page.click('.enter');
-    await page.evaluate(async (text) => window.engine.sendToPm((await window.engine.state()).conversations[0].id, text), `eyes ${JSON.stringify([['write', 'menu.js', "h = '<h2>U.U+U^</h2>'; n = 1;\n"]])} end`);
+    await page.evaluate(async (text) => window.desk.sendToPm((await window.desk.state()).conversations[0].id, text), `eyes ${JSON.stringify([['write', 'menu.js', "h = '<h2>U.U+U^</h2>'; n = 1;\n"]])} end`);
     await untilState(page, (now) => now.tasks[0]?.status === 'failed');
-    const events = await page.evaluate(() => window.engine.events({ types: ['damaged'] }));
+    const events = await page.evaluate(() => window.desk.events({ types: ['damaged'] }));
     check('sent back once', JSON.stringify(events.map((one) => one.data.again)) === '[true,false]', events);
     await page.waitForTimeout(700);
     await page.screenshot({ path: join(out, `1-chat-${language}.jpg`), type: 'jpeg', quality: 84 });

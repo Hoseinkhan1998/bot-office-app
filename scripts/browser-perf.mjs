@@ -7,7 +7,7 @@ import { start } from './shell.mjs';
 const control = process.argv[2] === 'control';
 const site = await pages();
 const { app, page } = await start({ data: 'out/browser-perf', args: ['--disable-features=CalculateNativeWinOcclusion', '--disable-frame-rate-limit', '--disable-gpu-vsync'] });
-await page.evaluate(async () => { await window.engine.setSettings({ welcomed: true }); window.old = true; location.reload(); }).catch(() => {});
+await page.evaluate(async () => { await window.desk.setSettings({ welcomed: true }); window.old = true; location.reload(); }).catch(() => {});
 await page.waitForFunction(() => window.officeDebug && !window.old, null, { timeout: 30000 });
 await page.waitForTimeout(3000);
 const load = () => cpus().reduce((sum, { times }) => ({ idle: sum.idle + times.idle, all: sum.all + Object.values(times).reduce((a, b) => a + b, 0) }), { idle: 0, all: 0 });

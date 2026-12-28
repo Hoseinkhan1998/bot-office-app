@@ -14,7 +14,7 @@ const started = await start({ data: 'out/web-check', size: [1366, 768], env: { B
 const { page, problems, folder, work } = started;
 ({ app } = started);
 const sara = await page.evaluate(async () => {
-  const { engine } = window;
+  const { desk: engine } = window;
   await engine.setSettings({ welcomed: true, language: 'en' });
   window.project = (await engine.addProject()).id;
   const { id } = await engine.saveEmployee({ name: 'Sara', title: 'Developer', job: '', provider: 'fake', model: 'dev', effort: null, level: 'full', approver: 'ceo', extra: '', role: 'developer' });
@@ -28,20 +28,20 @@ const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 const run = async (steps, answers = () => 'refuse', meanwhile = async () => {}) => {
   const before = idsOf(await stateOf());
   const cards = [];
-  await page.evaluate(async (text) => window.engine.sendToPm((await window.engine.newConversation(window.project, 'web')).id, text), `eyes ${JSON.stringify(steps)} end`);
+  await page.evaluate(async (text) => window.desk.sendToPm((await window.desk.newConversation(window.project, 'web')).id, text), `eyes ${JSON.stringify(steps)} end`);
   for (const end = Date.now() + 120_000; Date.now() < end;) {
     const state = await stateOf();
     for (const one of state.approvals.filter((it) => it.approver === 'ceo' && it.status === 'pending' && !cards.some((old) => old.id === it.id))) {
       cards.push(one);
       const answer = await answers(one, cards);
-      if (answer) await page.evaluate(([id, how]) => window.engine.answerApproval(id, how), [one.id, answer]);
+      if (answer) await page.evaluate(([id, how]) => window.desk.answerApproval(id, how), [one.id, answer]);
     }
     await meanwhile(state);
     const task = newIn(state, before);
     if (task && !['waiting', 'running'].includes(task.status)) return { task, cards, said: task.report ? JSON.parse(task.report.summary) : [] };
     await pause(80);
   }
-  console.log(JSON.stringify((await stateOf()).approvals), JSON.stringify(await page.evaluate(() => window.engine.events({ limit: 8 }))));
+  console.log(JSON.stringify((await stateOf()).approvals), JSON.stringify(await page.evaluate(() => window.desk.events({ limit: 8 }))));
   await app.close().catch(() => {}); throw new Error('The task did not end.');
 };
 const act = (action, selector, more = {}) => ['web_act', { action, ...(selector && { selector }), ...more }];
@@ -60,7 +60,7 @@ check('nor typed', said[5].startsWith('no'), said[5]);
 check('a yes does not follow a redirect to another site', !web.seen.some((one) => one.includes('other.test/story')) && !said[6].includes('The story'), [said[6], web.seen]);
 check('the tab nobody looked at is gone', (await tabs()).every((one) => !one.held && !one.url.includes('shop.test')), await tabs());
 check('the report has the site and its picture', task.evidence.sites?.length === 1 && task.evidence.sites[0].picture && !task.evidence.sites[0].sent.length, task.evidence.sites);
-const shop = await page.evaluate((id) => window.engine.attachment(id), task.evidence.sites[0].picture);
+const shop = await page.evaluate((id) => window.desk.attachment(id), task.evidence.sites[0].picture);
 writeFileSync(join(folder, 'shop.jpg'), Buffer.from(shop.data, 'base64'));
 ({ said } = await run([open(web.shop, true)], () => 'refuse'));
 check('a no is a no', said[0].startsWith('no') && said[0].includes('does not want'), said[0]);
@@ -143,11 +143,11 @@ const typed = await app.evaluate(({ webContents }) => webContents.getAllWebConte
 check('signing in is asked', cards.some((one) => one.web.reason === 'sign'), cards.map((one) => one.web));
 check('the user typed, and nobody reads it', typed === 'topmail' && !said.join().includes('topmail') && said[3].includes('not for you to read'), [typed, said[3]]);
 
-writeFileSync(join(folder, 'typed.jpg'), Buffer.from((await page.evaluate((id) => window.engine.attachment(id), task.evidence.sites[0].picture)).data, 'base64'));
+writeFileSync(join(folder, 'typed.jpg'), Buffer.from((await page.evaluate((id) => window.desk.attachment(id), task.evidence.sites[0].picture)).data, 'base64'));
 
 console.log('--- a tab the user hands over, a click of the user, and stop');
 const handed = (await tabs()).find((one) => one.url.includes('/sign') || one.url.includes('shop.test'));
-const talk = await page.evaluate(async ([tab, id]) => { const chat = await window.engine.newConversation(window.project, 'hand'); await window.engine.send(chat.id, 'pm', 'eyes [["web_look",{}],["wait",60000]] end', [], { tab }); return [chat.id, id]; }, [handed.id, sara]);
+const talk = await page.evaluate(async ([tab, id]) => { const chat = await window.desk.newConversation(window.project, 'hand'); await window.desk.send(chat.id, 'pm', 'eyes [["web_look",{}],["wait",60000]] end', [], { tab }); return [chat.id, id]; }, [handed.id, sara]);
 for (let i = 0; i < 100 && !(await tabs()).some((one) => one.held); i++) await pause(100);
 check('the handed-over tab is used without a card', (await tabs()).find((one) => one.held)?.id === handed.id && !(await stateOf()).approvals.some((one) => one.status === 'pending'), await tabs());
 await page.evaluate((id) => window.browser.selectTab(id), handed.id);
@@ -155,7 +155,7 @@ await pause(500);
 await app.evaluate(({ webContents }, id) => { const contents = webContents.getAllWebContents().find((one) => one.getURL().includes('shop.test')); void id; for (const type of ['mouseDown', 'mouseUp']) contents.sendInputEvent({ type, x: 300, y: 5, button: 'left', clickCount: 1 }); }, handed.id);
 await pause(500);
 check('a click of the user in the page takes it over', (await tabs()).find((one) => one.id === handed.id)?.held?.state === 'taken', await tabs());
-await page.evaluate(([chat, id]) => window.engine.stopEmployee(id, chat), talk);
+await page.evaluate(([chat, id]) => window.desk.stopEmployee(id, chat), talk);
 await pause(1500);
 check('stop ends the grip, and the tab stays', (await tabs()).some((one) => one.id === handed.id && !one.held), await tabs());
 
@@ -164,7 +164,7 @@ console.log('--- always, and taking it back');
 ({ said, cards } = await run([open(web.other)]));
 check('"always" is not asked again', cards.length === 0 && said[0].startsWith('ok'), said);
 check('and stands in the list', (await stateOf()).sites.some((one) => one.site === 'other.test' && one.rule === 'look'), (await stateOf()).sites);
-await page.evaluate(() => window.engine.forgetSite('other.test'));
+await page.evaluate(() => window.desk.forgetSite('other.test'));
 ({ cards } = await run([open(web.other)]));
 check('taken back, it is asked again', cards.length === 1, cards);
 check('no errors in our own window', problems.length === 0, problems);
@@ -179,13 +179,13 @@ await page.evaluate(async (to) => { await window.browser.newTab(); await window.
 await pause(1500);
 const mine = (await page.evaluate(() => window.browser.state())).active;
 const before = idsOf(await stateOf());
-await page.evaluate(async (tab) => { const chat = await window.engine.newConversation(window.project, 'own'); await window.engine.send(chat.id, 'pm', 'eyes [["web_look",{}],["web_act",{"action":"click","selector":"#b"}]] end', [], { tab }); }, mine);
+await page.evaluate(async (tab) => { const chat = await window.desk.newConversation(window.project, 'own'); await window.desk.send(chat.id, 'pm', 'eyes [["web_look",{}],["web_act",{"action":"click","selector":"#b"}]] end', [], { tab }); }, mine);
 for (let i = 0; i < 200 && !newIn(await stateOf(), before)?.report; i++) await pause(100);
 said = JSON.parse(newIn(await stateOf(), before)?.report?.summary ?? '["",""]');
 check('the running project the user handed over can be used', said[0].includes('My own project') && said[1].includes('"42"'), said);
 await page.evaluate(() => window.browser.stopRun(window.project));
-await page.evaluate((text) => window.engine.newConversation(window.project, 'crash').then((chat) => window.engine.sendToPm(chat.id, text)), `eyes ${JSON.stringify([open(`${web.other}story`), ['wait', 60_000]])} end`);
-for (let i = 0; i < 200 && !(await tabs()).some((one) => one.held && one.url.includes('/story')); i++) { for (const one of (await stateOf()).approvals) if (one.status === 'pending') await page.evaluate((id) => window.engine.answerApproval(id, 'look'), one.id); await pause(100); }
+await page.evaluate((text) => window.desk.newConversation(window.project, 'crash').then((chat) => window.desk.sendToPm(chat.id, text)), `eyes ${JSON.stringify([open(`${web.other}story`), ['wait', 60_000]])} end`);
+for (let i = 0; i < 200 && !(await tabs()).some((one) => one.held && one.url.includes('/story')); i++) { for (const one of (await stateOf()).approvals) if (one.status === 'pending') await page.evaluate((id) => window.desk.answerApproval(id, 'look'), one.id); await pause(100); }
 await pause(800);
 process.kill(await app.evaluate(() => process.pid), 'SIGKILL');
 await pause(3000);

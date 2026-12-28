@@ -11,15 +11,25 @@ const seed = (Date.now() % 100000) + 1;
 /** Only behind a developer switch; its label is always on screen. */
 export const demo = new URLSearchParams(location.search).has('demo') ? new DemoSource(seed) : null;
 const live = new LiveSource();
-live.follow(useOffice.getState().state);
-useOffice.subscribe((now, before) => { if (now.state !== before.state) live.follow(now.state); });
+live.follow(useOffice.getState().state, useOffice.getState().state.home);
 
 export const source = demo ?? live;
 export const world = new World(source, { seed, reduced: query.matches });
 // what really passed from one person to another flies through the room; the work itself never waits for it
 export const flights = new Flights(world);
+// before the scene is told that its people changed: those of another project sit there already, and nobody walks out for it
+if (!demo) useOffice.subscribe((now, before) => {
+  if (now.state === before.state) return;
+  live.follow(now.state, now.state.home);
+  if (now.state.home !== before.state.home) { flights.clear(); world.swap(); }
+});
 if (demo) demo.onPassed = (passed) => flights.send(passed);
-else engine.subscribe((event) => { const passed = passedBy(event); if (passed) flights.send(passed); });
+else engine.subscribe((event) => {
+  const { state } = useOffice.getState();
+  if (state.conversations.find((one) => one.id === event.conversationId)?.projectId !== state.home) return;
+  const passed = passedBy(event);
+  if (passed) flights.send(passed);
+});
 useOffice.subscribe((now, before) => {
   world.calm = now.flow || !now.seen;
   if (now.flow !== before.flow || now.seen !== before.seen) flights.watch(demo !== null || (now.seen && !now.flow));

@@ -30,14 +30,14 @@ for (const [language, theme, size] of [['fa', 'light', [1366, 768]], ['en', 'dar
     const shot = async (what) => { await pause(500); await look(what); await page.screenshot({ path: join(out, `${what}-${name}.jpg`), type: 'jpeg', quality: 85 }); };
     // the page itself lies above the window, so only a picture of the whole window has both
     const whole = async (what) => { await pause(500); await look(what); execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/window-shot.ps1', String(pid), join(out, `${what}-${name}.png`)]); };
-    const state = () => page.evaluate(() => window.engine.state());
+    const state = () => page.evaluate(() => window.desk.state());
     const until = async (test) => { for (const end = Date.now() + 30_000; Date.now() < end; await pause(80)) { const found = await test(); if (found) return found; } throw new Error(`Not reached: ${test}`); };
     const card = (type) => until(async () => (await state()).approvals.find((one) => one.status === 'pending' && one.web?.type === type));
     const press = (text) => page.locator('.web-ask button', { hasText: text }).first().click();
     const held = () => page.evaluate(async () => (await window.browser.state()).tabs.find((one) => one.held));
 
     await page.evaluate(async ([chosen, who]) => {
-      const { engine } = window;
+      const { desk: engine } = window;
       await engine.setSettings({ language: chosen, welcomed: true });
       window.project = (await engine.addProject()).id;
       const { id } = await engine.saveEmployee({ name: who, title: 'Developer', job: '', provider: 'fake', model: 'dev', effort: null, level: 'trusted', approver: 'ceo', extra: '', role: 'developer' });
@@ -45,7 +45,7 @@ for (const [language, theme, size] of [['fa', 'light', [1366, 768]], ['en', 'dar
     }, [language, say.name]);
         await page.reload();
     await page.waitForFunction(() => window.officeDebug, null, { timeout: 30_000 });
-    await page.evaluate(async () => { window.project = (await window.engine.state()).projects[0].id; });
+    await page.evaluate(async () => { window.project = (await window.desk.state()).projects[0].id; });
     await page.click('.enter');
     const steps = [['web_open', { address: web.shop, why: say.why, use: true }], ['web_act', { action: 'type', selector: '#name', text: 'سارا' }], ['web_act', { action: 'choose', selector: '#kind', text: 'Rye' }], ['web_act', { action: 'click', selector: '#buy', why: say.order }], ['web_open', { address: `${web.shop}sign`, why: say.why, use: true }], ['web_act', { action: 'ask_ceo', why: say.hand }], ['wait', 20_000]];
     await page.locator('.composer textarea').fill(`eyes ${JSON.stringify(steps)} end`);
@@ -68,7 +68,7 @@ for (const [language, theme, size] of [['fa', 'light', [1366, 768]], ['en', 'dar
     await whole('04-paused');
     await page.locator('.strip.hold button.main').click();
     await until(async () => (await held()).held.state === 'works');
-    await press(language === 'fa' ? 'یک بار' : 'Allow once').catch(async () => { await page.evaluate(async () => { const one = (await window.engine.state()).approvals.find((it) => it.status === 'pending'); await window.engine.answerApproval(one.id, 'once'); }); });
+    await press(language === 'fa' ? 'یک بار' : 'Allow once').catch(async () => { await page.evaluate(async () => { const one = (await window.desk.state()).approvals.find((it) => it.status === 'pending'); await window.desk.answerApproval(one.id, 'once'); }); });
     await card('hand');
     await page.waitForSelector('.web-ask');
     await whole('05-needs-you');
@@ -87,10 +87,10 @@ for (const [language, theme, size] of [['fa', 'light', [1366, 768]], ['en', 'dar
     await shot('08-office');
     await until(async () => !(await held()));
     check(`${name} the tab the user looked at stays`, (await page.evaluate(() => window.browser.state())).tabs.some((one) => one.id === tab.id));
-    const chat = await page.evaluate(() => window.engine.newConversation(window.project, 'x'));
-    await page.evaluate(([id, address]) => window.engine.sendToPm(id, `eyes [["web_open",{"address":"${address}","why":"x"}]] end`), [chat.id, web.other]);
+    const chat = await page.evaluate(() => window.desk.newConversation(window.project, 'x'));
+    await page.evaluate(([id, address]) => window.desk.sendToPm(id, `eyes [["web_open",{"address":"${address}","why":"x"}]] end`), [chat.id, web.other]);
     const other = await card('site');
-    await page.evaluate((id) => window.engine.answerApproval(id, 'look-always'), other.id);
+    await page.evaluate((id) => window.desk.answerApproval(id, 'look-always'), other.id);
     await until(async () => (await state()).tasks.at(-1)?.report);
     await page.locator('.menu button', { hasText: language === 'fa' ? 'گزارش' : 'Reports' }).click();
     await page.waitForSelector('.report');

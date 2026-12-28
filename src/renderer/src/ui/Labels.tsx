@@ -6,7 +6,7 @@ import { clampView, DEFAULT_VIEW, drop, project, screenOf } from '../../../share
 import { EMPLOYEE_DESKS } from '../../../shared/office/spots';
 import type { Actor } from '../../../shared/office/world';
 import { demo, world } from '../office';
-import { useOffice } from '../store';
+import { personKey, useOffice, worksOf } from '../store';
 import { number, TOOLS, useText } from '../text';
 import { FOLLOW, live, onPress, useView } from '../view';
 import { Face } from './parts';
@@ -61,7 +61,7 @@ export function LabelDriver() {
   return null;
 }
 
-const countOf = (id: string): number => useOffice.getState().state.works.filter((one) => one.employeeId === id).length;
+const countOf = (id: string): number => worksOf(useOffice.getState().state, id).length;
 
 /** What is at a place in the window: a waiting mark, a title, a robot or a free desk. */
 function hitAt(clientX: number, clientY: number): Hit | null {
@@ -140,7 +140,7 @@ export function Labels() {
   const text = useText();
   const people = useOffice((office) => office.state.employees);
   const former = useOffice((office) => office.state.former);
-  const works = useOffice((office) => office.state.works);
+  const state = useOffice((office) => office.state);
 
   useEffect(() => {
     const canvas = document.querySelector('canvas');
@@ -178,7 +178,7 @@ export function Labels() {
       {[...world.actors.values()].map((actor) => {
         const person = [...people, ...former].find((one) => one.id === actor.id);
         const roles: Record<string, string> = text.roles;
-        const count = works.filter((one) => one.employeeId === actor.id).length;
+        const count = worksOf(state, actor.id).length;
         return <Title key={actor.id} id={actor.id} more={count > 1 ? text.works(number(count)) : null} title={actor.id === 'ceo' ? text.ceo : actor.id === 'pm' ? text.pm : (person?.title ?? roles[actor.role] ?? '')} />;
       })}
       <Tip />
@@ -191,7 +191,7 @@ function Tip() {
   const { hit } = useHover();
   const text = useText();
   const state = useOffice((office) => office.state);
-  const doing = useOffice((office) => (hit ? office.doing[hit.id] : undefined));
+  const doing = useOffice((office) => (hit ? office.doing[personKey(office.state.home, hit.id)] : undefined));
   const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -205,7 +205,7 @@ function Tip() {
   }, [hit]);
   if (!hit || demo) return null;
   const person = state.employees.find((one) => one.id === hit.id);
-  const works = person ? state.works.filter((one) => one.employeeId === person.id) : [];
+  const works = person ? worksOf(state, person.id) : [];
   const task = person?.taskId ? state.tasks.find((one) => one.id === person.taskId) : undefined;
   return (
     <div ref={ref} className="tip" style={place ?? { visibility: 'hidden' }}>
@@ -214,7 +214,7 @@ function Tip() {
         {person.job && <p dir="auto" className="job">{person.job}</p>}
         <p><bdi>{TOOLS[person.provider]}</bdi>{person.model && <> · <bdi>{person.model}</bdi></>}{person.effort && <> · <bdi>{person.effort}</bdi></>}</p>
         <p className="now">{text.activities[person.activity]}{task && <> · <bdi>{task.title}</bdi></>}</p>
-        {works.length > 1 && <ul>{works.map((one) => <li key={one.conversationId + one.taskId}><b><bdi>{state.projects.find((project) => project.id === one.projectId)?.name}</bdi></b> · {one.waits ? text.waitsFor[one.waits] : text.activities[one.activity]}</li>)}</ul>}
+        {works.length > 1 && <ul>{works.map((one) => <li key={one.conversationId + one.taskId}><b><bdi>{one.title ?? state.conversations.find((chat) => chat.id === one.conversationId)?.title}</bdi></b> · {one.waits ? text.waitsFor[one.waits] : text.activities[one.activity]}</li>)}</ul>}
         {doing && person.activity !== 'idle' && doing.title && <code dir="ltr">{doing.title.slice(0, 90)}</code>}
       </>}
     </div>

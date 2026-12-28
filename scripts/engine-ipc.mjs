@@ -22,15 +22,15 @@ console.log('bad inputs:', await page.evaluate(async () => {
   const say = (call) => call.then(() => 'ACCEPTED', (error) => error.message.replace(/^.*Error: /, ''));
   return Promise.all([
     say(window.engine.probe('powershell')), say(window.engine.answerQuestion('x', '')), say(window.engine.stopEmployee({ id: 1 })),
-    say(window.engine.saveEmployee({ name: 'x', command: 'calc' })), say(window.engine.setSettings({ maxAgents: 0 })), say(window.engine.stopEmployee('a', 'b')),
+    say(window.engine.saveEmployee('none', { name: 'x', command: 'calc' })), say(window.engine.setSettings({ maxAgents: 0 })), say(window.engine.stopEmployee({ projectId: 'a', id: 'b' }, 'c')),
   ]);
 }));
 console.log('probe:', await page.evaluate(() => Promise.all(['codex', 'antigravity', 'claude'].map(async (p) => { const { account, ...rest } = await window.engine.probe(p); return rest; }))));
 // the picker is a system dialog, so the script answers it in the main process
 await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, folder);
 const chat = await page.evaluate(async () => {
-  const project = await window.engine.addProject();
-  await window.engine.saveEmployee({ id: 'pm', name: 'PM', title: 'Project manager', job: '', provider: 'codex', model: 'gpt-6-luna', effort: 'low', level: 'read', approver: 'ceo', extra: '' });
+  const { project } = await window.engine.addProject();
+  await window.engine.saveEmployee(project.id, { id: 'pm', name: 'PM', title: 'Project manager', job: '', provider: 'codex', model: 'gpt-6-luna', effort: 'low', level: 'read', approver: 'ceo', extra: '' });
   const conversation = await window.engine.newConversation(project.id, 'check');
   const reply = new Promise((done) => {
     const off = window.engine.subscribe((event) => { if (event.type === 'message' && event.data.from === 'pm') { off(); done(event.data.text); } });

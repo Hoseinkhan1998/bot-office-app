@@ -26,7 +26,7 @@ import { NotesWindow } from './ui/Notes';
 import { BackwardWindow } from './ui/Backward';
 import { SkillsWindow } from './ui/Skills';
 import { ChromeWindow } from './ui/Chrome';
-import { Accounts, SettingsWindow, Welcome } from './ui/Windows';
+import { Accounts, SettingsWindow, Welcome, WhoWindow } from './ui/Windows';
 import { FullSign, FullWindow } from './ui/Full';
 import { UpdateSign, UpdateWindow } from './ui/Updates';
 import { WebSigns } from './ui/Web';
@@ -104,6 +104,7 @@ export function App() {
   const dark = useDark();
   const chat = useOffice((office) => office.chat);
   const card = useOffice((office) => office.card);
+  const who = useOffice((office) => office.who);
   const cardWorks = useOffice((office) => office.cardWorks);
   const flow = useOffice((office) => office.flow);
   const browser = useOffice((office) => office.browser) && !demo;
@@ -193,6 +194,7 @@ export function App() {
       {browser && <Edge which="browser" />}
       {browser && <Safe what="browser" width={wide}><Browser>{simulated && <Simulated />}</Browser></Safe>}
       {!demo && <Safe what="window" of={shown}><Windows /></Safe>}
+      {!demo && who && <Safe what="window" of={JSON.stringify(who)}><WhoWindow of={who} onClose={() => useOffice.setState({ who: null })} /></Safe>}
       <Failure />
     </div>
   );

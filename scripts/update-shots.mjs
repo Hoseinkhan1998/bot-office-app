@@ -15,7 +15,7 @@ const states = {
 let bad = 0;
 for (const [language, theme, size] of [['fa', 'light', [1536, 960]], ['en', 'dark', [1536, 960]], ['fa', 'dark', [880, 520]], ['en', 'light', [880, 520]]]) {
   const { app, page, problems } = await start({ data: 'out/update-shots-data', size, theme });
-  await page.evaluate((to) => window.engine.setSettings({ language: to.language, theme: to.theme, welcomed: true }), { language, theme });
+  await page.evaluate((to) => window.desk.setSettings({ language: to.language, theme: to.theme, welcomed: true }), { language, theme });
   await page.reload();
   await page.waitForFunction(() => window.officeDebug && document.querySelector('.menu'));
   await page.waitForTimeout(5000);

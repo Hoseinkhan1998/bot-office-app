@@ -26,20 +26,21 @@ export const canContinue = (status: string): boolean => HALTED.includes(status);
 
 export function ApprovalCard({ approval, small = false }: { approval: Approval; small?: boolean }) {
   const text = useText();
-  const person = usePerson(approval.employeeId);
+  const home = useOffice((office) => office.state.conversations.find((one) => one.id === chatOf(approval, office.state))?.projectId ?? office.state.home);
+  const person = usePerson(approval.employeeId, home);
   const [busy, setBusy] = useState(false);
   const answer = (choice: ApprovalAnswer) => (): void => { setBusy(true); void act(() => engine.answerApproval(approval.id, choice, 'office')).finally(() => setBusy(false)); };
   const inner = approval.kind === 'command' ? unwrapShell(approval.what) : approval.what;
   const wide = !approval.human && approval.kind === 'command' && !approval.outside && !approval.unsandboxed;
   const state = useOffice((office) => office.state);
-  const name = person ? nameOf(state, person.id, text) : '';
+  const name = person ? nameOf(state, person.id, text, home) : '';
   // at the bottom of the office it may come from any project
   const from = small && <From chat={chatOf(approval, state)} />;
   if (approval.kind === 'handover') {
     const task = state.tasks.find((one) => one.id === approval.taskId);
     return (
       <section className="card ask" aria-label={text.asksHand}>
-        <div className="who">{person && <Face look={person.look} size={30} />}<b>{(task?.returns ? text.asksBack : text.asksPass)(name, nameOf(state, task?.to ?? '', text))}</b></div>
+        <div className="who">{person && <Face look={person.look} size={30} />}<b>{(task?.returns ? text.asksBack : text.asksPass)(name, nameOf(state, task?.to ?? '', text, home))}</b></div>
         {from}
         <p dir={dirOf(approval.what)}>{approval.what}</p>
         <div className="buttons">
@@ -49,8 +50,8 @@ export function ApprovalCard({ approval, small = false }: { approval: Approval; 
       </section>
     );
   }
-  if (approval.web) return <WebCard approval={approval} web={approval.web} person={person} name={name} from={from} />;
-  const late = approval.passedBy ? nameOf(state, approval.passedBy, text) : '';
+  if (approval.web) return <WebCard approval={approval} web={approval.web} person={person} home={home} name={name} from={from} />;
+  const late = approval.passedBy ? nameOf(state, approval.passedBy, text, home) : '';
   return (
     <section className="card ask" aria-label={text.activities.waiting}>
       <div className="who">{person && <Face look={person.look} size={30} />}<b>{approval.kind === 'command' ? text.asks(name) : approval.kind === 'edit' ? text.asksEdit(name) : text.asksOther(name)}</b></div>
@@ -163,7 +164,7 @@ function LiveLine({ work, alone }: { work: Work; alone: boolean }) {
         <span className="doing">· {step ? <bdi className="at">{step}</bdi> : now} {what && <code dir="ltr">{what}</code>}</span>
         <Elapsed since={since} />
       </button>
-      <IconButton icon="stop" label={`${text.stop} · ${person.id === 'pm' ? text.pm : person.name}`} onClick={() => void act(() => engine.stopEmployee(person.id, work.conversationId))} />
+      <IconButton icon="stop" label={`${text.stop} · ${person.id === 'pm' ? text.pm : person.name}`} onClick={() => void act(() => engine.stopEmployee({ projectId: work.projectId, id: person.id }, work.conversationId))} />
     </div>
     {course && <LiveWork key={course.id} course={course} alone={alone} />}
     </section>

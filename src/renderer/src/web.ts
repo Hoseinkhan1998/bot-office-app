@@ -21,7 +21,7 @@ interface Web {
 
 export const browser = window.browser;
 export const useWeb = create<Web>()(() => ({
-  state: { tabs: [], active: '', picking: false, download: null, runs: [] }, notice: null, output: {}, items: [], width: 'full', marking: null, runOpen: false,
+  state: { projectId: '', tabs: [], active: '', picking: false, download: null, runs: [] }, notice: null, output: {}, items: [], width: 'full', marking: null, runOpen: false,
 }));
 const { setState: set } = useWeb;
 /** Each conversation keeps its own. */
@@ -48,6 +48,12 @@ export async function startMarking(): Promise<void> {
 }
 export const stopMarking = (): void => set({ marking: null });
 
+/** The browser shows the tabs of the project in front, and what it says next is about that one. */
+export async function toFront(): Promise<void> {
+  await browser.front(useOffice.getState().projectId);
+  set({ state: await browser.state() });
+}
+
 export async function startWeb(): Promise<void> {
   browser.subscribe((event) => {
     // another page came in front, so the picture is of nothing here
@@ -56,7 +62,9 @@ export async function startWeb(): Promise<void> {
     if (event.type === 'output') set((old) => ({ output: { ...old.output, [event.projectId]: ((old.output[event.projectId] ?? '') + event.text).slice(-200_000) } }));
     if (event.type === 'picked') attach({ kind: 'element', ...event.picked });
   });
-  set({ state: await browser.state(), output: await browser.output() });
+  useOffice.subscribe((now, old) => { if (now.projectId !== old.projectId) { stopMarking(); void web(toFront()); } });
+  await toFront();
+  set({ output: await browser.output() });
 }
 
 export function openBrowser(open: boolean): void {
