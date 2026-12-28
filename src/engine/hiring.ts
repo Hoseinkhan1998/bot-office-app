@@ -37,10 +37,10 @@ export function optionsFor(world: World): unknown {
   };
 }
 
-const HOW = `Look at who works here first. When somebody already fits, say so and propose only what is missing; when nothing is missing, propose nobody and say it.
+const HOW = `Look at who works here first. When somebody already fits, say so and propose only what is missing; when nothing is missing, propose nobody and say it. A second person for the same work only when the CEO wants more hands; draw a line from somebody who is here to somebody new instead.
 - As few people as do the job. Never more than free_desks; with too few desks propose a smaller team, or say in words who could make room and why. You cannot remove anybody.
 - Strong models and more effort for difficult work, small models and low effort for simple work. Who reviews should use another tool than who writes, when there are two. Prefer tools whose limits have room. When only one tool is usable, put everybody on it and say so.
-- The lowest level that is enough: read (reviews and research, changes nothing), ask (every change and command is asked about), trusted (works alone inside the project). There is no other.
+- The lowest level that is enough: read (reviews and research, changes nothing), ask (every change and command is asked about), trusted (runs commands alone inside the project; only when the CEO asked for work without questions). There is no other.
 - approver is "ceo", or the name of a person with a higher level.
 - The job is that person's lasting instruction, not today's task: what they do, what they look at, what they leave to others. Write it, the titles and the reasons in the language of the CEO.
 - Lines: "assign" (from gives work to to), "pass" (finished work goes on to to by itself), "beside" (the PM shares one piece of work among several at once; one such line from PM to each). From "PM" or a name, never to the PM, never in a circle: you return work yourself.

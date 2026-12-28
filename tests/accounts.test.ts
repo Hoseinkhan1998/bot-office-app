@@ -77,7 +77,7 @@ test('an office with the old limit of three gets six, another choice stays', asy
     await first.close();
     // as 1.0.0 left it
     const db = new DatabaseSync(file);
-    db.exec(`DROP TABLE kept; DROP TABLE courses; DROP TABLE people; DROP TABLE lines; DROP TABLE away; CREATE TABLE employees (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+    db.exec(`DROP TABLE kept; DROP TABLE courses; DROP TABLE people; DROP TABLE lines; DROP TABLE away; DROP TABLE proposals; CREATE TABLE employees (id TEXT PRIMARY KEY, data TEXT NOT NULL);
       CREATE TABLE routes ("from" TEXT NOT NULL, "to" TEXT NOT NULL, data TEXT NOT NULL DEFAULT '{}', PRIMARY KEY ("from", "to")); PRAGMA user_version = 6;`);
     db.close();
     const next = await Engine.start({ file, adapters: {} });

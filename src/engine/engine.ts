@@ -3061,7 +3061,8 @@ export class Engine {
     // a talk from before 1.9 still has the rule in it that nobody may be proposed
     const knows = `hires ${key}`;
     if (run.role === 'pm' && !this.store.kept(knows)) {
-      if ((old && !lost) || forked) text = `${HIRING_NEWS}\n\n${text}`;
+      const heard = forked && from && from !== 'lost' && this.store.kept(`hires ${from.key}`);
+      if (((old && !lost) || forked) && !heard) text = `${HIRING_NEWS}\n\n${text}`;
       this.store.keep(knows, true);
     }
     if (news) text = `${news}\n\n${text}`;

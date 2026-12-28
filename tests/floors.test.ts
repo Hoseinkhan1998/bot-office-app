@@ -6,14 +6,15 @@ const list = (...ids: string[]) => ids.map((id) => ({ id }));
 describe('floors', () => {
   it('stand in the order in which projects came, with what happens on each', () => {
     const state = {
-      projects: [{ id: 'A', name: 'a' }, { id: 'B', name: 'b' }, { id: 'C', name: 'c' }],
-      conversations: [{ id: 'c1', projectId: 'A' }, { id: 'c2', projectId: 'B' }, { id: 'c3', projectId: 'C' }],
+      projects: [{ id: 'A', name: 'a' }, { id: 'B', name: 'b' }, { id: 'C', name: 'c' }, { id: 'D', name: 'd' }],
+      conversations: [{ id: 'c1', projectId: 'A' }, { id: 'c2', projectId: 'B' }, { id: 'c3', projectId: 'C' }, { id: 'c4', projectId: 'D' }],
       works: [{ projectId: 'B', activity: 'coding' }, { projectId: 'A', activity: 'idle' }],
       approvals: [{ status: 'pending', approver: 'ceo', conversationId: 'c3' }, { status: 'approved', approver: 'ceo', conversationId: 'c1' }, { status: 'pending', approver: 'E1', conversationId: 'c1' }],
       questions: [{ answer: null, conversationId: 'c2' }, { answer: 'x', conversationId: 'c1' }],
+      proposals: [{ status: 'open', conversationId: 'c4' }, { status: 'hired', conversationId: 'c1' }],
     } as never;
     expect(floorsOf(state)).toEqual([
-      { id: 'A', name: 'a', number: 1, works: false, waits: false }, { id: 'B', name: 'b', number: 2, works: true, waits: true }, { id: 'C', name: 'c', number: 3, works: false, waits: true },
+      { id: 'A', name: 'a', number: 1, works: false, waits: false }, { id: 'B', name: 'b', number: 2, works: true, waits: true }, { id: 'C', name: 'c', number: 3, works: false, waits: true }, { id: 'D', name: 'd', number: 4, works: false, waits: true },
     ]);
   });
 
