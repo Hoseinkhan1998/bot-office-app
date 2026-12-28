@@ -413,6 +413,17 @@ export const MOST_ATTACHED = 8_000_000;
 /** Largest file the office copies, in bytes. */
 export const MOST_KEPT = 200_000_000;
 
+/** Why the branch of a folder cannot be changed now, and who is the reason. */
+export interface BranchLock { why: 'works' | 'waits' | 'line' | 'apart' | 'switching'; who: string[] }
+export interface BranchNow { name: string; /** On a commit and no branch: `name` is that commit, in short. */ detached: boolean; lock: BranchLock | null }
+export interface BranchList {
+  local: { ref: string; name: string; at: number }[];
+  /** Known only from a server, by the name the local one would get. */
+  remote: { ref: string; name: string; from: string; at: number }[];
+  /** So many files are not committed and go along. */
+  changed: number;
+}
+
 export interface EngineState {
   employees: (Employee & { activity: Activity; taskId: string | null })[];
   routes: Route[];
@@ -442,6 +453,8 @@ export interface EngineState {
   doings: Partial<Record<Provider, Hookup>>;
   /** The proxy the user wrote down for the tools. */
   proxy: string;
+  /** By project, where its folder is in a Git repository. */
+  branches: Record<string, BranchNow>;
 }
 
 type Optional = 'role' | 'look' | 'desk' | 'projects' | 'skills';
@@ -555,6 +568,10 @@ export interface EngineApi {
   continueTask(taskId: string): Promise<void>;
   /** Throws away the separate copy of a task that nobody works on. What it changed there is gone. */
   dropWork(taskId: string): Promise<void>;
+  /** The branches of the repository a project lies in. Nothing is fetched. */
+  branchList(projectId: string): Promise<BranchList>;
+  /** Switches to one of them. Refused while anybody works there, and whenever something would be lost. */
+  switchBranch(projectId: string, ref: string): Promise<void>;
   /** Why people cannot work in separate copies of this project; null when they can. */
   apart(projectId: string): Promise<NoPlaces | null>;
   saveEmployee(employee: EmployeeInput): Promise<Employee>;

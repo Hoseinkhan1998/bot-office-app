@@ -29,7 +29,7 @@ const windows = process.platform === 'win32';
 const system = (file: string): string => join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', file);
 
 /** Ends a process with all its children. */
-async function killTree(pid: number): Promise<void> {
+export async function endTree(pid: number): Promise<void> {
   if (!windows) {
     try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ }
     return;
@@ -45,7 +45,7 @@ async function killOrphans(parent: number, since: number): Promise<void> {
     `Get-CimInstance Win32_Process -Filter 'ParentProcessId=${parent}' | Where-Object { $_.CreationDate -ge $t } | ForEach-Object { $_.ProcessId }`;
   const found = await new Promise<string>((done) =>
     execFile(system('WindowsPowerShell\\v1.0\\powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true }, (_, out) => done(out ?? '')));
-  await Promise.all(found.split(/\s+/).filter(Boolean).map((pid) => killTree(Number(pid))));
+  await Promise.all(found.split(/\s+/).filter(Boolean).map((pid) => endTree(Number(pid))));
 }
 
 /**
@@ -181,7 +181,7 @@ function follow(child: ChildProcess, free = false): Running {
     child.on('error', () => { gone = true; done(-1); });
     child.on('close', (code) => { gone = true; done(code ?? 1); });
   });
-  return { ended, end: async () => { if (!gone && !free && child.pid) { await killTree(child.pid); await Promise.race([ended, new Promise((done) => setTimeout(done, 3000))]); } } };
+  return { ended, end: async () => { if (!gone && !free && child.pid) { await endTree(child.pid); await Promise.race([ended, new Promise((done) => setTimeout(done, 3000))]); } } };
 }
 
 /** Nobody sees it; what it says comes back piece by piece. */
@@ -260,7 +260,7 @@ export class LineProcess {
     this.closing ??= (async () => {
       if (this.gone || !this.child.pid) return;
       const closed = new Promise<void>((done) => this.child.once('close', () => done()));
-      await killTree(this.child.pid);
+      await endTree(this.child.pid);
       await Promise.race([closed, new Promise((done) => setTimeout(done, 3000))]);
     })();
     return this.closing;

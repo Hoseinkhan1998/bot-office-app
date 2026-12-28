@@ -6,7 +6,7 @@ import {
   type EngineState, type Damage, Evidence, type FileDiff, type Identity, type ModelInfo, type Newest, type Probe, type Project, type Provider, type Report, type Route, type SeenCommand, type SeenPage, type Tried,
   type Backward, type ActKind, type Course, type CourseEnd, type CourseHead, type CoursePatch, type Part, type Step, type Extras, type HumanReason, type KeptFile, type Level, MOST_KEPT, type Queued, type SentFile, type Settings, type SkillList, type Task, type TaskKind, type Work,
 } from '../shared/engine-types';
-import type { CopyOffer } from '../shared/engine-types';
+import type { BranchList, BranchLock, BranchNow, CopyOffer } from '../shared/engine-types';
 import { PORTS } from '../shared/chrome-link';
 import { Accounts, THINKS, type Own } from './accounts';
 import { AgentError, type Adapter, type AgentEvent, type EndReason, type Fork, type Session } from './adapters/types';
@@ -15,6 +15,7 @@ import { TaskPages, type Eyes, type Shown } from './pages';
 import { guarded, isInside, projectProblem, realPath } from './paths';
 import { checked, clean, full, looksSecret, notesText } from './memory';
 import { Recorder } from './course';
+import { Branches, commitOf } from './branch';
 import { FOR_FORK, sharedPart, tailOf, turnOf } from './fork';
 import { Places } from './places';
 import { accessOf, accessNews, employeeInstructions, readingRule } from './prompts/employee';
@@ -44,6 +45,8 @@ const OFFLINE = 45_000;
 const RANGES: Partial<Record<keyof Settings, [number, number]>> = { retryLimit: [1, 10], maxAgents: [1, 12], silenceMinutes: [1, 1000], approvalMinutes: [1, 1000], tokenLimit: [0, 100_000_000] };
 const PLAIN: Look = { color: '#19b3a3', antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false };
 const TICK = 5000;
+/** How soon a branch that was changed somewhere else is seen. It costs one small file per project. */
+const LOOK = 1000;
 const DAY = 86_400_000;
 /** How long a tool that shows a page waits for a yes before the person ends the turn; some tools pay a model step for every half minute of waiting. */
 const PATIENCE = 20_000;
@@ -142,6 +145,8 @@ interface Run {
   // what was seen in this round of the task
   before: Snapshot | null;
   texts: Texts;
+  /** The branch and the commit of the project's folder then, and whether it was seen on another one since. */
+  stood: { at: string; commit: string | null; left: boolean } | null;
   commands: SeenCommand[];
   edits: Evidence['files'];
   allowedEdits: Set<string>;
@@ -185,7 +190,7 @@ interface Run {
 
 /** What was seen in one round of a task; a new round begins with nothing. */
 const round = () => ({
-  cuts: 0, reminded: false, mended: false, broken: [], looked: new Map(), pointed: new Map(), acted: false, before: null, texts: new Map(), commands: [], edits: [], allowedEdits: new Set<string>(), beyond: new Map(), gitFiles: null, unsandboxed: new Set<string>(), denied: new Map(), walls: new Set<string>(),
+  cuts: 0, reminded: false, mended: false, broken: [], looked: new Map(), pointed: new Map(), acted: false, before: null, stood: null, texts: new Map(), commands: [], edits: [], allowedEdits: new Set<string>(), beyond: new Map(), gitFiles: null, unsandboxed: new Set<string>(), denied: new Map(), walls: new Set<string>(),
   read: new Map(), opening: new Map(), walled: null, shared: false, ms: 0, tokens: 0, report: null, pages: null, held: null, granted: new Set<string>(), web: null, came: new Map<string, unknown>(), skills: new Set<string>(),
 });
 
@@ -290,6 +295,12 @@ export class Engine {
   private readonly texts = new Map<string, Texts>();
   private lastTick: number;
   private pumping = false;
+  private readonly branches = new Branches();
+  /** Working folders of repositories where the branch is being changed: nobody starts there. */
+  private readonly switching = new Set<string>();
+  private readonly heads = new Map<string, { name: string; detached: boolean; at: string }>();
+  private readonly branchTimer: NodeJS.Timeout;
+  private looking = false;
   private closed = false;
 
   private constructor(options: EngineOptions) {
@@ -307,6 +318,7 @@ export class Engine {
     this.now = options.now ?? Date.now;
     this.lastTick = this.now();
     this.timer = setInterval(() => this.tick(), options.tick ?? TICK);
+    this.branchTimer = setInterval(() => void this.lookAtBranches(), Math.min(options.tick ?? LOOK, LOOK));
   }
 
   static async start(options: EngineOptions): Promise<Engine> {
@@ -340,6 +352,7 @@ export class Engine {
       if (!one.key.startsWith('task:')) this.log('course', { conversationId: one.conversationId, employeeId: one.employeeId, taskId: null }, { id: one.id });
     }
     this.chore(this.recoverPlaces());
+    void this.lookAtBranches();
     this.sweepFiles();
     // messages in line and people who may look up skills need to know them before anybody opens the list
     const chats = new Set(this.queue().filter((one) => one.skills?.length).map((one) => this.store.get('conversations', one.conversationId)?.projectId));
@@ -393,6 +406,7 @@ export class Engine {
       providers: Object.keys(this.adapters) as Provider[],
       doings: { ...this.accounts.doings },
       proxy: this.accounts.proxy,
+      branches: this.branchesNow(),
     };
   }
 
@@ -480,6 +494,7 @@ export class Engine {
     if (known) return known;
     const project = { id: newId('P'), name: basename(real), folder: real };
     this.store.put('projects', project);
+    void this.lookAtBranches();
     return project;
   }
 
@@ -548,6 +563,133 @@ export class Engine {
     const conversation = { id: newId('C'), projectId, title: title.trim() || 'New conversation', createdAt: this.now(), lastAt: this.now(), askedAt: this.now() };
     this.store.put('conversations', conversation);
     return conversation;
+  }
+
+  // ---------------------------------------------------------------- the branch
+
+  /** Reads what every project's folder stands on, and tells the window only when something is new. */
+  private async lookAtBranches(): Promise<void> {
+    if (this.looking || this.closed) return;
+    this.looking = true;
+    try {
+      let news = false;
+      const projects = this.store.all('projects');
+      for (const { id, folder } of projects) {
+        const now = await this.branches.look(folder).catch(() => null);
+        if (this.closed) return;
+        const old = this.heads.get(id);
+        if (now?.at === old?.at) continue;
+        news = true;
+        if (now) this.heads.set(id, now); else this.heads.delete(id);
+        for (const run of this.runs.values()) if (run.stood && run.project.id === id && run.stood.at !== now?.at) run.stood.left = true;
+      }
+      if (news) this.live('works', { conversationId: null, taskId: null }, {});
+    } finally { this.looking = false; }
+  }
+
+  private branchesNow(): Record<string, BranchNow> {
+    return Object.fromEntries(this.store.all('projects').flatMap((project) => {
+      const head = this.heads.get(project.id);
+      return head ? [[project.id, { name: head.name, detached: head.detached, lock: this.lockOf(project) }]] : [];
+    }));
+  }
+
+  /** Projects whose files a change of the branch here could touch. */
+  private sharing(top: string): Set<string> {
+    return new Set(this.store.all('projects').filter(({ folder }) => isInside(top, folder) || isInside(folder, top)).map((one) => one.id));
+  }
+
+  /** Why the branch must stay as it is now; null when nobody would notice a change under their hands. */
+  private lockOf(project: Project): BranchLock | null {
+    const top = this.branches.repo(project.folder)?.top;
+    if (!top) return null;
+    if (this.switching.has(top)) return { why: 'switching', who: [] };
+    const here = this.sharing(top);
+    const runs = [...this.runs.values()].filter((run) => here.has(run.project.id));
+    const names = (list: string[]): string[] => [...new Set(list)];
+    const waits = this.store.pendingApprovals().filter((one) => here.has(this.store.get('conversations', one.conversationId ?? '')?.projectId ?? ''));
+    if (waits.length) return { why: 'waits', who: names(waits.map((one) => one.employeeId)) };
+    const works = runs.filter((run) => run.turn || run.held || run.closing);
+    if (works.length) return { why: 'works', who: names(works.map((run) => run.employee.id)) };
+    const line = [
+      ...runs.filter((run) => run.inbox.length).map((run) => run.employee.id),
+      ...this.store.tasksIn(OPEN).filter((task) => here.has(task.projectId)).map((task) => task.to),
+      ...this.queue().filter((one) => here.has(this.store.get('conversations', one.conversationId)?.projectId ?? '')).map((one) => one.to),
+    ];
+    if (line.length) return { why: 'line', who: names(line) };
+    const places = this.store.all('places').filter((one) => here.has(one.projectId));
+    if (places.length || [...here].some((id) => this.making.has(id) || this.joining.has(id))) return { why: 'apart', who: names(places.flatMap((one) => this.store.get('tasks', one.id)?.to ?? [])) };
+    return null;
+  }
+
+  /** Somebody would begin to work in a folder whose files are being changed. */
+  private unsettled(project: Project): boolean {
+    return [...this.switching].some((top) => isInside(top, project.folder) || isInside(project.folder, top));
+  }
+
+  private projectOf(id: string): Project {
+    const project = this.store.get('projects', id);
+    if (!project) throw new Problem('no-project', 'This project was removed.');
+    return project;
+  }
+
+  branchList(projectId: string): Promise<BranchList> { return this.branches.list(this.projectOf(projectId).folder); }
+
+  async switchBranch(projectId: string, ref: string): Promise<void> {
+    const project = this.projectOf(projectId);
+    await this.branches.look(project.folder);
+    const top = this.branches.repo(project.folder)?.top;
+    if (!top) throw new Problem('branch-gone', 'There is no repository here.');
+    // from the question to the lock there is no moment in which anybody could begin
+    if (this.closed || this.lockOf(project)) throw new Problem('branch-busy', 'Somebody works in this repository or is about to.');
+    this.switching.add(top);
+    this.live('works', { conversationId: null, taskId: null }, {});
+    const work = this.branches.switch(project.folder, ref).finally(async () => {
+      while (this.looking) await new Promise((next) => setTimeout(next, 5));
+      await this.lookAtBranches();
+      this.switching.delete(top);
+      this.live('works', { conversationId: null, taskId: null }, {});
+      this.pump();
+    });
+    // the app does not close in the middle of it
+    this.chore(work.catch(() => {}));
+    await work;
+  }
+
+  /** What the folder stands on when a round begins, to tell later what only a change of the branch did. */
+  private stand(run: Run): void {
+    const { folder } = run.project;
+    const repo = run.folder === folder ? this.branches.repo(folder) : null, head = this.branches.now(folder);
+    run.stood = repo && head ? { at: head.at, commit: commitOf(repo, head), left: false } : null;
+  }
+
+  /** Of the files that are different now, those that another branch brought and nobody here wrote. */
+  private carried(run: Run, files: Evidence['files']): Set<string> {
+    const { stood } = run, { folder } = run.project;
+    const repo = this.branches.repo(folder), head = stood && this.branches.now(folder);
+    if (!stood || !repo || !head || (!stood.left && head.at === stood.at)) return new Set();
+    const own = new Set(run.edits.map((one) => one.path)), paths = files.map((one) => one.path);
+    const is = commitOf(repo, head);
+    const moved = (stood.commit && is ? stood.commit === is ? new Set<string>() : this.branches.switched(folder, stood.commit, is, paths) : null)
+      // when Git cannot tell, only what was seen being edited counts
+      ?? new Set(paths.filter((path) => !own.has(path)));
+    // there and back again: written anew, and the same as before
+    const texts = readTexts(folder, new Map(files.filter((one) => one.change === 'changed' && !moved.has(one.path)).flatMap(({ path }) => { const mark = markOf(join(folder, path)); return mark ? [[path, mark]] : []; })));
+    for (const [path, { text }] of texts) if (text !== null && text === run.texts.get(path)?.text) moved.add(path);
+    return moved;
+  }
+
+  /** One line for whoever has a talk from when the folder was on another branch. */
+  private branchNews(run: Run): string {
+    if (run.role === 'approver' || run.folder !== run.project.folder) return '';
+    const head = this.branches.now(run.project.folder);
+    if (!head) return '';
+    const key = `branch ${run.key}`;
+    const from = this.store.session(run.key) || !talks(run) ? null : this.inherited(run.conversationId, run.employee.id);
+    const old = this.store.kept<string>(key) ?? (from && from !== 'lost' ? from.branch : undefined);
+    if (old !== head.at) this.store.keep(key, head.at);
+    if (!old || old === head.at || (!this.store.session(run.key) && !from)) return '';
+    return `From the office: this folder is now ${head.detached ? `on no Git branch, at the commit ${head.name}` : `on the Git branch ${JSON.stringify(head.name)}`}. Files may differ from what you saw before.\n\n`;
   }
 
   // ---------------------------------------------------------------- forks
@@ -635,7 +777,7 @@ export class Engine {
    * Where the memory lies that this person has of the shared part: the session they had there, and up to which turn. Null when
    * they never spoke there, `lost` when no session has exactly that. A session that knows more is never handed over whole.
    */
-  private inherited(conversationId: string, who: string): { key: string; provider: Provider; fork: Fork } | 'lost' | null {
+  private inherited(conversationId: string, who: string): { key: string; provider: Provider; fork: Fork; branch?: string } | 'lost' | null {
     let { from } = this.store.get('conversations', conversationId) ?? {};
     while (from) {
       const source: StoredConversation | undefined = this.store.get('conversations', from.id);
@@ -649,8 +791,8 @@ export class Engine {
       if (last) {
         const began = mine.findLast((one) => one.type === 'turn-started' && one.seq! < last.seq!)?.seq ?? 0;
         const whole = !mine.some((one) => one.type === 'turn-started' && one.seq! > began);
-        const then = last.data['session'] as { provider: Provider; native: string; point?: string; apart?: true } | undefined;
-        if (then) return then.apart ? 'lost' : { key, provider: then.provider, fork: { id: then.native, point: then.point ?? null, whole } };
+        const then = last.data['session'] as { provider: Provider; native: string; point?: string; apart?: true; branch?: string } | undefined;
+        if (then) return then.apart ? 'lost' : { key, provider: then.provider, fork: { id: then.native, point: then.point ?? null, whole }, ...(then.branch && { branch: then.branch }) };
         // from before the ends of turns were written down
         const session = whole ? this.store.session(key) : undefined;
         return session ? { key, provider: session.provider as Provider, fork: { id: session.native, point: null, whole } } : 'lost';
@@ -1270,7 +1412,7 @@ export class Engine {
     const project = task && this.store.get('projects', task.projectId);
     if (!task || !project) throw new Problem('no-project', 'This project is not here any more.');
     // nobody's work is changed under their hands
-    if (this.store.get('places', this.rootOf(task).id) || [...this.runs.values()].some((run) => run.turn && run.folder === project.folder && this.writes(run))) throw new Problem('still-working', 'Someone still works in this project. Stop it first.');
+    if (this.unsettled(project) || this.store.get('places', this.rootOf(task).id) || [...this.runs.values()].some((run) => run.turn && run.folder === project.folder && this.writes(run))) throw new Problem('still-working', 'Someone still works in this project. Stop it first.');
     const found = this.backward(taskId);
     const files = new Map(this.store.files(taskId).map((one) => [one.path, one]));
     const back: string[] = [];
@@ -1434,6 +1576,7 @@ export class Engine {
     while (this.chores.size) await Promise.all(this.chores);
     this.closed = true;
     clearInterval(this.timer);
+    clearInterval(this.branchTimer);
     await Promise.all(this.ending);
     await Promise.all([...this.runs.values()].map((run) => this.closeSession(run)));
     await this.server.stop();
@@ -1537,7 +1680,8 @@ export class Engine {
   private async usePage(run: Run, name: (typeof PAGE_TOOLS)[number], args: Record<string, unknown>): Promise<Shown | string> {
     const turn = run.turn!;
     // the folder of the task, so a separate copy shows its own page and never the one of the project
-    const pages = (run.pages ??= new TaskPages(this.eyes!, run.folder, run.before ??= snapshot(run.folder), this.now));
+    if (!run.before) { run.before = snapshot(run.folder); this.stand(run); }
+    const pages = (run.pages ??= new TaskPages(this.eyes!, run.folder, run.before, this.now));
     const width = typeof args['width'] === 'number' ? Math.round(args['width']) : undefined;
     const doing = (): void => this.show(run.employee.id, this.reviewing(run) ? 'reviewing' : 'researching', run);
     try {
@@ -2125,7 +2269,7 @@ export class Engine {
         // a person is a role: the same one may work in several conversations, but in one of them does one thing at a time
         const waits = working.filter((other) => other.turn && !other.turn.asking).length >= maxAgents ? 'place' as const
           : working.some((other) => other.employee.id === run.employee.id && other.conversationId === run.conversationId) ? 'turn' as const
-            : !this.mayWrite(this.step(run), working) ? 'project' as const : null;
+            : this.unsettled(run.project) || !this.mayWrite(this.step(run), working) ? 'project' as const : null;
         if (waits) {
           if (run.waits !== waits) { if (!run.waits) run.since = this.now(); run.waits = waits; told = true; }
           continue;
@@ -2223,6 +2367,7 @@ export class Engine {
     task.kind = 'code';
     this.store.put('tasks', task);
     run.before = snapshot(run.folder);
+    this.stand(run);
     run.gitFiles = gitFiles(project.folder);
     run.texts = readTexts(run.folder, run.before, this.texts.get(run.folder));
     this.texts.set(run.folder, run.texts);
@@ -2424,6 +2569,7 @@ export class Engine {
     const stale = run.role === 'pm' && (this.store.session(run.key) !== undefined || this.inherited(run.conversationId, PM) !== null) && !this.known(run) && (this.store.get('conversations', run.conversationId)!.known !== undefined || this.pmNotes(run.project.id) !== '');
     if (run.role === 'pm') this.markKnown(run);
     const text = [...(stale ? [`From the office: the notes were changed. They are now:\n${this.pmNotes(run.project.id) || 'none'}`] : []), ...(away.length ? [`From the office: since this conversation last went on, you also did this, in a separate copy that is part of the project now or was thrown away:\n${away.map((note) => `- ${note}`).join('\n')}`] : []), ...(beside.length ? [`From the office, only for you to know: meanwhile the CEO worked directly with people of the team.${beside.length > MOST_DIRECT ? ` The last ${MOST_DIRECT} of ${beside.length} times:` : ''}\n${beside.slice(-MOST_DIRECT).map((note) => `- ${note}`).join('\n')}\nThat is settled between them. Do not judge it, repeat it or hand it out again.`] : []), ...(heard.length ? [`From the office, only for you to know:\n${heard.map((note) => `- ${note}`).join('\n')}\nA stopped task goes on when the CEO says so. Do not return it, replace it or hand it out again unless the CEO asks you to.`] : []), ...run.inbox].join('\n\n');
+    const branch = this.branchNews(run);
     run.inbox = [];
     const turn: Turn = { onward: null, point: null, notes, startedAt: this.now(), lastSign: this.now(), asking: 0, cut: null, offline: null, endAs: 'stopped', text: '', tokens: 0 };
     run.turn = turn;
@@ -2443,6 +2589,7 @@ export class Engine {
       // a PM that has not begun to write leaves no traces to compare
       if (!run.before && this.active(run)) {
         run.before = snapshot(run.folder);
+        this.stand(run);
         run.gitFiles = gitFiles(run.project.folder);
         run.texts = readTexts(run.folder, run.before, this.texts.get(run.folder));
         this.texts.set(run.folder, run.texts);
@@ -2454,7 +2601,7 @@ export class Engine {
     this.openCourse(run);
     this.show(run.employee.id, 'thinking', run);
     this.log('turn-started', run, { ...(run.role === 'direct' && { direct: true }) });
-    void this.speak(run, turn, text);
+    void this.speak(run, turn, branch + text);
   }
 
   private async speak(run: Run, turn: Turn, text: string): Promise<void> {
@@ -2852,7 +2999,7 @@ export class Engine {
     const why = reason === 'completed' ? '' : `${REASONS[reason]}${detail ? ` ${detail}` : ''}`;
     this.log('turn-ended', run, { reason, message: why, resetsAt, ms: this.now() - turn.startedAt, tokens: turn.tokens, ...(run.role === 'direct' && { direct: true }), ...(onward && { onward: true }),
       // for a fork that ends here
-      ...(run.session && (run.role === 'pm' || run.role === 'direct') && { session: { provider: run.employee.provider, native: run.session.id, ...(turn.point && { point: turn.point }), ...(run.folder !== run.project.folder && { apart: true }) } }) });
+      ...(run.session && (run.role === 'pm' || run.role === 'direct') && { session: { provider: run.employee.provider, native: run.session.id, ...(turn.point && { point: turn.point }), ...((branch) => branch && { branch })(this.store.kept<string>(`branch ${run.key}`)), ...(run.folder !== run.project.folder && { apart: true }) } }) });
     if (unguarded() && !this.toldUnguarded) { this.toldUnguarded = true; this.log('unguarded', run, {}); }
     this.show(run.employee.id, run.held ? 'waiting' : reason === 'completed' || reason === 'stopped' ? 'idle' : 'error', run);
     if (onward && reason === 'stopped') {
@@ -2941,7 +3088,11 @@ export class Engine {
     const reading = !this.writes(run);
     // beside a colleague a reader is only blamed for what it edited, unless it ran something without a sandbox
     const now = snapshot(run.folder);
-    const round = run.role === 'pm' && reading ? [] : run.shared && reading && !run.unsandboxed.size ? run.edits : difference(run.before ?? new Map(), now);
+    const seen = run.role === 'pm' && reading ? [] : run.shared && reading && !run.unsandboxed.size ? run.edits : difference(run.before ?? new Map(), now);
+    // what another branch brought is nobody's work
+    const carried = this.carried(run, seen);
+    const round = carried.size ? seen.filter((one) => !carried.has(one.path)) : seen;
+    if (carried.size) run.broken = run.broken.filter((one) => !carried.has(one.path));
     const left = task.evidence?.damaged ?? [];
     const texts = round.length || left.length ? readTexts(run.folder, now, run.texts) : run.texts;
     this.texts.set(run.folder, texts);
