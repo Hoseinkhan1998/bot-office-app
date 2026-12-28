@@ -1,5 +1,5 @@
 // Every project an office of its own, in the window: the question for a new project, the drawing, the notes and the form
-// of the project in front, and that nothing chosen for one is seen in the other. Pictures for docs/progress/30.
+// of the project in front, and that nothing chosen for one is seen in the other. Takes pictures too.
 // Usage: npm run build, then node scripts/offices-check.mjs [folder] [fa|en]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';

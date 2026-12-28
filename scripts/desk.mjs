@@ -17,7 +17,9 @@ const install = () => {
     forgetSite: async (site) => engine.forgetSite(await home(), site),
     // a further project gets the same team
     addProject: async () => {
-      const added = await engine.addProject();
+      const none = !(await engine.state()).projects.length, added = await engine.addProject();
+      // the window did not hear of it, so its browser is told as the window would do
+      if (none && added?.project) await window.browser?.front(added.project.id);
       return !added ? null : added.project ?? engine.settleProject(added.asks.folder, { from: await home(), alone: false, free: true });
     },
   };

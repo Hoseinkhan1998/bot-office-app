@@ -50,8 +50,9 @@ export const stopMarking = (): void => set({ marking: null });
 
 /** The browser shows the tabs of the project in front, and what it says next is about that one. */
 export async function toFront(): Promise<void> {
-  await browser.front(useOffice.getState().projectId);
-  set({ state: await browser.state() });
+  // both at once: they are answered in the order they are asked
+  const [, state] = await Promise.all([browser.front(useOffice.getState().projectId), browser.state()]);
+  set({ state });
 }
 
 export async function startWeb(): Promise<void> {
@@ -63,8 +64,8 @@ export async function startWeb(): Promise<void> {
     if (event.type === 'picked') attach({ kind: 'element', ...event.picked });
   });
   useOffice.subscribe((now, old) => { if (now.projectId !== old.projectId) { stopMarking(); void web(toFront()); } });
-  await toFront();
-  set({ output: await browser.output() });
+  const [output] = await Promise.all([browser.output(), toFront()]);
+  set({ output });
 }
 
 export function openBrowser(open: boolean): void {

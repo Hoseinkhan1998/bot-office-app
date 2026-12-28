@@ -58,6 +58,9 @@ const lost = (before, after, at = '') => (before !== null && typeof before === '
   const was = (await first.page.evaluate(() => window.desk.about())).version;
   await first.page.waitForSelector('canvas');
   const before = await kept(first.page);
+  // since 1.5 a PM that could only read may work, asking first: that one change is meant
+  const pm = before.employees.find((one) => one.id === 'pm');
+  if (pm.level === 'read' && Number(was.split('.')[1]) < 5) pm.level = 'ask';
   console.log(`   version ${was}: ${before.employees.length} people, ${before.conversations.length} chats, ${before.tasks.length} tasks, ${before.notes.length} notes, ${before.events.flat().length} events`);
   check('there is something to lose', before.employees.length === 3 && before.conversations.length === 2 && before.tasks.length > 0 && before.notes.length > 0 && before.events.flat().length > 10);
   await first.close();
