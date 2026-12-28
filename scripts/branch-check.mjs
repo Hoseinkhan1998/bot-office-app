@@ -1,11 +1,11 @@
 // The branch by the message box in the real window with the simulated team, in both languages: shown only with Git, changed outside,
-// switched with the keyboard, each lock, a refusal. Only throwaway repositories. Usage: node scripts/branch-check.mjs [folder for pictures]
+// switched with the keyboard, each lock, a refusal. Only throwaway repositories. Usage: node scripts/branch-check.mjs [folder for pictures [full]]
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { start, untilState } from './shell.mjs';
 
-const out = process.argv[2];
+const [out, wide] = process.argv.slice(2);
 let failed = 0;
 async function run(language) {
   const fa = language === 'fa';
@@ -14,7 +14,7 @@ async function run(language) {
   const { app, page, work, problems } = await start({ data: `out/branch-check-${language}`, size: [1280, 800], theme: fa ? 'dark' : 'light' });
   const git = (...args) => execFileSync('git', ['-c', 'user.name=u', '-c', 'user.email=u@localhost', '-c', 'core.autocrlf=false', ...args], { cwd: work, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const soon = async (name, test, arg, timeout = 15000) => check(name, await page.waitForFunction(test, arg, { timeout }).then(() => true, () => false));
-  const shot = async (name) => { if (out) { mkdirSync(out, { recursive: true }); await page.waitForTimeout(400); await page.screenshot({ path: join(out, `${name}-${language}.png`) }); } };
+  const shot = async (name) => { if (out) { mkdirSync(out, { recursive: true }); await page.waitForTimeout(400); await page.screenshot({ path: join(out, `${name}-${language}-${wide ? 'full' : 'narrow'}.png`) }); } };
   const shows = (name) => soon(`it shows ${name}`, (one) => document.querySelector('.branch button')?.title.includes(one), name);
   const open = async () => { if (!(await page.locator('.branches').count())) await page.locator('.branch button').first().click(); await page.waitForSelector('.branches'); };
   const row = (name) => page.locator(`.branches li button[title="${name}"]`);
@@ -36,6 +36,7 @@ async function run(language) {
     await page.waitForFunction(() => window.officeDebug);
     if (!(await page.locator('.composer').count())) await page.locator('.enter').click();
     await page.waitForSelector('.composer');
+    if (wide) await page.locator('.chat [data-do=full]').click();
     await page.waitForTimeout(3000);
     check('without Git there is nothing', (await page.locator('.branch').count()) === 0);
 
@@ -122,10 +123,9 @@ async function run(language) {
     await shows('its-end');
 
     // ---- full width
-    await page.locator('.chat [data-do=full]').click();
+    if (!wide) await page.locator('.chat [data-do=full]').click();
     await page.waitForTimeout(700);
     await open();
-    await shot('full');
     await page.keyboard.press('Escape');
     check('nothing widens the chat', await page.evaluate(() => { const box = document.querySelector('.composer'); return box.scrollWidth <= box.clientWidth + 1; }));
     rmSync(join(work, '.git'), { recursive: true, force: true });

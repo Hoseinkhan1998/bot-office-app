@@ -686,8 +686,9 @@ export class Engine {
     if (!head) return '';
     const key = `branch ${run.key}`;
     const from = this.store.session(run.key) || !talks(run) ? null : this.inherited(run.conversationId, run.employee.id);
-    const old = this.store.kept<string>(key) ?? (from && from !== 'lost' ? from.branch : undefined);
-    if (old !== head.at) this.store.keep(key, head.at);
+    const own = this.store.kept<string>(key), old = own ?? (from && from !== 'lost' ? from.branch : undefined);
+    // a fork begins with what its source knew, and from then on keeps its own
+    if (own !== head.at) this.store.keep(key, head.at);
     if (!old || old === head.at || (!this.store.session(run.key) && !from)) return '';
     return `From the office: this folder is now ${head.detached ? `on no Git branch, at the commit ${head.name}` : `on the Git branch ${JSON.stringify(head.name)}`}. Files may differ from what you saw before.\n\n`;
   }

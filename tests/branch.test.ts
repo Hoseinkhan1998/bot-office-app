@@ -215,6 +215,21 @@ describe('the office and the branch', () => {
     expect(heard[2]).not.toMatch(/Git branch/);
   });
 
+  it('tells a fork too: of a change before its first word, and of one after it', async () => {
+    const heard: string[] = [];
+    const o = await office({ PM: () => {}, Sara: (agent) => { heard.push(agent.text); agent.say('ok'); } });
+    await until(() => now(o)?.name === 'main');
+    const say = async (chat: string): Promise<string> => { const before = ends(o).length; o.engine.send(chat, o.ids['Sara']!, 'x'); await until(() => ends(o).length > before); return heard.at(-1)!; };
+    const go = async (name: string): Promise<void> => { git(at, 'switch', '-q', name); await until(() => now(o).name === name); };
+    await say(o.chat);
+    const same = o.engine.fork(o.chat).id, later = o.engine.fork(o.chat).id;
+    expect(await say(same)).not.toMatch(/Git branch/);
+    await go('other');
+    expect(await say(same)).toMatch(/now on the Git branch "other"/);
+    expect(await say(later)).toMatch(/now on the Git branch "other"/);
+    expect(await say(later)).not.toMatch(/Git branch/);
+  });
+
   it('is locked while a separate copy is not joined yet, and while something is in line', async () => {
     const o = await office({ PM: () => {}, Sara: (agent) => agent.end('failed', 'broken') });
     await until(() => now(o)?.lock === null);

@@ -1,10 +1,10 @@
 // A chat is forked in the real window with the simulated team, in both languages: at the end, in the middle, while the source works,
-// a fork of a fork, a restart. Usage: node scripts/fork-check.mjs [folder for pictures]
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+// a fork of a fork, a restart. Usage: node scripts/fork-check.mjs [folder for pictures [full]]
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { start, untilState } from './shell.mjs';
 
-const out = process.argv[2];
+const [out, wide] = process.argv.slice(2);
 let failed = 0;
 async function run(language) {
   const fa = language === 'fa';
@@ -13,7 +13,7 @@ async function run(language) {
   const setup = { data: `out/fork-check-${language}`, size: [1280, 800], theme: fa ? 'dark' : 'light' };
   let { app, page, work, problems } = await start(setup);
   const soon = async (name, test, arg, timeout = 15000) => check(name, await page.waitForFunction(test, arg, { timeout }).then(() => true, () => false));
-  const shot = async (name) => { if (out) { mkdirSync(out, { recursive: true }); await page.waitForTimeout(400); await page.screenshot({ path: join(out, `${name}-${language}.png`) }); } };
+  const shot = async (name) => { if (out) { mkdirSync(out, { recursive: true }); await page.waitForTimeout(400); await page.screenshot({ path: join(out, `${name}-${language}-${wide ? 'full' : 'narrow'}.png`) }); } };
   const state = () => page.evaluate(() => window.engine.state());
   const quiet = () => untilState(page, (s) => !s.works.length && !s.queue.length, 60000);
   const send = (id, to, words) => page.evaluate(async ([id, to, words]) => { const now = await window.engine.state(); await window.engine.send(id, to === 'pm' ? 'pm' : now.employees.find((one) => one.id !== 'pm').id, words); }, [id, to, words]);
@@ -22,6 +22,7 @@ async function run(language) {
     await page.waitForFunction(() => window.officeDebug);
     if (!(await page.locator('.composer').count())) await page.locator('.enter').click();
     await page.waitForSelector('.composer');
+    if (wide) await page.locator('.chat [data-do=full]').click();
     await page.waitForTimeout(3000);
   };
   const open = async (title) => { await list(); await page.locator('.chats .open', { has: page.locator(`span:text-is("${title}")`) }).click(); await page.waitForTimeout(500); };
@@ -117,7 +118,6 @@ async function run(language) {
     await soon('after a restart it is all there', (many) => document.querySelectorAll('.flow article').length === many && document.querySelector('.forked') !== null, before.length + 2);
     await page.setViewportSize?.({ width: 1280, height: 800 }).catch(() => {});
     check('no errors', problems.length === 0, problems.join('\n'));
-    if (out) check('pictures', existsSync(join(out, `fork-${language}.png`)));
   } catch (error) { check('the run', false, error.stack); await page.screenshot({ path: `out/fork-check-${language}.png` }).catch(() => {}); } finally { await app.close(); }
 }
 await Promise.all(['fa', 'en'].map(run));

@@ -1,6 +1,7 @@
 // A chat is forked: the fork has everything up to an answer and nothing behind it, and from there the two are strangers.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import type { FakeAgent } from '../src/engine/adapters/fake';
 import { forkBy } from '../src/engine/adapters/common';
@@ -47,6 +48,28 @@ describe('what a fork shares', () => {
   it('refuses a chat without an answer', async () => {
     const o = await office({ PM: () => {} });
     expect(() => o.engine.fork(o.chat)).toThrow(/no finished answer/);
+  });
+
+  it('forks a chat of an older version, which kept no session with its turns', async () => {
+    const heard: string[][] = [];
+    let o!: Office;
+    const answer = listener(heard);
+    o = await office({ PM: (agent) => { o.clock.now += 1000; answer(agent); } });
+    await say(o, o.chat, 'tulip');
+    await say(o, o.chat, SECRET);
+    await o.engine.close();
+    const file = new DatabaseSync(o.file);
+    file.exec("DROP TRIGGER events_keep; UPDATE events SET data = json_remove(data, '$.session') WHERE type = 'turn-ended'; CREATE TRIGGER events_keep BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT, 'the event log is append-only'); END;");
+    file.close();
+    o = await office(o.roles, {}, o);
+    const whole = o.engine.fork(o.chat), first = o.engine.fork(o.chat, answers(o, o.chat)[0]!.seq!);
+    await say(o, whole.id, 'x');
+    expect(last(o).fork).toMatchObject({ point: null, whole: true });
+    await say(o, first.id, 'x');
+    // nobody can say where the first turn ended in there, so the talk goes along in words
+    expect(last(o).fork).toBeUndefined();
+    expect(heard.at(-1)!.join()).toContain('tulip');
+    expect(heard.at(-1)!.join()).not.toContain(SECRET);
   });
 
   it('takes nothing that came after the point, in the log or in anybody\'s memory', async () => {
