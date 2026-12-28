@@ -780,3 +780,21 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 /* what else stands in this corner makes room */
 .stage:has(> .floors) .web-signs { inset-inline-end: 64px; max-width: min(300px, calc(100% - 80px)); }
 @container stage (max-width: 560px) { .stage:has(> .floors) > .doorway { width: calc(100% - 128px); } }
+
+/* A team the PM proposes */
+.offer .people, .offered .people { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.offer .people > li, .offered .people > li { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+.offer .people > li { padding-top: 10px; border-top: 1px solid var(--line); }
+.offer .people > li[data-out='true'] > .face, .offered .people > li[data-out='true'] { opacity: .5; }
+.offer .people > li[data-out='true'] .names b { text-decoration: line-through; }
+.offer .people .grow, .offered .people .grow { display: grid; gap: 3px; }
+.offer .names, .offered .names { overflow-wrap: anywhere; }
+.offer p, .offered p { margin: 0; overflow-wrap: anywhere; }
+.offer details p, .offered details p { margin-top: 6px; }
+.offer .job, .offered .job { white-space: pre-wrap; }
+.offer .meaning, .offered .meaning { margin: 4px 0 0; padding: 0; list-style: none; }
+.offer .names .chip, .offered .names .chip { display: inline-block; margin-inline-start: 6px; }
+.offered .faces { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.offered .faces span { display: inline-flex; align-items: center; gap: 5px; }
+.offered .icon { width: 15px; height: 15px; vertical-align: -3px; color: var(--good); }
+.app .offer .people .row button { min-height: 26px; padding-inline: 0; margin-inline-end: 10px; }

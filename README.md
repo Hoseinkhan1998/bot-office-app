@@ -4,7 +4,7 @@
 
 **You are the boss. Your AI agents have an office, and you can watch them work.**
 
-[![Download for Windows](docs/media/download.svg)](https://github.com/Hoseinkhan1998/bot-office-app/releases/download/v1.8.0/Bot-Office-Setup-1.8.0.exe)
+[![Download for Windows](docs/media/download.svg)](https://github.com/Hoseinkhan1998/bot-office-app/releases/download/v1.9.0/Bot-Office-Setup-1.9.0.exe)
 
 [فارسی](README.fa.md) · [How it works](docs/HOW-IT-WORKS.md) · [Film (61 s)](docs/media/film.mp4) · [All versions](https://github.com/Hoseinkhan1998/bot-office-app/releases)
 
@@ -28,13 +28,13 @@ irm https://raw.githubusercontent.com/Hoseinkhan1998/bot-office-app/main/install
 
 [The script](install.ps1) loads the newest installer from this repository's releases, compares its SHA-256 with the published one, and starts it. Windows normally shows no warning this way.
 
-**With the installer.** [Download it](https://github.com/Hoseinkhan1998/bot-office-app/releases/download/v1.8.0/Bot-Office-Setup-1.8.0.exe) (123 MB) and run it. It is [not signed yet](docs/CODE-SIGNING.md), so Windows will probably say "Windows protected your PC". Choose **More info**, then **Run anyway**.
+**With the installer.** [Download it](https://github.com/Hoseinkhan1998/bot-office-app/releases/download/v1.9.0/Bot-Office-Setup-1.9.0.exe) (123 MB) and run it. It is [not signed yet](docs/CODE-SIGNING.md), so Windows will probably say "Windows protected your PC". Choose **More info**, then **Run anyway**.
 
 If Smart App Control is on in Windows 11, it may block the app either way until it is signed.
 
 For real work you need at least one of these tools with your own account: [Codex](https://learn.chatgpt.com/docs/codex/cli), [Claude Code](https://code.claude.com/docs/en/setup) or [Google Antigravity](https://antigravity.google/docs/cli). The version you have is fine: the office looks for it and works with older ones too. If nothing is installed, **Accounts** offers a separate copy for the office with one click, straight from the maker. Then press **Connect**. The tool's own sign-in opens; Bot Office never sees your password.
 
-The Antigravity app and `agy`, its command line tool, are two programs, and each is updated by itself. The office works with `agy`. If yours is old or missing, **Accounts** says so and shows the command that updates it.
+The Antigravity app and `agy`, its command line tool, are two programs, and each is updated by itself. The office works with `agy`. If yours is old or missing, **Accounts** says so and shows the command that updates it: `agy update`.
 
 ## Try it without an account
 
@@ -51,7 +51,7 @@ The [film](docs/media/film.mp4) (61 s) shows a real team instead, recorded befor
 | ![The chats of two projects beside the office of one of them](docs/media/projects.jpg) | **Every project is an office of its own.** It has its own project manager, team, lines, notes and permissions, and nothing of one reaches another. A new project can start with a copy of a team you have. Several can work at once: a mark shows which chat works, waits for you or has something new. |
 | ![The office on its way from one floor to the next](docs/media/floors.jpg) | **Every office is a floor.** The sign by the clock says where you are, and the buttons at the edge work as in a lift: one click and you ride past the ceiling to another project. A dot on a button shows that somebody there works or waits for you. |
 | ![A forked chat, with a line where the shared part ends](docs/media/fork.jpg) | **Try it another way.** Fork a chat from any finished answer: the new one knows everything up to there, and both go on apart. If the project uses Git, the branch stands below the message box and can be switched there; whatever would lose a file is refused. |
-| ![The workflow drawing](docs/media/workflow.jpg) | **You draw who may give work to whom.** Lines with conditions, retry limits and approvals. Work never takes a way you did not draw. |
+| ![The workflow drawing](docs/media/workflow.jpg) | **You draw who may give work to whom.** Lines with conditions, retry limits and approvals. Work never takes a way you did not draw. Or ask the manager to build a team for the project: it proposes people and lines on a card, and you change them, leave some out and say yes. Only you hire. |
 | ![A report](docs/media/report.jpg) | **Reports are checked, not believed.** The office compares what an agent says with what really happened: changed files, commands and their results. A claim without proof is marked. |
 | ![The browser](docs/media/browser.jpg) | **A browser inside.** Start your project, point at an element or draw on the page, and send it with a word beside each mark. Employees can look at the pages they build, too. |
 | ![A question about a website](docs/media/website.jpg) | **They use websites, you hold the reins.** An employee opens a site in a tab you see, or in your own Chrome if you add the extension. You are asked for every site, and again before anything is sent, bought, deleted or signed in. Whoever you give full access is asked about money only. One click in the page and it is yours. |

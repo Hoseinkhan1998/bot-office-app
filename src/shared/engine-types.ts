@@ -1,6 +1,7 @@
 /** Words the engine, the preload API and the screens share. No code that touches the system. */
 
 import type { RouteInput } from './flow';
+import type { Proposal } from './hiring';
 import type { Look, Role } from './office/types';
 import type { SeenSite, SiteChoice, WebAsk, Where } from './web-types';
 
@@ -467,6 +468,8 @@ export interface EngineState {
   approvals: Approval[];
   /** Open ones, and all of the conversation the window shows. */
   questions: Question[];
+  /** Teams the PM proposed: open ones, and all of the conversation the window shows. */
+  proposals: Proposal[];
   settings: Settings;
   notes: Note[];
   /** Changes of notes that can still be taken back. */
@@ -588,6 +591,14 @@ export interface EngineApi {
   /** The next employee who wants to use this site asks again. */
   forgetSite(projectId: string, site: string): Promise<void>;
   answerQuestion(questionId: string, answer: string): Promise<void>;
+  /** The CEO's yes to a proposed team as it was at `version`. Everybody comes or nobody; false when something does not fit any more, which the proposal then says. */
+  hireProposed(proposalId: string, version: number): Promise<boolean>;
+  /** Changes one proposed person. Nobody is hired by it. */
+  changeProposed(proposalId: string, personId: string, person: EmployeeInput): Promise<void>;
+  /** Leaves one proposed person out, or takes them in again. */
+  leaveOut(proposalId: string, personId: string, out: boolean): Promise<void>;
+  /** No, or another one: `wish` goes to the PM as a message of the CEO. */
+  declineProposed(proposalId: string, wish: string | null): Promise<void>;
   /** Stops what this person does in the project, or only in one conversation. */
   stopEmployee(who: Who, conversationId?: string): Promise<void>;
   stopAll(conversationId?: string): Promise<void>;

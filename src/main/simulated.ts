@@ -11,6 +11,7 @@ const wait = (agent: FakeAgent, ms: number): Promise<void> => Promise.race([new 
  * "beside" (everyone who writes works at once; with "until the crash" they wait until they are let go on), "clash" (the same, and all change the same line),
  * To someone directly: "change" (writes a file and runs a command), "slow" (takes its time and tells what was said meanwhile), anything else is only answered.
  * "steps" (whoever works shows a list of four steps, thinks, says something on the way and ticks as it goes; "steps slow" stays at the second one),
+ * "hire" (the PM proposes three people, or "two" or "one"; "long" gives one a long job),
  * "yourself" (the PM writes a file and runs a command itself), "both of you" (it hands out a note and then does the same).
  * "eyes [...]" (the employee uses the tools for pages as listed: [tool, input], ["write", file, text] or ["wait", ms], and reports the answers).
  */
@@ -46,6 +47,25 @@ async function stepped(agent: FakeAgent, folder: string, fa: boolean, name: stri
   return !over;
 }
 
+/** People for a proposal, as many as fit; "two" and "one" ask for fewer. */
+async function proposes(agent: FakeAgent, fa: boolean): Promise<void> {
+  const options = (await agent.tool('hiring_options')).data as { free_desks: number; tools: { tool: string; models: { model: string }[] }[]; works_here: { name: string }[] };
+  if (!options.free_desks) return agent.say(fa ? 'هر شش میز پر است، پس کسی را پیشنهاد نمی‌کنم. اگر یکی از همکارها دیگر کاری ندارد، شما می‌توانید او را بردارید.' : 'All six desks are taken, so I propose nobody. If somebody has no work any more, you can make room yourself.');
+  const free = (names: string[]): string => names.find((one) => !options.works_here.some((other) => other.name === one)) ?? `${names[0]} 2`;
+  const [writer, checker, reader] = fa ? [free(['سارا', 'مینا']), free(['امید', 'رضا']), free(['لنا', 'نورا'])] : [free(['Sara', 'Mina']), free(['Omid', 'Reza']), free(['Lena', 'Nora'])];
+  const [{ tool, models }] = options.tools as [{ tool: string; models: { model: string }[] }];
+  const model = (id: string): string => (models.find((one) => one.model === id) ?? models[0]!).model;
+  const long = /long|بلند/.test(agent.text);
+  const people = [
+    { name: writer, role: 'developer', title: fa ? 'برنامه‌نویس' : 'Developer', job: (fa ? 'صفحه‌های فروشگاه را می‌سازد و درست می‌کند. پیش از تحویل، تست‌ها را اجرا می‌کند. به نوشته‌های سایت دست نمی‌زند.' : 'Builds and repairs the pages of the shop. Runs the checks before handing over. Leaves the words of the site to others.').repeat(long ? 8 : 1), tool, model: model('dev'), effort: 'high', level: 'ask', approver: 'ceo', why: fa ? 'یک نفر باید صفحه‌ها را بسازد.' : 'Somebody has to build the pages.' },
+    { name: checker, role: 'reviewer', title: fa ? 'بازبین' : 'Reviewer', job: fa ? 'کار تمام‌شده را می‌خواند و ایرادها را با نام فایل و خط می‌گوید. چیزی را عوض نمی‌کند.' : 'Reads finished work and names faults with file and line. Changes nothing.', tool, model: model('review'), effort: 'low', level: 'read', approver: writer, why: fa ? 'چشم دوم، تا ایرادها پیش از شما دیده شوند. فقط می‌خواند.' : 'A second pair of eyes, so that faults are seen before you see them. Only reads.' },
+    { name: reader, role: 'researcher', title: fa ? 'پژوهشگر' : 'Researcher', job: fa ? 'دربارهٔ چای‌ها و قیمت‌ها جست‌وجو می‌کند و نتیجه را کوتاه و با منبع می‌نویسد.' : 'Looks up teas and prices and sums up what was found, with its sources.', tool, model: model('help'), effort: 'low', level: 'read', approver: 'ceo', why: fa ? 'اطلاعات چای‌ها را جمع می‌کند تا برنامه‌نویس معطل نماند.' : 'Gathers what is known about the teas, so that the developer need not wait.' },
+  ].slice(0, Math.min(options.free_desks, /\bone\b|یک نفر/.test(agent.text) ? 1 : /\btwo\b|دو نفر/.test(agent.text) ? 2 : 3));
+  const lines = [{ from: 'PM', to: writer, kind: 'assign' }, { from: writer, to: checker, kind: 'pass' }, { from: 'PM', to: reader, kind: 'assign' }].filter((one) => [one.from, one.to].every((who) => who === 'PM' || people.some((person) => person.name === who)));
+  const { ok, text } = await agent.tool('propose_team', { summary: fa ? 'یک تیم کوچک برای فروشگاه چای: یکی می‌سازد، یکی بررسی می‌کند و یکی اطلاعات جمع می‌کند.' : 'A small team for the tea shop: one builds, one checks and one gathers what is known.', people, lines });
+  agent.say(ok ? (fa ? 'این کوچک‌ترین تیمی است که کار فروشگاه را پیش می‌برد. تصمیم با شماست.' : 'This is the smallest team that can do the work of the shop. The decision is yours.') : text);
+}
+
 /** The PM's newest note about the project. */
 let noted = '';
 
@@ -77,6 +97,10 @@ export const simulatedTeam = (): FakeAdapter => new FakeAdapter(async (agent, { 
       const good = reported.every((match) => match[2] === 'reported');
       return agent.say(good ? (fa || /فارسی/.test(agent.history[0] ?? '') ? 'کار تمام شد و بررسی شد.' : 'The work is done and checked.') : 'The work was not finished. The report says why.');
     }
+    const persian = fa || /[\u0600-\u06ff]/.test(agent.history.at(-2) ?? '');
+    if (/the CEO said yes\. New in the team/.test(agent.text)) return agent.say(persian ? 'تیم آماده است و سر میزها نشسته‌اند.' : 'The team is here and at its desks.');
+    if (/the CEO said no to your proposal/.test(agent.text)) return agent.say(persian ? 'باشد، با همین تیم ادامه می‌دهم.' : 'All right, I go on with the people who are here.');
+    if (/\bhire\b|build me a team|استخدام|تیم .*بچین/i.test(agent.text)) return proposes(agent, fa);
     if (/^The CEO answers/.test(agent.text)) return agent.say('Thank you, that is clear now.');
     if (/always|همیشه/.test(agent.text)) {
       await agent.tool('save_note', { about: 'ceo', text: fa ? 'گزارش آخر کار را کوتاه و در چند خط می‌خواهد.' : 'Wants the final report short, in a few lines.' });

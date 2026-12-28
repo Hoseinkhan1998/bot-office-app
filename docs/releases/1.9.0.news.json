@@ -1,0 +1,12 @@
+{
+  "en": [
+    "Ask the project manager for a team in plain words. It proposes people for this project, with role, tool, model and the reason for each.",
+    "You change people, leave some out, ask for another proposal or say no. Nobody is hired before your yes.",
+    "Full access is never part of a proposal. Only you can give it."
+  ],
+  "fa": [
+    "با زبان ساده از مدیر پروژه یک تیم بخواهید. برای همین پروژه افرادی پیشنهاد می‌دهد، با نقش، ابزار، مدل و دلیل هر کدام.",
+    "می‌توانید افراد را تغییر دهید یا کنار بگذارید، پیشنهاد دیگری بخواهید یا نه بگویید. تا شما قبول نکنید کسی استخدام نمی‌شود.",
+    "دسترسی کامل هیچ‌وقت جزو پیشنهاد نیست و فقط خودتان می‌توانید آن را بدهید."
+  ]
+}

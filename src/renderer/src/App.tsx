@@ -63,7 +63,7 @@ function Windows() {
   const open = useOffice((office) => office.window);
   const close = (): void => useOffice.setState({ window: null });
   switch (open?.kind) {
-    case 'person': return <PersonForm key={open.id ?? 'new'} id={open.id} desk={open.desk} onClose={close} />;
+    case 'person': return <PersonForm key={open.id ?? 'new'} id={open.id} desk={open.desk} proposal={open.proposal} onClose={close} />;
     case 'reports': return <Reports task={open.task} person={open.person} onClose={close} />;
     case 'accounts': return <Accounts onClose={close} />;
     case 'notes': return <NotesWindow project={open.project} onClose={close} />;

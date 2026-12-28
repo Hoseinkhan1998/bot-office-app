@@ -19,6 +19,8 @@ async function run(language) {
       await engine.setSettings({ welcomed: true, language: lang });
       const project = await engine.addProject();
       await engine.newConversation(project.id, 'other');
+      // made in the same millisecond, either of the two could be the newest one that the window opens
+      await new Promise((done) => setTimeout(done, 20));
       const { id } = await engine.newConversation(project.id, 'fault');
       const look = { color: '#19b3a3', antenna: 'ball', headphones: 'cups', face: 'happy', glasses: false, star: false, bowtie: false };
       const sara = await engine.saveEmployee({ name: 'Sara', title: 'Developer', job: '', provider: 'fake', model: 'fake', effort: null, level: 'trusted', approver: 'ceo', extra: '', role: 'developer', desk: null, look });

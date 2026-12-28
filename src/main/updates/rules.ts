@@ -7,9 +7,9 @@ import type { Update } from './update-file.mjs';
 export const RELEASES = 'https://github.com/Hoseinkhan1998/bot-office-app/releases/';
 
 /** Why the app may not restart now; null when it may. */
-export function holdOf({ works, queue, approvals, questions }: Pick<EngineState, 'works' | 'queue' | 'approvals' | 'questions'>, runs: Pick<Run, 'status'>[], sample: boolean): Hold | null {
+export function holdOf({ works, queue, approvals, questions, proposals }: Pick<EngineState, 'works' | 'queue' | 'approvals' | 'questions' | 'proposals'>, runs: Pick<Run, 'status'>[], sample: boolean): Hold | null {
   if (works.length || queue.length) return 'work';
-  if (approvals.length || questions.some((one) => one.answer === null)) return 'question';
+  if (approvals.length || questions.some((one) => one.answer === null) || proposals.some((one) => one.status === 'open')) return 'question';
   if (runs.some((one) => one.status === 'starting' || one.status === 'running' || one.status === 'stopping')) return 'project';
   return sample ? 'sample' : null;
 }

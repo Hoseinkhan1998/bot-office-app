@@ -16,6 +16,9 @@
   li { margin-bottom: 8px; }
   a { color: #9a4a12; }
   section[lang="en"] { margin-top: 56px; padding-top: 40px; border-top: 1px solid #d8d0c5; line-height: 1.7; }
+  .command { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 12px; }
+  .command code { padding: 6px 14px; border: 1px solid #d8d0c5; border-radius: 8px; background: #fff; font: 16px/1.6 Consolas, monospace; user-select: all; }
+  .command button { padding: 6px 16px; border: 1px solid #9a4a12; border-radius: 8px; background: #fff; color: #9a4a12; font: inherit; line-height: 1.6; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -27,7 +30,7 @@
   <h2>نصب</h2>
   <ol>
     <li>روی فایل زیپ راست‌کلیک کنید، <bdi>Extract All</bdi> را بزنید و پوشهٔ تازه را باز کنید.</li>
-    <li>فایل <bdi>Bot-Office-Setup-1.3.0.exe</bdi> را اجرا کنید.</li>
+    <li>فایل دانلودشده (<bdi>Bot-Office-Setup</bdi>) را اجرا کنید.</li>
     <li>برنامه امضای دیجیتال ندارد، پس ویندوز احتمالاً پیام <bdi>Windows protected your PC</bdi> را نشان می‌دهد. اگر فایل را مستقیم از کسی گرفته‌اید که به او اعتماد دارید، <bdi>More info</bdi> و بعد <bdi>Run anyway</bdi> را بزنید.</li>
     <li>نصب کمتر از یک دقیقه طول می‌کشد و برنامه خودش باز می‌شود.</li>
   </ol>
@@ -42,8 +45,9 @@
     <li><a href="https://code.claude.com/docs/en/setup">Claude Code</a></li>
     <li><a href="https://antigravity.google/docs/cli">Google Antigravity</a></li>
   </ul>
-  <p>ابزار را از صفحهٔ رسمی‌اش نصب کنید و در Bot Office، بخش «حساب‌ها»، دکمهٔ «اتصال» را بزنید. مصرف تیم از سهمیهٔ حساب خود شما کم می‌شود. برای پروژه‌هایتان از Git یا نسخهٔ پشتیبان استفاده کنید.</p>
-  <p>برنامهٔ Antigravity و <bdi>agy</bdi>، ابزار خط فرمان آن، دو برنامهٔ جدا هستند و هر کدام جدا به‌روز می‌شود. دفتر با <bdi>agy</bdi> کار می‌کند. اگر <bdi>agy</bdi> قدیمی باشد یا نباشد، بخش «حساب‌ها» این را می‌گوید، نسخه‌ای جدا برای دفتر پیشنهاد می‌کند و دستور به‌روزرسانی را نشان می‌دهد.</p>
+  <p>ابزار را از صفحهٔ رسمی‌اش نصب کنید و در Bot Office، بخش «حساب‌ها»، دکمهٔ «اتصال» را بزنید. می‌توانید خودتان کارمند استخدام کنید یا به مدیر پروژه بگویید برای پروژه یک تیم بچیند. او یک پیشنهاد نشان می‌دهد و تا قبول نکنید کسی استخدام نمی‌شود. مصرف تیم از سهمیهٔ حساب خود شما کم می‌شود. برای پروژه‌هایتان از Git یا نسخهٔ پشتیبان استفاده کنید.</p>
+  <p>برنامهٔ Antigravity و <bdi>agy</bdi>، ابزار خط فرمان آن، دو برنامهٔ جدا هستند و هر کدام جدا به‌روز می‌شود. دفتر با <bdi>agy</bdi> کار می‌کند. اگر <bdi>agy</bdi> قدیمی باشد یا نباشد، بخش «حساب‌ها» این را می‌گوید، نسخه‌ای جدا برای دفتر پیشنهاد می‌کند و دستور به‌روزرسانی را نشان می‌دهد. دستورش این است؛ آن را در <bdi>PowerShell</bdi> اجرا کنید:</p>
+  <div class="command"><code dir="ltr">agy update</code><button type="button" hidden data-done="کپی شد" data-self="انتخاب شد؛ Ctrl+C را بزنید">کپی</button><span role="status"></span></div>
 
   <h2>اگر مشکلی پیش آمد</h2>
   <ul>
@@ -60,7 +64,7 @@
   <h2>Install</h2>
   <ol>
     <li>Right-click the zip file, choose Extract All and open the new folder.</li>
-    <li>Run Bot-Office-Setup-1.3.0.exe.</li>
+    <li>Run the file you downloaded (Bot-Office-Setup).</li>
     <li>The app is not digitally signed, so Windows will probably say “Windows protected your PC”. If you got the file directly from someone you trust, choose More info, then Run anyway.</li>
     <li>It takes less than a minute, and the app opens by itself.</li>
   </ol>
@@ -69,8 +73,9 @@
   <p>Choose “Watch a sample day” in the first window. A prepared team shows one small job in about a minute. It is a simulation and needs no account.</p>
 
   <h2>Real work with a team</h2>
-  <p>You need at least one of these tools with your own account: <a href="https://learn.chatgpt.com/docs/codex/cli">Codex</a>, <a href="https://code.claude.com/docs/en/setup">Claude Code</a> or <a href="https://antigravity.google/docs/cli">Google Antigravity</a>. Install it from its official page, then press Connect under Accounts in Bot Office. The team uses the quota of your own account. Keep your projects in Git or have a backup.</p>
-  <p>The Antigravity app and agy, its command line tool, are two programs, and each is updated by itself. The office works with agy. If agy is old or missing, Accounts says so, offers a separate copy for the office and shows the command that updates yours.</p>
+  <p>You need at least one of these tools with your own account: <a href="https://learn.chatgpt.com/docs/codex/cli">Codex</a>, <a href="https://code.claude.com/docs/en/setup">Claude Code</a> or <a href="https://antigravity.google/docs/cli">Google Antigravity</a>. Install it from its official page, then press Connect under Accounts in Bot Office. You can hire people yourself, or ask the project manager to build a team for your project. It then shows a proposal, and nobody is hired before you say yes. The team uses the quota of your own account. Keep your projects in Git or have a backup.</p>
+  <p>The Antigravity app and agy, its command line tool, are two programs, and each is updated by itself. The office works with agy. If agy is old or missing, Accounts says so, offers a separate copy for the office and shows the command that updates yours. This is it; run it in PowerShell:</p>
+  <div class="command"><code dir="ltr">agy update</code><button type="button" hidden data-done="Copied" data-self="Selected; press Ctrl+C">Copy</button><span role="status"></span></div>
 
   <h2>If something goes wrong</h2>
   <ul>
@@ -80,5 +85,21 @@
   </ul>
 </section>
 </main>
+<script>
+  // without a script the command can still be selected with one click
+  for (const button of document.querySelectorAll('.command button')) {
+    const code = button.previousElementSibling, said = button.nextElementSibling;
+    button.hidden = false;
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(code.textContent);
+        said.textContent = button.dataset.done;
+      } catch {
+        getSelection().selectAllChildren(code);
+        said.textContent = button.dataset.self;
+      }
+    });
+  }
+</script>
 </body>
 </html>
