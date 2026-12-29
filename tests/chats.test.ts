@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { below, families, type Family } from '../src/shared/chats';
 import type { Conversation } from '../src/shared/engine-types';
-import { office, until } from './office';
+import { done, give, office, until } from './office';
 
 const chat = (id: string, askedAt: number, more: Partial<Conversation> = {}): Conversation => ({ id, projectId: 'P', title: id, createdAt: askedAt, askedAt, ...more });
 const drawn = (list: Family[]): string => list.map((family) => family.map((one) => `${'-'.repeat(one.depth)}${one.chat.id}${one.soft ? '?' : ''}`).join(' ')).join(' | ');
@@ -97,5 +97,29 @@ describe('what the CEO does with a chat', () => {
     o.engine.removeProject(o.home);
     expect(() => o.engine.changeConversation(a, { pinned: false })).toThrow(/removed/);
     expect(() => o.engine.readAll(o.home)).toThrow(/does not exist/);
+  });
+});
+
+describe('the talk as a file', () => {
+  it('says who said what, with the result of the tasks and without thoughts', async () => {
+    const o = await office({
+      PM: async (agent) => {
+        if (agent.history.length === 1) { agent.think('SECRET thought'); await agent.steps(['SECRET step', 'b'], 1); await give(agent, o.ids['Dev']!, 'code', { title: 'the page' }); return; }
+        for (const [, id] of agent.text.matchAll(/^(T\d+) ".*: reported/gm)) await agent.tool('review_result', { task_id: id, decision: 'accept' });
+        await agent.tool('ask_ceo', { question: 'Which colour?', options: ['teal', 'red'] });
+      },
+      Dev: async (agent) => { agent.think('SECRET idea'); await done(agent, { summary: 'The page stands.', changes: ['page.html'] }); },
+    }, { Dev: 'trusted' });
+    o.engine.changeConversation(o.chat, { title: 'a/b: "page"?' });
+    o.engine.sendToPm(o.chat, 'make a page', [{ name: 'plan.txt', mime: 'text/plain', data: 'SECRET file' }]);
+    await until(() => o.engine.state().questions.length === 1);
+    o.engine.answerQuestion(o.engine.state().questions[0]!.id, 'teal');
+    const { name, text } = o.engine.talk(o.chat);
+    expect(name).toBe('a b page.md');
+    const at = ['# a/b: "page"?', 'make a page', 'plan.txt', 'the page', 'The page stands.', '- page.html', 'Which colour?', 'teal'].map((one) => text.indexOf(one));
+    expect(at.every((one, i) => one >= 0 && (i === 0 || one > at[i - 1]!))).toBe(true);
+    expect(text).toMatch(/Simulated|نمایشی/);
+    expect(text).not.toContain('SECRET');
+    expect(() => o.engine.talk('C0')).toThrow(/does not exist/);
   });
 });

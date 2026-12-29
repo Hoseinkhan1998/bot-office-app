@@ -7,7 +7,7 @@ import {
   type Backward, type ActKind, type Course, type CourseEnd, type CourseHead, type CoursePatch, type Part, type Step, type Extras, type HumanReason, type KeptFile, type Level, MOST_KEPT, type Queued, type SentFile, type Settings, type SkillList, type Task, type TaskKind, type Work,
 } from '../shared/engine-types';
 import { below } from '../shared/chats';
-import type { Added, BranchList, BranchLock, BranchNow, Card, ChatChange, CopyOffer, NewTeam, Team, Who } from '../shared/engine-types';
+import type { Added, BranchList, BranchLock, BranchNow, Card, ChatChange, CopyOffer, Deleting, NewTeam, Team, Who } from '../shared/engine-types';
 import { PORTS } from '../shared/chrome-link';
 import { Accounts, THINKS, type Own } from './accounts';
 import { AgentError, type Adapter, type AgentEvent, type EndReason, type Fork, type Session } from './adapters/types';
@@ -19,6 +19,7 @@ import { Recorder } from './course';
 import { Branches, commitOf } from './branch';
 import { FOR_FORK, sharedPart, tailOf, turnOf } from './fork';
 import { Places } from './places';
+import { talkText } from './talk';
 import { accessOf, accessNews, employeeInstructions, readingRule } from './prompts/employee';
 import { HIRING_NEWS, pmInstructions, pmNews } from './prompts/pm';
 import { Problem } from '../shared/problem';
@@ -34,7 +35,7 @@ import { lostLines, oneLine, optionsFor, plain, readTeam, unfitOf, type Wanted, 
 import { approverOf, linesNow, MOST, PROPOSED_LEVELS, staying, type Proposal, type ProposalEnd, type Proposed } from '../shared/hiring';
 import { EMPLOYEE_DESKS } from '../shared/office/spots';
 import { filesOf, fits, readSkill, Skills, type Found } from './skills';
-import { Store, type Place, type StoredConversation, type StoredTask } from './store';
+import { Store, type Stone, type Place, type StoredConversation, type StoredTask } from './store';
 import { PAGE_TOOLS, SKILL_TOOLS, WEB_TOOLS, type ToolName } from './tools';
 import { siteOf } from './sites';
 import { Later, MOST_HELD, reachesOut, Seats, TaskWeb, type WebTabs, type Words } from './web';
@@ -262,6 +263,8 @@ export class Engine {
   private readonly activities = new Map<string, Activity>();
   /** Conversations that are being stopped: nothing begins there meanwhile. */
   private readonly halting = new Set<string>();
+  /** Conversations that are being deleted, and when that is over. */
+  private readonly deleting = new Map<string, Promise<void>>();
   /** The conversation the window has open, and whether it can really be seen. */
   private watched: string | null = null;
   private seen = true;
@@ -377,6 +380,8 @@ export class Engine {
     this.chore(this.recoverPlaces());
     void this.lookAtBranches();
     this.sweepFiles();
+    // the app ended right after a chat was deleted
+    if (this.store.kept('wiping')) this.sweepDeleted();
     // messages in line and people who may look up skills need to know them before anybody opens the list
     const chats = new Set(this.queue().filter((one) => one.skills?.length).map((one) => this.store.get('conversations', one.conversationId)?.projectId));
     for (const project of this.store.all('projects')) if (chats.has(project.id)) this.chore(this.skillsHere.scan(project.folder));
@@ -497,7 +502,9 @@ export class Engine {
     const here = new Map(all.map((one) => [one.id, one]));
     return all.map(({ known: _k, opened: _o, shared: _s, along: _a, marked, answered, seen, trouble, ...one }) => {
       const unread = marked === true || (answered ?? 0) > (seen ?? 0);
-      return { ...one, ...(one.from && here.has(one.from.id) && { under: one.from.id }), ...(unread && { unread }), state: asks.has(one.id) ? 'waits' : busy.has(one.id) ? 'works' : trouble ? 'failed' : unread ? 'new' : null };
+      let above = one.from?.id;
+      while (above && !here.has(above)) { const stone = this.store.stone(above); above = stone?.out ? undefined : stone?.from?.id; }
+      return { ...one, ...(above && { under: above }), ...(unread && { unread }), state: asks.has(one.id) ? 'waits' : busy.has(one.id) ? 'works' : trouble ? 'failed' : unread ? 'new' : null };
     });
   }
 
@@ -916,7 +923,7 @@ export class Engine {
    */
   fork(conversationId: string, seq?: number): Conversation {
     const source = this.store.get('conversations', conversationId);
-    if (!source) throw new Problem('no-conversation', 'This conversation does not exist.');
+    if (!source || this.deleting.has(conversationId)) throw new Problem('no-conversation', 'This conversation does not exist.');
     if (!this.store.get('projects', source.projectId)) throw new Problem('no-project', 'This project was removed.');
     const all = this.forFork(conversationId);
     const part = sharedPart(all, seq || undefined, (id) => { const task = this.store.get('tasks', id); return task && shown(task); });
@@ -967,18 +974,140 @@ export class Engine {
     return `${plain} (${n})`;
   }
 
-  /** This conversation and those it comes from. */
+  /** This conversation and those it comes from, also where one of them was deleted. */
   private lineage(conversationId: string): string[] {
     const found: string[] = [];
-    for (let at: string | undefined = conversationId; at && !found.includes(at); at = this.store.get('conversations', at)?.from?.id) found.push(at);
+    for (let at: string | undefined = conversationId; at && !found.includes(at); at = (this.store.get('conversations', at) ?? this.store.stone(at))?.from?.id) found.push(at);
     return found;
   }
 
   /** All that grew out of the same conversation. */
   private relatives(conversationId: string): Set<string> {
     const root = this.lineage(conversationId).at(-1)!;
-    return new Set(this.store.all('conversations').filter((one) => this.lineage(one.id).includes(root)).map((one) => one.id));
+    return new Set(this.store.all('conversations').map((one) => this.lineage(one.id)).filter((line) => line.includes(root)).flat());
   }
+
+  /** What an old talk was told by the office. Of a deleted one it lies with what is left of it. */
+  private toldIn(what: 'told' | 'hires', key: string): unknown {
+    const name = `${what} ${key}`;
+    return this.store.kept(name) ?? this.store.stone(key.split(':')[1] ?? '')?.told[name];
+  }
+
+  /** The whole talk as Markdown, and a name for the file. */
+  talk(conversationId: string): { name: string; text: string } {
+    const chat = this.chatHere(conversationId);
+    const fa = this.settings().language === 'fa';
+    const events: EngineEvent[] = [];
+    for (let before: number | undefined; ;) {
+      const page = this.store.events({ conversationId, types: ['message', 'task', 'question', 'proposal', 'proposal-decided', 'problem', 'taken-back', 'forked'], limit: 5000, ...(before !== undefined && { before }) });
+      events.unshift(...page);
+      if (page.length < 5000) break;
+      before = page[0]!.seq!;
+    }
+    const names: Record<string, string> = fa ? { ceo: 'مدیرعامل', pm: 'مدیر پروژه' } : { ceo: 'CEO', pm: 'Project manager' };
+    return {
+      name: `${chat.title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').slice(0, 80).replace(/[. ]+$/, '').trim() || conversationId}.md`,
+      text: talkText({
+        chat, fa, events, project: this.store.get('projects', chat.projectId)!.name, simulated: events.some((one) => one.simulated),
+        name: (id) => names[id] ?? this.nameOf(chat.projectId, id), task: (id) => this.store.get('tasks', id), question: (id) => this.store.get('questions', id),
+      }),
+    };
+  }
+
+  // ---------------------------------------------------------------- deleting
+
+  /** The chats a call means, those under them too when wanted. Whoever is gone already is left out. */
+  private meant(ids: string[], forks: boolean): StoredConversation[] {
+    const found = new Set(ids.filter((id) => this.store.get('conversations', id)));
+    if (forks) { const all = this.shownConversations(); for (const id of [...found]) for (const one of below(id, all)) found.add(one.id); }
+    return [...found].map((id) => this.chatHere(id));
+  }
+
+  /** The first tasks of work in this chat that lies in a copy of the project. */
+  private unjoined(conversationId: string): StoredTask[] {
+    return this.store.all('places').flatMap(({ id }) => { const root = this.store.get('tasks', id); return root?.conversationId === conversationId ? [root] : []; });
+  }
+
+  beforeDelete(ids: string[]): Deleting[] {
+    return this.meant(ids, true).map(({ id }) => ({
+      id, fork: !ids.includes(id), unjoined: this.shownTasks(this.unjoined(id)),
+      busy: [...this.runs.values()].some((run) => run.conversationId === id && underWay(run)) || this.queue().some((one) => one.conversationId === id) || this.store.tasksIn(OPEN).some((task) => task.conversationId === id),
+    }));
+  }
+
+  /**
+   * Deletes conversations for good, all of them or none. Whoever works there is stopped first. What a fork still needs stays
+   * for it: the finished work it shows, and where the memory of its people lies. A second call waits for the first.
+   */
+  async deleteConversations(ids: string[], forks: boolean, drafts: string[] = []): Promise<void> {
+    const all = this.meant(ids, forks);
+    const fresh = all.filter(({ id }) => !this.deleting.has(id)).map(({ id }) => id);
+    const others = [...new Set(all.flatMap(({ id }) => this.deleting.get(id) ?? []))];
+    const joined = (): void => {
+      const chat = all.find(({ id }) => fresh.includes(id) && this.unjoined(id).length);
+      if (chat) throw new Problem('chat-unjoined', 'Work of this conversation is not joined yet. Join it or throw it away first.', { title: chat.title });
+    };
+    joined();
+    if (fresh.length) {
+      const work = (async () => {
+        await Promise.all(fresh.map((id) => this.stopAll(id)));
+        await Promise.all([...this.runs.values()].filter((run) => fresh.includes(run.conversationId)).map((run) => run.closing));
+        joined();
+        for (const run of [...this.runs.values()]) if (fresh.includes(run.conversationId)) this.drop(run);
+        this.wipe(fresh, drafts.filter((one) => /^F[0-9a-f]{10}$/.test(one)));
+      })().finally(() => { for (const id of fresh) this.deleting.delete(id); });
+      for (const id of fresh) this.deleting.set(id, work);
+      others.push(work);
+    }
+    await Promise.all(others);
+  }
+
+  /** From here on nothing waits for anybody, so nothing comes in between. */
+  private wipe(gone: string[], drafts: string[]): void {
+    const tasks = this.store.tasksOf(gone);
+    this.store.together(() => {
+      for (const id of gone) this.store.putStone(id, this.stoneOf(this.store.get('conversations', id)!));
+      const stay = this.store.all('conversations').filter(({ id }) => !gone.includes(id));
+      const passed = new Set(stay.flatMap(({ id }) => this.lineage(id)));
+      const stones = this.store.stones();
+      const needed = { tasks: stay.flatMap((one) => one.shared?.tasks ?? []), courses: stay.flatMap((one) => one.shared?.courses ?? []) };
+      // those that were deleted earlier too: their last fork may go now
+      const files = this.store.wipe([...new Set([...gone, ...stones])], needed, drafts);
+      for (const id of stones) if (!passed.has(id)) this.store.dropStone(id);
+      this.store.keep('wiping', [...(this.store.kept<string[]>('wiping') ?? []), ...files]);
+    });
+    this.store.bury([...gone, ...tasks.filter((id) => !this.store.get('tasks', id))]);
+    const dead = (key: string): boolean => this.store.isDead(key);
+    for (const map of [this.rules, this.given]) for (const key of map.keys()) if (dead(key)) map.delete(key);
+    for (const key of this.anew) if (dead(key)) this.anew.delete(key);
+    for (const [undo, one] of this.undos) if (dead(one.conversationId)) this.undos.delete(undo);
+    if (dead(this.watched ?? '')) this.watched = null;
+    this.sweepDeleted();
+    this.live('deleted', { conversationId: null, taskId: null }, { chats: gone });
+  }
+
+  /** The files on disk go after the rest is gone for good. What cannot be removed now goes at the next start. */
+  private sweepDeleted(): void {
+    const left = (this.store.kept<string[]>('wiping') ?? []).filter((id) => {
+      try { rmSync(join(this.files, id), { recursive: true, force: true }); return false; } catch { return true; }
+    });
+    if (left.length) this.store.keep('wiping', left); else this.store.unkeep('wiping');
+    this.store.scrub();
+  }
+
+  private stoneOf({ id, from, out }: StoredConversation): Stone {
+    const keys = [`pm:${id}`, ...this.store.people(this.homeOf(id)!).map((one) => `direct:${id}:${one.id}`)];
+    const by = <T>(names: string[], of: (name: string) => T | undefined): Record<string, T> => Object.fromEntries(names.flatMap((name) => { const value = of(name); return value === undefined ? [] : [[name, value]]; }));
+    return {
+      ...(from && { from }), ...(out && { out }),
+      events: this.forFork(id).filter((one) => ['turn-started', 'turn-ended', 'forked'].includes(one.type) || (one.type === 'message' && one.taskId === null))
+        .map((one) => ({ ...one, data: Object.fromEntries(['from', 'to', 'direct', 'shared', 'session', 'ms'].flatMap((key) => (one.data[key] === undefined ? [] : [[key, one.data[key]]]))) })),
+      sessions: by(keys, (key) => this.store.session(key)), told: by(keys.flatMap((key) => [`told ${key}`, `hires ${key}`]), (key) => this.store.kept(key)),
+      online: [...new Set(this.store.all('tasks').filter((task) => task.direct && task.online && task.conversationId === id).map((task) => task.to))],
+    };
+  }
+
+  // ----------------------------------------------------------------
 
   /**
    * Where the memory lies that this person has of the shared part: the session they had there, and up to which turn. Null when
@@ -987,11 +1116,12 @@ export class Engine {
   private inherited(conversationId: string, who: string): { key: string; provider: Provider; fork: Fork; branch?: string } | 'lost' | null {
     let { from } = this.store.get('conversations', conversationId) ?? {};
     while (from) {
-      const source: StoredConversation | undefined = this.store.get('conversations', from.id);
-      const all = source ? this.forFork(source.id) : [];
+      const { id } = from, stone = this.store.stone(id);
+      const source = stone ?? this.store.get('conversations', id);
+      const all = stone?.events ?? (source ? this.forFork(id) : []);
       const end = all.find((one) => one.seq === from!.seq);
       if (!source || !end) return 'lost';
-      const key = who === PM ? `pm:${source.id}` : `direct:${source.id}:${who}`;
+      const key = who === PM ? `pm:${id}` : `direct:${id}:${who}`;
       const until = end.data['from'] === who ? Math.max(end.seq!, ...tailOf(all, end).map((one) => one.seq!)) : end.seq!;
       const mine = all.filter((one) => (one.type === 'turn-started' || (one.type === 'turn-ended' && (one.data['session'] !== undefined || one.data['ms'] !== 0))) && turnOf(one, who));
       const last = mine.findLast((one) => one.type === 'turn-ended' && one.seq! <= until);
@@ -1001,7 +1131,7 @@ export class Engine {
         const then = last.data['session'] as { provider: Provider; native: string; point?: string; apart?: true; branch?: string } | undefined;
         if (then) return then.apart ? 'lost' : { key, provider: then.provider, fork: { id: then.native, point: then.point ?? null, whole }, ...(then.branch && { branch: then.branch }) };
         // from before the ends of turns were written down
-        const session = whole ? this.store.session(key) : undefined;
+        const session = whole ? stone?.sessions[key] ?? this.store.session(key) : undefined;
         return session ? { key, provider: session.provider as Provider, fork: { id: session.native, point: null, whole } } : 'lost';
       }
       // not a word there, so it is what came along from further back
@@ -1019,7 +1149,7 @@ export class Engine {
   send(conversationId: string, to: string, text: string, attachments: Attachment[] = [], extras: Extras = {}): void {
     if (!text.trim() && !attachments.length && !extras.skills?.length) throw new Problem('empty-message', 'The message is empty.');
     const conversation = this.store.get('conversations', conversationId);
-    if (!conversation) throw new Problem('no-conversation', 'This conversation does not exist.');
+    if (!conversation || this.deleting.has(conversationId)) throw new Problem('no-conversation', 'This conversation does not exist.');
     if (!this.store.get('projects', conversation.projectId)) throw new Problem('no-project', 'This project was removed.');
     const person = this.store.person({ projectId: conversation.projectId, id: to });
     if (!person || person.removed) throw new Problem('no-employee', 'This employee does not work in this project.');
@@ -1541,6 +1671,7 @@ export class Engine {
     const employee = this.store.person({ projectId: task.projectId, id: task.to });
     if (!employee || employee.removed) throw new Problem('no-employee', 'This employee no longer works here.');
     if (!this.store.get('projects', task.projectId)) throw new Problem('no-project', 'This project was removed.');
+    if (!this.store.get('conversations', task.conversationId) || this.deleting.has(task.conversationId)) throw new Problem('no-conversation', 'The conversation of this task was deleted.');
     const earlier = task.after.flatMap((one) => this.tails(one)).find((one) => ['failed', 'blocked'].includes(one.status));
     if (earlier) throw new Problem('do-first', `${earlier.id} must be done first. Continue that one.`, { task: earlier.title });
     this.revive(task);
@@ -2247,7 +2378,7 @@ export class Engine {
     if (!run.taskId) return false;
     if (this.store.get('tasks', run.taskId)?.online) return true;
     const chats = this.lineage(run.conversationId);
-    return talks(run) && this.store.all('tasks').some((task) => task.direct && task.online && task.to === run.employee.id && chats.includes(task.conversationId));
+    return talks(run) && (this.store.all('tasks').some((task) => task.direct && task.online && task.to === run.employee.id && chats.includes(task.conversationId)) || chats.some((id) => this.store.stone(id)?.online.includes(run.employee.id)));
   }
 
   /** The page belongs to the task and goes with it. */
@@ -2600,6 +2731,7 @@ export class Engine {
   private run(key: string, role: Run['role'], employeeId: string, conversationId: string, projectId: string, taskId: string | null): Run {
     const old = this.runs.get(key);
     if (old) return old;
+    if (this.deleting.has(conversationId) || this.store.isDead(conversationId)) throw new Problem('no-conversation', 'This conversation was deleted.');
     const employee = this.store.person({ projectId, id: employeeId });
     const project = this.store.get('projects', projectId);
     if (!employee || employee.removed) throw new Problem('no-employee', 'This employee no longer works here.');
@@ -2641,7 +2773,7 @@ export class Engine {
       this.startJoins();
       let told = false;
       const order = { pm: 0, approver: 1, direct: 2, task: 3 };
-      const ready = runs.filter((run) => run.inbox.length > 0 && !run.turn && !run.closing && !(run.role === 'pm' && run.held) && !this.halting.has(run.conversationId) && !this.updating.has(run.employee.provider)).sort((a, b) => order[a.role] - order[b.role]);
+      const ready = runs.filter((run) => run.inbox.length > 0 && !run.turn && !run.closing && !(run.role === 'pm' && run.held) && !this.halting.has(run.conversationId) && !this.deleting.has(run.conversationId) && !this.updating.has(run.employee.provider)).sort((a, b) => order[a.role] - order[b.role]);
       while (ready.length) {
         const working = runs.filter((other) => other.turn || other.held);
         const acting = working.filter((other) => other.turn && !other.turn.asking);
@@ -2719,7 +2851,7 @@ export class Engine {
 
   /** What the PM does itself has its own numbers, so that the tasks of the team count on as ever. */
   private nextId(letter: 'T' | 'P'): string {
-    return `${letter}${this.store.all('tasks').filter((task) => task.id.startsWith(letter)).length + 1}`;
+    return `${letter}${this.store.highest(letter) + 1}`;
   }
 
   /** The PM's work begins with the first thing that is more than looking. */
@@ -2785,7 +2917,7 @@ export class Engine {
   /** Puts the text of waiting and returned tasks into their person's inbox once earlier tasks are done. */
   private prepareTasks(): void {
     for (const task of this.store.tasksIn(['waiting', 'returned'])) {
-      if (this.halting.has(task.conversationId)) continue;
+      if (this.halting.has(task.conversationId) || this.deleting.has(task.conversationId)) continue;
       if (task.direct) { this.prepareDirect(task); continue; }
       const earlier = [...new Map(task.after.flatMap((id) => [this.store.get('tasks', id)!, ...this.tails(id)]).map((other) => [other.id, other])).values()];
       const broken = task.after.flatMap((id) => this.tails(id)).find((other) => this.lost(other));
@@ -3089,7 +3221,7 @@ export class Engine {
     run.session ??= await adapter.open({ ...options, resume: null });
     const forked = run.session.forked;
     const access = isFree(employee) ? 'free' : employee.level;
-    const told = this.store.kept<string>(`told ${forked && from && from !== 'lost' ? from.key : key}`);
+    const told = this.toldIn('told', forked && from && from !== 'lost' ? from.key : key);
     const pmNew = run.role === 'pm' && key === run.key && (old || lost || forked) && (told ? told !== access : handy(employee)) ? pmNews(employee, handy(employee)) : '';
     // an old talk still has its old rules and answers in it; what it was told before this was written down is not known
     const news = run.role !== 'pm' && run.role !== 'approver' && (old || lost || forked) && (told ? told !== access : access === 'free') ? accessNews(employee) : pmNew;
@@ -3100,7 +3232,7 @@ export class Engine {
     // a talk from before 1.9 still has the rule in it that nobody may be proposed
     const knows = `hires ${key}`;
     if (run.role === 'pm' && !this.store.kept(knows)) {
-      const heard = forked && from && from !== 'lost' && this.store.kept(`hires ${from.key}`);
+      const heard = forked && from && from !== 'lost' && this.toldIn('hires', from.key);
       if (((old && !lost) || forked) && !heard) text = `${HIRING_NEWS}\n\n${text}`;
       this.store.keep(knows, true);
     }
@@ -3157,7 +3289,7 @@ export class Engine {
       return;
     }
     if (event.type === 'memory') {
-      if (this.closed || (run.role !== 'pm' && run.role !== 'direct')) return;
+      if (this.closed || this.store.isDead(run.conversationId) || (run.role !== 'pm' && run.role !== 'direct')) return;
       const { memory } = this.store.get('conversations', run.conversationId)!;
       const { used, size } = event;
       this.patch(run.conversationId, { memory: { ...memory, [run.employee.id]: { used, size } } });
@@ -4267,6 +4399,8 @@ ${sides.join('\n\n')}`;
   }
 
   private log(type: string, where: Parameters<Engine['about']>[0], data: Record<string, unknown>): void {
+    // what comes late from a deleted chat brings nothing of it back
+    if (this.store.isDead(where.conversationId) || this.store.isDead(where.taskId)) return;
     const event: EngineEvent = { seq: null, at: this.now(), type, ...this.about(ofPm(type, where)), data: this.asProject(where.taskId, data) };
     event.seq = this.store.log(event);
     if (event.conversationId && ['message', 'problem', 'needs-ceo'].includes(type)) {
@@ -4281,6 +4415,7 @@ ${sides.join('\n\n')}`;
   }
 
   private live(type: string, where: Parameters<Engine['about']>[0], data: Record<string, unknown>): void {
+    if (this.store.isDead(where.conversationId) || this.store.isDead(where.taskId)) return;
     this.tell({ seq: null, at: this.now(), type, ...this.about(ofPm(type, where)), data: type === 'tool-started' ? this.asProject(where.taskId, data) : data });
   }
 

@@ -1,5 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, net, Notification, session, shell } from 'electron';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, statSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { AntigravityAdapter } from '../engine/adapters/antigravity';
 import { ClaudeAdapter } from '../engine/adapters/claude';
@@ -13,6 +14,7 @@ import { askWindows } from '../engine/network';
 import type { Eyes } from '../engine/pages';
 import type { WebTabs } from '../engine/web';
 import type { Where } from '../shared/web-types';
+import { Problem } from '../shared/problem';
 import { FACES, ROLES } from '../shared/office/types';
 import { LEVELS, MOST_ATTACHED, type ApprovalAnswer, type Attachment, type Card, type ChatChange, type EngineEvent, type EmployeeInput, type Extras, type NewTeam, type NoteInput, type Provider, type Settings, type Who } from '../shared/engine-types';
 import type { RouteInput } from '../shared/flow';
@@ -34,6 +36,7 @@ const long: Schema = { type: 'string', maxLength: 20_000 };
 const path: Schema = { type: 'string', minLength: 1, maxLength: 32_000 };
 const number: Schema = { type: 'number', minimum: 0 };
 const flag: Schema = { type: 'boolean' };
+const ids: Schema = { type: 'array', items: id, maxItems: 5000 };
 /** The scripted team exists only behind a developer switch of an unpackaged app, and in the build for checks. */
 export const SIMULATED = !SAMPLE && (CHECK?.simulated === true || (!app.isPackaged && process.env['BOT_OFFICE_DEBUG'] === '1' && process.env['BOT_OFFICE_SIMULATED'] === '1'));
 const provider: Schema = { type: 'string', enum: SIMULATED || SAMPLE ? ['fake'] : ['codex', 'antigravity', 'claude'] };
@@ -84,6 +87,10 @@ export const INPUTS: Record<Method, Schema[]> = {
   watching: [id, flag],
   changeConversation: [id, { type: 'object', properties: { title: { ...short, minLength: 1 }, to: id, archived: flag, pinned: flag, unread: flag, out: flag, folders: { type: 'array', items: path, maxItems: 5 } } }],
   readAll: [id],
+  beforeDelete: [ids],
+  saveConversation: [id],
+  showFolder: [id],
+  deleteConversations: [ids, flag, { type: 'array', items: id, maxItems: 1000 }],
   tasks: [],
   answerApproval: [id, { type: 'string', enum: ['once', 'task', 'project', 'refuse', 'look', 'use', 'look-always', 'use-always', 'refuse-always'] }, { type: 'string', enum: ['office', 'chrome'] }],
   forgetSite: [id, { type: 'string', minLength: 1, maxLength: 300 }],
@@ -148,6 +155,8 @@ export function inputProblem(method: Method, args: unknown[]): string | null {
   if (method === 'send' && args.length === 4) args = [...args, {}];
   // a plain no
   if (method === 'declineProposed' && args[1] === null) args = [args[0], 'no'];
+  // no files waited in a box
+  if (method === 'deleteConversations' && args.length === 2) args = [...args, []];
   // up to the last finished answer
   if (method === 'fork' && args.length === 1) args = [...args, 0];
   // skills of the user alone, without a project
@@ -176,10 +185,19 @@ export function inputProblem(method: Method, args: unknown[]): string | null {
   return null;
 }
 
+/** Those Windows may still show, by their chat. */
+let notices: { chat: string | null; note: Notification }[] = [];
+
 /** A Windows notification when something ends or needs the user, and only while the window is not in front. */
 function notify(engine: Engine, event: EngineEvent, office: () => BrowserWindow | null): void {
   // even the question whether Windows can show them writes a shortcut into the Start menu
   if (!INSTALLED || !Notification.isSupported()) return;
+  if (event.type === 'deleted') {
+    const gone = event.data['chats'] as string[];
+    for (const one of notices) if (one.chat && gone.includes(one.chat)) one.note.close();
+    notices = notices.filter((one) => !one.chat || !gone.includes(one.chat));
+    return;
+  }
   // with the window in front only the end of work in another conversation is worth it; what waits stands in the office
   const front = BrowserWindow.getFocusedWindow() !== null;
   if (front && engine.isSeen(event.conversationId)) return;
@@ -198,6 +216,7 @@ function notify(engine: Engine, event: EngineEvent, office: () => BrowserWindow 
   const title = needs ? (fa ? `${who} منتظر شماست` : `${who} needs you`) : direct ? (fa ? `${who} جواب داد` : `${who} answered`) : fa ? 'مدیر پروژه جواب داد' : 'Your PM answered';
   const note = new Notification({ title: project ? `${title} · ${project}` : title, body: String(event.data['what'] ?? event.data['said'] ?? event.data['text'] ?? event.data['message'] ?? '').slice(0, 140) });
   note.on('click', () => { const window = office(); if (window?.isMinimized()) window.restore(); window?.show(); window?.focus(); });
+  notices = [...notices.slice(-49), { chat: event.conversationId, note }];
   note.show();
 }
 
@@ -264,7 +283,25 @@ export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, web: 
     takeBack: (message: string) => engine.takeBack(message),
     watching: (conversation: string | null, seen?: boolean) => engine.watching(conversation, seen),
     changeConversation: (conversation: string, change: ChatChange) => engine.changeConversation(conversation, change),
+    // the window never names a place itself; the person picks it in the system dialog
+    saveConversation: async (conversation: string) => {
+      const { name, text } = engine.talk(conversation);
+      const window = office();
+      const picked = window ? await dialog.showSaveDialog(window, { defaultPath: name, filters: [{ name: 'Markdown', extensions: ['md'] }] }) : null;
+      if (!picked?.filePath || picked.canceled) return false;
+      await writeFile(picked.filePath, text, 'utf8');
+      return true;
+    },
+    showFolder: async (project: string) => {
+      const folder = engine.state().projects.find((one) => one.id === project)?.folder;
+      // only a folder is opened, never a file that took its name
+      if (!folder || !statSync(folder, { throwIfNoEntry: false })?.isDirectory()) throw new Problem('folder-missing', 'This folder is not there.');
+      const fault = await shell.openPath(folder);
+      if (fault) throw new Error(fault);
+    },
     readAll: (project: string) => engine.readAll(project),
+    beforeDelete: (chats: string[]) => engine.beforeDelete(chats),
+    deleteConversations: (chats: string[], forks: boolean, drafts?: string[]) => engine.deleteConversations(chats, forks, drafts),
     tasks: () => engine.tasks(),
     answerApproval: (approval: string, answer: ApprovalAnswer, where?: Where) => engine.answerApproval(approval, answer, where),
     forgetSite: (project: string, site: string) => engine.forgetSite(project, site),

@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import type { Approval, Attachment, Conversation, Course, CourseHead, Employee, EngineEvent, FileDiff, Note, Project, Question, Route, Settings, Task, Who } from '../shared/engine-types';
+import type { Approval, Attachment, Conversation, Course, CourseHead, Employee, EngineEvent, FileDiff, Note, Project, Question, Queued, Route, Settings, Task, Who } from '../shared/engine-types';
 import type { Proposal } from '../shared/hiring';
 import type { FileStep } from './places';
 import { lineOf } from '../shared/flow';
@@ -128,6 +128,22 @@ export interface StoredConversation extends Conversation {
   shared?: { tasks: string[]; courses: string[] };
 }
 
+/**
+ * What is left of a deleted conversation as long as a fork comes from it, near or far: not one word of it and no name, only
+ * which turns there were and in which session of a tool, so that whoever speaks in the fork for the first time still finds
+ * their memory. Its key has no space or colon in it, so that it does not go with the rest.
+ */
+export interface Stone {
+  from?: Conversation['from'];
+  out?: boolean;
+  events: EngineEvent[];
+  sessions: Record<string, { provider: string; native: string }>;
+  /** What the office had told whom, by the key it was kept under. */
+  told: Record<string, unknown>;
+  /** Who read something from the internet there. */
+  online: string[];
+}
+
 interface Kinds {
   projects: Project;
   /** Projects taken off the list, which come back with everything when their folder does. */
@@ -141,8 +157,98 @@ interface Kinds {
   memory: Note;
 }
 
+/** How names are put together in a key. */
+const PARTS = /[ :@]/;
+/** The name of an attached file, wherever it stands. */
+const FILE = /\bF[0-9a-f]{10}\b/g;
+const LOG_STAYS = `CREATE TRIGGER events_keep BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT, 'the event log is append-only'); END;
+   CREATE TRIGGER events_stay BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT, 'the event log is append-only'); END;`;
+
 export class Store {
   private readonly db: DatabaseSync;
+  /** Conversations and tasks that were deleted since the start. Nothing that comes late is written down for them. */
+  private readonly dead = new Set<string>();
+
+  /** Also a key with the name of one of them in it. */
+  isDead(name: string | null | undefined): boolean {
+    return this.dead.size > 0 && !!name && (this.dead.has(name) || name.split(PARTS).some((part) => this.dead.has(part)));
+  }
+
+  /**
+   * Everything of these conversations, so that no word of them is in the file any more. What a fork still shows, `needed`, stays
+   * until a later call no longer names it. Gives back the names of attached files that nothing shows any more, `drafts` among them. Inside `together`.
+   */
+  wipe(gone: string[], needed: { tasks: string[]; courses: string[] }, drafts: string[]): string[] {
+    const ids = JSON.stringify(gone), tasks = JSON.stringify(needed.tasks), courses = JSON.stringify(needed.courses);
+    const IDS = '(SELECT value FROM json_each(?))';
+    const theirs = this.db.prepare(`SELECT id FROM tasks WHERE json_extract(data, '$.conversationId') IN ${IDS}`).all(ids).map((row) => row['id'] as string);
+    const kept = new Set(needed.tasks), over = theirs.filter((id) => !kept.has(id)), done = JSON.stringify(over), all = JSON.stringify(theirs);
+    const names = new Set(drafts);
+    this.keep('numbers', { T: this.highest('T'), P: this.highest('P') });
+    const doomed = `conversation IN ${IDS} AND (task IS NULL OR task NOT IN ${IDS})`;
+    const read = (sql: string, ...values: string[]): void => { for (const row of this.db.prepare(sql).iterate(...values)) for (const [name] of String(row['data']).matchAll(FILE)) names.add(name); };
+    read(`SELECT data FROM events WHERE ${doomed}`, ids, tasks);
+    read(`SELECT data FROM tasks WHERE id IN ${IDS}`, done);
+    read(`SELECT data FROM conversations WHERE id IN ${IDS}`, ids);
+    read(`SELECT data FROM kept WHERE key = 'queue'`);
+    read(`SELECT data FROM questions UNION ALL SELECT data FROM proposals`);
+
+    this.db.exec('DROP TRIGGER events_keep; DROP TRIGGER events_stay;');
+    this.db.prepare(`DELETE FROM events WHERE ${doomed}`).run(ids, tasks);
+    this.db.prepare(`DELETE FROM events WHERE task IN ${IDS}`).run(done);
+    // the line of a fork that says where it comes from
+    this.db.prepare(`UPDATE events SET data = json_set(data, '$.title', NULL) WHERE type = 'forked' AND json_extract(data, '$.from') IN ${IDS}`).run(ids);
+    this.db.exec(LOG_STAYS);
+    this.db.prepare(`DELETE FROM approvals WHERE json_extract(data, '$.conversationId') IN ${IDS} OR json_extract(data, '$.taskId') IN ${IDS}`).run(ids, all);
+    for (const kind of ['questions', 'proposals']) this.db.prepare(`DELETE FROM ${kind} WHERE json_extract(data, '$.conversationId') IN ${IDS}`).run(ids);
+    this.db.prepare(`DELETE FROM courses WHERE conversation IN ${IDS} AND id NOT IN ${IDS} AND (task IS NULL OR task NOT IN ${IDS})`).run(ids, courses, tasks);
+    this.db.prepare(`DELETE FROM files WHERE task IN ${IDS}`).run(done);
+    this.db.prepare(`DELETE FROM tasks WHERE id IN ${IDS}`).run(done);
+    this.db.prepare(`DELETE FROM conversations WHERE id IN ${IDS}`).run(ids);
+    // a task that stays stands alone now, and nothing goes on from it
+    const there = this.db.prepare('SELECT 1 FROM tasks WHERE id = ?');
+    for (const id of theirs) {
+      const task = kept.has(id) && this.get('tasks', id);
+      if (!task) continue;
+      const is = (other: string | null | undefined): boolean => !!other && there.get(other) !== undefined;
+      const alone: StoredTask = { ...task, chain: is(task.chain) ? task.chain : undefined, parent: is(task.parent) ? task.parent : null, via: is(task.via) ? task.via : null, after: task.after.filter(is), gate: null, delivered: true, passed: undefined };
+      this.db.prepare('UPDATE tasks SET data = ? WHERE id = ?').run(JSON.stringify(alone), id);
+    }
+    this.db.prepare(`UPDATE memory SET data = json_set(data, '$.taskId', NULL) WHERE json_extract(data, '$.taskId') IN ${IDS}`).run(done);
+    // what is kept by a name that has one of theirs in it; nobody goes on with a finished task of a chat that is gone
+    const mine = new Set([...gone, ...theirs]);
+    for (const [table, key] of [['sessions', 'key'], ['kept', 'key'], ['notes', 'conversation']] as const) {
+      const drop = this.db.prepare(`DELETE FROM ${table} WHERE ${key} = ?`);
+      for (const row of this.db.prepare(`SELECT DISTINCT ${key} AS name FROM ${table}`).all()) if (String(row['name']).split(PARTS).some((part) => mine.has(part))) drop.run(row['name'] as string);
+    }
+    this.keep('queue', (this.kept<Queued[]>('queue') ?? []).filter((one) => !mine.has(one.conversationId)));
+
+    if (names.size) for (const [table, other] of [['events', ''], ['tasks', ''], ['conversations', ''], ['kept', ` AND key <> 'shared-pictures'`]] as const) {
+      for (const row of this.db.prepare(`SELECT data FROM ${table} WHERE data GLOB '*F[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]*'${other}`).iterate()) for (const [name] of String(row['data']).matchAll(FILE)) names.delete(name);
+    }
+    for (const name of names) this.detach(name);
+    const lent = this.kept<string[]>('shared-pictures');
+    if (lent) this.keep('shared-pictures', lent.filter((name) => !names.has(name)));
+    return [...names];
+  }
+
+  /** The highest number a task of this kind ever had. Those of deleted ones do not come again. */
+  highest(letter: 'T' | 'P'): number {
+    const { most } = this.db.prepare('SELECT max(CAST(substr(id, 2) AS INTEGER)) AS most FROM tasks WHERE substr(id, 1, 1) = ?').get(letter) as { most: number | null };
+    return Math.max(most ?? 0, this.kept<Record<string, number>>('numbers')?.[letter] ?? 0);
+  }
+
+  stone(id: string): Stone | undefined { return this.kept(`stone-${id}`); }
+  putStone(id: string, stone: Stone): void { this.keep(`stone-${id}`, stone); }
+  dropStone(id: string): void { this.unkeep(`stone-${id}`); }
+  stones(): string[] { return this.db.prepare(`SELECT key FROM kept WHERE key GLOB 'stone-*'`).all().map((row) => String(row['key']).slice('stone-'.length)); }
+
+  /** From here on they are dead; only once the whole step was kept. */
+  bury(names: string[]): void { for (const name of names) this.dead.add(name); }
+  /** Tasks that were handed out there. */
+  tasksOf(conversations: string[]): string[] {
+    return this.db.prepare(`SELECT id FROM tasks WHERE json_extract(data, '$.conversationId') IN (SELECT value FROM json_each(?))`).all(JSON.stringify(conversations)).map((row) => row['id'] as string);
+  }
 
   constructor(private readonly file: string) {
     this.db = new DatabaseSync(file);
@@ -185,6 +291,7 @@ export class Store {
   }
 
   put<K extends keyof Kinds>(kind: K, value: Kinds[K]): void {
+    if (this.isDead(value.id) || ('conversationId' in value && this.dead.has(String(value.conversationId)))) return;
     this.db.prepare(`INSERT INTO ${kind} (id, data) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET data = excluded.data`).run(value.id, JSON.stringify(value));
   }
 
@@ -241,11 +348,13 @@ export class Store {
   dropSession(key: string): void { this.db.prepare('DELETE FROM sessions WHERE key = ?').run(key); }
 
   setSession(key: string, provider: string, native: string): void {
+    if (this.isDead(key)) return;
     this.db.prepare('INSERT INTO sessions VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET provider = excluded.provider, native = excluded.native').run(key, provider, native);
   }
 
   /** Something the PM hears with its next message, whenever that is. */
   addNote(conversation: string, text: string): void {
+    if (this.isDead(conversation)) return;
     this.db.prepare('INSERT INTO notes (conversation, text) VALUES (?, ?)').run(conversation, text);
   }
 
@@ -279,6 +388,7 @@ export class Store {
 
   /** Keeps how a file was before the first round of a task and how it is after the last one. */
   putFile(task: string, file: FileDiff): void {
+    if (this.isDead(task)) return;
     this.db.prepare('INSERT INTO files VALUES (?, ?, ?, ?, ?) ON CONFLICT (task, path) DO UPDATE SET after = excluded.after, hidden = max(hidden, excluded.hidden)')
       .run(task, file.path, file.before, file.after, file.hidden ? 1 : 0);
   }
@@ -290,6 +400,7 @@ export class Store {
   }
 
   putCourse({ key, simulated, parts, ...head }: Course): void {
+    if (this.isDead(head.conversationId)) return;
     this.db.prepare('INSERT INTO courses VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET task = excluded.task, ended = excluded.ended, head = excluded.head, parts = excluded.parts')
       .run(head.id, key, head.conversationId, head.taskId, simulated ? 1 : 0, head.ended ? 1 : 0, JSON.stringify(head), JSON.stringify(parts));
   }
@@ -341,6 +452,7 @@ export class Store {
   }
 
   keep(key: string, value: unknown): void {
+    if (this.isDead(key)) return;
     this.db.prepare('INSERT INTO kept VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET data = excluded.data').run(key, JSON.stringify(value));
   }
 

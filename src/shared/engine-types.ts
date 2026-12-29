@@ -137,6 +137,17 @@ export interface Conversation {
 
 export interface ChatChange { title?: string; to?: string; archived?: boolean; folders?: string[]; pinned?: boolean; unread?: boolean; out?: boolean }
 
+/** What is known about a chat before it is deleted. */
+export interface Deleting {
+  id: string;
+  /** It lies under one of those that were asked about, and is not one of them. */
+  fork: boolean;
+  /** Somebody works there or something waits in line. */
+  busy: boolean;
+  /** Tasks whose work is still in a copy of the project. */
+  unjoined: Task[];
+}
+
 /** Tokens of a session: what is in it now, and what fits. */
 export interface Memory { used: number; size: number }
 
@@ -569,6 +580,14 @@ export interface EngineApi {
   changeConversation(id: string, change: ChatChange): Promise<void>;
   /** Marks every chat of a project as read. */
   readAll(projectId: string): Promise<void>;
+  /** What deleting these chats would mean, for each of them and for the forks under them. */
+  beforeDelete(ids: string[]): Promise<Deleting[]>;
+  /** Deletes them for good, all of them or none; with `forks` also those that lie under them. `drafts`: files that waited in their boxes. */
+  deleteConversations(ids: string[], forks: boolean, drafts?: string[]): Promise<void>;
+  /** Asks where to, and writes the talk there as Markdown. False when the CEO chose no place. */
+  saveConversation(id: string): Promise<boolean>;
+  /** Shows the folder of a project in the Explorer. */
+  showFolder(projectId: string): Promise<void>;
   /** Every task there is, for the reports. */
   tasks(): Promise<Task[]>;
   /** The courses of a conversation: of one that goes on with everything in it, of the others only the head. */
