@@ -40,7 +40,7 @@ export function DeleteWindow({ chats, all = false, onClose }: { chats: string[];
       <div className="deleting">
         {!all && <p className="named" dir={dirOf(name)}>{name}</p>}
         <p><b>{words.forGood}</b> {words.files}</p>
-        {mine.some((one) => one.busy) && <p>{words.works}</p>}
+        {unjoined.length === 0 && mine.some((one) => one.busy) && <p>{words.works}</p>}
         {under > 0 && <label className="tick"><input type="checkbox" checked={forks} disabled={busy} onChange={(event) => setForks(event.target.checked)} /><span>{words.forks(number(under))}<small>{forks ? words.forksGo : words.forksStay}</small></span></label>}
         {unjoined.length > 0 && <div className="card trouble">
           <b>{words.unjoined}</b><p>{words.unjoinedNote}</p>

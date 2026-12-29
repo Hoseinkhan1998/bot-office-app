@@ -138,7 +138,7 @@ async function run(language) {
     await page.locator('.chat [data-do=notes]').click();
     await page.waitForSelector('dialog .notes li');
     check('the shop has its two and the shared one', (await page.locator('dialog .notes li').count()) === 3);
-    const [title, under] = await page.evaluate(() => ['h2', 'small bdi'].map((one) => { const range = document.createRange(); range.selectNodeContents(document.querySelector(`.chat header ${one}`)); const { left, right } = range.getBoundingClientRect(); return document.documentElement.dir === 'rtl' ? right : left; }));
+    const [title, under] = await page.evaluate(() => ['.titled span', 'small bdi'].map((one) => { const range = document.createRange(); range.selectNodeContents(document.querySelector(`.chat header ${one}`)); const { left, right } = range.getBoundingClientRect(); return document.documentElement.dir === 'rtl' ? right : left; }));
     check('the title and the project begin at the same edge', Math.abs(title - under) < 2, [title, under]);
     await shot('6-notes');
     await page.keyboard.press('Escape');
