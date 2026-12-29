@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { start, untilState } from './shell.mjs';
+import { openNotes, start, untilState } from './shell.mjs';
 
 const MARK = 'zebrafish', OWN = 'lantern';
 let failed = 0;
@@ -78,7 +78,7 @@ try {
     await page.waitForSelector('[role=listbox]');
     await look('people in the box');
     await page.keyboard.press('Escape');
-    await page.locator('.chat [data-do=notes]').click();
+    await openNotes(page);
     await page.waitForSelector('dialog .notes li');
     await look('notes');
     await page.keyboard.press('Escape');

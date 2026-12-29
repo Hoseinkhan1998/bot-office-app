@@ -3,7 +3,7 @@
 // Usage: npm run build, then node scripts/offices-check.mjs [folder] [fa|en]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { start, untilState } from './shell.mjs';
+import { openNotes, start, untilState } from './shell.mjs';
 
 const out = process.argv[2] ?? 'out/offices';
 mkdirSync(out, { recursive: true });
@@ -94,10 +94,19 @@ async function run(language) {
     await page.locator('.tag', { hasText: say('اگر خوب بود', 'if good') }).first().click();
     await page.keyboard.press('Delete');
     await untilState(page, (s) => s.teams[s.projects.find((one) => one.name === 'garden').id].routes.length === 1);
-    await page.evaluate((who) => window.engine.removeEmployee(who), { projectId: ids.garden, id: (await team('garden')).employees.at(-1).id });
-    await page.waitForTimeout(500);
+    // by hand: past the window it would not hear of it, and the undo would reach for somebody who is gone
+    await page.locator('.menu button').nth(1).click();
+    await page.locator('.labels button', { hasText: (await team('garden')).employees.at(-1).title }).first().dispatchEvent('click');
+    await page.locator('.person button', { hasText: say('حذف', 'Remove') }).click();
+    await page.locator('.person .danger').click();
+    await page.locator('.menu button').nth(1).click();
+    await page.waitForSelector('.node');
+    await page.waitForFunction(() => document.querySelectorAll('.node').length === 2);
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(500);
+    await page.waitForFunction(() => document.querySelector('.tools button').disabled);
+    // calls are answered in their order, so the undo is through after this one
+    await state();
+    await page.waitForTimeout(100);
     check('undo after somebody left says no fault', (await page.locator('.toast').count()) === 0 && (await team('garden')).routes.length === 1);
     // the whole team again for what follows
     await page.locator('.drawnfor [data-do=take]').click();
@@ -120,12 +129,12 @@ async function run(language) {
     check('a new name here only', (await team('shop')).employees[1].name === first.employees[1].name);
 
     // ---- notes
-    await page.locator('.chat [data-do=notes]').click();
+    await openNotes(page);
     await page.waitForSelector('dialog .notes');
     check('no note of the shop here', (await page.locator('dialog .notes li').count()) === 0);
     await page.keyboard.press('Escape');
     await page.evaluate((id) => window.engine.saveNote({ projectId: id, about: 'ceo', text: document.documentElement.lang === 'fa' ? 'به من ساده و بدون اصطلاح فنی بنویسید.' : 'Write to me without technical words.' }), ids.garden);
-    await page.locator('.chat [data-do=notes]').click();
+    await openNotes(page);
     await page.waitForSelector('.everywhere input');
     await page.locator('.everywhere input').click();
     await untilState(page, (s) => s.notes.some((one) => !one.projectId));
@@ -135,7 +144,7 @@ async function run(language) {
     await page.locator('.drawnfor select').selectOption(ids.shop);
     await page.locator('.menu button').nth(1).click();
     await page.waitForTimeout(400);
-    await page.locator('.chat [data-do=notes]').click();
+    await openNotes(page);
     await page.waitForSelector('dialog .notes li');
     check('the shop has its two and the shared one', (await page.locator('dialog .notes li').count()) === 3);
     const [title, under] = await page.evaluate(() => ['.titled span', 'small bdi'].map((one) => { const range = document.createRange(); range.selectNodeContents(document.querySelector(`.chat header ${one}`)); const { left, right } = range.getBoundingClientRect(); return document.documentElement.dir === 'rtl' ? right : left; }));

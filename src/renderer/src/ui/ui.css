@@ -109,7 +109,7 @@ html, body, #root { font: 400 14px/1.75 'Vazirmatn Variable', 'Segoe UI', sans-s
 .chat > header .name { display: grid; padding-inline: 6px; line-height: 1.45; }
 .chat > header .name > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* a title in the other script still begins where the rest of the window does */
-.chat > header h2 { font-size: 14.5px; text-align: left; }
+.chat > header h2 { margin-inline-start: -6px; padding-inline-start: 6px; font-size: 14.5px; text-align: left; }
 html[dir=rtl] .chat > header h2 { text-align: right; }
 .app .titled { justify-content: flex-start; gap: 2px; max-width: 100%; min-height: 28px; margin-inline-start: -6px; padding: 0 6px; border: 0; border-radius: 8px; background: none; font-weight: 650; }
 .app .titled:is(:hover, [aria-expanded='true']) { background: var(--touch); }
@@ -300,6 +300,10 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 .app .round { width: 36px; min-height: 36px; padding: 0; border-radius: 50%; }
 
 /* ---- the list of conversations: one line each, no boxes */
+/* the list opens under its button */
+[dir='rtl'] .app > .chat { order: -3; }
+[dir='rtl'] .app > .edge[data-which='list'] { order: -2; }
+[dir='rtl'] .app > .side-list { order: -1; }
 .side-list { position: relative; display: flex; flex: none; min-width: 0; padding-top: 52px; box-sizing: border-box; }
 /* the way to the chats: a real button, the first thing in the head */
 .app .to-chats { flex: none; min-height: 36px; padding: 0 12px; gap: 7px; border-color: transparent; border-radius: 10px; background: var(--wash); color: var(--accent-dark); font-weight: 650; white-space: nowrap; }
@@ -316,6 +320,7 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 .chats { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; background: var(--paper); font-size: 13.5px; }
 .chats[data-over='true'] { position: absolute; inset: 52px 0 0; z-index: 3; }
 [data-chat='full'] .chats[data-over='true'] { inset: 52px auto 0 0; width: min(300px, 86%); box-shadow: var(--shadow); }
+[dir='rtl'] [data-chat='full'] .chats[data-over='true'] { inset: 52px 0 0 auto; }
 .veil { position: absolute; inset: 52px 0 0; z-index: 2; }
 .chats .top { display: flex; align-items: center; gap: 4px; padding: 9px 8px 4px; }
 .app .chats .top .fresh-chat { flex: 1; min-width: 0; }

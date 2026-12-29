@@ -101,6 +101,32 @@ async function run(lang) {
     if (!(await list())) await page.keyboard.press('Control+b');
     await page.waitForSelector('.chats');
     await shot('3-list-large');
+    // the list opens under its button, on the same side, and its border goes with the hand
+    const sides = () => page.evaluate(() => { const [button, list, chat] = ['.chat [data-do=list]', '.chats', '.chat'].map((one) => document.querySelector(one).getBoundingClientRect()); return { under: list.left <= button.left && list.right >= button.right && list.top >= button.bottom, width: Math.round(list.width), chat: [chat.left, chat.right], list: [list.left, list.right] }; });
+    const column = await sides();
+    check('the list stands under its button', column.under && (fa ? column.list[0] >= column.chat[1] - 1 : column.list[1] <= column.chat[0] + 1), column);
+    const border = await page.locator('.edge[data-which=list]').boundingBox();
+    const [x, by] = [border.x + (fa ? 2 : -2), fa ? -50 : 50];
+    await page.mouse.move(x, 300); await page.mouse.down(); await page.mouse.move(x + by, 300, { steps: 8 }); await page.mouse.up(); await page.waitForTimeout(200);
+    check('its border follows the hand', Math.abs((await sides()).width - column.width - 50) <= 1, [column, await sides()]);
+    await page.locator('.edge[data-which=list]').focus();
+    await page.keyboard.press(fa ? 'ArrowRight' : 'ArrowLeft');
+    check('and the arrow keys', Math.abs((await sides()).width - column.width - 34) <= 1, await sides());
+    await page.keyboard.press('Home');
+    check('and goes back to its usual width', (await sides()).width === column.width, await sides());
+    // no room for a column: it lies over the talk, still under the button
+    const resize = async (w, h) => { await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), [w, h]); await page.waitForTimeout(700); };
+    await page.locator('.chat [data-do=web]').click();
+    await resize(960, 720);
+    if (!(await list())) await page.locator('.chat [data-do=list]').click();
+    await page.waitForSelector('.chats');
+    const lying = await sides();
+    check('the list that lies over is under it too', (await page.locator('.chats').getAttribute('data-over')) === 'true' && lying.under, lying);
+    await shot('3b-list-over');
+    await page.keyboard.press('Escape');
+    await resize(1280, 800);
+    await page.locator('.chat [data-do=web]').click();
+    await page.waitForSelector('.chats');
 
     // ---- families
     await menu(order, 'fork');
@@ -141,6 +167,15 @@ async function run(lang) {
     await page.locator('.chats section > header').first().click({ button: 'right' });
     await shot('6-menu-project');
     await page.keyboard.press('Escape');
+
+    await page.locator('.chat [data-do=full]').click(); await page.waitForTimeout(400);
+    check('beside the office the head has no notes', (await page.locator('.chat > header [data-do=notes]').count()) === 0);
+    await page.locator('.chat .titled').click();
+    await shot('6b-menu-name');
+    await page.locator('.little [data-do=notes]').click();
+    await soon('they are in the menu of the name', () => document.querySelector('dialog .notes') !== null);
+    await page.keyboard.press('Escape');
+    await page.locator('.chat [data-do=full]').click(); await page.waitForSelector('.chats');
 
     // ---- the archive, and back at once
     await menu(order, 'archive');

@@ -44,6 +44,14 @@ export const wholeState = (page) => page.evaluate(async () => { const state = aw
 export const idsOf = (state) => new Set(state.tasks.map((one) => one.id));
 export const newIn = (state, known) => state.tasks.find((one) => !known.has(one.id));
 
+/** The notes of the project: in the head of the large and of a new chat, otherwise in the menu of the chat's name. */
+export async function openNotes(page) {
+  const own = page.locator('.chat > header [data-do=notes]');
+  if (await own.count()) return own.click();
+  await page.locator('.chat .titled').click();
+  await page.locator('.little [data-do=notes]').click();
+}
+
 /** Waits until the engine's state passes a test. Playwright's own `waitForFunction` does not wait for a promise. */
 export async function untilState(page, test, ms = 30000) {
   const end = Date.now() + ms;

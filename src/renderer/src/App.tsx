@@ -158,7 +158,7 @@ export function App() {
 
   return (
     <div className="app" data-chat={demo ? 'closed' : chat}>
-      {/* the sides are the same in every language: chats left, browser right */}
+      {/* chats left, browser right in every language; the list opens on the side of its button, so in Persian to the right of the talk */}
       {list > 0 && <div className="side-list" style={{ width: list }}><Safe what="chats"><Chats /></Safe></div>}
       {list > 0 && <Edge which="list" />}
       {!demo && chat !== 'closed' && <Safe what="chat" of={conversation ?? ''} width={talk}><Chat /></Safe>}

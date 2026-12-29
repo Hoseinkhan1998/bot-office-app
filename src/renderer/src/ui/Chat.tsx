@@ -485,6 +485,7 @@ export function Chat() {
   const browser = useOffice((office) => office.browser);
   const project = useOffice((office) => office.state.projects.find((one) => one.id === office.projectId));
   const simulated = useOffice((office) => office.state.providers.includes('fake'));
+  const named = useOffice((office) => office.conversationId !== null);
   const over = useColumns((now) => now.over);
   const { list, talk, covers } = useColumns((now) => now.layout);
   const full = chat === 'full';
@@ -494,14 +495,15 @@ export function Chat() {
   return (
     <aside className="chat" data-size={full ? 'full' : 'beside'} data-away={covers === 'talk'} inert={covers === 'talk'} style={{ width: talk || last.current || undefined }} aria-label={text.chatWithPm} onKeyDown={(event) => { if (event.key !== 'Escape') return; event.stopPropagation(); if (over) closeList(); else useOffice.setState({ chat: 'closed' }); }}>
       {/* it reaches over the list beside it, so that the button stays at its place in every language */}
-      <header style={list ? { marginLeft: -list } : undefined}>
+      <header style={list ? { [text.right ? 'marginRight' : 'marginLeft']: -list } : undefined}>
         <ChatsButton open={list > 0 || over} onClick={toggleList} />
         <div className="grow name">
           <Heading />
           {project && <small title={project.folder}><bdi>{project.name}</bdi></small>}
         </div>
         {!seen && (sample || simulated) && <span className="chip sampled" title={text.simulatedNote}>{sample ? text.sample.badge : text.simulated}</span>}
-        {project && <IconButton icon="note" data-do="notes" label={text.notes} onClick={() => useOffice.setState({ window: { kind: 'notes', project: project.id } })} />}
+        {/* beside the office the name needs the room; the notes are in its menu, which a new chat does not have */}
+        {(full || !named) && project && <IconButton icon="note" data-do="notes" label={text.notes} onClick={() => useOffice.setState({ window: { kind: 'notes', project: project.id } })} />}
         {!list && !over && <IconButton icon="plus" data-do="new" label={text.newChat} keys="Ctrl+N" onClick={() => { startConversation(); focusBox(); }} />}
         {full && <IconButton icon="globe" data-do="web" label={text.web.browser} aria-expanded={browser} onClick={() => openBrowser(!browser)} />}
         <IconButton icon={full ? 'side' : 'full'} data-do="full" label={full ? text.besideChat : text.fullChat} onClick={() => useOffice.setState({ chat: full ? 'beside' : 'full' })} />

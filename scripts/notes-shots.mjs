@@ -2,7 +2,7 @@
 // Usage: node scripts/notes-shots.mjs [folder]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { start, untilState } from './shell.mjs';
+import { openNotes, start, untilState } from './shell.mjs';
 
 const out = process.argv[2] ?? 'out/notes-shots';
 mkdirSync(out, { recursive: true });
@@ -45,7 +45,7 @@ async function run(language) {
     check('undo brings it back and is gone itself', (await page.locator('.noted button').count()) === 1, String(await page.locator('.noted button').count()));
     await shot('3-chat-undone');
 
-    await page.locator('.chat [data-do=notes]').click();
+    await openNotes(page);
     const field = page.locator('dialog .notes').first().locator('> .notefield textarea');
     await field.fill(fa ? 'به جای Postgres از SQLite استفاده می‌کنیم، چون برنامه باید بدون اینترنت کار کند.' : 'We use SQLite and not Postgres, because the app must work offline.');
     await page.keyboard.press('Enter');

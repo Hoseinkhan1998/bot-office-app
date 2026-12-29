@@ -54,7 +54,7 @@ export function ChatsButton({ open, onClick }: { open: boolean; onClick: () => v
 }
 
 /** A small menu at a point of the window. A page of the browser makes room when the menu reaches over it. */
-function Menu({ at, label, onClose, children }: { at: { x: number; y: number }; label: string; onClose: () => void; children: ReactNode }) {
+function Menu({ at, label, onClose, children }: { at: Spot; label: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState(at);
   const close = useRef(onClose);
@@ -64,7 +64,7 @@ function Menu({ at, label, onClose, children }: { at: { x: number; y: number }; 
     const before = document.activeElement;
     menu.showPopover();
     const { width, height } = menu.getBoundingClientRect();
-    const [x, y] = [Math.max(6, Math.min(at.x, innerWidth - width - 6)), Math.max(6, Math.min(at.y, innerHeight - height - 6))];
+    const [x, y] = [Math.max(6, Math.min(at.end ? at.x - width : at.x, innerWidth - width - 6)), Math.max(6, Math.min(at.y, innerHeight - height - 6))];
     setPlace({ x, y });
     const page = document.querySelector('.browser .screen')?.getBoundingClientRect();
     const over = page !== undefined && x + width > page.left && x < page.right && y + height > page.top && y < page.bottom;
@@ -96,9 +96,9 @@ function Menu({ at, label, onClose, children }: { at: { x: number; y: number }; 
   );
 }
 
-type Spot = { x: number; y: number };
+type Spot = { x: number; y: number; /** The menu ends there and does not begin there. */ end?: boolean };
 /** Below the button, or where the right button was pressed. */
-const below = (button: Element): Spot => { const { left, right, bottom } = button.getBoundingClientRect(); return { x: getComputedStyle(button).direction === 'rtl' ? right - 190 : left, y: bottom + 4 }; };
+const below = (button: Element): Spot => { const { left, right, bottom } = button.getBoundingClientRect(); return getComputedStyle(button).direction === 'rtl' ? { x: right, y: bottom + 4, end: true } : { x: left, y: bottom + 4 }; };
 
 /** The chat that was archived a moment ago. */
 const useArchived = create<{ one: Conversation | null }>()(() => ({ one: null }));
@@ -128,7 +128,7 @@ export function Archived() {
 }
 
 /** What can be done with a chat, from its row and from the heading of the talk. */
-function ChatMenu({ one, at, onClose, onRename }: { one: Conversation; at: Spot; onClose: () => void; onRename: () => void }) {
+function ChatMenu({ one, at, notes = false, onClose, onRename }: { one: Conversation; at: Spot; /** Also the way to the notes of its project. */ notes?: boolean; onClose: () => void; onRename: () => void }) {
   const text = useText();
   const conversations = useOffice((office) => office.state.conversations);
   const change = async (some: Parameters<typeof engine.changeConversation>[1]): Promise<void> => {
@@ -149,6 +149,7 @@ function ChatMenu({ one, at, onClose, onRename }: { one: Conversation; at: Spot;
       <button type="button" role="menuitem" data-do="fork" onClick={() => { onClose(); void forkConversation(one.id).then((made) => { if (!made) return; closeList(); focusBox(); }); }}><Icon name="fork" />{text.fork}</button>
       {above && <button type="button" role="menuitem" data-do="out" onClick={() => void change({ out: !one.out })}><Icon name={one.out ? 'under' : 'above'} /><span>{(one.out ? text.putBack : text.takeOut)(short(above.title))}</span></button>}
       <hr />
+      {notes && <button type="button" role="menuitem" data-do="notes" onClick={() => { onClose(); openNotes(one.projectId); }}><Icon name="note" />{text.notes}</button>}
       <button type="button" role="menuitem" data-do="save" onClick={() => { onClose(); void act(() => engine.saveConversation(one.id)); }}><Icon name="save" />{text.saveTalk}</button>
       <hr />
       <button type="button" role="menuitem" data-do="archive" onClick={() => void change({ archived: !one.archived })}><Icon name={one.archived ? 'undo' : 'box'} /><span>{one.archived ? text.unarchive : text.archive}{!one.archived && along > 0 && <small> ({text.withForks(number(along))})</small>}</span></button>
@@ -184,7 +185,7 @@ export function Heading() {
   return (
     <h2 onContextMenu={(event) => { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY }); }}>
       <button type="button" className="titled" aria-haspopup="menu" aria-expanded={menu !== null} title={one.title} onClick={(event) => setMenu(below(event.currentTarget))}><span dir={dirOf(one.title)}>{one.title}</span><Icon name="down" /></button>
-      {menu && <ChatMenu one={one} at={menu} onClose={() => setMenu(null)} onRename={() => setNaming(true)} />}
+      {menu && <ChatMenu notes one={one} at={menu} onClose={() => setMenu(null)} onRename={() => setNaming(true)} />}
     </h2>
   );
 }
