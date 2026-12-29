@@ -35,7 +35,7 @@ html, body, #root { font: 400 14px/1.75 'Vazirmatn Variable', 'Segoe UI', sans-s
 .app code, .app pre { font: 12.5px/1.65 'Cascadia Mono', Consolas, 'Vazirmatn Variable', monospace; }
 .app code { unicode-bidi: isolate; overflow-wrap: anywhere; }
 .app small, .soft { color: var(--soft); font-size: 12.5px; }
-.app summary { width: fit-content; color: var(--accent); cursor: pointer; }
+.app summary { width: fit-content; min-height: 28px; align-content: center; color: var(--accent); cursor: pointer; }
 .app p, .app li, .app article, .app pre, .app code { user-select: text; }
 .icon { width: 18px; height: 18px; flex: none; fill: none; stroke: currentcolor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .face { flex: none; }
@@ -76,7 +76,7 @@ html, body, #root { font: 400 14px/1.75 'Vazirmatn Variable', 'Segoe UI', sans-s
 .labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 /* nobody is on the floor before the first frame, or without a scene */
 .stage:has(> .status) .labels { display: none; }
-.app .label { visibility: hidden; position: absolute; top: 0; left: 0; min-height: 0; max-width: 190px; padding: 1px 10px; overflow: hidden; border: 0; border-radius: 99px; background: var(--label); box-shadow: var(--shadow-label); font-size: 12.5px; font-weight: 600; line-height: 1.75; text-overflow: ellipsis; white-space: nowrap; display: block; will-change: transform; }
+.app .label { visibility: hidden; position: absolute; top: 0; left: 0; min-height: 0; max-width: 190px; padding: 3px 10px; overflow: hidden; border: 0; border-radius: 99px; background: var(--label); box-shadow: var(--shadow-label); font-size: 12.5px; font-weight: 600; line-height: 1.75; text-overflow: ellipsis; white-space: nowrap; display: block; will-change: transform; }
 .tip { position: absolute; display: grid; gap: 4px; width: max-content; max-width: 270px; padding: 10px 14px; border-radius: 14px; background: var(--paper); box-shadow: var(--shadow); font-size: 13px; line-height: 1.6; }
 .tip .who div { display: grid; line-height: 1.4; }
 .tip .job { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--soft); }
@@ -117,6 +117,9 @@ html[dir=rtl] .chat > header h2 { text-align: right; }
 .titled > .icon { width: 14px; height: 14px; color: var(--soft); }
 .app .chat > header .rename { min-height: 28px; width: 100%; }
 .chat > header small { font-size: 12px; }
+/* beside the office the name of the chat needs the room more than the buttons */
+.chat[data-size='beside'] > header { padding-inline: 10px 8px; }
+.app .chat[data-size='beside'] > header > .quiet { width: 30px; }
 .app .elsewhere-waits { justify-content: flex-start; flex: none; gap: 10px; width: 100%; border: 0; border-bottom: 1px solid var(--amber-line); border-radius: 0; background: var(--amber-card); text-align: start; }
 .elsewhere-waits > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app .from { justify-self: start; min-height: 24px; padding: 0; color: var(--soft); font-size: 12.5px; }
@@ -224,7 +227,7 @@ html[dir=rtl] .chat > header h2 { text-align: right; }
 .box > .files { padding: 3px 3px 0; }
 .box .file { padding-inline-end: 2px; background: var(--chip); color: var(--chip-ink); }
 .file small { color: var(--chip-ink); white-space: nowrap; }
-.app .box .file .quiet { width: 24px; min-height: 24px; color: inherit; }
+.app .box .file .quiet { width: 28px; min-height: 28px; color: inherit; }
 .written { position: relative; display: grid; }
 .written textarea { position: relative; z-index: 1; }
 .mirror { position: absolute; inset: 0; padding: 5px 10px; border: 0; overflow: hidden; color: transparent; line-height: 1.7; white-space: pre-wrap; overflow-wrap: break-word; pointer-events: none; }
@@ -252,7 +255,7 @@ html[dir=rtl] .chat > header h2 { text-align: right; }
 .ring[data-full='true'] circle + circle { stroke: var(--amber); }
 .branch { position: relative; display: flex; min-width: 0; margin: -4px 0 -8px; }
 .branch .popper { flex: 0 1 auto; }
-.app .branch .small { min-width: 0; max-width: 100%; min-height: 26px; gap: 6px; padding: 0 8px; border: 0; background: none; color: var(--soft); font-size: 12.5px; }
+.app .branch .small { min-width: 0; max-width: 100%; min-height: 28px; gap: 6px; padding: 0 8px; border: 0; background: none; color: var(--soft); font-size: 12.5px; }
 .app .branch .small:is(:hover, [aria-expanded='true']) { background: var(--touch); color: var(--ink); }
 .branch .small .icon { flex: none; width: 15px; height: 15px; }
 .branch-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -268,12 +271,12 @@ html[dir=rtl] .chat > header h2 { text-align: right; }
 .branches .far { color: var(--soft); }
 .branches .files-named { display: grid; gap: 2px; margin-top: 6px; }
 .branches .files-named code { overflow-wrap: anywhere; }
-.acts { display: flex; gap: 2px; height: 26px; opacity: 0; }
+.acts { display: flex; gap: 2px; height: 28px; opacity: 0; }
 article:is(:hover, :focus-within) .acts { opacity: 1; }
 .flow .pm > .acts { margin-block: 2px -12px; }
 .me .foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-inline-end: -6px; }
 .me p code { font-size: 12.5px; }
-.app .acts .quiet { width: 28px; min-height: 26px; color: inherit; }
+.app .acts .quiet { width: 28px; min-height: 28px; color: inherit; }
 .app .backwards { align-self: flex-start; justify-self: start; font-size: 13px; }
 .app .backwards .icon { width: 16px; height: 16px; }
 .card.planned { border-color: var(--accent); }
@@ -347,7 +350,7 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 [dir='ltr'] .chats li .open > span { text-align: left; }
 .chats li time { display: none; color: var(--chip-ink); font-size: 11.5px; white-space: nowrap; }
 .chats li:is(:hover, :focus-within) time { display: block; }
-.app .chats :is(li, header) > .quiet { display: none; flex: none; width: 26px; min-height: 26px; margin-inline-end: 2px; }
+.app .chats :is(li, header) > .quiet { display: none; flex: none; width: 28px; min-height: 28px; margin-inline-end: 2px; }
 .app .chats :is(li, header):is(:hover, :focus-within) > .quiet, .app .chats :is(li, header) > .quiet[aria-expanded='true'] { display: inline-flex; }
 .chats li .open > .icon { flex: none; width: 14px; height: 14px; color: var(--soft); }
 /* forks under their chat: a step to the side and a thin line */
@@ -393,7 +396,7 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 .app .little button:is(:hover, :focus-visible) { background: var(--touch); outline: 0; }
 .app .little .remove { color: var(--red); }
 .little p { padding: 6px 10px; line-height: 1.6; }
-.little p.soft { display: flex; align-items: center; gap: 10px; }
+.little p.soft { padding: 0 36px 6px; }
 .little p.soft code { color: var(--soft); font-size: 11.5px; }
 
 /* ---- written text */
@@ -413,7 +416,7 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 .code { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--code); }
 .code pre { margin: 0; padding: 34px 14px 12px; overflow-x: auto; text-align: left; }
 .code pre code { overflow-wrap: normal; }
-.app .copy { position: absolute; top: 4px; right: 4px; min-height: 26px; padding: 0 8px; border: 0; background: none; color: var(--soft); font-size: 12px; }
+.app .copy { position: absolute; top: 4px; right: 4px; min-height: 28px; padding: 0 8px; border: 0; background: none; color: var(--soft); font-size: 12px; }
 .hljs-keyword, .hljs-literal, .hljs-selector-tag { color: var(--syntax-key); }
 .hljs-string, .hljs-attr, .hljs-addition { color: var(--syntax-text); }
 .hljs-number, .hljs-built_in, .hljs-type { color: var(--syntax-number); }
@@ -458,8 +461,9 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 .identity { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 12px 18px; }
 .identity .fields { grid-template-columns: 1fr 1fr; }
 .swatches { display: flex; flex-wrap: wrap; gap: 8px; grid-column: 1 / -1; }
-.app .swatches button { width: 26px; min-height: 26px; padding: 0; border: 2px solid var(--raised); border-radius: 50%; box-shadow: 0 0 0 1px var(--edge); }
+.app .swatches button { width: 28px; min-height: 28px; padding: 0; border: 2px solid var(--raised); border-radius: 50%; box-shadow: 0 0 0 1px var(--edge); }
 .app .swatches button[aria-pressed='true'] { box-shadow: 0 0 0 2.5px var(--ink); }
+p + .account { margin-top: 10px; }
 .account { display: grid; gap: 8px; padding: 14px 0; border-top: 1px solid var(--line); }
 .account .warn { display: grid; gap: 8px; }
 .ways summary { width: fit-content; color: var(--soft); font-size: 13px; cursor: pointer; }
@@ -631,7 +635,7 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 .browser .tab[data-asleep='true'] bdi { color: var(--soft); font-style: italic; }
 .browser .tab > button:first-child { flex: 1; min-width: 0; min-height: 30px; justify-content: flex-start; border: 0; background: none; }
 .browser .tab bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.app .browser .tab > .quiet { flex: none; width: 26px; min-height: 26px; }
+.app .browser .tab > .quiet { flex: none; width: 28px; min-height: 28px; }
 .browser .bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 8px 10px; }
 .browser .bar.tell { padding-top: 0; }
 .browser .bar > form { min-width: 180px; }
@@ -715,7 +719,7 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 .in-line li { display: flex; align-items: center; gap: 8px; padding: 4px 10px; border: 1px dashed var(--edge); border-radius: 12px; font-size: 13px; }
 .in-line .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .in-line small { color: var(--soft); white-space: nowrap; }
-.app .in-line button { min-height: 26px; white-space: nowrap; }
+.app .in-line button { min-height: 28px; white-space: nowrap; }
 .flow .pm > .who { display: flex; align-items: center; gap: 7px; margin-bottom: 4px; }
 .flow .pm > .who small { color: var(--soft); }
 .spent { margin: -8px 0 0; color: var(--soft); font-size: 12px; }
@@ -845,4 +849,4 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 .offered .faces { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .offered .faces span { display: inline-flex; align-items: center; gap: 5px; }
 .offered .icon { width: 15px; height: 15px; vertical-align: -3px; color: var(--good); }
-.app .offer .people .row button { min-height: 26px; padding-inline: 0; margin-inline-end: 10px; }
+.app .offer .people .row button { min-height: 28px; padding-inline: 0; margin-inline-end: 10px; }

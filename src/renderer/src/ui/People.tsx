@@ -160,7 +160,7 @@ export function PersonForm({ id, desk, proposal, onClose }: { id?: string; desk?
             <label>{text.title}<input required dir="auto" maxLength={proposed ? MOST.title : 200} value={person.title} onChange={(event) => change({ title: event.target.value })} /></label>
           </div>}
           <div className="swatches" role="group" aria-label={text.color}>
-            {[...new Set([...COLORS, look.color])].map((color) => <button key={color} type="button" aria-pressed={color === look.color} aria-label={`${text.color} ${color}`} style={{ background: color }} onClick={() => looks({ color })} />)}
+            {[...new Set([...COLORS, look.color])].map((color) => <button key={color} type="button" aria-pressed={color === look.color} aria-label={text.colors[COLORS.indexOf(color)] ?? text.color} title={text.colors[COLORS.indexOf(color)]} style={{ background: color }} onClick={() => looks({ color })} />)}
           </div>
         </div>
         {!pm && <label>{text.job}<textarea rows={proposed ? 6 : 3} dir="auto" maxLength={proposed ? MOST.job : undefined} value={person.job} onChange={(event) => change({ job: event.target.value })} /></label>}

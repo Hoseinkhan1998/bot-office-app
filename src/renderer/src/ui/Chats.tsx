@@ -270,7 +270,7 @@ function Group({ project, pinned, rest, all }: { project: Project; pinned: Famil
           <button type="button" role="menuitem" onClick={() => { shut(); openNotes(project.id); }}><Icon name="note" />{text.notes}</button>
           {unread && <button type="button" role="menuitem" data-do="read-all" onClick={() => { shut(); void act(() => engine.readAll(project.id)); }}><Icon name="check" />{text.readAll}</button>}
           <button type="button" role="menuitem" data-do="folder" onClick={() => { shut(); void act(() => engine.showFolder(project.id)); }}><Icon name="folder" />{text.showFolder}</button>
-          <p className="soft"><Icon name="folder" /><code dir="ltr">{project.folder}</code></p>
+          <p className="soft"><code dir="ltr">{project.folder}</code></p>
           {!sample && <button type="button" role="menuitem" className="remove" onClick={() => setSure(true)}><Icon name="close" />{text.forgetProject}</button>}
         </>}
       </Menu>}

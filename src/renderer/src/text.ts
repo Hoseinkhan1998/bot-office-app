@@ -148,7 +148,7 @@ const en = {
     report: 'Copy the report', reporting: 'Looking…', copied: 'Copied', reportNote: 'If something does not work, the report says what was found. It holds no address or password and is sent nowhere.',
   },
   officialSite: 'Official page', checkAgain: 'Check again',
-  name: 'Name', role: 'Role', title: 'Role title', job: 'Job description', tool: 'Tool', model: 'Model', effort: 'Effort', effortDefault: 'Default', color: 'Colour', look: 'Look', face: 'Face', antenna: 'Sprout antenna', headphones: 'Headband', glasses: 'Glasses', star: 'Star', bowtie: 'Bow tie',
+  name: 'Name', role: 'Role', title: 'Role title', job: 'Job description', tool: 'Tool', model: 'Model', effort: 'Effort', effortDefault: 'Default', color: 'Colour', colors: ['Teal', 'Blue', 'Green', 'Orange', 'Pink', 'Purple', 'Red', 'Yellow', 'Indigo', 'Magenta'], look: 'Look', face: 'Face', antenna: 'Sprout antenna', headphones: 'Headband', glasses: 'Glasses', star: 'Star', bowtie: 'Bow tie',
   hiring: {
     title: 'Your PM proposes a team', look: 'Look at it', yes: (n: string, one: string | null) => (one ? `Hire ${one}` : `Hire these ${n}`), other: 'Another proposal', no: 'No', otherWhat: 'What should be different?', send: 'Send to the PM',
     change: 'Change', out: 'Leave out', back: 'Take in again', isOut: 'Left out', edited: 'Changed by you', more: 'Job and details', longJob: (n: string) => `This job is long (${n} letters). It becomes a lasting instruction, so read it before you say yes.`,
@@ -431,7 +431,7 @@ const fa: typeof en = {
     report: 'کپی گزارش', reporting: 'در حال بررسی…', copied: 'کپی شد', reportNote: 'اگر چیزی کار نمی‌کند، گزارش می‌گوید چه پیدا شد. نشانی و رمزی در آن نیست و جایی فرستاده نمی‌شود.',
   },
   officialSite: 'صفحهٔ رسمی', checkAgain: 'بررسی دوباره',
-  name: 'نام', role: 'نقش', title: 'عنوان نقش', job: 'شرح کار', tool: 'ابزار', model: 'مدل', effort: 'سطح فکر', effortDefault: 'پیش‌فرض', color: 'رنگ', look: 'ظاهر', face: 'چهره', antenna: 'آنتن جوانه‌ای', headphones: 'هدفون تلی', glasses: 'عینک', star: 'ستاره', bowtie: 'پاپیون',
+  name: 'نام', role: 'نقش', title: 'عنوان نقش', job: 'شرح کار', tool: 'ابزار', model: 'مدل', effort: 'سطح فکر', effortDefault: 'پیش‌فرض', color: 'رنگ', colors: ['سبزآبی', 'آبی', 'سبز', 'نارنجی', 'صورتی', 'بنفش', 'قرمز', 'زرد', 'نیلی', 'سرخابی'], look: 'ظاهر', face: 'چهره', antenna: 'آنتن جوانه‌ای', headphones: 'هدفون تلی', glasses: 'عینک', star: 'ستاره', bowtie: 'پاپیون',
   hiring: {
     title: 'مدیر پروژه یک تیم پیشنهاد می‌کند', look: 'دیدن پیشنهاد', yes: (n, one) => (one ? `استخدام ${one}` : `استخدام این ${n} نفر`), other: 'پیشنهاد دیگر', no: 'نه', otherWhat: 'چه چیزی باید فرق کند؟', send: 'بفرست برای مدیر پروژه',
     change: 'تغییر', out: 'کنار بگذار', back: 'برگردان', isOut: 'کنار گذاشته شد', edited: 'شما تغییرش دادید', more: 'شرح کار و جزئیات', longJob: (n) => `این شرح کار بلند است (${n} حرف). چون دستور همیشگی او می‌شود، پیش از قبول کردن بخوانیدش.`,

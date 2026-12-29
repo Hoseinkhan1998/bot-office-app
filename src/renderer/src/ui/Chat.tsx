@@ -492,7 +492,7 @@ export function Chat() {
   const last = useRef(talk);
   if (talk) last.current = talk;
   return (
-    <aside className="chat" data-away={covers === 'talk'} inert={covers === 'talk'} style={{ width: talk || last.current || undefined }} aria-label={text.chatWithPm} onKeyDown={(event) => { if (event.key !== 'Escape') return; event.stopPropagation(); if (over) closeList(); else useOffice.setState({ chat: 'closed' }); }}>
+    <aside className="chat" data-size={full ? 'full' : 'beside'} data-away={covers === 'talk'} inert={covers === 'talk'} style={{ width: talk || last.current || undefined }} aria-label={text.chatWithPm} onKeyDown={(event) => { if (event.key !== 'Escape') return; event.stopPropagation(); if (over) closeList(); else useOffice.setState({ chat: 'closed' }); }}>
       {/* it reaches over the list beside it, so that the button stays at its place in every language */}
       <header style={list ? { marginLeft: -list } : undefined}>
         <ChatsButton open={list > 0 || over} onClick={toggleList} />
