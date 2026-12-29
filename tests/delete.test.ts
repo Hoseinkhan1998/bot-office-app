@@ -93,12 +93,17 @@ await agent.tool('propose_team', { summary: WORD, people: [{ name: 'Pia', title:
     expect(found(WORD).length).toBeGreaterThan(2);
     expect(o.engine.beforeDelete([o.chat])).toMatchObject([{ id: o.chat, fork: false, busy: true, unjoined: [] }]);
     const others = JSON.stringify(events(o, keep));
+    // a command that a sandbox stopped; another project keeps its own
+    const side = new DatabaseSync(o.file);
+    for (const [project, command] of [[o.home, `echo ${WORD}`], ['other', 'npm test']] as const) side.prepare('INSERT INTO walled VALUES (?, ?)').run(project, command);
+    side.close();
 
     await o.engine.deleteConversations([o.chat], false, [draft.kept, '../project', 'Fnothing']);
     expect(rows(o, `SELECT name FROM sqlite_schema WHERE type = 'table'`).flatMap(({ name }) => rows(o, `SELECT * FROM "${String(name)}"`).map((row) => JSON.stringify(row)).filter((row) => row.includes(WORD) || row.includes(o.chat)).map((row) => `${String(name)} ${row.slice(0, 300)}`))).toEqual([]);
     expect(found(WORD)).toEqual([]);
     expect(found(o.chat)).toEqual([]);
     for (const table of ['tasks', 'questions', 'proposals', 'approvals', 'files', 'attachments', 'notes', 'courses']) expect([table, rows(o, `SELECT * FROM ${table}`).filter((row) => JSON.stringify(row).includes(o.chat) || tasks.some((id) => JSON.stringify(row).includes(`"${id}"`)))]).toEqual([table, []]);
+    expect(rows(o, 'SELECT * FROM walled')).toEqual([{ project: 'other', command: 'npm test' }]);
     // only the session of the chat that stays
     expect(native.filter((one) => found(one).length)).toHaveLength(1);
     expect(existsSync(join(root, 'files')) ? readdirSync(join(root, 'files')) : []).toEqual([]);

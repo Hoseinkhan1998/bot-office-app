@@ -204,6 +204,8 @@ export class Store {
     this.db.prepare(`DELETE FROM courses WHERE conversation IN ${IDS} AND id NOT IN ${IDS} AND (task IS NULL OR task NOT IN ${IDS})`).run(ids, courses, tasks);
     this.db.prepare(`DELETE FROM files WHERE task IN ${IDS}`).run(done);
     this.db.prepare(`DELETE FROM tasks WHERE id IN ${IDS}`).run(done);
+    // hints for the project that nobody can tell apart by chat, and a command can hold words of one. The worst is that one is stopped once more.
+    this.db.prepare(`DELETE FROM walled WHERE project IN (SELECT json_extract(data, '$.projectId') FROM conversations WHERE id IN ${IDS})`).run(ids);
     this.db.prepare(`DELETE FROM conversations WHERE id IN ${IDS}`).run(ids);
     // a task that stays stands alone now, and nothing goes on from it
     const there = this.db.prepare('SELECT 1 FROM tasks WHERE id = ?');
