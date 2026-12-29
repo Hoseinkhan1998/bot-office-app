@@ -364,6 +364,16 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 [dir='rtl'] .chats .twist[aria-expanded='false'] > .icon { rotate: 90deg; }
 .little hr { margin: 5px 10px; border: 0; border-top: 1px solid var(--line); }
 .little button > span { overflow-wrap: anywhere; }
+.stored { position: relative; }
+.app .stored > .rest { position: absolute; inset: 0 auto auto 0; inset-inline: auto 0; width: auto; min-height: 28px; gap: 5px; }
+.app .stored > .rest:is(:hover, :focus-visible) { color: var(--red); }
+.deleting { display: grid; gap: 12px; }
+.deleting > p, .deleting .card p { margin: 0; }
+.deleting .named { padding: 8px 12px; border-radius: 10px; background: var(--touch-soft); font-weight: 650; overflow-wrap: anywhere; }
+.deleting .tick { display: flex; align-items: flex-start; gap: 10px; padding: 4px 0; cursor: pointer; }
+.deleting .tick input { flex: none; width: 18px; min-height: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--accent); }
+.deleting .tick small { display: block; color: var(--soft); }
+.deleting .lying { margin-top: 8px; }
 .archived { position: absolute; inset: auto 12px 112px; z-index: 6; display: flex; align-items: center; gap: 10px; width: fit-content; max-width: min(420px, 100% - 24px); margin-inline: auto; padding: 6px 8px 6px 14px; box-sizing: border-box; border-radius: 12px; background: var(--tell); color: var(--on-tell); box-shadow: var(--shadow); font-size: 13.5px; }
 [dir='rtl'] .archived { padding: 6px 14px 6px 8px; }
 .archived > span { min-width: 0; overflow-wrap: anywhere; }

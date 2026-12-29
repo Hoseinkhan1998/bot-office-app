@@ -164,7 +164,7 @@ function Detail({ task }: { task: Task }) {
       </>}
       <Way task={task} />
       <History task={task} />
-      {canContinue(task.status) && state.employees.some((one) => one.id === task.to) && <div className="buttons"><button type="button" onClick={() => void act(() => engine.continueTask(task.id))}>{text.continueTask}</button></div>}
+      {canContinue(task.status) && state.conversations.some((one) => one.id === task.conversationId) && state.employees.some((one) => one.id === task.to) && <div className="buttons"><button type="button" onClick={() => void act(() => engine.continueTask(task.id))}>{text.continueTask}</button></div>}
     </article>
   );
 }

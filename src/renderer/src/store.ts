@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { askedIn, families, type Family } from '../../shared/chats';
+import { readKept, writeKept } from './kept';
 import { unpack, type Told } from '../../shared/problem';
 import { NOWHERE, type Activity, type Attachment, type Conversation, type CourseHead, type CoursePatch, type EmployeeInput, type EngineEvent, type EngineState, type Hookup, type Memory, type ModelInfo, type NewTeam, type Part, type Probe, type Provider, type SkillList, type Task, type Team, type Work } from '../../shared/engine-types';
 
@@ -13,6 +14,8 @@ export type Window =
   /** What the team knows about this project. */
   | { kind: 'notes'; project: string }
   | { kind: 'skills' }
+  /** Asks before chats are deleted; `all` for every archived one. */
+  | { kind: 'delete'; chats: string[]; all?: boolean }
   /** What could be taken back of a task. */
   | { kind: 'backward'; task: string };
 
@@ -224,6 +227,7 @@ function hear(event: EngineEvent): void {
     set((old) => ({ doing: { ...old.doing, [personKey(homeOf(event) ?? '', event.employeeId!)]: now, [workKey(event)]: now } }));
     return;
   }
+  if (event.type === 'deleted') return forget(event.data['chats'] as string[]);
   if (event.type === 'works' || event.type === 'queue' || event.type === 'sites') return refresh();
   if (event.seq === null) return;
   if (event.type === 'handover' && homeOf(event) === get().projectId) {
@@ -265,6 +269,32 @@ export async function openConversation(id: string | null, project = get().state.
   if (get().conversationId !== id) return;
   // events that came while reading are already there
   set((old) => ({ reading: false, timeline: [...events.filter(inChat), ...old.timeline.filter((event) => event.seq! > (events.at(-1)?.seq ?? 0))] }));
+}
+
+/** Others that keep something of a chat, which goes with it. */
+export const onGone: ((chats: string[]) => void)[] = [];
+
+/** Nothing of these chats stays in the window. When the open one was among them, the next of the same project comes. */
+function forget(gone: string[]): void {
+  const { state, conversationId, projectId } = get();
+  const list = grouped(state).find(({ project }) => project.id === projectId)?.list.map((one) => one.id) ?? [];
+  const at = conversationId === null ? -1 : list.indexOf(conversationId);
+  const stay = (one: string): boolean => !gone.includes(one);
+  set((old) => ({ state: { ...old.state, conversations: old.state.conversations.filter((one) => stay(one.id)) } }));
+  if (conversationId !== null && !stay(conversationId)) {
+    set({ draft: '', cargo: NOTHING, timeline: [], streams: {}, courses: {} });
+    void openConversation((at < 0 ? list.find(stay) : list.slice(at).find(stay) ?? list.slice(0, at).findLast(stay)) ?? null, projectId);
+  }
+  for (const one of gone) drafts.delete(one);
+  for (const each of onGone) each(gone);
+  refresh();
+}
+
+/** `all`: those that go, so that the files waiting in their boxes go too. */
+export async function deleteChats(chats: string[], forks: boolean, all: string[]): Promise<boolean> {
+  const { conversationId, cargo } = get();
+  const files = all.flatMap((id) => (id === conversationId ? cargo : drafts.get(id)?.cargo)?.files ?? []).flatMap((one) => one.kept ?? []);
+  return (await act(async () => { await engine.deleteConversations(chats, forks, files); return true; })) ?? false;
 }
 
 /** A new conversation that knows this one up to an answer, or up to the last one, opened at once. */
@@ -429,15 +459,12 @@ export function modelsOf(provider: Provider): Promise<ModelInfo[]> {
 export const forgetModels = (provider: Provider): void => void models.delete(provider);
 
 /** Must be finished before the office is built, so that everyone already sits at their desk. */
-/** What must survive a page that starts again in the middle, after a graphics crash. Closing the app forgets it. */
-const KEPT = 'kept';
-
 export async function boot(): Promise<void> {
-  const { conversationId = null, ...before } = JSON.parse(sessionStorage.getItem(KEPT) ?? '{}') as Partial<Pick<Office, 'chat' | 'draft' | 'conversationId'>>;
+  const { conversationId = null, ...before } = readKept();
   engine.subscribe(hear);
   const state = await engine.state();
   set({ state: facing(state, null, null), window: state.settings.welcomed ? null : { kind: 'welcome' }, ...before });
-  useOffice.subscribe(({ chat, draft, conversationId }) => sessionStorage.setItem(KEPT, JSON.stringify({ chat, draft, conversationId })));
+  useOffice.subscribe(writeKept);
   useOffice.subscribe((now, old) => { if (now.chat !== old.chat || now.covered !== old.covered) void watch().then(refresh); });
   const last = state.conversations.find((one) => one.id === conversationId)
     ?? newest(state.conversations.filter((one) => !one.archived && state.projects.some((project) => project.id === one.projectId)))[0];

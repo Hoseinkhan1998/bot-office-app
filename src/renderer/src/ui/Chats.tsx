@@ -6,7 +6,7 @@ import { aboveOf, below as under, DEEPEST, families, type Family, type Placed } 
 import type { Conversation, Project } from '../../../shared/engine-types';
 import { closeList, fold, useColumns } from '../columns';
 import { sample } from '../sample';
-import { act, addProject, engine, forgetProject, forkConversation, grouped, openConversation, openNotes, startConversation, useOffice } from '../store';
+import { act, addProject, engine, forgetProject, forkConversation, grouped, onGone, openConversation, openNotes, startConversation, useOffice } from '../store';
 import { clock, number, useText } from '../text';
 import { focusBox } from './Pop';
 import { dirOf, Icon, IconButton } from './parts';
@@ -102,6 +102,9 @@ const below = (button: Element): Spot => { const { left, right, bottom } = butto
 
 /** The chat that was archived a moment ago. */
 const useArchived = create<{ one: Conversation | null }>()(() => ({ one: null }));
+onGone.push((chats) => { if (chats.includes(useArchived.getState().one?.id ?? '')) useArchived.setState({ one: null }); });
+
+const askDelete = (chats: string[], all = false): void => useOffice.setState({ window: { kind: 'delete', chats, all } });
 /** So long one can take it back at once. */
 const OFFERED = 9000;
 
@@ -146,7 +149,11 @@ function ChatMenu({ one, at, onClose, onRename }: { one: Conversation; at: Spot;
       <button type="button" role="menuitem" data-do="fork" onClick={() => { onClose(); void forkConversation(one.id).then((made) => { if (!made) return; closeList(); focusBox(); }); }}><Icon name="fork" />{text.fork}</button>
       {above && <button type="button" role="menuitem" data-do="out" onClick={() => void change({ out: !one.out })}><Icon name={one.out ? 'under' : 'above'} /><span>{(one.out ? text.putBack : text.takeOut)(short(above.title))}</span></button>}
       <hr />
+      <button type="button" role="menuitem" data-do="save" onClick={() => { onClose(); void act(() => engine.saveConversation(one.id)); }}><Icon name="save" />{text.saveTalk}</button>
+      <hr />
       <button type="button" role="menuitem" data-do="archive" onClick={() => void change({ archived: !one.archived })}><Icon name={one.archived ? 'undo' : 'box'} /><span>{one.archived ? text.unarchive : text.archive}{!one.archived && along > 0 && <small> ({text.withForks(number(along))})</small>}</span></button>
+      <hr />
+      <button type="button" role="menuitem" className="remove" data-do="delete" onClick={() => { onClose(); askDelete([one.id]); }}><Icon name="bin" />{text.deleting.menu}</button>
     </Menu>
   );
 }
@@ -196,7 +203,7 @@ function Row({ chat: one, depth, soft, forks, folded, sign }: Line) {
   const time = clock(one.lastAt ?? one.createdAt);
   return (
     <li ref={row} data-depth={Math.min(depth, DEEPEST)} data-soft={soft} onContextMenu={(event) => { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY }); }}>
-      <button type="button" className="open" data-chat={one.id} data-forks={forks > 0 ? (folded ? 'hidden' : 'shown') : undefined} aria-level={depth + 1} aria-current={current} title={`${one.title}\n${above ? `${text.forkOf(above.title)}\n` : ''}${time}`} onKeyDown={(event) => { if (event.key !== 'F2') return; event.preventDefault(); setNaming(true); }} onClick={() => { void openConversation(one.id); closeList(); focusBox(); }}>
+      <button type="button" className="open" data-chat={one.id} data-forks={forks > 0 ? (folded ? 'hidden' : 'shown') : undefined} aria-level={depth + 1} aria-current={current} title={`${one.title}\n${above ? `${text.forkOf(above.title)}\n` : ''}${time}`} onKeyDown={(event) => { if (event.key !== 'F2' && event.key !== 'Delete') return; event.preventDefault(); if (event.key === 'F2') setNaming(true); else askDelete([one.id]); }} onClick={() => { void openConversation(one.id); closeList(); focusBox(); }}>
         {above && <Icon name="fork" />}<span dir={dirOf(one.title)}>{one.title}</span><time>{time}</time>{one.pinned && !one.archived && <Icon name="pin" />}{sign && <Sign state={sign} />}
       </button>
       {forks > 0 && <button type="button" className="twist" aria-expanded={!folded} aria-label={folded ? text.showForks(number(forks)) : text.hideForks} data-tip={folded ? text.showForks(number(forks)) : text.hideForks} onClick={() => fold(one.id)}>{folded && number(forks)}<Icon name="down" /></button>}
@@ -262,6 +269,7 @@ function Group({ project, pinned, rest, all }: { project: Project; pinned: Famil
         </> : <>
           <button type="button" role="menuitem" onClick={() => { shut(); openNotes(project.id); }}><Icon name="note" />{text.notes}</button>
           {unread && <button type="button" role="menuitem" data-do="read-all" onClick={() => { shut(); void act(() => engine.readAll(project.id)); }}><Icon name="check" />{text.readAll}</button>}
+          <button type="button" role="menuitem" data-do="folder" onClick={() => { shut(); void act(() => engine.showFolder(project.id)); }}><Icon name="folder" />{text.showFolder}</button>
           <p className="soft"><Icon name="folder" /><code dir="ltr">{project.folder}</code></p>
           {!sample && <button type="button" role="menuitem" className="remove" onClick={() => setSure(true)}><Icon name="close" />{text.forgetProject}</button>}
         </>}
@@ -328,7 +336,7 @@ export function Chats() {
         {!groups.some(({ list }) => list.length) && !old.length && <p className="soft">{wanted ? text.nothingFound : text.noChats}</p>}
         {groups.map(({ project, pinned, rest }) => <Group key={project.id} project={project} pinned={pinned} rest={rest} all={wanted !== ''} />)}
         {!sample && !wanted && <button type="button" className="rest" onClick={() => void addProject().then((id) => { if (id) closeList(); })}><Icon name="plus" />{text.addProject}</button>}
-        {old.length > 0 && <details open={wanted !== '' || undefined}><summary>{text.archived} ({number(old.length)}){old.some((one) => one.state === 'waits') && <Sign state="waits" />}</summary><ul>{stored.map((one) => <Row key={one.chat.id} {...one} />)}</ul></details>}
+        {old.length > 0 && <div className="stored">{!wanted && <button type="button" className="rest" data-do="delete-all" aria-label={text.deleting.all} data-tip={text.deleting.all} onClick={() => askDelete(old.map((one) => one.id), true)}><Icon name="bin" />{text.deleting.allShort}</button>}<details open={wanted !== '' || undefined}><summary>{text.archived} ({number(old.length)}){old.some((one) => one.state === 'waits') && <Sign state="waits" />}</summary><ul>{stored.map((one) => <Row key={one.chat.id} {...one} />)}</ul></details></div>}
       </div>
     </nav>
   );

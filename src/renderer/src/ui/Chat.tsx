@@ -6,7 +6,7 @@ import { NoteLine } from './Notes';
 import { SAMPLE_WAIT } from '../../../shared/sample';
 import { sample } from '../sample';
 import { closeList, fillWindow, showList, toggleList, useColumns } from '../columns';
-import { act, addProject, addressee, engine, forkConversation, type LiveCourse, openConversation, startConversation, useOffice, workKey, writeTo } from '../store';
+import { act, addProject, addressee, engine, forkConversation, type LiveCourse, onGone, openConversation, startConversation, useOffice, workKey, writeTo } from '../store';
 import { openBrowser } from '../web';
 import { Archived, Chats, ChatsButton, Heading } from './Chats';
 import { Composer, sayAgain } from './Composer';
@@ -273,7 +273,7 @@ function ForkLine({ data }: { data: Record<string, unknown> }) {
   const go = (): void => { places.set(from, { seq: String(data['seq']), top: 60 }); void openConversation(from); };
   return (
     <div className="note forked">
-      <Icon name="fork" /><span>{text.forkedFrom} {title === undefined ? <bdi>{String(data['title'])}</bdi> : <button type="button" className="text" title={text.forkedOpen} onClick={go}><bdi>{title}</bdi></button>}</span>
+      <Icon name="fork" /><span>{text.forkedFrom} {title === undefined ? text.goneChat : <button type="button" className="text" title={text.forkedOpen} onClick={go}><bdi>{title}</bdi></button>}</span>
       <small>{text.forkedFiles}</small>
     </div>
   );
@@ -345,6 +345,7 @@ const Entry = memo(({ event, last }: { event: EngineEvent; last: boolean }) => {
 
 /** Where the user stood in each conversation: the first entry in sight and how far it was from the top. Nothing means at the end. */
 const places = new Map<string, { seq: string; top: number }>();
+onGone.push((chats) => { for (const one of chats) places.delete(one); });
 /** So many entries are drawn at once; the ones above follow a moment later, so that a long conversation opens as quickly as a short one. */
 const FIRST = 20;
 const MORE = 40;

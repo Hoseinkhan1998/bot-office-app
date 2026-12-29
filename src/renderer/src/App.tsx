@@ -17,6 +17,7 @@ import { Floors, RidePictures } from './ui/Floors';
 import { Flow, openFlow } from './ui/Flow';
 import { Chat, Doorway } from './ui/Chat';
 import { Chats } from './ui/Chats';
+import { DeleteWindow } from './ui/Delete';
 import { Edge } from './ui/Edge';
 import { Labels } from './ui/Labels';
 import { Icon, IconButton, Trouble } from './ui/parts';
@@ -68,6 +69,7 @@ function Windows() {
     case 'reports': return <Reports task={open.task} person={open.person} onClose={close} />;
     case 'accounts': return <Accounts onClose={close} />;
     case 'notes': return <NotesWindow project={open.project} onClose={close} />;
+    case 'delete': return <DeleteWindow key={open.chats.join()} chats={open.chats} all={open.all} onClose={close} />;
     case 'skills': return <SkillsWindow onClose={close} />;
     case 'backward': return <BackwardWindow key={open.task} task={open.task} onClose={close} />;
     case 'chrome': return <ChromeWindow onClose={close} />;

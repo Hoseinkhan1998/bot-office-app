@@ -1,7 +1,7 @@
 // Which columns the window shows now and how wide they are. What the user chose here outlives the app.
 import { create } from 'zustand';
 import { columns, type Columns, type Sizes, type Which } from '../../shared/columns';
-import { useOffice } from './store';
+import { onGone, useOffice } from './store';
 
 const KEPT = 'columns';
 interface Kept { sizes: Sizes; /** The list beside the large chat is folded away. */ folded: boolean; /** Projects of which only the heading is shown, and chats whose forks are hidden. */ folds: string[]; browser: boolean; /** The browser fills the window, and how the chat stood behind it. */ whole: Chat | null }
@@ -89,6 +89,8 @@ export function showList(): void {
   if (get().layout.covers === 'talk' && browser) useOffice.setState({ browser: false });
   if (!get().layout.list) set({ over: true });
 }
+
+onGone.push((chats) => { if (get().folds.some((one) => chats.includes(one))) { set((old) => ({ folds: old.folds.filter((one) => !chats.includes(one)) })); keep(); } });
 
 /** A project, or the forks of a chat. */
 export function fold(id: string): void {
