@@ -161,12 +161,14 @@ function ChatMenu({ one, at, notes = false, onClose, onRename }: { one: Conversa
 
 function Rename({ one, onDone }: { one: Conversation; onDone: () => void }) {
   const text = useText();
-  const [name, setName] = useState(one.title);
+  // it may get a name of its own while the CEO is still in this box; what was not touched is not kept over it
+  const [old] = useState(one.title);
+  const [name, setName] = useState(old);
   const done = useRef(false);
   const end = (keep: boolean): void => {
     if (done.current) return;
     done.current = true;
-    if (keep && name.trim() && name !== one.title) void act(() => engine.changeConversation(one.id, { title: name }));
+    if (keep && name.trim() && name !== old) void act(() => engine.changeConversation(one.id, { title: name }));
     onDone();
   };
   return <input className="rename" autoFocus dir="auto" maxLength={200} value={name} aria-label={text.rename} onFocus={(event) => event.target.select()} onChange={(event) => setName(event.target.value)} onBlur={() => end(true)}

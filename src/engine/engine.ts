@@ -7,6 +7,7 @@ import {
   type Backward, type ActKind, type Course, type CourseEnd, type CourseHead, type CoursePatch, type Part, type Step, type Extras, type HumanReason, type KeptFile, type Level, MOST_KEPT, type Queued, type SentFile, type Settings, type SkillList, type Task, type TaskKind, type Work,
 } from '../shared/engine-types';
 import { below } from '../shared/chats';
+import { hasSubject } from '../shared/naming';
 import type { Added, BranchList, BranchLock, BranchNow, Card, ChatChange, CopyOffer, Deleting, NewTeam, Team, Who } from '../shared/engine-types';
 import { PORTS } from '../shared/chrome-link';
 import { Accounts, THINKS, type Own } from './accounts';
@@ -15,6 +16,7 @@ import { OfficeServer } from './mcp';
 import { TaskPages, type Eyes, type Shown } from './pages';
 import { guarded, isInside, projectProblem, realPath } from './paths';
 import { checked, clean, full, looksSecret, notesText } from './memory';
+import { forkStem, isForkOf, madeFrom, nameFrom, nameWish, readHead, UNNAMED } from './naming';
 import { Recorder } from './course';
 import { Branches, commitOf } from './branch';
 import { FOR_FORK, sharedPart, tailOf, turnOf } from './fork';
@@ -109,6 +111,8 @@ interface Turn {
   byCeo: boolean;
   /** It read what can be hired. */
   options: boolean;
+  /** The first words of an answer as long as they may still be the name of the chat; null once they were passed on. */
+  head: string | null;
   /** Said by the CEO in the middle of the work, to a tool that takes no words then: this turn ends and the next one begins with it. */
   onward: { text: string; images: Attachment[] } | null;
 }
@@ -500,7 +504,7 @@ export class Engine {
     ]);
     const all = this.store.all('conversations');
     const here = new Map(all.map((one) => [one.id, one]));
-    return all.map(({ known: _k, opened: _o, shared: _s, along: _a, marked, answered, seen, trouble, ...one }) => {
+    return all.map(({ named: _m, known: _k, opened: _o, shared: _s, along: _a, marked, answered, seen, trouble, ...one }) => {
       const unread = marked === true || (answered ?? 0) > (seen ?? 0);
       let above = one.from?.id;
       while (above && !here.has(above)) { const stone = this.store.stone(above); above = stone?.out ? undefined : stone?.from?.id; }
@@ -528,7 +532,7 @@ export class Engine {
     const old = this.chatHere(id);
     if (folders?.some((folder) => !this.offered.has(folder) && !old.folders?.includes(folder))) throw new Problem('folder-missing', 'This folder was not picked in the system dialog.');
     if (to && this.store.person({ projectId: old.projectId, id: to })?.removed !== false) throw new Problem('no-employee', 'This employee does not work in this project.');
-    this.patch(id, { ...(folders && { folders }), ...(title?.trim() && { title: title.trim() }), ...(to && { to }), ...(out !== undefined && { out: out || undefined }),
+    this.patch(id, { ...(folders && { folders }), ...(title?.trim() && { title: title.trim(), named: true as const }), ...(to && { to }), ...(out !== undefined && { out: out || undefined }),
       // the first one pinned stays the first, also when two come in the same moment
       ...(pinned !== undefined && { pinned: pinned ? old.pinned ?? Math.max(this.now(), ...this.store.all('conversations').map((one) => (one.pinned ?? 0) + 1)) : undefined }),
       ...(unread === true && { marked: true as const }), ...(unread === false && this.READ()),
@@ -767,7 +771,7 @@ export class Engine {
 
   newConversation(projectId: string, title: string): Conversation {
     if (!this.store.get('projects', projectId)) throw new Problem('no-project', 'This project does not exist.');
-    const conversation = { id: newId('C'), projectId, title: title.trim() || 'New conversation', createdAt: this.now(), lastAt: this.now(), askedAt: this.now() };
+    const conversation = { id: newId('C'), projectId, title: title.trim() || UNNAMED, createdAt: this.now(), lastAt: this.now(), askedAt: this.now() };
     this.store.put('conversations', conversation);
     return conversation;
   }
@@ -967,7 +971,7 @@ export class Engine {
 
   /** The name of the source with the next free number. */
   private forkTitle({ title, projectId }: Conversation): string {
-    const plain = title.replace(/ \(\d+\)$/, '').slice(0, 190);
+    const plain = forkStem(title);
     const taken = new Set(this.store.all('conversations').filter((one) => one.projectId === projectId).map((one) => one.title));
     let n = 2;
     while (taken.has(`${plain} (${n})`)) n++;
@@ -3087,7 +3091,7 @@ export class Engine {
     run.inbox = [];
     const { byCeo } = run;
     run.byCeo = false;
-    const turn: Turn = { byCeo, options: false, onward: null, point: null, notes, startedAt: this.now(), lastSign: this.now(), asking: 0, cut: null, offline: null, endAs: 'stopped', text: '', tokens: 0 };
+    const turn: Turn = { byCeo, options: false, head: '', onward: null, point: null, notes, startedAt: this.now(), lastSign: this.now(), asking: 0, cut: null, offline: null, endAs: 'stopped', text: '', tokens: 0 };
     run.turn = turn;
     run.waits = null;
     run.since = this.now();
@@ -3141,11 +3145,62 @@ export class Engine {
         if (run.turn !== turn || turn.cut) return;
         if (models.find((one) => (model ? one.id === model : one.isDefault))?.images === false) { images = []; text += '\n\nFrom the office: pictures belong to this, but your model sees no pictures, so they were left out. Say so when it matters.'; }
       }
-      run.session!.send(text, images);
+      run.session!.send(text + this.wishOf(run, turn), images);
     } catch (error) {
       const known = error instanceof AgentError ? error : new AgentError('failed', (error as Error).message);
       this.finish(run, turn, known.reason, known.message, known.resetsAt);
     }
+  }
+
+  /** Nobody has named this conversation yet. In doubt somebody has. */
+  private nameless(conversationId: string): boolean {
+    const chat = this.store.get('conversations', conversationId);
+    if (!chat || chat.named) return false;
+    if (chat.title === UNNAMED) return true;
+    const from = this.forkedFrom(conversationId);
+    const first = this.store.firstWords(conversationId);
+    if (from !== null ? isForkOf(chat.title, from) : !first || (first['from'] === CEO && madeFrom(chat.title, String(first['text'] ?? ''), ((first['files'] as SentFile[] | undefined) ?? []).map((one) => one.name)))) return true;
+    // the CEO gave it before this was written down
+    this.patch(conversationId, { named: true });
+    return false;
+  }
+
+  /** What is asked along with a message of the CEO as long as the chat has no name and there is something it could be about. */
+  private wishOf(run: Run, turn: Turn): string {
+    const { conversationId } = run;
+    if (!answers(run) || (run.role === 'pm' && !turn.byCeo) || !this.nameless(conversationId)) return '';
+    const said = this.store.events({ conversationId, types: ['message'], limit: 60 }).filter((one) => one.data['from'] === CEO);
+    if (!said.some((one) => hasSubject(String(one.data['text'] ?? '')) || one.data['files'])) return '';
+    return nameWish(this.forkedFrom(conversationId));
+  }
+
+  /** The name of the chat this one was forked from, as it was then. */
+  private forkedFrom(conversationId: string): string | null {
+    if (!this.store.get('conversations', conversationId)?.from) return null;
+    const title = this.store.events({ conversationId, types: ['forked'] }).at(-1)?.data['title'];
+    return typeof title === 'string' ? title : null;
+  }
+
+  /** Once, and never over a name of the CEO, who may have typed one while this answer was under way. */
+  private giveName(run: Run, raw: string): void {
+    const { conversationId } = run;
+    const title = nameFrom(raw);
+    if (!title || title === this.forkedFrom(conversationId) || !this.nameless(conversationId)) return;
+    this.patch(conversationId, { title, named: true });
+    this.live('named', run, { title });
+  }
+
+  /** What is said without the name of the chat before it; null when nothing is left to say, or not yet. */
+  private unnamed(run: Run, turn: Turn, event: AgentEvent): AgentEvent | null {
+    if (!answers(run) || (event.type !== 'delta' && event.type !== 'remark' && event.type !== 'message')) return event;
+    const whole = event.type !== 'delta';
+    if (!whole && turn.head === null) return event;
+    const words = whole ? event.text : turn.head + event.text;
+    const head = readHead(words, whole);
+    turn.head = whole ? '' : head ? null : words;
+    if (!head) return null;
+    if (head.name !== null) this.giveName(run, head.name);
+    return head.rest || !words ? { ...event, text: head.rest } : null;
   }
 
   /** The fork died on its first words without a sign: the talk goes along in words instead, and the CEO has nothing to say again. */
@@ -3283,7 +3338,8 @@ export class Engine {
       .filter((event) => event.data['task'] && event.data['task'] !== run.taskId && (event.data['from'] === run.employee.id || event.data['to'] === run.employee.id));
   }
 
-  private hear(run: Run, event: AgentEvent): void {
+  private hear(run: Run, heard: AgentEvent): void {
+    let event = heard;
     if (event.type === 'quota') {
       this.live('quota', run, { provider: run.employee.provider, quota: event.quota });
       return;
@@ -3316,6 +3372,9 @@ export class Engine {
     if (event.type !== 'ended') turn.offline = null;
     if (run.second && event.type === 'ended' && (event.reason === 'crashed' || event.reason === 'failed') && !turn.cut && !this.closed) return void this.otherWay(run, turn, run.second, event.message);
     if (event.type !== 'usage' && !(event.type === 'thinking' && !event.text)) run.second = null;
+    const words = this.unnamed(run, turn, event);
+    if (!words) return;
+    event = words;
     switch (event.type) {
       case 'delta':
         this.show(run, 'thinking');
@@ -4460,6 +4519,8 @@ const overlap = (one: string, other: string): boolean => {
 const underWay = (run: Run): boolean => run.turn !== null || run.held !== null || run.inbox.length > 0;
 /** It works in the project, on a task or on the CEO's direct word. */
 const onTask = (run: Run): boolean => run.role === 'task' || run.role === 'direct' || (run.role === 'pm' && run.taskId !== null);
+/** What they write stands in the chat. */
+const answers = (run: Run): boolean => run.role === 'pm' || run.role === 'direct';
 /** Works on the CEO's own word: no report to hand in, no review. */
 const talks = (run: Run): boolean => run.role === 'direct' || (run.role === 'pm' && run.taskId !== null);
 /** A PM that may do more than read works itself too, by the rules of everybody. */

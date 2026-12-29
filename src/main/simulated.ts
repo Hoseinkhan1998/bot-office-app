@@ -12,6 +12,7 @@ const wait = (agent: FakeAgent, ms: number): Promise<void> => Promise.race([new 
  * To someone directly: "change" (writes a file and runs a command), "slow" (takes its time and tells what was said meanwhile), anything else is only answered.
  * "steps" (whoever works shows a list of four steps, thinks, says something on the way and ticks as it goes; "steps slow" stays at the second one),
  * "hire" (the PM proposes three people, or "two" or "one"; "long" gives one a long job),
+ * "talk about X" (somebody who is asked for a name of the chat calls it X; nobody else gives names),
  * "yourself" (the PM writes a file and runs a command itself), "both of you" (it hands out a note and then does the same).
  * "eyes [...]" (the employee uses the tools for pages as listed: [tool, input], ["write", file, text] or ["wait", ms], and reports the answers).
  */
@@ -73,6 +74,14 @@ export const simulatedTeam = (): FakeAdapter => new FakeAdapter(async (agent, { 
   const fa = /[\u0600-\u06ff]/.test(agent.text);
   if (/a new employee/.test(agent.instructions)) return agent.say(fa ? 'سلام، من آماده‌ام.' : 'Hello, I am ready.');
 
+  const about = /talk about (?:the )?([^.,\n]+)|دربارهٔ? ?(.+?) صحبت/.exec(agent.text);
+  if (about) {
+    const name = (about[1] ?? about[2])!.trim();
+    await wait(agent, 1200);
+    const words = fa ? `باشد، دربارهٔ ${name} صحبت کنیم.` : `All right, let us talk about ${name}.`;
+    // in pieces, as real tools write it
+    return agent.write([...(agent.nameless ? `<chat-name>${name[0]!.toUpperCase()}${name.slice(1)}</chat-name>\n${words}` : words).match(/[\s\S]{1,7}/g)!]);
+  }
   if (/only a plan now/.test(agent.text)) {
     return agent.say(fa ? '**نقشه**\n\n1. عنوان در `title.txt` عوض می‌شود.\n2. نسخهٔ Node بررسی می‌شود.\n\nچیز نامعلومی نمانده است.' : '**Plan**\n\n1. The title in `title.txt` changes.\n2. The version of Node is looked at.\n\nNothing is unclear.');
   }

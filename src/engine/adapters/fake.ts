@@ -1,6 +1,7 @@
 import type { Outcome } from '../login';
 import { randomUUID } from 'node:crypto';
 import type { Attachment, Identity, ModelInfo, Probe } from '../../shared/engine-types';
+import { withoutWish } from '../naming';
 import { forkBy } from './common';
 import { AgentError, type Adapter, type EndReason, type OpenOptions, type Session } from './types';
 
@@ -9,6 +10,8 @@ export interface FakeAgent {
   /** The message that started this turn. */
   text: string;
   instructions: string;
+  /** The office asked for a name of the chat along with it. */
+  nameless: boolean;
   /** Cannot reach its service and tries again by itself. */
   offline(why: string): void;
   images: Attachment[];
@@ -30,6 +33,8 @@ export interface FakeAgent {
   /** Shows or changes the list of steps: the first `done` are ticked and the next one is under way. */
   steps(texts: string[], done: number): Promise<void>;
   say(text: string): void;
+  /** An answer that is written piece by piece. */
+  write(pieces: string[]): void;
   end(reason: EndReason, message?: string, resetsAt?: number): void;
   /** What was said into this turn after it began. */
   heard: string[];
@@ -118,7 +123,8 @@ export class FakeAdapter implements Adapter {
       id,
       ...(forked && { forked }),
       tools: ['simulated'],
-      send: (text, images = []) => {
+      send: (sent, images = []) => {
+        const text = withoutWish(sent), nameless = text !== sent;
         const mine = ++turn;
         busy = true;
         heard = [];
@@ -133,7 +139,7 @@ export class FakeAdapter implements Adapter {
           return allowed;
         };
         const agent: FakeAgent = {
-          text, images, history, instructions: options.instructions,
+          text, nameless, images, history, instructions: options.instructions,
           tools: async () => ((await rpc('tools/list', {}))['tools'] as { name: string }[]).map((tool) => tool.name),
           tool: async (name, args = {}) => {
             const result = await rpc('tools/call', { name, arguments: args });
@@ -158,6 +164,7 @@ export class FakeAdapter implements Adapter {
           remark: (words) => { emit({ type: 'delta', text: words }); emit({ type: 'remark', text: words }); },
           steps: async (texts, done) => { await rpc('tools/call', { name: 'set_steps', arguments: { steps: texts.map((one, i) => ({ text: one, state: i < done ? 'done' : i === done ? 'now' : 'open' })) } }); },
           say: (words) => { emit({ type: 'delta', text: words }); emit({ type: 'message', text: words }); },
+          write: (pieces) => { for (const one of pieces) emit({ type: 'delta', text: one }); emit({ type: 'message', text: pieces.join('') }); },
           end: (reason, message, resetsAt) => end(mine, reason, message, resetsAt ?? null),
           stopped: new Promise<void>((done) => { release = done; }),
         };

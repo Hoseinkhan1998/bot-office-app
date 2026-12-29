@@ -122,6 +122,8 @@ export interface StoredConversation extends Conversation {
   opened?: string[];
   /** The CEO marked it as unread. */
   marked?: true;
+  /** It has its name for good: typed by the CEO, or given once by whoever answers here. */
+  named?: true;
   /** It went into the archive together with this chat above it. */
   along?: string;
   /** Finished work of the conversation it was forked from. It is shown here and belongs there. */
@@ -486,6 +488,12 @@ export class Store {
       conversationId: row['conversation'] as string | null, employeeId: row['employee'] as string | null, taskId: row['task'] as string | null,
       simulated: row['simulated'] === 1, data: JSON.parse(row['data'] as string) as Record<string, unknown>,
     }));
+  }
+
+  /** The words with which a conversation began. */
+  firstWords(conversationId: string): Record<string, unknown> | null {
+    const row = this.db.prepare("SELECT data FROM events WHERE conversation = ? AND type = 'message' ORDER BY seq LIMIT 1").get(conversationId);
+    return row ? JSON.parse(row['data'] as string) as Record<string, unknown> : null;
   }
 
   close(): void {

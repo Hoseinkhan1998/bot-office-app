@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { askedIn, families, type Family } from '../../shared/chats';
+import { firstName } from '../../shared/naming';
 import { readKept, writeKept } from './kept';
 import { unpack, type Told } from '../../shared/problem';
 import { NOWHERE, type Activity, type Attachment, type Conversation, type CourseHead, type CoursePatch, type EmployeeInput, type EngineEvent, type EngineState, type Hookup, type Memory, type ModelInfo, type NewTeam, type Part, type Probe, type Provider, type SkillList, type Task, type Team, type Work } from '../../shared/engine-types';
@@ -222,6 +223,11 @@ function hear(event: EngineEvent): void {
     set((old) => ({ state: { ...old.state, conversations: old.state.conversations.map((one) => (one.id === event.conversationId ? { ...one, memory: { ...one.memory, [event.employeeId!]: memory } } : one)) } }));
     return;
   }
+  if (event.type === 'named') {
+    const title = String(event.data['title']);
+    set((old) => ({ state: { ...old.state, conversations: old.state.conversations.map((one) => (one.id === event.conversationId ? { ...one, title } : one)) } }));
+    return;
+  }
   if (event.employeeId && event.type === 'tool-started') {
     const now = { kind: String(event.data['kind']), title: String(event.data['title']) };
     set((old) => ({ doing: { ...old.doing, [personKey(homeOf(event) ?? '', event.employeeId!)]: now, [workKey(event)]: now } }));
@@ -425,7 +431,7 @@ export async function conversationFor(text: string): Promise<Conversation['id'] 
   const { conversationId, projectId } = get();
   if (conversationId) return conversationId;
   if (!projectId) return null;
-  const { id } = await engine.newConversation(projectId, text.replace(/\s+/g, ' ').slice(0, 60));
+  const { id } = await engine.newConversation(projectId, firstName(text));
   set({ conversationId: id, timeline: [], courses: {} });
   take(await engine.state());
   await watch();

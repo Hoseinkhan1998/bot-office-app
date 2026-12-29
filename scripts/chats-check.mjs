@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:f
 import { join, resolve } from 'node:path';
 import { start, untilState } from './shell.mjs';
 
-const [which = 'both', out] = process.argv.slice(2);
+const [which = 'both', out, names] = process.argv.slice(2);
 const WORD = 'PINEAPPLE';
 let bad = 0;
 
@@ -300,7 +300,55 @@ async function run(lang) {
     for (const id of [plain, tea]) { await menu(id, 'delete'); await page.waitForFunction(() => document.querySelector('dialog [data-do=delete]:enabled')); await page.locator('dialog [data-do=delete]').click(); await page.waitForFunction((id) => document.querySelector(`.chats [data-chat="${id}"]`) === null, id); }
     await page.waitForTimeout(500);
     check('after the last one an empty chat stands there', (await open()) === null && (await page.locator('.composer').count()) === 1 && (await page.locator('.flow article').count()) === 0);
+
+    // ---- a chat gets its name by itself, once
+    const box34 = page.locator('.composer textarea');
+    const ask = async (words) => { await box34.click(); await box34.fill(words); await page.keyboard.press('Enter'); };
+    const subjects = fa ? ['صفحهٔ سفارش فروشگاه', 'قیمت چای‌های سبز', 'پیامک برای مشتری‌ها'] : ['order page for the shop', 'prices of the green teas', 'text messages to customers'];
+    const wish = (one) => (fa ? `سلام خوبی ببین می‌خواهم دربارهٔ ${one} صحبت کنیم` : `Hi, how are you? I would like to talk about the ${one}`);
+    const nameOf = (one) => one[0].toUpperCase() + one.slice(1);
+    const fresh34 = async () => { await box34.focus(); await page.keyboard.press('Control+n'); await page.waitForTimeout(250); };
+    if (!(await list())) await page.keyboard.press('Control+b');
+    await ask(fa ? 'سلام' : 'hello');
+    await quiet();
+    check('a mere greeting gives no name', (await open()) === (fa ? 'سلام' : 'hello'), await open());
+    await fresh34(); await ask(wish(subjects[2])); await quiet();
+    await fresh34();
+    await page.evaluate(() => {
+      const seen = window.seen34 = { head: [], rows: [], text: '' };
+      const look = () => {
+        const head = document.querySelector('.chat .titled span')?.textContent; if (head && seen.head.at(-1) !== head) seen.head.push(head);
+        const rows = [...document.querySelectorAll('.chats section .open')].map((one) => `${one.dataset.chat}@${Math.round(one.getBoundingClientRect().top)}`).join(' '); if (seen.rows.at(-1) !== rows) seen.rows.push(rows);
+        seen.text += document.querySelector('.flow')?.textContent.includes('chat-name') || document.querySelector('.flow')?.textContent.includes('<chat') ? 'x' : '';
+      };
+      seen.stop = setInterval(look, 15);
+    });
+    await ask(wish(subjects[0]));
+    await page.waitForFunction(() => window.seen34.head.length > 0 && document.querySelectorAll('.chats section .open').length === 3);
+    const began = await page.evaluate(() => { window.seen34.rows.length = 0; return window.seen34.head.at(-1); });
+    check('first it is called after the message, without the greeting', began.startsWith(fa ? 'می‌خواهم' : 'I would like') && began.endsWith('…') === (wish(subjects[0]).replace(/^.*?(می‌خواهم|I would)/, '$1').length > 48), began);
+    if (names) await page.screenshot({ path: `${names}/1-before-${lang}.png` });
+    await box34.fill('half a sentence');
+    await quiet(); await page.waitForTimeout(300);
+    const seen = await page.evaluate(() => { clearInterval(window.seen34.stop); const { head, rows, text } = window.seen34; return { head, rows, text, focus: document.activeElement?.matches('.composer textarea'), draft: document.querySelector('.composer textarea').value }; });
+    check('then it changes once by itself, in the head', seen.head.filter((one) => one !== (fa ? 'گفت‌وگوی تازه' : 'New chat')).join('|') === [began, nameOf(subjects[0])].join('|'), seen.head);
+    check('and in the list', (await titles()).includes(nameOf(subjects[0])), await titles());
+    check('no row jumps', seen.rows.length === 1, seen.rows);
+    check('the box keeps the focus and the draft', seen.focus && seen.draft === 'half a sentence', seen);
+    check('nothing of the mark was ever seen', seen.text === '');
+    await box34.fill('');
+    await fresh34(); await ask(wish(subjects[1]));
+    // the CEO opens the box of the name before it comes, and types nothing
+    await page.locator('.chat .titled').click(); await page.locator('.little [data-do=rename]').click();
+    await page.waitForSelector('.rename');
+    await quiet(); await page.waitForTimeout(200);
+    await page.locator('.rename').press('Enter');
+    await page.waitForTimeout(200);
+    check('a box of the name that was not touched keeps nothing', (await open()) === nameOf(subjects[1]), await open());
+    await page.mouse.move(640, 500);
+    if (names) await page.screenshot({ path: `${names}/2-named-${lang}.png` });
     check('no page problems', problems.length === 0, problems);
+    await page.evaluate(async () => { const { desk } = window; await desk.deleteConversations((await desk.state()).conversations.map((one) => one.id), false); });
     await app.close();
 
     // ---- closed: the browser has written what it writes

@@ -8,6 +8,7 @@ import { draw } from '../shared/flow';
 import type { EmployeeInput, ModelInfo } from '../shared/engine-types';
 import { founders } from '../shared/office/demo';
 import type { Role } from '../shared/office/types';
+import { firstName } from '../shared/naming';
 import { SAMPLE_MESSAGE, SAMPLE_WAIT, type Language } from '../shared/sample';
 
 const TEST = 'node --test';
@@ -15,7 +16,7 @@ const TEST = 'node --test';
 interface Words {
   people: [role: Exclude<Role, 'pm' | 'ceo'>, name: string, title: string, job: string][];
   shop: { title: string; sort: string; usual: string; cheap: string; dear: string; ask: string; teas: [string, number | null][]; currency: string };
-  pm: { build: string; buildBrief: string; buildCriteria: string[]; buildWhy: string; look: string; lookBrief: string; lookCriteria: string[]; lookWhy: string; next: string; handed: string; advice: string; final: string; open: string; free: string };
+  pm: { /** Of the chat. */ name: string; build: string; buildBrief: string; buildCriteria: string[]; buildWhy: string; look: string; lookBrief: string; lookCriteria: string[]; lookWhy: string; next: string; handed: string; advice: string; final: string; open: string; free: string };
   look: { summary: string; next: string };
   build: { why: string; summary: string; refused: string; again: string; changes: string[]; passed: string };
   review: { fault: string; problem: string; good: string; failed: string; passed: string };
@@ -37,7 +38,7 @@ const WORDS: Record<Language, Words> = {
       look: 'What do shops call this choice?', lookBrief: 'Find out how well-known shops word the choice of sorting by price, and recommend one wording that every customer understands.',
       lookCriteria: ['One wording is recommended, with a reason'], lookWhy: 'Nora is quick at comparing, and it does not hold up the code.',
       next: 'Try the sorting with unusual teas too.',
-      handed: 'With pleasure. Omid builds the sorting, and Nora checks at the same time how other shops word it. Lena reviews the result before you hear from me.',
+      name: 'Sort teas by price', handed: 'With pleasure. Omid builds the sorting, and Nora checks at the same time how other shops word it. Lena reviews the result before you hear from me.',
       advice: 'Nora is done: “Price: low to high” is what customers know. The code is still on its way.',
       final: 'Your customers can now sort the list by price.\n\n- **New:** a choice above the list: our order, low to high, high to low.\n- **Found on the way:** the first version put teas without a price at the very top. Lena noticed it, Omid repaired it, and they now come last.\n- **Checked:** Lena ran the tests after the repair, and they pass.\n- **Changed:** `index.html`, `shop.js` and a new test.\n\nNothing is open. The full reports are under “Report”.',
       open: 'This job did not get to its end. The reports say how far it came.',
@@ -71,7 +72,7 @@ const WORDS: Record<Language, Words> = {
       look: 'فروشگاه‌های دیگر به این انتخاب چه می‌گویند؟', lookBrief: 'ببین فروشگاه‌های معروف برای مرتب‌سازی قیمت چه عبارتی می‌نویسند و یک عبارت پیشنهاد کن که هر مشتری بفهمد.',
       lookCriteria: ['یک عبارت با دلیل پیشنهاد شده است'], lookWhy: 'نورا در مقایسه سریع است و کار کدنویسی هم معطل نمی‌ماند.',
       next: 'مرتب‌سازی را با چای‌های غیرعادی هم امتحان کن.',
-      handed: 'حتماً. امید مرتب‌سازی را می‌سازد و هم‌زمان نورا نگاه می‌کند بقیهٔ فروشگاه‌ها چه می‌نویسند. قبل از اینکه خبرش به شما برسد، لنا نتیجه را بازبینی می‌کند.',
+      name: 'مرتب‌سازی چای‌ها با قیمت', handed: 'حتماً. امید مرتب‌سازی را می‌سازد و هم‌زمان نورا نگاه می‌کند بقیهٔ فروشگاه‌ها چه می‌نویسند. قبل از اینکه خبرش به شما برسد، لنا نتیجه را بازبینی می‌کند.',
       advice: 'کار نورا تمام شد: مشتری‌ها با «از ارزان به گران» راحت‌ترند. کدنویسی هنوز ادامه دارد.',
       final: 'حالا مشتری‌ها می‌توانند فهرست را بر اساس قیمت بچینند.\n\n- **تازه:** یک انتخاب بالای فهرست: چیدمان خودمان، از ارزان به گران، از گران به ارزان.\n- **ایرادی که پیدا شد:** در نسخهٔ اول، چای بدون قیمت بالای همه می‌آمد. لنا متوجه شد و امید درستش کرد؛ حالا آخر فهرست است.\n- **بررسی:** لنا بعد از اصلاح تست‌ها را اجرا کرد و همه قبول شدند.\n- **فایل‌ها:** `index.html`، `shop.js` و یک تست تازه.\n\nچیزی باز نمانده. گزارش کامل هر کار با دکمهٔ «گزارش» باز می‌شود.',
       open: 'این کار به آخر نرسید. در گزارش‌ها می‌بینید تا کجا پیش رفته است.',
@@ -234,7 +235,7 @@ export function sampleTeam(language: Language, pace = 1): FakeAdapter {
     if (!built.ok) return agent.say(pm.open);
     await wait(agent, 1.5);
     await agent.tool('assign_task', { to: idOf('researcher'), title: pm.look, brief: pm.lookBrief, acceptance_criteria: pm.lookCriteria, kind: 'research', why: pm.lookWhy });
-    agent.say(pm.handed);
+    agent.say(`${agent.nameless ? `<chat-name>${pm.name}</chat-name>\n` : ''}${pm.handed}`);
   };
 
   const developer = async (agent: FakeAgent, folder: string): Promise<void> => {
@@ -319,7 +320,7 @@ export function furnish(engine: Engine, folder: string, language: Language, pati
   }
   engine.setRoutes(project.id, draw('review', engine.state().teams[project.id]!.employees)!);
   engine.setSettings({ language, welcomed: true, notifyDone: false, notifyNeeds: false });
-  engine.newConversation(project.id, SAMPLE_MESSAGE[language].slice(0, 60));
+  engine.newConversation(project.id, firstName(SAMPLE_MESSAGE[language]));
   engine.subscribe((event) => {
     if (event.type !== 'approval') return;
     const id = String(event.data['id']);
