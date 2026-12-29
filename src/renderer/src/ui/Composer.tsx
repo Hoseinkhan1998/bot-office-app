@@ -400,8 +400,8 @@ export function Composer() {
             {compacts && <button type="button" onClick={() => void compact()}>{say.commands.compact.name}</button>}
             {person && quota && quota.length > 0 && <><b><bdi>{TOOLS[person.provider]}</bdi></b><Quotas quota={quota} /></>}
           </Pop>}
-          {works && !full ? <button type="button" className="main round halt" aria-label={`${text.stop} · ${name}`} title={`${text.stop} · ${name}`} onClick={() => void act(() => engine.stopEmployee({ projectId: state.home, id: to }, conversationId!))}><Icon name="stop" /></button>
-            : <button type="submit" className="main round" disabled={!projectId || sending || blind || crowded || !full} aria-label={text.send} title={text.send}><Icon name="send" /></button>}
+          {works && !full ? <button type="button" className="main round halt" aria-label={`${text.stop} · ${name}`} data-tip={`${text.stop} · ${name}`} onClick={() => void act(() => engine.stopEmployee({ projectId: state.home, id: to }, conversationId!))}><Icon name="stop" /></button>
+            : <button type="submit" className="main round" disabled={!projectId || sending || blind || crowded || !full} aria-label={text.send} data-tip={text.send} data-keys="Enter"><Icon name="send" /></button>}
         </div>
       </div>
       <Branch projectId={projectId} filled={full} open={pop} onOpen={setPop} onDone={() => { setPop(null); focusBox(); }} />

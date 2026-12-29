@@ -5,10 +5,10 @@ import { unwrapShell } from '../../../shared/shell';
 import { NoteLine } from './Notes';
 import { SAMPLE_WAIT } from '../../../shared/sample';
 import { sample } from '../sample';
-import { closeList, fillWindow, toggleList, useColumns } from '../columns';
-import { act, addProject, addressee, engine, forkConversation, type LiveCourse, openConversation, startConversation, useOffice, workKey, writeTo } from '../store';
+import { closeList, fillWindow, showList, toggleList, useColumns } from '../columns';
+import { act, addProject, addressee, engine, forkConversation, type LiveCourse, onGone, openConversation, startConversation, useOffice, workKey, writeTo } from '../store';
 import { openBrowser } from '../web';
-import { Chats } from './Chats';
+import { Archived, Chats, ChatsButton, Heading } from './Chats';
 import { Composer, sayAgain } from './Composer';
 import { focusBox } from './Pop';
 import { clock, duration, number, sizeOf, useText, type Words } from '../text';
@@ -273,7 +273,7 @@ function ForkLine({ data }: { data: Record<string, unknown> }) {
   const go = (): void => { places.set(from, { seq: String(data['seq']), top: 60 }); void openConversation(from); };
   return (
     <div className="note forked">
-      <Icon name="fork" /><span>{text.forkedFrom} {title === undefined ? <bdi>{String(data['title'])}</bdi> : <button type="button" className="text" title={text.forkedOpen} onClick={go}><bdi>{title}</bdi></button>}</span>
+      <Icon name="fork" /><span>{text.forkedFrom} {title === undefined ? text.goneChat : <button type="button" className="text" title={text.forkedOpen} onClick={go}><bdi>{title}</bdi></button>}</span>
       <small>{text.forkedFiles}</small>
     </div>
   );
@@ -345,6 +345,7 @@ const Entry = memo(({ event, last }: { event: EngineEvent; last: boolean }) => {
 
 /** Where the user stood in each conversation: the first entry in sight and how far it was from the top. Nothing means at the end. */
 const places = new Map<string, { seq: string; top: number }>();
+onGone.push((chats) => { for (const one of chats) places.delete(one); });
 /** So many entries are drawn at once; the ones above follow a moment later, so that a long conversation opens as quickly as a short one. */
 const FIRST = 20;
 const MORE = 40;
@@ -483,8 +484,8 @@ export function Chat() {
   const seen = useOffice((office) => office.seen);
   const browser = useOffice((office) => office.browser);
   const project = useOffice((office) => office.state.projects.find((one) => one.id === office.projectId));
-  const title = useOffice((office) => office.state.conversations.find((one) => one.id === office.conversationId)?.title);
   const simulated = useOffice((office) => office.state.providers.includes('fake'));
+  const named = useOffice((office) => office.conversationId !== null);
   const over = useColumns((now) => now.over);
   const { list, talk, covers } = useColumns((now) => now.layout);
   const full = chat === 'full';
@@ -492,23 +493,26 @@ export function Chat() {
   const last = useRef(talk);
   if (talk) last.current = talk;
   return (
-    <aside className="chat" data-away={covers === 'talk'} inert={covers === 'talk'} style={{ width: talk || last.current || undefined }} aria-label={text.chatWithPm} onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); useOffice.setState({ chat: 'closed' }); } }}>
-      <header>
-        {!list && <IconButton icon="panel" data-do="list" label={text.chats} aria-expanded={over} onClick={toggleList} />}
+    <aside className="chat" data-size={full ? 'full' : 'beside'} data-away={covers === 'talk'} inert={covers === 'talk'} style={{ width: talk || last.current || undefined }} aria-label={text.chatWithPm} onKeyDown={(event) => { if (event.key !== 'Escape') return; event.stopPropagation(); if (over) closeList(); else useOffice.setState({ chat: 'closed' }); }}>
+      {/* it reaches over the list beside it, so that the button stays at its place in every language */}
+      <header style={list ? { [text.right ? 'marginRight' : 'marginLeft']: -list } : undefined}>
+        <ChatsButton open={list > 0 || over} onClick={toggleList} />
         <div className="grow name">
-          <h2 title={title} dir={title ? dirOf(title) : undefined}>{title ?? text.newChat}</h2>
+          <Heading />
           {project && <small title={project.folder}><bdi>{project.name}</bdi></small>}
         </div>
         {!seen && (sample || simulated) && <span className="chip sampled" title={text.simulatedNote}>{sample ? text.sample.badge : text.simulated}</span>}
-        {project && <IconButton icon="note" data-do="notes" label={text.notes} onClick={() => useOffice.setState({ window: { kind: 'notes', project: project.id } })} />}
-        {!list && <IconButton icon="plus" data-do="new" label={text.newChat} onClick={() => { startConversation(); focusBox(); }} />}
+        {/* beside the office the name needs the room; the notes are in its menu, which a new chat does not have */}
+        {(full || !named) && project && <IconButton icon="note" data-do="notes" label={text.notes} onClick={() => useOffice.setState({ window: { kind: 'notes', project: project.id } })} />}
+        {!list && !over && <IconButton icon="plus" data-do="new" label={text.newChat} keys="Ctrl+N" onClick={() => { startConversation(); focusBox(); }} />}
         {full && <IconButton icon="globe" data-do="web" label={text.web.browser} aria-expanded={browser} onClick={() => openBrowser(!browser)} />}
         <IconButton icon={full ? 'side' : 'full'} data-do="full" label={full ? text.besideChat : text.fullChat} onClick={() => useOffice.setState({ chat: full ? 'beside' : 'full' })} />
-        <IconButton icon="close" data-do="close" label={text.close} onClick={() => useOffice.setState({ chat: 'closed' })} />
+        <IconButton icon="close" data-do="close" label={text.close} keys="Esc" onClick={() => useOffice.setState({ chat: 'closed' })} />
       </header>
       <Elsewhere />
       {!seen && <FullSign line />}
       <Timeline />
+      <Archived />
       <Composer />
       {over && <><div className="veil" onClick={closeList} /><Chats /></>}
     </aside>
@@ -531,7 +535,7 @@ export function Doorway({ only = false, elsewhere = false }: { only?: boolean; e
       {approvals[0] ? <ApprovalCard key={approvals[0].id} approval={approvals[0]} small />
         : asked && <section className="card ask"><b>{'team' in asked ? text.hiring.title : text.pmAsks}</b><From chat={asked.conversationId} /><p dir={dirOf(asked.text)}>{asked.text}</p><div className="buttons"><button type="button" className="main" onClick={show}>{'team' in asked ? text.hiring.look : text.answerIt}</button></div></section>}
       {(more > 0 || (elsewhere && approvals[0])) && <button type="button" className="pill" onClick={show}>{more > 0 ? text.more(number(more)) : text.openChat}</button>}
-      {!only && <button type="button" className="enter" onClick={show}><Icon name="chat" /><span>{text.composer}</span>{working > 0 && <i className="pulse" />}</button>}
+      {!only && <div className="ways-in"><ChatsButton open={false} onClick={showList} /><button type="button" className="enter" onClick={show}><Icon name="chat" /><span>{text.composer}</span>{working > 0 && <i className="pulse" />}</button></div>}
     </div>
   );
 }

@@ -36,6 +36,7 @@ const project = async ({ app, page, folder }, name) => { const path = join(folde
 
 async function layout(language) {
   const data = `out/side-check-${language}`;
+  const FULL = language === 'fa' ? 'talk list browser' : 'list talk browser';
   let run = await start({ data, size: [1700, 900] });
   const { app } = run;
   let { page } = run, t = tools(run);
@@ -89,7 +90,7 @@ async function layout(language) {
   // ---- the large chat
   await t.press('full');
   await page.waitForTimeout(300);
-  check(say('list, talk, browser from left to right'), order(await t.where()) === 'list talk browser', await t.where());
+  check(say('the list stands on the side of its button, the browser at the right'), order(await t.where()) === FULL, await t.where());
   await fits(say('beside the large chat'), t);
   const frames = await page.evaluate(async () => { const one = window.officeDebug.frames(); await new Promise((done) => setTimeout(done, 500)); return window.officeDebug.frames() - one; });
   check(say('the office is not drawn unseen'), frames === 0, frames);
@@ -103,7 +104,7 @@ async function layout(language) {
   await page.click('.browser .home'); await same('browser closed');
   await t.press('web'); await same('browser opened');
   await t.drag('browser', 90); await same('browser narrower');
-  await t.drag('list', 70); await same('list wider');
+  await t.drag('list', language === 'fa' ? -70 : 70); await same('list wider');
   check(say('the list is wider'), Math.abs((await t.where()).list[1] - 334) <= 1, await t.where());
   await page.locator('.chats [aria-current=true]').waitFor();
   // ---- the list
@@ -158,7 +159,7 @@ async function layout(language) {
   await page.locator('.chats .fold').click();
   check(say('a folded project shows only the open chat'), (await page.locator('.chats li').count()) === 1);
   await page.locator('.chats .open').click({ button: 'right' });
-  await page.locator('.little button').first().click();
+  await page.locator('.little [data-do=rename]').click();
   await page.keyboard.type('Renamed'); await page.keyboard.press('Enter');
   await untilState(page, (s) => s.conversations.some((one) => one.title === 'Renamed'));
   check(say('rename from the menu on right click'), true);
@@ -172,7 +173,7 @@ async function layout(language) {
   await page.locator('.little button.remove').click();
   check(say('taking a project out asks first'), (await page.locator('.little button').count()) === 2 && (await page.evaluate(() => window.desk.state())).projects.length === 1);
   await page.keyboard.press('Escape');
-  await page.locator('.chats [data-do=list]').click();
+  await t.press('list');
   check(say('the list folds away'), order(await t.where()) === 'talk browser', await t.where());
   await fits(say('without the list'), t);
 
@@ -207,11 +208,11 @@ async function layout(language) {
 
   // ---- small windows
   await t.size(1000, 640);
-  check(say('first the list gives way'), order(await t.where()) === 'list talk browser' || order(await t.where()) === 'talk browser', await t.where());
+  check(say('first the list gives way'), order(await t.where()) === FULL || order(await t.where()) === 'talk browser', await t.where());
   await t.size(940, 600);
   check(say('no room for the list'), order(await t.where()) === 'talk browser', await t.where());
   await t.press('list');
-  const lies = await page.evaluate(() => { const list = document.querySelector('.chat .chats').getBoundingClientRect(), talk = document.querySelector('.chat').getBoundingClientRect(); return list.left === talk.left && list.right <= talk.right; });
+  const lies = await page.evaluate(() => { const list = document.querySelector('.chat .chats').getBoundingClientRect(), talk = document.querySelector('.chat').getBoundingClientRect(); return document.documentElement.dir === 'rtl' ? list.right === talk.right && list.left >= talk.left : list.left === talk.left && list.right <= talk.right; });
   check(say('it lies over the talk instead'), lies);
   await fits(say('under the list'), t);
   await page.keyboard.press('Escape');

@@ -25,6 +25,17 @@ describe('what the window may send', () => {
     expect(inputProblem('sendToPm', ['C1', 'hi'])).toBeNull();
     expect(inputProblem('saveEmployee', ['P1', { ...person, desk: null, role: 'writer' }])).toBeNull();
   });
+  it('takes only names of chats to delete, pin and save', () => {
+    expect(inputProblem('deleteConversations', [['C1', 'C2'], false])).toBeNull();
+    expect(inputProblem('deleteConversations', [['C1'], true, ['F1']])).toBeNull();
+    for (const wrong of [['C1', false], [['C1']], [[1], false], [['C1'], 'yes'], [['C1'], true, [{}]]]) expect(inputProblem('deleteConversations', wrong)).not.toBeNull();
+    expect(inputProblem('beforeDelete', [['C1']])).toBeNull();
+    expect(inputProblem('changeConversation', ['C1', { pinned: true, unread: false, out: true }])).toBeNull();
+    expect(inputProblem('changeConversation', ['C1', { pinned: 5 }])).not.toBeNull();
+    // no place on the disk comes from the window
+    expect(inputProblem('saveConversation', ['C1', 'C:/x.md'])).not.toBeNull();
+    expect(inputProblem('showFolder', ['P1'])).toBeNull();
+  });
   it('takes no person, line or site without the project', () => {
     expect(inputProblem('saveEmployee', [person])).not.toBeNull();
     expect(inputProblem('setRoutes', [[{ from: 'pm', to: 'a' }]])).not.toBeNull();

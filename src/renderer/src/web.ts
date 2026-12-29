@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import type { Drawn } from './ui/Marks';
 import type { BrowserState, Frozen, Mark, Notice, PageItem } from '../../shared/browser-types';
 import { fillWindow } from './columns';
-import { fail, onMove, useOffice } from './store';
+import { fail, onGone, onMove, useOffice } from './store';
 
 interface Web {
   state: BrowserState;
@@ -26,6 +26,7 @@ export const useWeb = create<Web>()(() => ({
 const { setState: set } = useWeb;
 /** Each conversation keeps its own. */
 const waiting = new Map<string, PageItem[]>();
+onGone.push((chats) => { for (const one of chats) waiting.delete(one); });
 onMove.push((from, to) => { waiting.set(from, useWeb.getState().items); set({ items: waiting.get(to) ?? [] }); });
 
 /** Runs a call of the browser and shows what went wrong, if anything. */

@@ -11,8 +11,8 @@ export function Edge({ which }: { which: Which }) {
   const edge = useColumns((now) => now.layout.edges[which]);
   const [held, setHeld] = useState<{ x: number; width: number } | null>(null);
   if (!edge) return null;
-  // the browser grows to the left, the others to the right
-  const side = which === 'browser' ? -1 : 1;
+  // the browser grows to the left, the others to the right; in Persian the list lies to the right of its border
+  const side = which === 'browser' || (which === 'list' && text.right) ? -1 : 1;
   const to = (width: number): void => resize(which, Math.max(edge.min, Math.min(edge.max, width)));
   return (
     <div className="edge" data-which={which} data-held={held !== null} role="separator" tabIndex={0} aria-orientation="vertical" aria-label={text.edges[which]} title={text.edgeNote}

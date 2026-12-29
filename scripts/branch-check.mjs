@@ -15,7 +15,7 @@ async function run(language) {
   const git = (...args) => execFileSync('git', ['-c', 'user.name=u', '-c', 'user.email=u@localhost', '-c', 'core.autocrlf=false', ...args], { cwd: work, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const soon = async (name, test, arg, timeout = 15000) => check(name, await page.waitForFunction(test, arg, { timeout }).then(() => true, () => false));
   const shot = async (name) => { if (out) { mkdirSync(out, { recursive: true }); await page.waitForTimeout(400); await page.screenshot({ path: join(out, `${name}-${language}-${wide ? 'full' : 'narrow'}.png`) }); } };
-  const shows = (name) => soon(`it shows ${name}`, (one) => document.querySelector('.branch button')?.title.includes(one), name);
+  const shows = (name) => soon(`it shows ${name}`, (one) => document.querySelector('.branch button')?.dataset.tip?.includes(one), name);
   const open = async () => { if (!(await page.locator('.branches').count())) await page.locator('.branch button').first().click(); await page.waitForSelector('.branches'); };
   const row = (name) => page.locator(`.branches li button[title="${name}"]`);
   const send = (to, words) => page.evaluate(async ([to, words]) => { const now = await window.desk.state(); await window.desk.send(now.conversations[0].id, to === 'pm' ? 'pm' : now.employees.find((one) => one.id !== 'pm').id, words); }, [to, words]);
@@ -70,7 +70,7 @@ async function run(language) {
     check('nothing is wider than its place', await page.evaluate(() => { const box = document.querySelector('.pop'); return box.scrollWidth <= box.clientWidth + 1; }));
     for (let i = 0; i < 8 && (await page.evaluate(() => document.activeElement?.title)) !== 'summer'; i++) await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
-    await soon('it is switched, and the box is ready', () => document.querySelector('.branch button')?.title.includes('summer') && !document.querySelector('.branches') && document.activeElement?.matches('.composer textarea'));
+    await soon('it is switched, and the box is ready', () => document.querySelector('.branch button')?.dataset.tip?.includes('summer') && !document.querySelector('.branches') && document.activeElement?.matches('.composer textarea'));
     check('with its files', readFileSync(join(work, 'title.txt'), 'utf8').startsWith('summer'));
     await open();
     await page.keyboard.press('Escape');
@@ -112,7 +112,7 @@ async function run(language) {
 
     // ---- one of the server, and many
     await row('far').click();
-    await soon('one of the server becomes a local one', () => document.querySelector('.branch button')?.title.includes('far'));
+    await soon('one of the server becomes a local one', () => document.querySelector('.branch button')?.dataset.tip?.includes('far'));
     check('that follows it', git('config', 'branch.far.merge') === 'refs/heads/far');
     for (let i = 0; i < 60; i++) git('update-ref', `refs/heads/more/n${i}`, 'main');
     await open();
