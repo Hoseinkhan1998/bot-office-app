@@ -115,6 +115,12 @@ A session that knows more than the fork shows is never handed over. Where the to
 
 **The branch** is read from the repository's `HEAD` file, so nothing is started to show it. Switching is locked while the message box holds something, while anybody works or waits in that repository, and while a separate copy is not joined yet. Plain `git switch` replaces ignored files such as `.env` without a word; the office always switches with `--no-overwrite-ignore` and never forces, stashes or fetches anything. Hooks are off. If the repository's own settings name a program that a switch would start, the office does not switch, because an agent could have written them; Git LFS from your own settings works. Afterwards everybody with an open talk there is told that the files may be different, and no report counts the files of a switch as somebody's work.
 
+## Names and deleting
+
+**A name** costs no run of its own. While a chat has none, one short request goes along with the message, and whoever answers puts the name in a marked line before the first words. The engine takes that line out of the stream before anything is shown or kept, cleans it and uses it once. A name the user typed is never replaced.
+
+**Deleting** removes the messages, tasks, attached files and sessions of a chat from the data folder, all of it or nothing, also when the app is closed in the middle. The log is append-only for everything else. A fork keeps what it shows and the memory of its people: of the deleted source only the order of its turns and the ids of its sessions stay, not one word, and they go with the last fork. What Codex, Claude Code and Antigravity keep about a session themselves is theirs and is not touched.
+
 ## Evidence instead of trust
 
 Language models report things that did not happen, usually without bad intent. So a report has two halves: what the agent says, and what the office saw.
