@@ -80,6 +80,16 @@ export function toggleList(): void {
 }
 export const closeList = (): void => set({ over: false });
 
+/** The same from anywhere. Where no chat can be seen, it comes with its list. */
+export function showList(): void {
+  const { layout, whole } = get(), { chat, browser } = useOffice.getState();
+  if (chat !== 'closed' && !whole && layout.covers !== 'talk') return toggleList();
+  fillWindow(false);
+  if (chat === 'closed') useOffice.setState({ chat: 'beside' });
+  if (get().layout.covers === 'talk' && browser) useOffice.setState({ browser: false });
+  if (!get().layout.list) set({ over: true });
+}
+
 export function foldProject(id: string): void {
   set((old) => ({ folds: old.folds.includes(id) ? old.folds.filter((one) => one !== id) : [...old.folds, id] }));
   keep();

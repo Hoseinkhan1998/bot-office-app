@@ -25,7 +25,7 @@ export function Pop({ which, open, onOpen, label, face, className, children }: {
         all[(all.indexOf(document.activeElement as HTMLElement) + (event.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]?.focus();
       }
     }}>
-      <button type="button" className={className} aria-haspopup={which === 'plus' ? 'menu' : 'dialog'} aria-expanded={here} aria-label={label} title={label} onClick={() => onOpen(here ? null : which)}>{face}</button>
+      <button type="button" className={className} aria-haspopup={which === 'plus' ? 'menu' : 'dialog'} aria-expanded={here} aria-label={label} data-tip={label} onClick={() => onOpen(here ? null : which)}>{face}</button>
       {here && <div className="pop" data-pop={which} role={which === 'plus' ? 'menu' : 'dialog'} aria-label={label}>{children}</div>}
     </div>
   );

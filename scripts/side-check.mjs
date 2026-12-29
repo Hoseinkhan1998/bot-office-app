@@ -172,7 +172,7 @@ async function layout(language) {
   await page.locator('.little button.remove').click();
   check(say('taking a project out asks first'), (await page.locator('.little button').count()) === 2 && (await page.evaluate(() => window.desk.state())).projects.length === 1);
   await page.keyboard.press('Escape');
-  await page.locator('.chats [data-do=list]').click();
+  await t.press('list');
   check(say('the list folds away'), order(await t.where()) === 'talk browser', await t.where());
   await fits(say('without the list'), t);
 

@@ -8,7 +8,7 @@ import { Pace } from './scene/Pace';
 import { Office } from './scene/Office';
 import { beginDay, sample } from './sample';
 import { act, engine, startConversation, step, useOffice } from './store';
-import { useColumns } from './columns';
+import { closeList, showList, useColumns } from './columns';
 import { useText } from './text';
 import { useDark } from './theme';
 import { openBrowser } from './web';
@@ -29,6 +29,7 @@ import { SkillsWindow } from './ui/Skills';
 import { ChromeWindow } from './ui/Chrome';
 import { Accounts, SettingsWindow, Welcome, WhoWindow } from './ui/Windows';
 import { FullSign, FullWindow } from './ui/Full';
+import { Tips } from './ui/Tip';
 import { UpdateSign, UpdateWindow } from './ui/Updates';
 import { WebSigns } from './ui/Web';
 import { isDefaultView, useView } from './view';
@@ -129,9 +130,13 @@ export function App() {
   useEffect(() => {
     if (demo) return;
     const onKey = (event: KeyboardEvent) => {
-      if (!event.ctrlKey || event.altKey || useOffice.getState().dialogs) return;
+      if (useOffice.getState().dialogs) return;
+      // wherever the keyboard is, a list that lies over the talk goes first
+      if (event.key === 'Escape' && useColumns.getState().over && !(event.target instanceof Element && event.target.closest('.chat, .chats, .browser'))) return closeList();
+      if (!event.ctrlKey || event.altKey) return;
       if (event.key === 'Tab') step(event.shiftKey ? -1 : 1);
       else if (event.code === 'KeyN' && !event.shiftKey) startConversation();
+      else if (event.code === 'KeyB' && !event.shiftKey) { if (!event.repeat) showList(); }
       else return;
       event.preventDefault();
     };
@@ -184,7 +189,7 @@ export function App() {
             <button type="button" title={text.reports} onClick={() => useOffice.setState({ window: { kind: 'reports' } })}><Icon name="report" /><span>{text.reports}</span></button>
             <button type="button" title={text.accounts} onClick={() => useOffice.setState({ window: { kind: 'accounts' } })}><Icon name="plug" /><span>{text.accounts}</span></button>
             <button type="button" title={text.settings} onClick={() => useOffice.setState({ window: { kind: 'settings' } })}><Icon name="gear" /><span>{text.settings}</span></button>
-            <button type="button" className="theme" aria-label={dark ? text.toLight : text.toDark} title={dark ? text.toLight : text.toDark} onClick={() => void act(() => engine.setSettings({ theme: dark ? 'light' : 'dark' }))}><Icon name={dark ? 'sun' : 'moon'} /></button>
+            <button type="button" className="theme" aria-label={dark ? text.toLight : text.toDark} data-tip={dark ? text.toLight : text.toDark} onClick={() => void act(() => engine.setSettings({ theme: dark ? 'light' : 'dark' }))}><Icon name={dark ? 'sun' : 'moon'} /></button>
           </nav></Safe>
           {simulated && <Simulated />}
           <Safe what="signs"><UpdateSign /><FullSign /><WebSigns /></Safe>
@@ -199,6 +204,7 @@ export function App() {
       {!demo && <Safe what="window" of={shown}><Windows /></Safe>}
       {!demo && who && <Safe what="window" of={JSON.stringify(who)}><WhoWindow of={who} onClose={() => useOffice.setState({ who: null })} /></Safe>}
       <Failure />
+      <Tips />
     </div>
   );
 }

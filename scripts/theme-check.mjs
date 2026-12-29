@@ -54,13 +54,13 @@ for (const language of ['fa', 'en']) for (const theme of ['dark', 'light']) {
     await page.locator('.person .line').first().click();
     await page.waitForSelector('.chat');
     check(`${name} and a work leads to its chat`, (await page.locator('.person').count()) === 0);
-    await page.locator('.chat > header [data-do=list], .chats [data-do=list]').last().click();
+    await page.locator('.chat > header [data-do=list]').last().click();
     await page.waitForSelector('.chats li');
     await page.locator('.chats li').nth(1).hover();
     const wide = await page.evaluate(() => { const row = document.querySelector('.chats li:has([aria-current=true])').getBoundingClientRect(); const all = document.querySelector('.chats section').getBoundingClientRect(); return [row.left - all.left, all.right - row.right]; });
     check(`${name} the coloured row fills the list`, wide.every((gap) => Math.abs(gap) < 1), wide);
     await shot('list');
-    await page.locator('.chat > header [data-do=list], .chats [data-do=list]').last().click();
+    await page.locator('.chat > header [data-do=list]').last().click();
     await size(880, 560);
     await page.waitForTimeout(700);
     const inside = await page.evaluate(() => { const button = document.querySelector('.menu .theme').getBoundingClientRect(); const stage = document.querySelector('.stage').getBoundingClientRect(); return document.elementFromPoint(button.x + button.width / 2, button.y + button.height / 2)?.closest('.theme') !== null && button.left >= stage.left - 0.5 && button.right <= stage.right + 0.5; });
