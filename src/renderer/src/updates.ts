@@ -2,6 +2,8 @@
 import { create } from 'zustand';
 import type { UpdateState } from '../../shared/update-types';
 
+import { resume } from './kept';
+
 export const updates = window.updates;
 export const useUpdates = create<UpdateState>()(() => ({ able: false, version: '', phase: 'idle', offer: null, loaded: null, fault: null, plan: null, hold: null, from: null, resume: null }));
 
@@ -10,5 +12,5 @@ export async function startUpdates(): Promise<void> {
   updates.subscribe((state) => useUpdates.setState(state));
   const state = await updates.state();
   useUpdates.setState(state);
-  if (state.resume && !sessionStorage.getItem('kept')) sessionStorage.setItem('kept', state.resume);
+  if (state.resume) resume(state.resume);
 }

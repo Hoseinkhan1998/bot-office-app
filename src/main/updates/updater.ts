@@ -181,7 +181,7 @@ export class Updates {
       // looked at before anything is closed, so that the office stays open when it is wrong
       await this.prove();
       // written by the window for a page that starts again; the new version gives it back
-      this.memory.resume = String(await this.window()?.webContents.executeJavaScript("sessionStorage.getItem('kept') ?? ''") ?? '').slice(0, 200_000);
+      this.memory.resume = String(await this.window()?.webContents.executeJavaScript(`(() => { let draft = ''; try { draft = JSON.parse(window.name).draft ?? ''; } catch { /* nothing was being written */ } return JSON.stringify({ ...JSON.parse(sessionStorage.getItem('kept') ?? '{}'), draft }); })()`) ?? '').slice(0, 200_000);
     } catch (error) { return this.set({ phase: 'found', plan: null, fault: faultOf(error, true) }); }
     // someone may have begun meanwhile
     if (this.hold()) { this.freeSince = 0; return this.set({ phase: 'ready', hold: this.hold() }); }

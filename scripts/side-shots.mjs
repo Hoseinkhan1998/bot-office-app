@@ -84,7 +84,7 @@ async function run(language, theme) {
   // ---- small: the list over the talk, a menu and a window over the page
   await size(960, 620);
   await press('full');
-  await page.locator('.chats [data-do=list], .chat > header [data-do=list]').first().click();
+  await page.locator('.chat > header [data-do=list]').first().click();
   if (!(await page.locator('.chats').count())) await page.locator('.chat > header [data-do=list]').click();
   await shot('6-list-over-talk');
   await page.keyboard.press('Escape');

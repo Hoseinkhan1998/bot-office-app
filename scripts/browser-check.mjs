@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer as createSecure } from 'node:https';
 import { join, resolve } from 'node:path';
 import { pages } from './pages.mjs';
-import { start } from './shell.mjs';
+import { openNotes, start } from './shell.mjs';
 
 const folder = resolve(process.argv[2] ?? 'out/browser-pictures');
 mkdirSync(folder, { recursive: true });
@@ -163,7 +163,7 @@ const [over] = await views();
 check('a question of the team lies beside the page', card2.x + card2.width <= over.x + 1, [card2, over]);
 shot('18-question-fa');
 await page.click('.doorway .enter');
-await page.click('.chat [data-do=notes]');
+await openNotes(page);
 await page.waitForSelector('dialog[open]');
 await page.waitForTimeout(600);
 check('a window of the office is above the page', (await views()).length === 0, await views());

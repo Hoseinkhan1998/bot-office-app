@@ -24,12 +24,13 @@ const PATHS = {
   whole: 'M5.500 3h9v14h-9zM10 6.500v7M7.800 11.300l2.200 2.200 2.200-2.200M7.800 8.700 10 6.500l2.200 2.200', more: 'M4.500 10h.01M10 10h.01M15.500 10h.01', down: 'M6 8.500l4 4 4-4', panel: 'M3.500 4.500h13v11h-13zM8 4.500v11',
   list: 'M4 6h12M4 10h12M4 14h8', full: 'M4 8V4h4M16 12v4h-4M4 4l5 5M16 16l-5-5', side: 'M3.5 4.5h13v11h-13zM12 4.5v11', home: 'M3 9.5 10 3.5l7 6M5.5 8v8h9V8',
   hire: 'M8 9.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM2.8 16c.4-3 2.500-4.500 5.200-4.500s4.800 1.500 5.200 4.500M15.500 6.500v5M13 9h5', report: 'M5.500 3h6l3 3v11h-9zM8 9h4M8 12h4', plug: 'M7 3v4M13 3v4M5 7h10v3a5 5 0 0 1-10 0zM10 15v3',
-  gear: 'M3 6h8.200M15.300 6H17M3 14h1.700M8.800 14H17M13.200 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM6.800 16a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z', copy: 'M7.500 7.500h8v8h-8zM12.500 7.500v-3h-8v8h3', check: 'M4 10.500l4 4 8-9', search: 'M9 14a5 5 0 1 0 0-10 5 5 0 0 0 0 10ZM12.800 12.800 17 17', chat: 'M3.500 4.500h13v9h-7l-3.500 3v-3H3.500z',
+  gear: 'M3 6h8.200M15.300 6H17M3 14h1.700M8.800 14H17M13.200 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM6.800 16a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z', copy: 'M7.500 7.500h8v8h-8zM12.500 7.500v-3h-8v8h3', check: 'M4 10.500l4 4 8-9', save: 'M10 3.500v9M6 9l4 4 4-4M4 16.500h12', dot: 'M10 13.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7Z', above: 'M15.500 16.500h-6a3 3 0 0 1-3-3V4M3 7.500 6.500 4 10 7.500', under: 'M4.500 3.500v6a3 3 0 0 0 3 3H16M12.500 9l3.500 3.500-3.500 3.500', chats: 'M2.500 3.500H13V11H7.500L5 13.300V11H2.500zM15.500 7h2v7.500h-2v2.300L13 14.500H9', pin: 'M7 3h6M8 3v5l-2.500 3h9L12 8V3M10 11v6', search: 'M9 14a5 5 0 1 0 0-10 5 5 0 0 0 0 10ZM12.800 12.800 17 17', chat: 'M3.500 4.500h13v9h-7l-3.500 3v-3H3.500z',
 };
 export const Icon = ({ name }: { name: keyof typeof PATHS }) => <svg className="icon" viewBox="0 0 20 20" aria-hidden="true"><path d={PATHS[name]} /></svg>;
 
-export function IconButton({ icon, label, ...rest }: { icon: keyof typeof PATHS; label: string } & ComponentProps<'button'>) {
-  return <button type="button" className="quiet" aria-label={label} title={label} {...rest}><Icon name={icon} /></button>;
+/** With a small label of ours (Tip.tsx); `keys` is the shortcut that does the same. */
+export function IconButton({ icon, label, keys, ...rest }: { icon: keyof typeof PATHS; label: string; keys?: string } & ComponentProps<'button'>) {
+  return <button type="button" className="quiet" aria-label={label} data-tip={label} data-keys={keys} {...rest}><Icon name={icon} /></button>;
 }
 
 /** A person's robot as a small drawing: the same colour, antenna, headphones and face as in the office. */

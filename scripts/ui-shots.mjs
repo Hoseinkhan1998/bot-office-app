@@ -103,9 +103,9 @@ async function visit(language, { app, page }) {
   await say('limit');
   await page.waitForFunction(() => document.querySelectorAll('.card.trouble').length === 2);
   await shot('14-chat-trouble');
-  await page.locator('.chat > header [data-do=list], .chats [data-do=list]').last().click();
+  await page.locator('.chat > header [data-do=list]').last().click();
   await shot('16-conversations');
-  await page.locator('.chat > header [data-do=list], .chats [data-do=list]').last().click();
+  await page.locator('.chat > header [data-do=list]').last().click();
   // the full chat always shows the list beside it
   await page.locator('.chat [data-do=full]').click();
   await page.waitForSelector('.side-list .chats li');

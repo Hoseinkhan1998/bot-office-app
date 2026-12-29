@@ -17,6 +17,7 @@ import { ClaudeAdapter } from '../engine/adapters/claude';
 import { CodexAdapter } from '../engine/adapters/codex';
 import { Engine } from '../engine/engine';
 import type { EmployeeInput, EngineEvent, Provider } from '../shared/engine-types';
+import { firstName } from '../shared/naming';
 
 interface TeamFile { pm: Partial<EmployeeInput>; employees: (Partial<EmployeeInput> & { name: string; title: string; provider: Provider })[]; routes?: [string, string][] }
 
@@ -93,7 +94,7 @@ process.on('SIGINT', () => void quit(130));
 process.on('SIGTERM', () => void quit(143));
 
 const old = engine.state().conversations.filter((conversation) => conversation.projectId === project.id).at(-1);
-const conversation = old && !values.new ? old : engine.newConversation(project.id, positionals[0]!.slice(0, 60));
+const conversation = old && !values.new ? old : engine.newConversation(project.id, firstName(positionals[0]!));
 /** Everyone is still, and stays so for a moment. */
 const settled = (): Promise<void> => new Promise((done) => {
   let calm = 0;

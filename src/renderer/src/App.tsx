@@ -8,7 +8,7 @@ import { Pace } from './scene/Pace';
 import { Office } from './scene/Office';
 import { beginDay, sample } from './sample';
 import { act, engine, startConversation, step, useOffice } from './store';
-import { useColumns } from './columns';
+import { closeList, showList, useColumns } from './columns';
 import { useText } from './text';
 import { useDark } from './theme';
 import { openBrowser } from './web';
@@ -17,6 +17,7 @@ import { Floors, RidePictures } from './ui/Floors';
 import { Flow, openFlow } from './ui/Flow';
 import { Chat, Doorway } from './ui/Chat';
 import { Chats } from './ui/Chats';
+import { DeleteWindow } from './ui/Delete';
 import { Edge } from './ui/Edge';
 import { Labels } from './ui/Labels';
 import { Icon, IconButton, Trouble } from './ui/parts';
@@ -29,6 +30,7 @@ import { SkillsWindow } from './ui/Skills';
 import { ChromeWindow } from './ui/Chrome';
 import { Accounts, SettingsWindow, Welcome, WhoWindow } from './ui/Windows';
 import { FullSign, FullWindow } from './ui/Full';
+import { Tips } from './ui/Tip';
 import { UpdateSign, UpdateWindow } from './ui/Updates';
 import { WebSigns } from './ui/Web';
 import { isDefaultView, useView } from './view';
@@ -67,6 +69,7 @@ function Windows() {
     case 'reports': return <Reports task={open.task} person={open.person} onClose={close} />;
     case 'accounts': return <Accounts onClose={close} />;
     case 'notes': return <NotesWindow project={open.project} onClose={close} />;
+    case 'delete': return <DeleteWindow key={open.chats.join()} chats={open.chats} all={open.all} onClose={close} />;
     case 'skills': return <SkillsWindow onClose={close} />;
     case 'backward': return <BackwardWindow key={open.task} task={open.task} onClose={close} />;
     case 'chrome': return <ChromeWindow onClose={close} />;
@@ -129,9 +132,13 @@ export function App() {
   useEffect(() => {
     if (demo) return;
     const onKey = (event: KeyboardEvent) => {
-      if (!event.ctrlKey || event.altKey || useOffice.getState().dialogs) return;
+      if (useOffice.getState().dialogs) return;
+      // wherever the keyboard is, a list that lies over the talk goes first
+      if (event.key === 'Escape' && useColumns.getState().over && !(event.target instanceof Element && event.target.closest('.chat, .chats, .browser'))) return closeList();
+      if (!event.ctrlKey || event.altKey) return;
       if (event.key === 'Tab') step(event.shiftKey ? -1 : 1);
       else if (event.code === 'KeyN' && !event.shiftKey) startConversation();
+      else if (event.code === 'KeyB' && !event.shiftKey) { if (!event.repeat) showList(); }
       else return;
       event.preventDefault();
     };
@@ -151,7 +158,7 @@ export function App() {
 
   return (
     <div className="app" data-chat={demo ? 'closed' : chat}>
-      {/* the sides are the same in every language: chats left, browser right */}
+      {/* chats left, browser right in every language; the list opens on the side of its button, so in Persian to the right of the talk */}
       {list > 0 && <div className="side-list" style={{ width: list }}><Safe what="chats"><Chats /></Safe></div>}
       {list > 0 && <Edge which="list" />}
       {!demo && chat !== 'closed' && <Safe what="chat" of={conversation ?? ''} width={talk}><Chat /></Safe>}
@@ -184,7 +191,7 @@ export function App() {
             <button type="button" title={text.reports} onClick={() => useOffice.setState({ window: { kind: 'reports' } })}><Icon name="report" /><span>{text.reports}</span></button>
             <button type="button" title={text.accounts} onClick={() => useOffice.setState({ window: { kind: 'accounts' } })}><Icon name="plug" /><span>{text.accounts}</span></button>
             <button type="button" title={text.settings} onClick={() => useOffice.setState({ window: { kind: 'settings' } })}><Icon name="gear" /><span>{text.settings}</span></button>
-            <button type="button" className="theme" aria-label={dark ? text.toLight : text.toDark} title={dark ? text.toLight : text.toDark} onClick={() => void act(() => engine.setSettings({ theme: dark ? 'light' : 'dark' }))}><Icon name={dark ? 'sun' : 'moon'} /></button>
+            <button type="button" className="theme" aria-label={dark ? text.toLight : text.toDark} data-tip={dark ? text.toLight : text.toDark} onClick={() => void act(() => engine.setSettings({ theme: dark ? 'light' : 'dark' }))}><Icon name={dark ? 'sun' : 'moon'} /></button>
           </nav></Safe>
           {simulated && <Simulated />}
           <Safe what="signs"><UpdateSign /><FullSign /><WebSigns /></Safe>
@@ -199,6 +206,7 @@ export function App() {
       {!demo && <Safe what="window" of={shown}><Windows /></Safe>}
       {!demo && who && <Safe what="window" of={JSON.stringify(who)}><WhoWindow of={who} onClose={() => useOffice.setState({ who: null })} /></Safe>}
       <Failure />
+      <Tips />
     </div>
   );
 }

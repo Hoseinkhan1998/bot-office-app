@@ -116,6 +116,8 @@ async function run(language) {
     ({ app, page, problems } = await start({ ...setup, fresh: false }));
     await ready();
     await list();
+    // it went into the archive with the one it lies under
+    await page.locator('.chats summary').click();
     await open('tea (4)');
     await soon('after a restart it is all there', (many) => document.querySelectorAll('.flow article').length === many && document.querySelector('.forked') !== null, before.length + 2);
     await page.setViewportSize?.({ width: 1280, height: 800 }).catch(() => {});
