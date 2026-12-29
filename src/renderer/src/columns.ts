@@ -4,7 +4,7 @@ import { columns, type Columns, type Sizes, type Which } from '../../shared/colu
 import { useOffice } from './store';
 
 const KEPT = 'columns';
-interface Kept { sizes: Sizes; /** The list beside the large chat is folded away. */ folded: boolean; /** Projects of which only the heading is shown. */ folds: string[]; browser: boolean; /** The browser fills the window, and how the chat stood behind it. */ whole: Chat | null }
+interface Kept { sizes: Sizes; /** The list beside the large chat is folded away. */ folded: boolean; /** Projects of which only the heading is shown, and chats whose forks are hidden. */ folds: string[]; browser: boolean; /** The browser fills the window, and how the chat stood behind it. */ whole: Chat | null }
 type Chat = 'closed' | 'beside' | 'full';
 interface Now extends Omit<Kept, 'browser' | 'whole'> {
   /** The list lies over the talk: always beside the office, and in the large chat when it has no column of its own. */
@@ -90,7 +90,8 @@ export function showList(): void {
   if (!get().layout.list) set({ over: true });
 }
 
-export function foldProject(id: string): void {
+/** A project, or the forks of a chat. */
+export function fold(id: string): void {
   set((old) => ({ folds: old.folds.includes(id) ? old.folds.filter((one) => one !== id) : [...old.folds, id] }));
   keep();
 }

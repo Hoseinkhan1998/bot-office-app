@@ -158,7 +158,7 @@ async function layout(language) {
   await page.locator('.chats .fold').click();
   check(say('a folded project shows only the open chat'), (await page.locator('.chats li').count()) === 1);
   await page.locator('.chats .open').click({ button: 'right' });
-  await page.locator('.little button').first().click();
+  await page.locator('.little [data-do=rename]').click();
   await page.keyboard.type('Renamed'); await page.keyboard.press('Enter');
   await untilState(page, (s) => s.conversations.some((one) => one.title === 'Renamed'));
   check(say('rename from the menu on right click'), true);

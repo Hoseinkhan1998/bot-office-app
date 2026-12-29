@@ -114,6 +114,14 @@ export interface Conversation {
   askedAt?: number;
   /** Where it was forked, and the answer there that both still have. */
   from?: { id: string; seq: number };
+  /** Of those it was forked from, the nearest that is still here: it lies under that one in the list. */
+  under?: string;
+  /** The CEO took it out from there. Only its place in the list changes. */
+  out?: boolean;
+  /** When it was pinned. */
+  pinned?: number;
+  /** An answer nobody has seen yet, or the CEO marked it so. */
+  unread?: boolean;
   /** Whom the next message goes to; the PM when missing. */
   to?: string;
   archived?: boolean;
@@ -126,6 +134,8 @@ export interface Conversation {
   /** `new`: an answer nobody has seen yet; `failed`: the last thing that happened here went wrong. */
   state?: 'waits' | 'works' | 'new' | 'failed' | null;
 }
+
+export interface ChatChange { title?: string; to?: string; archived?: boolean; folders?: string[]; pinned?: boolean; unread?: boolean; out?: boolean }
 
 /** Tokens of a session: what is in it now, and what fits. */
 export interface Memory { used: number; size: number }
@@ -555,7 +565,10 @@ export interface EngineApi {
   takeBack(id: string): Promise<{ text: string; attachments: Attachment[]; skills?: { id: string; name: string }[]; plan?: true }>;
   /** Which conversation the window has open. While it can be seen, its answers count as seen. */
   watching(conversationId: string | null, seen?: boolean): Promise<void>;
-  changeConversation(id: string, change: { title?: string; to?: string; archived?: boolean; folders?: string[] }): Promise<void>;
+  /** `archived` takes the forks under it along, and brings back those that went with it. `out`: whether it lies under its source. */
+  changeConversation(id: string, change: ChatChange): Promise<void>;
+  /** Marks every chat of a project as read. */
+  readAll(projectId: string): Promise<void>;
   /** Every task there is, for the reports. */
   tasks(): Promise<Task[]>;
   /** The courses of a conversation: of one that goes on with everything in it, of the others only the head. */

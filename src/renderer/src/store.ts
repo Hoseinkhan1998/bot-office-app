@@ -1,6 +1,7 @@
 // What the screens know: the engine's state, the open conversation and what is happening right now.
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
+import { askedIn, families, type Family } from '../../shared/chats';
 import { unpack, type Told } from '../../shared/problem';
 import { NOWHERE, type Activity, type Attachment, type Conversation, type CourseHead, type CoursePatch, type EmployeeInput, type EngineEvent, type EngineState, type Hookup, type Memory, type ModelInfo, type NewTeam, type Part, type Probe, type Provider, type SkillList, type Task, type Team, type Work } from '../../shared/engine-types';
 
@@ -294,13 +295,14 @@ async function watch(): Promise<void> {
 /** By the latest word of anybody. */
 export const newest = (list: Conversation[]): Conversation[] => list.toSorted((a, b) => (b.lastAt ?? b.createdAt) - (a.lastAt ?? a.createdAt));
 
-/** When the CEO last wrote there. Only that moves a conversation in the list, so nothing jumps while people work. */
-const askedIn = (one: Conversation | undefined): number => one?.askedAt ?? one?.createdAt ?? 0;
-
-/** Conversations as the list shows them: by project, the one the CEO wrote in last first. */
-export function grouped({ conversations, projects }: EngineState): { project: EngineState['projects'][number]; list: Conversation[] }[] {
-  const at = (list: Conversation[]): number => askedIn(list[0]);
-  return projects.map((project) => ({ project, list: conversations.filter((one) => one.projectId === project.id && !one.archived).toSorted((a, b) => askedIn(b) - askedIn(a)) })).toSorted((a, b) => at(b.list) - at(a.list));
+/** Conversations as the list shows them: by project, the one the CEO wrote in last first. `fits` says what a search leaves. */
+export function grouped({ conversations, projects }: EngineState, fits?: (one: Conversation) => boolean): { project: EngineState['projects'][number]; list: Conversation[]; pinned: Family[]; rest: Family[] }[] {
+  const at = (list: Conversation[]): number => Math.max(0, ...list.map(askedIn));
+  return projects.map((project) => {
+    const here = conversations.filter((one) => one.projectId === project.id);
+    const { pinned, rest } = families(here.filter((one) => !one.archived && (!fits || fits(one))), here, fits !== undefined);
+    return { project, pinned, rest, list: [...pinned, ...rest].flat().map(({ chat }) => chat) };
+  }).toSorted((a, b) => at(b.list) - at(a.list));
 }
 
 /** The next conversation of the list, or the one before. */

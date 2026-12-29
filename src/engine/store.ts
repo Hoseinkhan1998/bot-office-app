@@ -120,6 +120,10 @@ export interface StoredConversation extends Conversation {
   trouble?: boolean;
   /** Attached files and folders of chosen skills: whoever works in this conversation may read them. */
   opened?: string[];
+  /** The CEO marked it as unread. */
+  marked?: true;
+  /** It went into the archive together with this chat above it. */
+  along?: string;
   /** Finished work of the conversation it was forked from. It is shown here and belongs there. */
   shared?: { tasks: string[]; courses: string[] };
 }

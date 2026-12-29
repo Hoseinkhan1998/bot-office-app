@@ -337,7 +337,7 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 .app .chats .fold:hover, .chats section[data-here='true'] .fold { color: var(--ink); }
 .chats ul, .side ul, .team { margin: 0; padding: 0; list-style: none; }
 .chats li { display: flex; align-items: center; min-height: 30px; border-radius: 8px; }
-.chats li:hover, .chats li:has([aria-expanded='true']) { background: var(--touch-soft); }
+.chats li:hover, .chats li:has(> .quiet[aria-expanded='true']) { background: var(--touch-soft); }
 .app .line[aria-current='true'] { background: var(--wash); }
 .app .chats li:has(> [aria-current='true']) { background: var(--touch); }
 .app .chats li > .open { flex: 1; justify-content: flex-start; gap: 8px; min-width: 0; min-height: 30px; padding: 0 8px; border: 0; background: none; text-align: start; }
@@ -349,6 +349,25 @@ article:is(:hover, :focus-within) .acts { opacity: 1; }
 .chats li:is(:hover, :focus-within) time { display: block; }
 .app .chats :is(li, header) > .quiet { display: none; flex: none; width: 26px; min-height: 26px; margin-inline-end: 2px; }
 .app .chats :is(li, header):is(:hover, :focus-within) > .quiet, .app .chats :is(li, header) > .quiet[aria-expanded='true'] { display: inline-flex; }
+.chats li .open > .icon { flex: none; width: 14px; height: 14px; color: var(--soft); }
+/* forks under their chat: a step to the side and a thin line */
+.chats li[data-depth] { position: relative; }
+.chats li[data-depth='1'] { margin-inline-start: 15px; }
+.chats li[data-depth='2'] { margin-inline-start: 30px; }
+.chats li[data-depth='3'] { margin-inline-start: 45px; }
+.chats li:not([data-depth='0'])::before { content: ''; position: absolute; inset: 0 auto 0 0; inset-inline: -4px auto; width: 1px; background: var(--line); }
+.chats li[data-soft='true'] .open > span { color: var(--soft); }
+.app .chats .twist { flex: none; gap: 1px; min-width: 28px; min-height: 28px; padding: 0 4px; border: 0; border-radius: 8px; background: none; color: var(--soft); font-size: 12px; }
+.app .chats .twist:hover { background: var(--touch); color: var(--ink); }
+.chats .twist > .icon { width: 14px; height: 14px; }
+.chats .twist[aria-expanded='false'] > .icon { rotate: -90deg; }
+[dir='rtl'] .chats .twist[aria-expanded='false'] > .icon { rotate: 90deg; }
+.little hr { margin: 5px 10px; border: 0; border-top: 1px solid var(--line); }
+.little button > span { overflow-wrap: anywhere; }
+.archived { position: absolute; inset: auto 12px 112px; z-index: 6; display: flex; align-items: center; gap: 10px; width: fit-content; max-width: min(420px, 100% - 24px); margin-inline: auto; padding: 6px 8px 6px 14px; box-sizing: border-box; border-radius: 12px; background: var(--tell); color: var(--on-tell); box-shadow: var(--shadow); font-size: 13.5px; }
+[dir='rtl'] .archived { padding: 6px 14px 6px 8px; }
+.archived > span { min-width: 0; overflow-wrap: anywhere; }
+.app .archived button { flex: none; min-height: 30px; border: 0; background: none; color: inherit; font-weight: 700; text-decoration: underline; }
 .chats li input { flex: 1; min-width: 0; }
 .app .chats li input { min-height: 30px; }
 .chats summary > .state { display: inline-block; margin-inline-start: 8px; }

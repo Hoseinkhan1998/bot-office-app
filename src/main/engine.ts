@@ -14,7 +14,7 @@ import type { Eyes } from '../engine/pages';
 import type { WebTabs } from '../engine/web';
 import type { Where } from '../shared/web-types';
 import { FACES, ROLES } from '../shared/office/types';
-import { LEVELS, MOST_ATTACHED, type ApprovalAnswer, type Attachment, type Card, type EngineEvent, type EmployeeInput, type Extras, type NewTeam, type NoteInput, type Provider, type Settings, type Who } from '../shared/engine-types';
+import { LEVELS, MOST_ATTACHED, type ApprovalAnswer, type Attachment, type Card, type ChatChange, type EngineEvent, type EmployeeInput, type Extras, type NewTeam, type NoteInput, type Provider, type Settings, type Who } from '../shared/engine-types';
 import type { RouteInput } from '../shared/flow';
 import { openSample, SAMPLE } from './sample';
 import { furnish, openShop, sampleTeam } from './sample-story';
@@ -82,7 +82,8 @@ export const INPUTS: Record<Method, Schema[]> = {
   sendNow: [id],
   takeBack: [id],
   watching: [id, flag],
-  changeConversation: [id, { type: 'object', properties: { title: { ...short, minLength: 1 }, to: id, archived: flag, folders: { type: 'array', items: path, maxItems: 5 } } }],
+  changeConversation: [id, { type: 'object', properties: { title: { ...short, minLength: 1 }, to: id, archived: flag, pinned: flag, unread: flag, out: flag, folders: { type: 'array', items: path, maxItems: 5 } } }],
+  readAll: [id],
   tasks: [],
   answerApproval: [id, { type: 'string', enum: ['once', 'task', 'project', 'refuse', 'look', 'use', 'look-always', 'use-always', 'refuse-always'] }, { type: 'string', enum: ['office', 'chrome'] }],
   forgetSite: [id, { type: 'string', minLength: 1, maxLength: 300 }],
@@ -262,7 +263,8 @@ export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, web: 
     sendNow: (message: string) => engine.sendNow(message),
     takeBack: (message: string) => engine.takeBack(message),
     watching: (conversation: string | null, seen?: boolean) => engine.watching(conversation, seen),
-    changeConversation: (conversation: string, change: { title?: string; to?: string; archived?: boolean; folders?: string[] }) => engine.changeConversation(conversation, change),
+    changeConversation: (conversation: string, change: ChatChange) => engine.changeConversation(conversation, change),
+    readAll: (project: string) => engine.readAll(project),
     tasks: () => engine.tasks(),
     answerApproval: (approval: string, answer: ApprovalAnswer, where?: Where) => engine.answerApproval(approval, answer, where),
     forgetSite: (project: string, site: string) => engine.forgetSite(project, site),

@@ -8,7 +8,7 @@ import { sample } from '../sample';
 import { closeList, fillWindow, showList, toggleList, useColumns } from '../columns';
 import { act, addProject, addressee, engine, forkConversation, type LiveCourse, openConversation, startConversation, useOffice, workKey, writeTo } from '../store';
 import { openBrowser } from '../web';
-import { Chats, ChatsButton, Heading } from './Chats';
+import { Archived, Chats, ChatsButton, Heading } from './Chats';
 import { Composer, sayAgain } from './Composer';
 import { focusBox } from './Pop';
 import { clock, duration, number, sizeOf, useText, type Words } from '../text';
@@ -509,6 +509,7 @@ export function Chat() {
       <Elsewhere />
       {!seen && <FullSign line />}
       <Timeline />
+      <Archived />
       <Composer />
       {over && <><div className="veil" onClick={closeList} /><Chats /></>}
     </aside>

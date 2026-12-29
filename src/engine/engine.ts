@@ -6,7 +6,8 @@ import {
   type EngineState, type Damage, Evidence, type FileDiff, type Identity, type ModelInfo, type Newest, type Probe, type Project, type Provider, type Report, type Route, type SeenCommand, type SeenPage, type Tried,
   type Backward, type ActKind, type Course, type CourseEnd, type CourseHead, type CoursePatch, type Part, type Step, type Extras, type HumanReason, type KeptFile, type Level, MOST_KEPT, type Queued, type SentFile, type Settings, type SkillList, type Task, type TaskKind, type Work,
 } from '../shared/engine-types';
-import type { Added, BranchList, BranchLock, BranchNow, Card, CopyOffer, NewTeam, Team, Who } from '../shared/engine-types';
+import { below } from '../shared/chats';
+import type { Added, BranchList, BranchLock, BranchNow, Card, ChatChange, CopyOffer, NewTeam, Team, Who } from '../shared/engine-types';
 import { PORTS } from '../shared/chrome-link';
 import { Accounts, THINKS, type Own } from './accounts';
 import { AgentError, type Adapter, type AgentEvent, type EndReason, type Fork, type Session } from './adapters/types';
@@ -264,6 +265,8 @@ export class Engine {
   /** The conversation the window has open, and whether it can really be seen. */
   private watched: string | null = null;
   private seen = true;
+  /** It was opened, and nobody has seen it since. */
+  private arriving = false;
 
   /** Whether the user has this conversation before them. */
   isSeen(conversationId: string | null): boolean { return this.seen && this.watched === conversationId; }
@@ -490,16 +493,23 @@ export class Engine {
       ...this.store.all('questions').filter((one) => one.answer === null).map((one) => one.conversationId),
       ...this.store.all('proposals').filter((one) => one.status === 'open').map((one) => one.conversationId),
     ]);
-    return this.store.all('conversations').map(({ known: _k, opened: _o, shared: _s, answered, seen, trouble, ...one }) => ({
-      ...one, state: asks.has(one.id) ? 'waits' : busy.has(one.id) ? 'works' : trouble ? 'failed' : answered && answered > (seen ?? 0) ? 'new' : null,
-    }));
+    const all = this.store.all('conversations');
+    const here = new Map(all.map((one) => [one.id, one]));
+    return all.map(({ known: _k, opened: _o, shared: _s, along: _a, marked, answered, seen, trouble, ...one }) => {
+      const unread = marked === true || (answered ?? 0) > (seen ?? 0);
+      return { ...one, ...(one.from && here.has(one.from.id) && { under: one.from.id }), ...(unread && { unread }), state: asks.has(one.id) ? 'waits' : busy.has(one.id) ? 'works' : trouble ? 'failed' : unread ? 'new' : null };
+    });
   }
 
   /** Whatever is said there while the window shows it counts as seen. */
   watching(conversationId: string | null, seen = true): void {
+    this.arriving = conversationId !== null && (this.arriving || conversationId !== this.watched);
     this.watched = conversationId;
     this.seen = seen;
-    if (conversationId && seen) this.patch(conversationId, { seen: this.now() });
+    if (!conversationId || !seen) return;
+    // what the CEO marked while it was open stays marked until they come back to it
+    this.patch(conversationId, { seen: this.now(), ...(this.arriving && { marked: undefined }) });
+    this.arriving = false;
   }
 
   private patch(conversationId: string, change: Partial<StoredConversation>): void {
@@ -507,12 +517,41 @@ export class Engine {
     if (old) this.store.put('conversations', { ...old, ...change });
   }
 
-  changeConversation(id: string, { title, to, archived, folders }: { title?: string; to?: string; archived?: boolean; folders?: string[] }): void {
-    const old = this.store.get('conversations', id);
-    if (!old) throw new Problem('no-conversation', 'This conversation does not exist.');
+  changeConversation(id: string, { title, to, archived, folders, pinned, unread, out }: ChatChange): void {
+    const old = this.chatHere(id);
     if (folders?.some((folder) => !this.offered.has(folder) && !old.folders?.includes(folder))) throw new Problem('folder-missing', 'This folder was not picked in the system dialog.');
     if (to && this.store.person({ projectId: old.projectId, id: to })?.removed !== false) throw new Problem('no-employee', 'This employee does not work in this project.');
-    this.patch(id, { ...(folders && { folders }), ...(title?.trim() && { title: title.trim() }), ...(to && { to }), ...(archived !== undefined && { archived }) });
+    this.patch(id, { ...(folders && { folders }), ...(title?.trim() && { title: title.trim() }), ...(to && { to }), ...(out !== undefined && { out: out || undefined }),
+      // the first one pinned stays the first, also when two come in the same moment
+      ...(pinned !== undefined && { pinned: pinned ? old.pinned ?? Math.max(this.now(), ...this.store.all('conversations').map((one) => (one.pinned ?? 0) + 1)) : undefined }),
+      ...(unread === true && { marked: true as const }), ...(unread === false && this.READ()),
+    });
+    if (archived !== undefined) this.archive(id, archived);
+  }
+
+  /** A chat that exists, in a project that is in the list. */
+  private chatHere(id: string): StoredConversation {
+    const chat = this.store.get('conversations', id);
+    if (!chat) throw new Problem('no-conversation', 'This conversation does not exist.');
+    if (!this.store.get('projects', chat.projectId)) throw new Problem('no-project', 'This project was removed.');
+    return chat;
+  }
+
+  /** The CEO says that nothing here is news any more, also what went wrong. */
+  private readonly READ = (): Partial<StoredConversation> => ({ marked: undefined, seen: this.now(), trouble: false });
+
+  readAll(projectId: string): void {
+    if (!this.store.get('projects', projectId)) throw new Problem('no-project', 'This project does not exist.');
+    this.store.together(() => { for (const one of this.store.all('conversations')) if (one.projectId === projectId && !one.archived) this.patch(one.id, this.READ()); });
+  }
+
+  /** The forks under a chat go along, and those that went along come back with it. */
+  private archive(id: string, archived: boolean): void {
+    this.store.together(() => {
+      this.patch(id, { archived, along: undefined });
+      if (archived) { for (const one of below(id, this.shownConversations())) if (!one.archived) this.patch(one.id, { archived, along: id }); }
+      else for (const one of this.store.all('conversations')) if (one.along === id) this.patch(one.id, { archived, along: undefined });
+    });
   }
 
   events(filter: Parameters<Store['events']>[0]): EngineEvent[] {
@@ -4232,8 +4271,9 @@ ${sides.join('\n\n')}`;
     event.seq = this.store.log(event);
     if (event.conversationId && ['message', 'problem', 'needs-ceo'].includes(type)) {
       const answer = type === 'message' && event.taskId === null && (event.employeeId === PM || event.data['to'] === CEO);
+      if (event.data['from'] === CEO && this.store.get('conversations', event.conversationId)?.archived) this.archive(event.conversationId, false);
       this.patch(event.conversationId, {
-        ...(event.data['from'] === CEO && { trouble: false, lastAt: event.at, askedAt: event.at, archived: false }), ...(answer && { answered: event.at, lastAt: event.at }),
+        ...(event.data['from'] === CEO && { trouble: false, lastAt: event.at, askedAt: event.at, marked: undefined }), ...(answer && { answered: event.at, lastAt: event.at }),
         ...(type !== 'message' && { trouble: true }), ...(this.isSeen(event.conversationId) && { seen: event.at }),
       });
     }
