@@ -2590,6 +2590,8 @@ export class Engine {
     const tell = 'This was not counted as a return. Tell the CEO plainly what is missing, or ask with ask_ceo; after the answer you can return the task.';
     const code = task.cause?.code;
     if (code && code in BEYOND && !(code === 'limit' && task.cause?.resetsAt && task.cause.resetsAt <= this.now())) return `Refused: ${BEYOND[code as keyof typeof BEYOND]} Returning the task does not change that. ${tell}`;
+    // once may be bad luck; the same again is not worth a third try, but somebody with another tool can still do it
+    if (code === 'sandbox' && this.store.events({ conversationId: task.conversationId, types: ['turn-ended'], limit: 200 }).filter((one) => one.taskId === task.id && one.data['reason'] === 'sandbox').length > 1) return `Refused: the protected area for commands was not ready twice for this person. That says nothing about later. Give the work to somebody who uses another tool, if there is one. Otherwise: ${tell}`;
     const walls = task.walls ?? [];
     if (!walls.length || (task.status === 'reported' && !walls.some((one) => reason.includes(unwrapShell(one))))) return null;
     const what = walls.slice(-3).map((one) => `"${unwrapShell(one).slice(0, 200)}"`).join(', ');
