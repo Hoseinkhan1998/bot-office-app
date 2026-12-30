@@ -125,6 +125,11 @@
           ${OrIf} $R6 >= 60
             ${ExitDo}
           ${EndIf}
+          ; an app that is busy, as right after its start, does not get a request that ran out of time, so it is asked again
+          IntOp $R4 $R6 % 6
+          ${If} $R4 == 0
+            !insertmacro closeOurWindows
+          ${EndIf}
         ${Loop}
         ${If} $R0 == 0
           ${ExitDo}
