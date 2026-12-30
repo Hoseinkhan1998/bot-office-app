@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, normalize } from 'node:path';
-import type { Identity, ModelInfo, Probe, Quota, Step } from '../../shared/engine-types';
+import type { Identity, ModelInfo, Probe, Quota, Step, Updater } from '../../shared/engine-types';
 import { signIn, type Outcome, type Watch } from '../login';
 import { RpcProcess } from '../process';
 import { faultIn } from '../words';
@@ -131,7 +131,7 @@ export class AntigravityAdapter implements Adapter {
   }
 
   // what WinGet put there belongs to WinGet, which would not know of a file that changed by itself
-  async updater(): Promise<{ command: string; byHand: boolean } | null> {
+  async updater(): Promise<Updater | null> {
     await this.program.find();
     return updaterOf(this.program.owner, 'antigravity', { command: 'agy update', byHand: false });
   }

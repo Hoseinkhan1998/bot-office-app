@@ -2,7 +2,7 @@ import { existsSync, globSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { Problem } from '../../shared/problem';
 import { runOnce } from '../process';
-import type { Probe } from '../../shared/engine-types';
+import type { Probe, Updater } from '../../shared/engine-types';
 import { cleaned, faultIn } from '../words';
 import { WINGET, type Kind, type Tool } from './find';
 import { UNCHANGED, type Program, type Status } from './program';
@@ -142,12 +142,12 @@ export function limits(probe: Probe, error: Error): void {
 }
 
 /** How a tool is renewed depends on who brought it here. What another app brought is that app's business. */
-export function updaterOf(owner: Kind | null, tool: Tool, itself: { command: string; byHand: boolean }): { command: string; byHand: boolean } | null {
+export function updaterOf(owner: Kind | null, tool: Tool, itself: Updater): Updater | null {
   const name = tool === 'codex' ? '@openai/codex' : '@anthropic-ai/claude-code';
   switch (owner) {
     case 'copy': return { command: '', byHand: false };
     case null: case 'editor': case 'desktop': return null;
-    case 'winget': return { command: `winget upgrade --id ${WINGET[tool]} --exact`, byHand: true };
+    case 'winget': return { command: `winget upgrade --id ${WINGET[tool]} --exact`, byHand: true, winget: 'same' };
     case 'scoop': return { command: `scoop update ${tool === 'claude' ? 'claude-code' : tool === 'codex' ? 'codex' : 'agy'}`, byHand: true };
     case 'pnpm': return { command: `pnpm add -g ${name}@latest`, byHand: true };
     case 'volta': return { command: `volta install ${name}@latest`, byHand: true };

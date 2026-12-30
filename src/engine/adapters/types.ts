@@ -1,4 +1,4 @@
-import type { Attachment, CauseCode, Identity, ModelInfo, Probe, Provider, Quota, Step } from '../../shared/engine-types';
+import type { Attachment, CauseCode, Identity, ModelInfo, Probe, Provider, Quota, Step, Updater } from '../../shared/engine-types';
 import type { Outcome, Watch } from '../login';
 import type { Ask } from '../rules';
 import type { Program } from './program';
@@ -107,7 +107,7 @@ export interface Adapter {
   /** The newest version, from the maker's own source; null when it cannot be told. */
   newest(): Promise<string | null>;
   /** The tool's own updater, or the command for people whose way of installing it does not let the tool update itself. */
-  updater(): Promise<{ command: string; byHand: boolean } | null>;
+  updater(): Promise<Updater | null>;
   /** Runs that updater until it ends. */
   update(): Promise<void>;
 }

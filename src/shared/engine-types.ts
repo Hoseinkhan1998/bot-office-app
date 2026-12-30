@@ -401,8 +401,11 @@ export interface CopyOffer { version: string; bytes: number | null; from: string
 
 /** Whose account a tool uses. Read while the window shows it; never stored, logged, exported or given to an agent. */
 export interface Identity { address: string | null; plan: string | null }
-/** The newest version of a tool and the maker's own way to get it. `byHand`: this way of installing it cannot update itself from here. */
-export interface Newest { /** Null when nobody could be asked. */ version: string | null; command: string; byHand: boolean }
+/** The maker's own way to renew a tool. `byHand`: this way of installing it cannot update itself from here. `winget`: WinGet brought it, and
+ *  its file is still the same as far as is known, or the tool changed it. */
+export interface Updater { command: string; byHand: boolean; winget?: 'same' | 'changed' }
+/** The newest version of a tool and how to get it. */
+export interface Newest extends Updater { /** Null when nobody could be asked. */ version: string | null; /** What is on this computer now. */ here?: string | null }
 
 export type Activity =
   | 'idle' | 'thinking' | 'coding' | 'designing' | 'data' | 'writing'

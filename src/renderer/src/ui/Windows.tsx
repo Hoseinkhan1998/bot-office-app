@@ -48,13 +48,25 @@ function Newer({ provider, probe, busy }: { provider: Provider; probe: Probe; bu
     void engine.newest(provider).then((one) => { if (here) setFound(one); }, () => {});
     return () => { here = false; };
   }, [provider, version]);
+  // whoever comes back from the terminal sees what the command did; only a program that is another one now is asked again
+  const byHand = Boolean(found?.byHand);
+  useEffect(() => {
+    if (!byHand) return;
+    const back = (): void => void engine.newest(provider).then(async (one) => {
+      if (!one) return;
+      setFound(one);
+      if (one.here && one.here !== version) show(provider, await engine.probe(provider));
+    }).catch(() => {});
+    window.addEventListener('focus', back);
+    return () => window.removeEventListener('focus', back);
+  }, [provider, version, byHand]);
   if (busy || !found || !version || !(old || (found.version && isNewer(found.version, version)))) return null;
   const mark = (one: string): string => `\u2068${one}\u2069`;
   return (
     <div className="newer">
       <p className="row"><span className="grow">{!old ? account.newer(mark(found.version!)) : found.version ? account.older(mark(version), mark(found.version)) : account.olderBlind(mark(version))}</span>{!sure && <button type="button" onClick={() => setSure(true)}>{account.update}</button>}</p>
       {!old && probe.app && provider === 'antigravity' && <p className="soft">{hookup.twoPrograms}</p>}
-      {sure && <>{!own && <><p className="soft">{found.byHand ? account.byHand : account.sure}</p><div className="row"><pre className="command grow" dir="ltr">{found.command}</pre><CopyButton small read={() => found.command} /></div></>}
+      {sure && <>{!own && <><p className="soft">{found.byHand ? account.byHand : account.sure}</p><div className="row"><pre className="command grow" dir="ltr">{found.command}</pre><CopyButton small read={() => found.command} /></div>{found.winget && <p className="soft">{found.winget === 'changed' && <>{account.changed(mark(TOOLS[provider]!))} </>}{account.open(mark(TOOLS[provider]!))}</p>}</>}
         <div className="buttons">{!found.byHand && <button type="button" className="main" onClick={() => { setSure(false); void act(async () => show(provider, await engine.update(provider))); }}>{account.run}</button>}<button type="button" onClick={() => setSure(false)}>{found.byHand ? text.close : text.cancel}</button></div></>}
     </div>
   );

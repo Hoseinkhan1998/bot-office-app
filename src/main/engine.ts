@@ -1,5 +1,5 @@
 import { app, BrowserWindow, clipboard, dialog, net, Notification, session, shell } from 'electron';
-import { existsSync, mkdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { AntigravityAdapter } from '../engine/adapters/antigravity';
@@ -7,6 +7,7 @@ import { ClaudeAdapter } from '../engine/adapters/claude';
 import { CodexAdapter } from '../engine/adapters/codex';
 import { problemWith, type Schema } from '../engine/check';
 import { withoutRegistry } from '../engine/adapters/program';
+import { recordsFrom } from '../engine/adapters/winget';
 import type { Own } from '../engine/accounts';
 import { Engine } from '../engine/engine';
 import { waitOnly } from '../engine/login';
@@ -240,7 +241,10 @@ export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, web: 
   if (!SAMPLE && !SIMULATED) askWindows((url) => session.defaultSession.resolveProxy(url));
   // a check in a made-up home must not find the programs of this computer
   if (!app.isPackaged && process.env['BOT_OFFICE_DEBUG'] === '1') {
-    if (process.env['BOT_OFFICE_MADE_UP'] === '1') withoutRegistry();
+    if (process.env['BOT_OFFICE_MADE_UP'] === '1') {
+      withoutRegistry();
+      recordsFrom(async () => (process.env['BOT_OFFICE_WINGET'] ? readFileSync(process.env['BOT_OFFICE_WINGET'], 'utf8') : ''));
+    }
     if (process.env['BOT_OFFICE_LOGIN_MS']) waitOnly(Number(process.env['BOT_OFFICE_LOGIN_MS']));
   }
   const shop = join(data, 'tea-shop');

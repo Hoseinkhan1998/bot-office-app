@@ -1,0 +1,10 @@
+{
+  "en": [
+    "Antigravity installed with WinGet can be updated again: when it has changed its own file, the office shows the command that WinGet accepts.",
+    "After updating a tool in a terminal, the accounts window shows its new version by itself when you come back."
+  ],
+  "fa": [
+    "Antigravity که با WinGet نصب شده دوباره به‌روز می‌شود: اگر فایل خودش را عوض کرده باشد، دفتر همان دستوری را نشان می‌دهد که WinGet قبول می‌کند.",
+    "وقتی ابزاری را در ترمینال به‌روز می‌کنید و برمی‌گردید، پنجرهٔ حساب‌ها نسخهٔ تازه را خودش نشان می‌دهد."
+  ]
+}
