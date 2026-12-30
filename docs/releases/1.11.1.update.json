@@ -1,0 +1,4 @@
+{
+  "update": "{\"version\":\"1.11.1\",\"file\":\"Bot-Office-Setup-1.11.1.exe\",\"size\":123598243,\"sha512\":\"OTDuFbPYbH6xkAGlnLh7JDzvuvola+zKnPE+nfiTzipy9K/BmDWKuzIhbFnBIzx4OMTyeoj4pLvPewnUp22POw==\",\"date\":\"2026-12-30\",\"news\":{\"en\":[\"Antigravity installed with WinGet can be updated again: when it has changed its own file, the office shows the command that WinGet accepts.\",\"After updating a tool in a terminal, the accounts window shows its new version by itself when you come back.\"],\"fa\":[\"Antigravity که با WinGet نصب شده دوباره به‌روز می‌شود: اگر فایل خودش را عوض کرده باشد، دفتر همان دستوری را نشان می‌دهد که WinGet قبول می‌کند.\",\"وقتی ابزاری را در ترمینال به‌روز می‌کنید و برمی‌گردید، پنجرهٔ حساب‌ها نسخهٔ تازه را خودش نشان می‌دهد.\"]}}",
+  "signature": "KPUWR5PaXZMJXSYImXEEWpwzXrRnKx5u/qBkL6H3nR3mWYGoep5AT9WC0wwgPcYo7xKI0VGUHjzmQvVaklnIDw=="
+}
