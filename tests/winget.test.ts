@@ -1,6 +1,7 @@
 // The command WinGet accepts: `--force` only for a file that is surely not the one it installed.
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -47,6 +48,21 @@ it('takes the record of this very program, of the user or of the whole computer'
   says({ target: other });
   expect(await changed(join(home, 'way', 'agy.exe'))).toBe(true);
 });
+it('knows a file by its short name too, and never takes another one for it', async ({ skip }) => {
+  const folder = join(realpathSync.native(home), 'a folder with a long name'); mkdirSync(join(folder, 'Links'), { recursive: true });
+  const long = join(folder, 'agy.exe'), other = join(folder, 'other.exe');
+  writeFileSync(long, 'changed'); writeFileSync(other, 'another');
+  const short = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8;[Console]::Out.Write((New-Object -ComObject Scripting.FileSystemObject).GetFolder($env:LONG).ShortPath)'], { env: { ...process.env, LONG: folder }, encoding: 'utf8' });
+  if (!/~\d/.test(short.slice(short.lastIndexOf('\\')))) skip('this drive gives no short names');
+  says({ target: join(short, 'agy.exe') });
+  expect([await changed(long), await changed(join(short, 'agy.exe')), await changed(other), await changed(join(short, 'other.exe'))]).toEqual([true, true, false, false]);
+  says({ target: long });
+  expect([await changed(join(short, 'agy.exe')), await changed(join(short, 'other.exe'))]).toEqual([true, false]);
+  // the link itself may be gone; its folder still has two names
+  says({ target: long, link: join(short, 'Links', 'agy.exe') });
+  expect([await changed(join(folder, 'Links', 'agy.exe')), await changed(join(folder, 'Links', 'other.exe'))]).toEqual([true, false]);
+  // PowerShell can be slow to start
+}, 30_000);
 it('reads a file once, and again when it is another one', async () => {
   const first = hashOf(target);
   expect(hashOf(target)).toBe(first);
