@@ -766,7 +766,7 @@ p + .account { margin-top: 10px; }
 .update-bar button.go:hover { text-decoration: underline; }
 /* after "later", in the head of whatever fills the window */
 .app .update-chip { flex: none; gap: 5px; min-height: 28px; padding: 1px 10px; border: 1px solid var(--accent); border-radius: 99px; background: none; color: var(--accent-dark); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
-.update-bar-chip .icon { width: 15px; height: 15px; }
+.app .update-chip .icon { width: 15px; height: 15px; }
 /* and over the office, on the side where the word "simulated" stands in tests */
 .app .fresh { position: absolute; z-index: 2; top: 18px; inset-inline-end: 18px; display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 3px 14px; border: 1px solid var(--accent); border-radius: 99px; background: var(--paper); color: var(--accent-dark); font-weight: 600; box-shadow: var(--shadow-low); }
 .app .fresh.told { padding-inline-end: 4px; color: var(--ink); font-weight: 500; }
