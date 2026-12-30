@@ -1,0 +1,12 @@
+{
+  "en": [
+    "Codex now works in projects with very many files. The first start there may take some minutes; the chat says so, and it happens once.",
+    "New versions show themselves: the app looks at the start and every half hour, and a bar at the top updates with one press.",
+    "Long messages of yours are folded, with Show more and Show less."
+  ],
+  "fa": [
+    "Codex حالا در پروژه‌هایی با فایل‌های خیلی زیاد هم کار می‌کند. اولین شروع شاید چند دقیقه طول بکشد؛ گفت‌وگو این را می‌گوید و فقط یک بار پیش می‌آید.",
+    "نسخهٔ تازه خودش را نشان می‌دهد: برنامه موقع باز شدن و هر نیم ساعت می‌گردد و نوار بالای پنجره با یک کلیک به‌روزرسانی می‌کند.",
+    "پیام‌های بلند خودتان جمع‌شده نشان داده می‌شوند، با «نمایش بیشتر» و «نمایش کمتر»."
+  ]
+}
