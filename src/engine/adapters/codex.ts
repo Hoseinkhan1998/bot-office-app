@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Identity, ModelInfo, Probe, Quota, Step } from '../../shared/engine-types';
+import type { Identity, ModelInfo, Probe, Quota, Step, Updater } from '../../shared/engine-types';
 import { signIn, type Outcome, type Watch } from '../login';
 import { RpcProcess } from '../process';
 import { askVersion, describe, findExe, forkBy, limits, list, reasonOf, record, remember, runUpdater, Speech, text, told, unknown, updaterOf, version } from './common';
@@ -147,7 +147,7 @@ export class CodexAdapter implements Adapter {
     return node && existsSync(script) ? { exe: node, args: [script, 'update'] } : null;
   }
 
-  async updater(): Promise<{ command: string; byHand: boolean } | null> {
+  async updater(): Promise<Updater | null> {
     await this.program.find();
     if (!this.program.owner) return null;
     return updaterOf(this.program.owner, 'codex', (await this.starter()) ? { command: 'codex update', byHand: false } : { command: 'npm install -g @openai/codex@latest', byHand: true });

@@ -3,7 +3,8 @@
 // Usage: npm run build, then node scripts/old-tools-check.mjs [folder for pictures]. With OLD_AGY=<path of a real old agy.exe> that one is
 // looked at too, but never renewed.
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { start } from './shell.mjs';
@@ -15,6 +16,9 @@ const tool = join(base, 'pretend.exe');
 execFileSync('C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe', ['/nologo', `/out:${tool}`, resolve('scripts/tools/Pretend.cs')]);
 const maker = join(home, 'AppData/Local/agy/bin/agy.exe'), winget = join(home, 'AppData/Local/Microsoft/WinGet/Packages/Google.AntigravityCLI_x/agy.exe');
 const put = (from, to) => { mkdirSync(dirname(to), { recursive: true }); copyFileSync(from, to); };
+// what WinGet would have written into the registry; that of this computer is not read
+const record = join(base, 'winget.json');
+const wrote = (hash) => writeFileSync(record, JSON.stringify([{ type: 'portable', hash, target: winget, link: '' }]));
 const file = (name, words) => (words === null ? rmSync(join(play, `agy.${name}`), { force: true }) : writeFileSync(join(play, `agy.${name}`), words));
 let bad = 0;
 const check = (what, ok, seen = '') => { console.log(ok ? 'ok  ' : 'FAIL', what, ok ? '' : JSON.stringify(seen)?.slice(0, 600)); if (!ok) bad++; };
@@ -22,12 +26,13 @@ const shop = createServer((_, response) => response.end(JSON.stringify({ version
 await new Promise((done) => shop.once('listening', done));
 const env = {
   USERPROFILE: home, HOME: home, LOCALAPPDATA: join(home, 'AppData/Local'), APPDATA: join(home, 'AppData/Roaming'), ProgramFiles: join(home, 'Program Files'),
-  PATH: 'C:\\Windows\\System32;C:\\Windows', PRETEND_FOLDER: play, BOT_OFFICE_MADE_UP: '1', BOT_OFFICE_SHOP: `http://127.0.0.1:${shop.address().port}`,
+  PATH: 'C:\\Windows\\System32;C:\\Windows', PRETEND_FOLDER: play, BOT_OFFICE_MADE_UP: '1', BOT_OFFICE_WINGET: record, BOT_OFFICE_SHOP: `http://127.0.0.1:${shop.address().port}`,
 };
 
 for (const language of ['en', 'fa']) {
   const say = (en, fa) => (language === 'fa' ? fa : en);
   for (const one of [maker, winget]) rmSync(dirname(one), { recursive: true, force: true });
+  rmSync(record, { force: true });
   for (const one of ['ver', 'txt', 'update']) file(one, null);
   const { app, page, problems } = await start({ data: `out/old-tools-check/data-${language}`, simulated: false, env, size: [1366, 768], theme: language === 'fa' ? 'dark' : 'light' });
   page.setDefaultTimeout(9000);
@@ -86,6 +91,8 @@ for (const language of ['en', 'fa']) {
     await says(/1\.6\.4/);
     await press('Update…', 'به‌روزرسانی…');
     check(`${language}: WinGet has its own command, and no button that runs another`, /^winget upgrade --id \S+ --exact$/.test(await card.locator('.newer pre').innerText()) && !(await card.locator('.newer button.main').count()), await text());
+    const why = say(/changed its own file/, /فایل خودش را عوض کرده/), open = say(/program that is open/, /برنامهٔ باز را/);
+    check(`${language}: without a record nothing is claimed, only that it must not be open`, (await says(open)) && !why.test(await text()), await text());
     await shot('winget');
 
     // ---- old, but it works
@@ -93,6 +100,27 @@ for (const language of ['en', 'fa']) {
     await anew();
     check(`${language}: one that works is told of the newer one, and of the two programs`, (await card.locator('.chip').waitFor().then(() => true, () => false)) && await says(say(/Version .1\.6\.4. is out/, /1\.6\.4/)) && await says(two), await text());
     await shot('newer');
+
+    // ---- the same file as WinGet's, then one the tool changed by itself, then the command was run in a terminal
+    const plain = 'winget upgrade --id Google.AntigravityCLI --exact', back = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    const command = async (wanted) => { for (let i = 0; i < 50; i++) { if ((await card.locator('.newer pre').innerText().catch(() => '')) === wanted) return true; await page.waitForTimeout(200); } return false; };
+    wrote(createHash('sha256').update(readFileSync(winget)).digest('hex').toUpperCase());
+    await press('Update…', 'به‌روزرسانی…');
+    await back();
+    await page.waitForTimeout(1000);
+    check(`${language}: the file of WinGet itself needs nothing more`, (await command(plain)) && !why.test(await text()), await text());
+    appendFileSync(winget, ' ');
+    await back();
+    check(`${language}: a tool that changed its file gets --force, and the reason`, (await command(`${plain} --force`)) && await says(why) && await says(open), await text());
+    await card.locator('.newer .row button').last().click();
+    check(`${language}: and this is what is copied`, (await page.evaluate(() => window.__copied)) === `${plain} --force`);
+    await card.locator('.newer').scrollIntoViewIfNeeded();
+    await shot('changed');
+    appendFileSync(winget, ' '); file('ver', '1.6.4');
+    wrote(createHash('sha256').update(readFileSync(winget)).digest('hex'));
+    await back();
+    check(`${language}: back from the terminal the new version is there, without a press`, (await card.locator('.newer').waitFor({ state: 'detached', timeout: 15000 }).then(() => true, () => false)) && /1\.6\.4/.test(await text()), await text());
+    await shot('updated');
 
     if (process.env.OLD_AGY && existsSync(process.env.OLD_AGY)) {
       rmSync(dirname(winget), { recursive: true }); put(process.env.OLD_AGY, maker);

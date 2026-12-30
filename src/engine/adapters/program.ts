@@ -75,6 +75,8 @@ export class Program<A = unknown> {
   readonly codes: Record<string, number> = {};
   private kept: Promise<Found<A> | null> | null = null;
   private found: Found<A> | null = null;
+  /** The file of it when it was tried: a tool may renew itself, or be renewed in a terminal. */
+  private mark = '';
   /** What a program can do does not change while the file stays the same. */
   private readonly known = new Map<string, Trial<A>>();
   /** What did not answer is not waited for again at every question; the user can ask anew. */
@@ -94,10 +96,12 @@ export class Program<A = unknown> {
   /** The next question looks for it anew. */
   forget(): void { this.stuck.clear(); this.kept = null; this.found = null; looked = null; }
 
+  private markOf(path: string): string { try { const { size, mtimeMs } = statSync(path); return `${path}|${size}|${mtimeMs}`; } catch { return ''; } }
+
   /** `patient`: when it does not answer in time, it gets one longer try. */
   async try(path: string, kind: Kind, patient = false): Promise<Trial<A>> {
-    let mark = '';
-    try { const { size, mtimeMs } = statSync(path); mark = `${path}|${size}|${mtimeMs}`; } catch { /* it will not start either */ }
+    // without one it will not start either
+    const mark = this.markOf(path);
     const known = this.known.get(mark);
     if (known) return { ...known, kind };
     const trial: Trial<A> = { path, kind, version: null, how: 'broken', node: null, able: null };
@@ -150,10 +154,10 @@ export class Program<A = unknown> {
     return trial.how === 'fine' ? this.use(trial) : null;
   }
 
-  private use({ path, kind, version, node, able }: Trial<A>): Found<A> { return (this.found = { path, kind, version: version!, node, able: able! }); }
+  private use({ path, kind, version, node, able }: Trial<A>): Found<A> { this.mark = this.markOf(path); return (this.found = { path, kind, version: version!, node, able: able! }); }
 
   async find(): Promise<Found<A> | null> {
-    if (this.found && !existsSync(this.found.path)) this.forget();
+    if (this.found && this.markOf(this.found.path) !== this.mark) this.forget();
     // a computer without the tool is asked again each time
     const mine = this.kept ??= this.look().then((found) => { if (!found && this.kept === mine) this.kept = null; return found; });
     return mine;
@@ -178,6 +182,8 @@ export class Program<A = unknown> {
   get nearest(): Trial<A> | null { return this.trials.find((one) => one.how !== 'fine' && one.how !== 'broken') ?? null; }
   /** The one that is only too old. */
   private get old(): Trial<A> | null { const { nearest } = this; return nearest?.how === 'unfit' ? nearest : null; }
+  /** The one that is used, or one that is too old for the office. */
+  get current(): { path: string; version: string | null; fits: boolean } | null { const one = this.found ?? this.old; return one && { path: one.path, version: one.version, fits: one === this.found }; }
   /** Whose it is, also when the user pointed at it. Of the one that is used, or of one that is too old. */
   get owner(): Kind | null { const one = this.found ?? this.old; return one && (one.kind === 'copy' ? 'copy' : kindOf(one.path, one.kind)); }
 
