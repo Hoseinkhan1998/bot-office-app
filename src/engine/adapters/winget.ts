@@ -3,7 +3,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, realpathSync, statSync } from 'node:fs';
-import { join, normalize } from 'node:path';
+import { basename, dirname, join, normalize } from 'node:path';
 import type { Updater } from '../../shared/engine-types';
 import { WINGET, type Tool } from './find';
 
@@ -44,11 +44,17 @@ export function hashOf(path: string): Promise<string | null> {
 }
 
 const same = (one: string, other: string): boolean => Boolean(one) && normalize(one).toLowerCase() === normalize(other).toLowerCase();
+/** The same place without short names (`RUNNER~1`) and without folders that lead elsewhere; as it is written when Windows cannot say. */
+const realOf = (path: string): string => { try { return path && realpathSync.native(path); } catch { return path; } };
+/** Written the same way, or the same file. Of the link only the folder is resolved: it may lead to another file than the record is about. */
+function isAbout(one: WingetRecord, path: string): boolean {
+  const heres = [path, realOf(path), join(realOf(dirname(path)), basename(path))];
+  const theirs = [one.target, realOf(one.target), one.link, one.link && join(realOf(dirname(one.link)), basename(one.link))];
+  return heres.some((here) => theirs.some((their) => same(their, here)));
+}
 /** Whether the file is surely another one than WinGet put there. No record, no hash or no answer is no. */
 export async function changedSince(tool: Tool, path: string): Promise<boolean> {
-  let real = path;
-  try { real = realpathSync.native(path); } catch { /* the path as it is */ }
-  const mine = (await records(tool)).find((one) => one.type === 'portable' && [path, real].some((here) => same(one.target, here) || same(one.link, here)));
+  const mine = (await records(tool)).find((one) => one.type === 'portable' && isAbout(one, path));
   if (!mine || !/^[0-9a-f]{64}$/i.test(mine.hash)) return false;
   const now = await hashOf(mine.target);
   return now !== null && now !== mine.hash.toLowerCase();
