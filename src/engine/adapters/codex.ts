@@ -5,6 +5,7 @@ import type { Identity, ModelInfo, Probe, Quota, Step } from '../../shared/engin
 import { signIn, type Outcome, type Watch } from '../login';
 import { RpcProcess } from '../process';
 import { askVersion, describe, findExe, forkBy, limits, list, reasonOf, record, remember, runUpdater, Speech, text, told, unknown, updaterOf, version } from './common';
+import { ownTemp, prepare, PREPARE_MOST } from './prepare';
 import { Program, type Run, type Status } from './program';
 import { AgentError, type Adapter, type AgentEvent, type EndReason, type OpenOptions, type Session } from './types';
 
@@ -75,7 +76,7 @@ export class CodexAdapter implements Adapter {
 
   private async start(folder: string, onRequest: ConstructorParameters<typeof RpcProcess>[3], onNote: ConstructorParameters<typeof RpcProcess>[4], onCrash: (message: string) => void): Promise<RpcProcess> {
     const line = await this.program.line(['app-server', ...(await this.flags())]);
-    const rpc = new RpcProcess(line.exe, line.args, folder, onRequest, onNote, onCrash, line.env);
+    const rpc = new RpcProcess(line.exe, line.args, folder, onRequest, onNote, onCrash, { ...line.env, ...ownTemp() });
     try {
       await rpc.call('initialize', { clientInfo: { name: 'bot-office', title: 'Bot Office', version: '0.0.0' } }, 20_000);
       rpc.note('initialized', {});
@@ -262,7 +263,11 @@ export class CodexAdapter implements Adapter {
     let session: (Session & { tools: string[] }) | null = null;
     const forked = options.fork && forkBy(options.fork, (await this.program.able()).forks);
     const rpc = await this.start(options.folder, onRequest, onNote, (why) => { shrinking?.(why); end('crashed', why); });
+    // a stop also reaches a tool that is still getting ready
+    const leave = (): void => void rpc.close();
+    options.signal?.addEventListener('abort', leave, { once: true });
     try {
+      if (options.signal?.aborted) throw new AgentError('stopped', '');
       const account = await rpc.call<Record<string, unknown>>('account/read', {}, 20_000);
       if (!account['account'] && account['requiresOpenaiAuth']) throw new AgentError('signed-out', 'Codex is not signed in.');
       // older versions do not know the setting that leaves skills out of the instructions, so each one is switched off by its path
@@ -289,7 +294,7 @@ export class CodexAdapter implements Adapter {
         : await rpc.call<Record<string, unknown>>('thread/start', start, 60_000);
       const policy = record(opened['sandbox']);
       if (policy['type'] === 'dangerFullAccess') throw new AgentError('sandbox', 'Codex started without its sandbox, so it was not used.');
-      await checkSandbox(rpc, options.folder, policy);
+      await prepare({ folder: options.folder, first: () => checkSandbox(rpc, options.folder, policy), tell: (on) => emit({ type: 'preparing', on }), signal: options.signal });
       const thread = text(record(opened['thread'])['id']);
       const off = [...(await this.flags()).join(' ').matchAll(/mcp_servers\.([\w-]+)\.enabled=false/g)].map((match) => match[1]!);
       const tools = await checkServers(rpc, thread, off, servers);
@@ -323,18 +328,23 @@ export class CodexAdapter implements Adapter {
       return session;
     } catch (error) {
       await rpc.close();
+      if (options.signal?.aborted) throw new AgentError('stopped', '');
       if (error instanceof AgentError) throw error;
       throw new AgentError(reasonOf((error as Error).message), (error as Error).message);
-    }
+    } finally { options.signal?.removeEventListener('abort', leave); }
   }
 }
 
-/** Proves that the sandbox can start; otherwise every command would fail later in a confusing way. */
+const AGAIN = 'It can be tried again, and next time may go well. Somebody with another tool can do the work meanwhile.';
+/** Proves that the sandbox can start; otherwise every command would fail later in a confusing way. Slow is not broken: see `prepare`. */
 async function checkSandbox(rpc: RpcProcess, folder: string, sandboxPolicy: Record<string, unknown>): Promise<void> {
+  const from = Date.now();
   const problem = await rpc
-    .call<{ exitCode: number; stderr: string }>('command/exec', { command: ['cmd.exe', '/d', '/c', 'exit 0'], cwd: folder, sandboxPolicy, timeoutMs: 20_000 }, 30_000)
-    .then((result) => (result.exitCode === 0 ? null : result.stderr || `code ${result.exitCode}`), (error: Error) => error.message);
-  if (problem) throw new AgentError('sandbox', `The Codex sandbox does not start on this computer, so Codex was not used: ${problem.slice(0, 300)}`);
+    .call<{ exitCode: number; stderr: string }>('command/exec', { command: ['cmd.exe', '/d', '/c', 'exit 0'], cwd: folder, sandboxPolicy, timeoutMs: PREPARE_MOST }, PREPARE_MOST + 5000)
+    .then((result) => (result.exitCode === 0 ? null : result.stderr.trim() || `code ${result.exitCode}`), (error: Error) => error.message);
+  if (!problem) return;
+  if (Date.now() - from >= PREPARE_MOST) throw new AgentError('sandbox', `Codex was still preparing this project after ${PREPARE_MOST / 60_000} minutes, so it was ended. ${AGAIN}`);
+  throw new AgentError('sandbox', `Codex answered: ${problem.slice(0, 300)}. ${AGAIN}`);
 }
 
 /** Only our own server may be alive. Anything else means a personal tool got through. */

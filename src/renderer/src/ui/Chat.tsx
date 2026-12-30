@@ -154,7 +154,7 @@ function LiveLine({ work, alone }: { work: Work; alone: boolean }) {
   if (!person) return null;
   const { activity, since } = work;
   const step = work.waits || activity === 'waiting' ? '' : nowStep(course);
-  const now = work.waits ? text.waitsFor[work.waits] : activity === 'waiting' || !doing ? text.activities[activity === 'idle' ? 'thinking' : activity] : looking(doing, text) ?? text.doing[doing.kind] ?? text.doing['other'];
+  const now = work.preparing ? text.preparesNow : work.waits ? text.waitsFor[work.waits] : activity === 'waiting' || !doing ? text.activities[activity === 'idle' ? 'thinking' : activity] : looking(doing, text) ?? text.doing[doing.kind] ?? text.doing['other'];
   const what = !step && !work.waits && activity !== 'waiting' && doing && doing.kind !== 'office' ? unwrapShell(doing.title).split('\n')[0]! : '';
   return (
     <section className="lively" aria-label={person.id === 'pm' ? text.pm : person.name}>
@@ -168,6 +168,7 @@ function LiveLine({ work, alone }: { work: Work; alone: boolean }) {
       </button>
       <IconButton icon="stop" label={`${text.stop} · ${person.id === 'pm' ? text.pm : person.name}`} onClick={() => void act(() => engine.stopEmployee({ projectId: work.projectId, id: person.id }, work.conversationId))} />
     </div>
+    {work.preparing && <p className="prepares" role="status">{text.prepares}</p>}
     {course && <LiveWork key={course.id} course={course} alone={alone} />}
     </section>
   );

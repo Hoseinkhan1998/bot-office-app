@@ -163,6 +163,7 @@ html[dir=rtl] .chat > header h2 { text-align: right; }
 .notefield textarea { flex: 1; min-width: 0; resize: none; }
 .lives { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; justify-items: start; padding-top: 6px; }
 .lively { width: 100%; min-width: 0; }
+.prepares { margin: 2px 0 4px; padding-inline-start: 18px; font-size: 13px; line-height: 1.6; color: var(--soft); }
 .live { display: flex; align-items: center; width: 100%; min-width: 0; }
 .app .live > button:first-child { display: flex; flex: 1; min-width: 0; min-height: 32px; justify-content: flex-start; padding: 2px 8px; border: 0; background: none; font-size: 13px; }
 .app .live > button:first-child:hover { background: var(--touch-soft); }

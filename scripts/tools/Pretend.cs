@@ -4,6 +4,32 @@ static class Pretend {
   static string dir = Environment.GetEnvironmentVariable("PRETEND_FOLDER");
   static string name = Path.GetFileNameWithoutExtension(Process.GetCurrentProcess().MainModule.FileName).ToLower();
   static string Here(string end) { return Path.Combine(dir, name + end); }
+  static void Say(string words) { Console.Out.Write(words + "\n"); Console.Out.Flush(); }
+  // so much of `codex app-server` that a turn begins and ends. Its first command takes as many ms as stand in codex.first, once for each folder.
+  static int Codex() {
+    string line; var ready = new System.Collections.Generic.HashSet<string>(); Console.InputEncoding = Console.OutputEncoding = new System.Text.UTF8Encoding(false);
+    while ((line = Console.In.ReadLine()) != null) {
+      var id = Regex.Match(line, "\"id\":(\\d+)"); var method = Regex.Match(line, "\"method\":\"([^\"]+)\"").Groups[1].Value; if (!id.Success) continue;
+      string answer = "{}";
+      if (method == "account/read") answer = "{\"account\":{\"email\":\"boss@example.com\"}}";
+      if (method == "skills/list") answer = "{\"data\":[]}";
+      if (method == "model/list") answer = "{\"data\":[{\"id\":\"made-up\",\"displayName\":\"Made up\",\"isDefault\":true,\"supportedReasoningEfforts\":[]}]}";
+      if (method == "mcpServerStatus/list") answer = "{\"data\":[{\"name\":\"office\",\"tools\":{\"x\":{}}}]}";
+      if (method == "thread/start" || method == "thread/resume") answer = "{\"model\":\"made-up\",\"thread\":{\"id\":\"t1\"},\"sandbox\":{\"type\":\"workspaceWrite\"}}";
+      if (method == "command/exec") {
+        string done = Here(".done"); int ms = File.Exists(Here(".first")) && !File.Exists(done) ? int.Parse(File.ReadAllText(Here(".first")).Trim()) : 0;
+        File.AppendAllText(Here(".log"), "first " + ms + "\n"); Thread.Sleep(ms); if (ms > 0) File.WriteAllText(done, "");
+        answer = "{\"exitCode\":0,\"stdout\":\"\",\"stderr\":\"\"}";
+      }
+      Say("{\"jsonrpc\":\"2.0\",\"id\":" + id.Groups[1].Value + ",\"result\":" + answer + "}");
+      if (method == "turn/start") {
+        Say("{\"method\":\"turn/started\",\"params\":{\"threadId\":\"t1\",\"turn\":{\"id\":\"u1\"}}}"); Thread.Sleep(300);
+        Say("{\"method\":\"item/completed\",\"params\":{\"threadId\":\"t1\",\"item\":{\"type\":\"agentMessage\",\"id\":\"i1\",\"text\":\"I am at work now.\"}}}");
+        Say("{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"t1\",\"turn\":{\"id\":\"u1\",\"status\":\"completed\"}}}");
+      }
+    }
+    return 0;
+  }
   static int Main(string[] a) {
     string all = string.Join(" ", a), mode = File.Exists(Here(".txt")) ? File.ReadAllText(Here(".txt")).Trim() : "ok";
     bool inside = File.Exists(Here(".in"));
@@ -42,6 +68,7 @@ static class Pretend {
       return 0;
     }
     if (all.StartsWith("features list")) return 0;
+    if (name == "codex" && all.StartsWith("app-server")) return Codex();
     if (all.StartsWith("mcp list")) { Console.WriteLine("[]"); return 0; }
     if (all == "usage") return 0;
     // the real one refuses at once what it does not know; waiting for words here would cost the office its full 20 seconds
