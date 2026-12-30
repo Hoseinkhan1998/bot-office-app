@@ -15,6 +15,8 @@ export type AgentEvent =
   | { type: 'thinking'; text?: string }
   /** The tool's own list of steps, whole every time. */
   | { type: 'steps'; steps: Step[] }
+  /** The tool makes the project ready for its first command here, which can take minutes; it says nothing meanwhile. */
+  | { type: 'preparing'; on: boolean }
   /** The tool cannot reach its service and tries again by itself. */
   | { type: 'offline'; message: string }
   | {
@@ -64,6 +66,8 @@ export interface OpenOptions {
    */
   fork?: Fork | undefined;
   office: { url: string; token: string };
+  /** Whoever opens it has given up. A tool that can take long to open ends at once then. */
+  signal?: AbortSignal;
   onEvent(event: AgentEvent): void;
   /** Resolves true when the engine allows the action. Words mean no, and say what to do instead. */
   onAsk(ask: Ask): Promise<boolean | string>;

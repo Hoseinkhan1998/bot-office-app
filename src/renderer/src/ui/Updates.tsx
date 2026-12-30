@@ -1,21 +1,66 @@
-// A newer version of the app: a quiet sign over the office, and the window behind it.
+// A newer version of the app: a bar over everything, a small sign after "later", and the window with what is new.
 import { act, engine, useOffice } from '../store';
 import { percent, sizeOf, useText } from '../text';
+import { useColumns } from '../columns';
 import { updates, useUpdates } from '../updates';
 import { Dialog, Icon, IconButton } from './parts';
 
 const open = (): void => useOffice.setState({ window: { kind: 'update' } });
 
+const install = (when: 'free' | 'close' | null): void => void act(() => updates.install(when));
+
+/** At the top of the window whatever fills it, beside everything and over nothing. One press leads to the next step. */
+export function UpdateBar() {
+  const text = useText().update;
+  const { phase, offer, later, loaded, fault, plan, hold } = useUpdates();
+  if (!offer || later) return null;
+  const share = loaded?.total ? (100 * loaded.done) / loaded.total : 0;
+  const name = <bdi dir="ltr">Bot Office {offer.version}</bdi>;
+  const news = <button type="button" onClick={open}>{text.news}</button>;
+  return (
+    <section className="update-bar" aria-label={text.title} data-phase={phase}>
+      <Icon name="spark" />
+      <p role="status">
+        {phase === 'loading' ? <>{name} {text.comes}</> : phase === 'leaving' ? text.leaving : phase === 'ready' ? <><b>{name} {text.isReady}</b> {plan === 'close' ? text.atClose : plan === 'free' ? `${hold ? text.holds[hold] : ''} ${text.byItself}` : hold ? text.holds[hold] : ''}</>
+          : <><b>{name} {text.here}</b> {fault && `${text.faults[fault]} ${text.oldStays}`}</>}
+      </p>
+      {phase === 'loading' && <span className="share"><progress max={100} value={loaded ? share : undefined} aria-label={text.loading} /><span>{loaded && percent(share)}</span></span>}
+      {phase !== 'leaving' && <span className="ways">
+        {phase === 'ready' ? <button type="button" className="go" onClick={() => install(plan ? null : 'free')}>{plan ? text.takeBack : hold ? text.whenFree : text.restart}</button>
+          : phase !== 'loading' && <button type="button" className="go" onClick={() => void act(() => updates.load())}>{fault ? text.again : text.load}</button>}
+        {news}
+        <button type="button" onClick={() => void act(() => updates.wait())}>{text.later}</button>
+      </span>}
+    </section>
+  );
+}
+
+function Short() {
+  const text = useText().update;
+  const { phase, loaded } = useUpdates();
+  return <><Icon name="spark" /><span>{phase === 'loading' ? `${text.loading} ${loaded?.total ? percent((100 * loaded.done) / loaded.total) : ''}` : phase === 'ready' ? text.ready : text.fresh}</span></>;
+}
+
+/** After "later", where the office is not to be seen: in the head of the large chat, or of the browser when that covers the chat too. */
+export function UpdateChip({ on }: { on: 'chat' | 'browser' }) {
+  const text = useText().update;
+  const { offer, later } = useUpdates();
+  const seen = useOffice((office) => office.seen);
+  const closed = useOffice((office) => office.chat === 'closed');
+  const covered = useColumns((now) => now.whole || now.layout.covers === 'talk');
+  if (!offer || !later || seen || (closed || covered ? 'browser' : 'chat') !== on) return null;
+  return <button type="button" className="update-chip" data-tip={text.title} onClick={open}><Short /></button>;
+}
+
 /** Shows nothing as long as there is nothing to say. */
 export function UpdateSign() {
   const text = useText().update;
   const close = useText().close;
-  const { phase, offer, loaded, from, version, fault } = useUpdates();
+  const { offer, later, from, version, fault } = useUpdates();
   if (from) return <div className="fresh told" role="status"><span>{text.updated} <bdi dir="ltr">{version}</bdi></span><IconButton icon="close" label={close} onClick={() => void act(() => updates.seen())} /></div>;
   // right after a start: what became of the update
   if (fault && !offer && (fault === 'installer' || fault === 'refused')) return <button type="button" className="fresh" onClick={open}>{text.failed}</button>;
-  if (!offer) return null;
-  return <button type="button" className="fresh" onClick={open}><Icon name="spark" />{phase === 'loading' ? <>{text.loading} {loaded?.total ? percent((100 * loaded.done) / loaded.total) : ''}</> : phase === 'ready' ? text.ready : text.fresh}</button>;
+  return offer && later && <button type="button" className="fresh" onClick={open}><Short /></button>;
 }
 
 function Fault() {
@@ -30,7 +75,6 @@ export function UpdateWindow({ onClose }: { onClose: () => void }) {
   const { offer, phase, loaded, version, plan, hold } = useUpdates();
   const news = offer && (offer.news[language] ?? offer.news.en);
   const share = loaded?.total ? (100 * loaded.done) / loaded.total : 0;
-  const install = (when: 'free' | 'close' | null): void => void act(() => updates.install(when));
   return (
     <Dialog title={text.title} onClose={onClose} footer={
       phase === 'found' ? <button type="button" className="main" onClick={() => void act(() => updates.load())}>{text.load}</button>

@@ -75,7 +75,7 @@ const REASONS: Record<Exclude<EndReason, 'completed'>, string> = {
   'not-installed': 'The tool is not installed on this computer.',
   'too-old': 'This version of the tool is too old for the model.',
   network: 'The tool could not reach its service.',
-  sandbox: 'The protected area for commands did not start, so nothing was run.',
+  sandbox: 'The protected area for commands was not ready, so nothing was run.',
   silent: 'The tool gave no sign of life for too long.',
   budget: 'The token limit for one task is used up.',
   outside: 'A file outside the project was changed without permission. The agent was stopped.',
@@ -83,7 +83,6 @@ const REASONS: Record<Exclude<EndReason, 'completed'>, string> = {
 
 /** Ends that no work of the team can change. */
 const BEYOND = {
-  sandbox: 'the protected area for commands does not start for this person.',
   'signed-out': 'the tool of this person is not signed in.',
   'not-installed': 'the tool of this person is not installed on this computer.',
   'too-old': 'the version of the tool of this person is too old for its model.',
@@ -97,6 +96,10 @@ interface Turn {
   /** Requests waiting for a person. The clock and the number of working agents ignore this turn meanwhile. */
   asking: number;
   cut: EndReason | null;
+  /** Since when the tool makes the project ready for its first use. That is no silence and no work. */
+  preparing: number | null;
+  /** What the CEO added before the tool was there. */
+  added: string[];
   /** Since when the tool has only been trying to reach its service, and what it says about it. */
   offline: { since: number; why: string } | null;
   /** How the task is marked when we stop it. */
@@ -132,6 +135,8 @@ interface Run {
   byCeo: boolean;
   images: Attachment[];
   session: Session | null;
+  /** Ends the opening of its tool. */
+  starter: AbortController | null;
   token: string | null;
   /** The tool lost its office tools in the middle of the session; it is opened again before the next turn. */
   cutOff: boolean;
@@ -491,7 +496,7 @@ export class Engine {
   private works(): Work[] {
     return [...this.runs.values()].filter(underWay).sort((a, b) => a.since - b.since).map((run) => ({
       employeeId: run.employee.id, conversationId: run.conversationId, projectId: run.project.id, taskId: above(run), title: (above(run) && this.store.get('tasks', above(run)!)?.title) || null,
-      activity: run.turn || run.held ? run.activity : 'idle', since: run.since, direct: run.role === 'direct', waits: run.turn || run.held ? null : run.waits,
+      activity: run.turn || run.held ? run.activity : 'idle', since: run.since, direct: run.role === 'direct', waits: run.turn || run.held ? null : run.waits, ...(run.turn?.preparing && { preparing: run.turn.preparing }),
     }));
   }
 
@@ -1374,7 +1379,9 @@ export class Engine {
     this.keepQueue(this.queue().filter((one) => one.id !== id));
     const { text: words, images } = this.wordsOfMessage(message, run.project.id);
     const text = `${run.role === 'task' ? 'The CEO says to you, in the middle of this task:\n' : ''}${words}`;
-    const taken = run.session ? await run.session.steer?.(text, images).catch(() => false) : false;
+    let taken = run.session ? await run.session.steer?.(text, images).catch(() => false) : false;
+    // its tool is not there yet: it hears this together with the first words, and nothing that was prepared is lost
+    if (!run.session && run.starter && run.turn === turn) { turn.added.push(text); run.images.push(...images); taken = true; }
     if (!taken && run.turn !== turn) {
       // it ended in the meantime
       this.keepQueue([message, ...this.queue()]);
@@ -2583,6 +2590,8 @@ export class Engine {
     const tell = 'This was not counted as a return. Tell the CEO plainly what is missing, or ask with ask_ceo; after the answer you can return the task.';
     const code = task.cause?.code;
     if (code && code in BEYOND && !(code === 'limit' && task.cause?.resetsAt && task.cause.resetsAt <= this.now())) return `Refused: ${BEYOND[code as keyof typeof BEYOND]} Returning the task does not change that. ${tell}`;
+    // once may be bad luck; the same again is not worth a third try, but somebody with another tool can still do it
+    if (code === 'sandbox' && this.store.events({ conversationId: task.conversationId, types: ['turn-ended'], limit: 200 }).filter((one) => one.taskId === task.id && one.data['reason'] === 'sandbox').length > 1) return `Refused: the protected area for commands was not ready twice for this person. That says nothing about later. Give the work to somebody who uses another tool, if there is one. Otherwise: ${tell}`;
     const walls = task.walls ?? [];
     if (!walls.length || (task.status === 'reported' && !walls.some((one) => reason.includes(unwrapShell(one))))) return null;
     const what = walls.slice(-3).map((one) => `"${unwrapShell(one).slice(0, 200)}"`).join(', ');
@@ -2741,7 +2750,7 @@ export class Engine {
     if (!employee || employee.removed) throw new Problem('no-employee', 'This employee no longer works here.');
     if (!project) throw new Problem('no-project', 'This project was removed.');
     const run: Run = {
-      key, role, employee, conversationId, project, folder: project.folder, taskId, inbox: [], byCeo: false, images: [], session: null, token: null, cutOff: false, moves: false, turn: null, closing: null,
+      key, role, employee, conversationId, project, folder: project.folder, taskId, inbox: [], byCeo: false, images: [], session: null, starter: null, token: null, cutOff: false, moves: false, turn: null, closing: null,
       idleSince: this.now(), activity: 'idle', waits: null, since: this.now(), opened: '', course: null, ...round(),
     };
     this.runs.set(key, run);
@@ -3091,7 +3100,7 @@ export class Engine {
     run.inbox = [];
     const { byCeo } = run;
     run.byCeo = false;
-    const turn: Turn = { byCeo, options: false, head: '', onward: null, point: null, notes, startedAt: this.now(), lastSign: this.now(), asking: 0, cut: null, offline: null, endAs: 'stopped', text: '', tokens: 0 };
+    const turn: Turn = { byCeo, options: false, head: '', preparing: null, added: [], onward: null, point: null, notes, startedAt: this.now(), lastSign: this.now(), asking: 0, cut: null, offline: null, endAs: 'stopped', text: '', tokens: 0 };
     run.turn = turn;
     run.waits = null;
     run.since = this.now();
@@ -3145,7 +3154,7 @@ export class Engine {
         if (run.turn !== turn || turn.cut) return;
         if (models.find((one) => (model ? one.id === model : one.isDefault))?.images === false) { images = []; text += '\n\nFrom the office: pictures belong to this, but your model sees no pictures, so they were left out. Say so when it matters.'; }
       }
-      run.session!.send(text + this.wishOf(run, turn), images);
+      run.session!.send([text, ...turn.added].join('\n\n') + this.wishOf(run, turn), images);
     } catch (error) {
       const known = error instanceof AgentError ? error : new AgentError('failed', (error as Error).message);
       this.finish(run, turn, known.reason, known.message, known.resetsAt);
@@ -3244,7 +3253,9 @@ export class Engine {
       : run.role === 'approver' ? APPROVER
       : employeeInstructions(employee, project, { kind: task!.kind, ...hands!, from: this.nameOf(project.id, task!.from), direct: run.role === 'direct', notes: notesText('What the team knows about this project:', this.notesOf(project.id)), next: this.nextOf(employee, this.linesOf(run)) }, this.canAssign(run))) + more;
     run.token = this.server.admit({ tools: this.toolsOf(run), call: (name, args) => this.callTool(run, name, args), refused: (tool, why) => this.log('call-refused', run, { tool, why }), cutOff: () => { if (!run.cutOff) { run.cutOff = true; run.cuts++; } } }, adapter.keepsToken);
+    const starter = run.starter = new AbortController();
     const options = {
+      signal: starter.signal,
       folder: project.folder, model: employee.model, effort: employee.effort, instructions,
       hands: onTask(run),
       sandbox: reading ? 'read-only' as const : 'project' as const,
@@ -3274,6 +3285,7 @@ export class Engine {
       }
     }
     run.session ??= await adapter.open({ ...options, resume: null });
+    run.starter = null;
     const forked = run.session.forked;
     const access = isFree(employee) ? 'free' : employee.level;
     const told = this.toldIn('told', forked && from && from !== 'lost' ? from.key : key);
@@ -3363,6 +3375,14 @@ export class Engine {
     const turn = run.turn;
     if (!turn) return;
     if (event.type === 'point') { turn.point = event.id; return; }
+    if (event.type === 'preparing') {
+      // that time belongs to no task
+      if (turn.preparing !== null) turn.startedAt += this.now() - turn.preparing;
+      turn.preparing = event.on ? this.now() : null;
+      turn.lastSign = this.now();
+      this.live('works', { conversationId: null, taskId: null }, {});
+      return;
+    }
     turn.lastSign = this.now();
     if (event.type === 'offline') {
       if (!turn.offline) this.live('tool-started', run, { kind: 'offline', title: '' });
@@ -3581,6 +3601,8 @@ export class Engine {
       turn.cut = reason;
       turn.endAs = endAs;
       this.expire(run, REASONS[reason as 'stopped']);
+      run.starter?.abort();
+      run.starter = null;
       if (run.session) await Promise.race([run.session.stop().catch(() => {}), new Promise((done) => setTimeout(done, 5000))]);
       for (let i = 0; i < 40 && run.turn === turn && run.session; i++) await new Promise((done) => setTimeout(done, 25));
     }
@@ -4011,7 +4033,7 @@ export class Engine {
     }
     for (const run of this.runs.values()) {
       if (run.turn?.offline && !run.turn.cut && now - run.turn.offline.since > OFFLINE) void this.cut(run, 'network');
-      if (run.turn && !run.turn.asking && !run.turn.cut && now - run.turn.lastSign > silenceMinutes * 60_000) void this.cut(run, 'silent');
+      if (run.turn && !run.turn.asking && run.turn.preparing === null && !run.turn.cut && now - run.turn.lastSign > silenceMinutes * 60_000) void this.cut(run, 'silent');
       if ((run.role === 'pm' || run.role === 'direct') && !run.turn && run.session && now - run.idleSince > 60_000) void this.closeSession(run);
     }
     for (const approval of this.store.all('approvals')) {

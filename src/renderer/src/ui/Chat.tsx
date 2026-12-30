@@ -16,6 +16,8 @@ import { flyTo } from './Labels';
 import { Commands, Files, Outside } from './Facts';
 import { Folded, LiveWork, nowStep, useRunning } from './Course';
 import { FullSign } from './Full';
+import { folding, Long } from './Long';
+import { UpdateChip } from './Updates';
 import { Decided, ProposalCard } from './Proposal';
 import type { Proposal } from '../../../shared/hiring';
 import { WebCard } from './Web';
@@ -154,7 +156,7 @@ function LiveLine({ work, alone }: { work: Work; alone: boolean }) {
   if (!person) return null;
   const { activity, since } = work;
   const step = work.waits || activity === 'waiting' ? '' : nowStep(course);
-  const now = work.waits ? text.waitsFor[work.waits] : activity === 'waiting' || !doing ? text.activities[activity === 'idle' ? 'thinking' : activity] : looking(doing, text) ?? text.doing[doing.kind] ?? text.doing['other'];
+  const now = work.preparing ? text.preparesNow : work.waits ? text.waitsFor[work.waits] : activity === 'waiting' || !doing ? text.activities[activity === 'idle' ? 'thinking' : activity] : looking(doing, text) ?? text.doing[doing.kind] ?? text.doing['other'];
   const what = !step && !work.waits && activity !== 'waiting' && doing && doing.kind !== 'office' ? unwrapShell(doing.title).split('\n')[0]! : '';
   return (
     <section className="lively" aria-label={person.id === 'pm' ? text.pm : person.name}>
@@ -168,6 +170,7 @@ function LiveLine({ work, alone }: { work: Work; alone: boolean }) {
       </button>
       <IconButton icon="stop" label={`${text.stop} · ${person.id === 'pm' ? text.pm : person.name}`} onClick={() => void act(() => engine.stopEmployee({ projectId: work.projectId, id: person.id }, work.conversationId))} />
     </div>
+    {work.preparing && <p className="prepares" role="status">{text.prepares}</p>}
     {course && <LiveWork key={course.id} course={course} alone={alone} />}
     </section>
   );
@@ -299,7 +302,7 @@ const Entry = memo(({ event, last }: { event: EngineEvent; last: boolean }) => {
     return (
       <article className="me">
         {(files.length > 0 || skills.length > 0 || data['plan'] === true || page) && <div className="files">{page && <span className="file" title={page.url}><Icon name="globe" /><bdi>{page.title || page.url}</bdi></span>}{data['plan'] === true && <span className="file"><Icon name="list" />{text.box.plan}</span>}{skills.map((one) => <span key={one.id} className="file"><Icon name="spark" /><bdi>{one.name}</bdi></span>)}{files.map((file) => (file.mime.startsWith('image/') ? <Picture key={file.id} id={file.id} name={file.name} opens /> : <span key={file.id} className="file"><Icon name="clip" /><bdi>{file.name}</bdi>{file.size !== undefined && <small>{sizeOf(file.size)}</small>}</span>))}</div>}
-        {said && <p dir={dirOf(said)}>{said.split(/((?:^|(?<=\s))@(?:"[^"\n]+"|[^\s"]*[./][^\s"]*))/).map((one, i) => (i % 2 ? <code key={i} dir="ltr">{one}</code> : one))}</p>}
+        {said && <Long chat={event.conversationId ?? ''} seq={event.seq ?? 0} dir={dirOf(said)}>{said.split(/((?:^|(?<=\s))@(?:"[^"\n]+"|[^\s"]*[./][^\s"]*))/).map((one, i) => (i % 2 ? <code key={i} dir="ltr">{one}</code> : one))}</Long>}
         <div className="foot"><time>{data['to'] ? <>{text.to} <bdi>{to}</bdi> · </> : null}{clock(event.at)}</time>
         <div className="acts"><CopyButton small read={() => said} /><IconButton icon="pencil" label={text.box.again} onClick={() => { if (typeof data['to'] === 'string') writeTo(data['to']); void sayAgain({ text: said, files, skills, plan: data['plan'] === true }); }} /></div></div>
       </article>
@@ -413,6 +416,22 @@ function Timeline() {
     if (!fold?.matches('.facts-seen')) return;
     if ((fold as HTMLDetailsElement).open) requestAnimationFrame(look); else follow.current = false;
   };
+  /** A long message opens downwards from where it is. Closed, it leaves what is below it in place when its beginning was out of sight. */
+  useEffect(() => {
+    folding.change = (message, change) => {
+      const box = ref.current!, edge = box.getBoundingClientRect().top;
+      const at = (): { top: number; bottom: number } => message.getBoundingClientRect();
+      const was = at();
+      change();
+      const now = at();
+      if (now.bottom - now.top < was.bottom - was.top && was.top < edge) {
+        box.scrollTop += at().bottom - was.bottom;
+        const over = edge + 8 - at().top;
+        if (over > 0) box.scrollTop -= over;
+      }
+      look();
+    };
+  }, []);
   useLayoutEffect(() => { follow.current = !conversationId || !places.has(conversationId); put.current = 0; settle(); }, [conversationId, reading]);
   // new words at the end
   useLayoutEffect(() => { if (follow.current) settle(); });
@@ -502,6 +521,7 @@ export function Chat() {
           {project && <small title={project.folder}><bdi>{project.name}</bdi></small>}
         </div>
         {!seen && (sample || simulated) && <span className="chip sampled" title={text.simulatedNote}>{sample ? text.sample.badge : text.simulated}</span>}
+        <UpdateChip on="chat" />
         {/* beside the office the name needs the room; the notes are in its menu, which a new chat does not have */}
         {(full || !named) && project && <IconButton icon="note" data-do="notes" label={text.notes} onClick={() => useOffice.setState({ window: { kind: 'notes', project: project.id } })} />}
         {!list && !over && <IconButton icon="plus" data-do="new" label={text.newChat} keys="Ctrl+N" onClick={() => { startConversation(); focusBox(); }} />}

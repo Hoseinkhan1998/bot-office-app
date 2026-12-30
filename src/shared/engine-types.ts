@@ -164,6 +164,8 @@ export interface Work {
   direct: boolean;
   /** Not started yet: `place` for one of the places for working people, `project` for others who write there, `turn` for the person's own work in this chat. */
   waits: 'place' | 'project' | 'turn' | null;
+  /** Since when its tool makes the project ready for its first use, when that takes long. */
+  preparing?: number;
 }
 
 /** A message that waits until the one it goes to is done. It can still be taken back. */

@@ -8,13 +8,13 @@ import { statfs } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { Hold, UpdateFault, UpdateState } from '../../shared/update-types';
 import { CHECK } from '../check-build';
+import { BEAT, Later, Rhythm } from './rhythm';
 import { faultOf, headersToSend, mayAsk, Refused, RELEASES, sameFile } from './rules';
 import { isLater, measured, opened, type Update } from './update-file.mjs';
 import { UPDATE_KEYS } from './update-keys.mjs';
 
 const MINUTE = 60_000;
-const FIRST = CHECK?.first ?? 1.5 * MINUTE;
-const EVERY = CHECK?.every ?? 6 * 60 * MINUTE;
+const WHEN = { ...BEAT, ...(CHECK && { first: CHECK.first ?? BEAT.first, every: CHECK.every ?? BEAT.every, again: CHECK.again ?? BEAT.again, least: Math.min(BEAT.least, CHECK.every ?? BEAT.least, ...(CHECK.again ?? [])) }) };
 const FEED = CHECK?.feed ?? RELEASES;
 /** A server that says nothing for so long will not go on. */
 const SILENCE = CHECK ? 6_000 : MINUTE;
@@ -26,7 +26,7 @@ const ROOM = 5;
 const KEYS = CHECK ? (CHECK.feed && CHECK.key ? [CHECK.key] : []) : UPDATE_KEYS;
 
 /** What is remembered over a restart. */
-interface Memory { last?: string; from?: string; /** An installer of this version was started. */ tried?: string; resume?: string; fault?: UpdateFault }
+interface Memory { last?: string; from?: string; /** An installer of this version was started. */ tried?: string; /** Windows has told of this version. */ told?: string; resume?: string; fault?: UpdateFault }
 
 const within = <T>(work: Promise<T>, ms: number): Promise<T> => new Promise((done, fail) => {
   const timer = setTimeout(() => fail(Object.assign(new Error('No answer.'), { name: 'TimeoutError' })), ms);
@@ -42,20 +42,24 @@ export class Updates {
   private updater: NsisUpdater | null = null;
   private timers: NodeJS.Timeout[] = [];
   private freeSince = 0;
+  private readonly rhythm = new Rhythm(Date.now(), WHEN);
+  private readonly later = new Later();
+  /** The look that goes on now. */
+  private looking: Promise<void> | null = null;
 
-  constructor(able: boolean, private readonly wanted: () => boolean, private readonly hold: () => Hold | null, private readonly window: () => BrowserWindow | null, private readonly tell: (state: UpdateState) => void) {
+  constructor(able: boolean, private readonly wanted: () => boolean, private readonly hold: () => Hold | null, private readonly window: () => BrowserWindow | null, private readonly tell: (state: UpdateState) => void, /** Says it outside the window, when that is wanted. */ private readonly shout: (version: string) => void = () => {}) {
     const version = app.getVersion();
-    this.now = { able: able && KEYS.length > 0, version, phase: 'idle', offer: null, loaded: null, fault: null, plan: null, hold: null, from: null, resume: null };
+    this.now = { able: able && KEYS.length > 0, version, phase: 'idle', offer: null, later: false, loaded: null, fault: null, plan: null, hold: null, from: null, resume: null };
     if (!this.now.able) return;
     try { this.memory = JSON.parse(readFileSync(this.store, 'utf8')) as Memory; } catch { /* the first start of a version that can do this */ }
-    const { last, tried, resume, fault } = this.memory;
+    const { last, tried, told, resume, fault } = this.memory;
     if (last && isLater(version, last)) this.memory.from = last;
     // its installer was started, and still this is the old one
     const failed = tried && isLater(tried, version) ? fault ?? 'installer' : fault;
     this.now = { ...this.now, from: this.memory.from ?? null, resume: resume ?? null, fault: failed ?? null };
-    this.memory = { last: version, ...(this.memory.from && { from: this.memory.from }), ...(failed && { fault: failed }) };
+    this.memory = { last: version, ...(this.memory.from && { from: this.memory.from }), ...(failed && { fault: failed }), ...(told && { told }) };
     this.keep();
-    this.timers.push(setTimeout(() => { this.byItself(); this.timers.push(setInterval(() => this.byItself(), EVERY)); }, FIRST), setInterval(() => this.watch(), 1000));
+    this.timers.push(setInterval(() => { this.byItself(); this.watch(); }, 1000));
   }
 
   state(): UpdateState { return this.now; }
@@ -70,9 +74,23 @@ export class Updates {
   }
 
   private byItself(): void {
+    const now = Date.now();
+    if (this.now.later && !this.later.holds(this.now.offer?.version, now)) this.set({ later: false });
     // nobody asked, so nobody hears of a computer without a connection
-    if (this.wanted()) void this.look(false);
+    if (this.rhythm.due(now) && this.wanted()) void this.look(false);
   }
+  /** The computer slept, or the window came to the front. */
+  woke(): void { this.rhythm.woke(Date.now()); }
+  front(): void { this.rhythm.front(Date.now()); }
+
+  /** The bar becomes a small sign. */
+  wait(): void {
+    if (!this.now.offer) return;
+    this.later.say(this.now.offer.version, Date.now());
+    this.set({ later: true });
+  }
+  /** And back, when the user comes for it. */
+  back(): void { this.later.forget(); this.set({ later: false }); }
 
   /** Everything it asks goes through one session of its own, and this is its only door. */
   private library(): NsisUpdater {
@@ -90,10 +108,20 @@ export class Updates {
   }
   private heard = 0;
 
-  async look(asked = true): Promise<void> {
-    if (!this.now.able || !['idle', 'newest', 'found'].includes(this.now.phase)) return;
+  look(asked = true): Promise<void> {
+    if (this.looking) return this.looking;
+    if (!this.now.able || !['idle', 'newest', 'found'].includes(this.now.phase)) return Promise.resolve();
+    this.rhythm.began(Date.now());
+    this.looking = this.ask(asked).then((good) => { this.rhythm.ended(Date.now(), good); this.looking = null; });
+    return this.looking;
+  }
+
+  /** False when nobody could say what the newest version is. */
+  private async ask(asked: boolean): Promise<boolean> {
     const before = this.now;
-    this.set({ phase: 'looking', ...(asked && { fault: null }) });
+    // what is offered already stays as it is meanwhile, and may be loaded
+    if (!this.update) this.set({ phase: 'looking', ...(asked && { fault: null }) });
+    const end = (phase: UpdateState['phase'], more: Partial<UpdateState>): void => this.set({ ...more, phase: this.now.phase === 'loading' ? 'loading' : phase });
     try {
       const updater = this.library();
       const answer = await updater.netSession.fetch(`${FEED}latest/download/update.json`, { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(20_000) });
@@ -101,26 +129,33 @@ export class Updates {
       const text = await answer.text();
       let update: Update;
       try { update = opened(text, KEYS); } catch (error) { throw new Refused((error as Error).message); }
-      if (!isLater(update.version, app.getVersion())) { this.update = null; return this.set({ phase: 'newest', offer: null }); }
+      if (!isLater(update.version, app.getVersion())) { this.update = null; end('newest', { offer: null }); return true; }
+      if (update.version === this.update?.version && update.sha512 === this.update.sha512) return true;
       updater.setFeedURL({ provider: 'generic', url: `${FEED}download/v${update.version}/`, useMultipleRangeRequest: false });
       const found = await within(updater.checkForUpdates(), 30_000);
       if (!found?.isUpdateAvailable || !sameFile(found.updateInfo, update)) throw new Refused('latest.yml does not name what was signed.');
       this.update = update;
       const { version, date, size, news } = update;
-      this.set({ phase: 'found', offer: { version, date, size, news } });
+      end('found', { offer: { version, date, size, news }, later: this.later.holds(version, Date.now()) });
+      if (this.memory.told !== version) { this.memory.told = version; this.keep(); this.shout(version); }
+      return true;
     } catch (error) {
       const fault = faultOf(error, false);
       // what is not ours is worth a word in the log even when nobody asked
       if (fault === 'refused') { console.error(String(error)); this.update = null; }
-      this.set({ phase: this.update ? 'found' : 'idle', offer: this.update ? before.offer : null, ...(asked && { fault }) });
+      end(this.update ? 'found' : 'idle', { offer: this.update ? before.offer : null, ...(asked && { fault }) });
+      return false;
     }
   }
 
   async load(): Promise<void> {
-    const { update } = this;
-    if (!update || this.now.phase !== 'found') return;
-    const updater = this.library(), token = new CancellationToken();
+    if (!this.update || this.now.phase !== 'found') return;
     this.set({ phase: 'loading', loaded: null, fault: null });
+    // a look that goes on may still bring a newer one, or take this one away
+    await this.looking;
+    const { update } = this;
+    if (!update) return this.set({ phase: 'idle', offer: null, fault: 'refused' });
+    const updater = this.library(), token = new CancellationToken();
     this.heard = Date.now();
     const watch = setInterval(() => { if (Date.now() - this.heard > SILENCE) token.cancel(); }, 1000);
     try {
@@ -153,6 +188,8 @@ export class Updates {
     // at once when nobody works at this very moment; later only after a while without work
     this.freeSince = hold ? 0 : 1;
     this.set({ plan: when, hold });
+    // nothing is left to say until the app is closed
+    if (when === 'close') this.wait();
     if (when === 'free') this.watch();
   }
 

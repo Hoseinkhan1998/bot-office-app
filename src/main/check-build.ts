@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 declare const __CHECK_KEY__: string | null | undefined;
 
-interface Wishes { feed?: string; simulated?: boolean; watched?: boolean; /** Milliseconds until it looks, and between two looks. */ first?: number; every?: number }
+interface Wishes { feed?: string; simulated?: boolean; watched?: boolean; /** Milliseconds until it looks, and between two looks. */ first?: number; every?: number; /** After looks that failed. */ again?: number[] }
 
 export const CHECK: (Wishes & { key: string }) | null = typeof __CHECK_KEY__ === 'string' ? (() => {
   let wishes: Wishes = {};

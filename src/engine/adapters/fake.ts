@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { Attachment, Identity, ModelInfo, Probe } from '../../shared/engine-types';
 import { withoutWish } from '../naming';
 import { forkBy } from './common';
+import { prepare } from './prepare';
 import { AgentError, type Adapter, type EndReason, type OpenOptions, type Session } from './types';
 
 /** What a script can do. Office tools go through the real local server, with the real token. */
@@ -51,6 +52,8 @@ export class FakeAdapter implements Adapter {
   live = 0;
   /** A tool that ignores a polite stop. */
   deaf = false;
+  /** Takes so long, in ms, to make a project ready for its first use. */
+  prepares = 0;
   /** A tool that takes no words into a running turn. */
   stubborn = false;
   /** A tool that says how full its session is and can sum it up. */
@@ -91,6 +94,10 @@ export class FakeAdapter implements Adapter {
     const history = known ? known.slice(0, forked === 'point' ? Number(fork.point) : undefined) : this.histories.get(id) ?? [];
     this.histories.set(id, history);
     this.opened.push(options);
+    if (this.prepares && options.sandbox === 'project') {
+      const { prepares } = this;
+      await prepare({ folder: options.folder, quiet: 50, tell: (on) => options.onEvent({ type: 'preparing', on }), signal: options.signal, first: () => new Promise((done) => setTimeout(done, prepares)) });
+    }
     this.live++;
     if (fork && this.forkDies === 'opening') {
       await new Promise((done) => setTimeout(done, 50));

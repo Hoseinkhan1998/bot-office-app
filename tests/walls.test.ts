@@ -54,14 +54,14 @@ it('allows one other way, and a second only after the first one brought somethin
   expect(task(o)).toMatchObject({ status: 'blocked', returns: 2 });
 });
 
-it('refuses to return when the sandbox does not start, and lets other faults go back as before', async () => {
+it('refuses to return only when the sandbox was not ready twice, and lets other faults go back as before', async () => {
   const answers: { ok: boolean; text: string }[] = [];
   let rounds = 0;
   const o = await office({ PM: stubborn(answers, () => ({})), Sara: async (agent) => { if (++rounds === 1) return agent.end('crashed'); agent.end('sandbox'); } });
   o.engine.sendToPm(o.chat, 'go');
-  await until(() => answers.length === 2);
-  expect(answers.map((one) => one.ok)).toEqual([true, false]);
-  expect(answers[1]!.text).toMatch(/protected area[\s\S]*ask_ceo/);
+  await until(() => answers.length === 3);
+  expect(answers.map((one) => one.ok)).toEqual([true, true, false]);
+  expect(answers[2]!.text).toMatch(/protected area[\s\S]*another tool[\s\S]*ask_ceo/);
 });
 
 it('asks for another way when a finished task is returned to do what was refused', async () => {

@@ -9,6 +9,7 @@ import { attach, browser, openBrowser, startMarking, useWeb, web } from '../web'
 import { MarkSheet, MarkTools } from './Marks';
 import { Doorway, goTo } from './Chat';
 import { HoldBar } from './Web';
+import { UpdateChip } from './Updates';
 import { Face, Icon, IconButton, Trouble } from './parts';
 
 function Tabs({ tabs, active, children }: { tabs: Tab[]; active: string; children?: ReactNode }) {
@@ -236,7 +237,7 @@ export function Browser({ children }: { children?: ReactNode }) {
   const errors = async (): Promise<void> => { const found = await web(browser.errors()); if (found?.errors.length) attach({ kind: 'errors', ...found }); };
   return (
     <section className="browser" style={{ width: wide }} aria-label={text.browser}>
-      <Tabs tabs={tabs} active={active}>{covers && (whole || chat === 'closed') && children}</Tabs>
+      <Tabs tabs={tabs} active={active}>{covers && (whole || chat === 'closed') && children}<UpdateChip on="browser" /></Tabs>
       <div className="bar">
         <IconButton icon="back" label={text.back} disabled={!tab.canBack} onClick={() => void web(browser.back())} />
         <IconButton icon="forward" label={text.forward} disabled={!tab.canForward} onClick={() => void web(browser.forward())} />
