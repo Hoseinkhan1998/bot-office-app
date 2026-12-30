@@ -16,6 +16,7 @@ import { flyTo } from './Labels';
 import { Commands, Files, Outside } from './Facts';
 import { Folded, LiveWork, nowStep, useRunning } from './Course';
 import { FullSign } from './Full';
+import { folding, Long } from './Long';
 import { UpdateChip } from './Updates';
 import { Decided, ProposalCard } from './Proposal';
 import type { Proposal } from '../../../shared/hiring';
@@ -301,7 +302,7 @@ const Entry = memo(({ event, last }: { event: EngineEvent; last: boolean }) => {
     return (
       <article className="me">
         {(files.length > 0 || skills.length > 0 || data['plan'] === true || page) && <div className="files">{page && <span className="file" title={page.url}><Icon name="globe" /><bdi>{page.title || page.url}</bdi></span>}{data['plan'] === true && <span className="file"><Icon name="list" />{text.box.plan}</span>}{skills.map((one) => <span key={one.id} className="file"><Icon name="spark" /><bdi>{one.name}</bdi></span>)}{files.map((file) => (file.mime.startsWith('image/') ? <Picture key={file.id} id={file.id} name={file.name} opens /> : <span key={file.id} className="file"><Icon name="clip" /><bdi>{file.name}</bdi>{file.size !== undefined && <small>{sizeOf(file.size)}</small>}</span>))}</div>}
-        {said && <p dir={dirOf(said)}>{said.split(/((?:^|(?<=\s))@(?:"[^"\n]+"|[^\s"]*[./][^\s"]*))/).map((one, i) => (i % 2 ? <code key={i} dir="ltr">{one}</code> : one))}</p>}
+        {said && <Long chat={event.conversationId ?? ''} seq={event.seq ?? 0} dir={dirOf(said)}>{said.split(/((?:^|(?<=\s))@(?:"[^"\n]+"|[^\s"]*[./][^\s"]*))/).map((one, i) => (i % 2 ? <code key={i} dir="ltr">{one}</code> : one))}</Long>}
         <div className="foot"><time>{data['to'] ? <>{text.to} <bdi>{to}</bdi> · </> : null}{clock(event.at)}</time>
         <div className="acts"><CopyButton small read={() => said} /><IconButton icon="pencil" label={text.box.again} onClick={() => { if (typeof data['to'] === 'string') writeTo(data['to']); void sayAgain({ text: said, files, skills, plan: data['plan'] === true }); }} /></div></div>
       </article>
@@ -415,6 +416,22 @@ function Timeline() {
     if (!fold?.matches('.facts-seen')) return;
     if ((fold as HTMLDetailsElement).open) requestAnimationFrame(look); else follow.current = false;
   };
+  /** A long message opens downwards from where it is. Closed, it leaves what is below it in place when its beginning was out of sight. */
+  useEffect(() => {
+    folding.change = (message, change) => {
+      const box = ref.current!, edge = box.getBoundingClientRect().top;
+      const at = (): { top: number; bottom: number } => message.getBoundingClientRect();
+      const was = at();
+      change();
+      const now = at();
+      if (now.bottom - now.top < was.bottom - was.top && was.top < edge) {
+        box.scrollTop += at().bottom - was.bottom;
+        const over = edge + 8 - at().top;
+        if (over > 0) box.scrollTop -= over;
+      }
+      look();
+    };
+  }, []);
   useLayoutEffect(() => { follow.current = !conversationId || !places.has(conversationId); put.current = 0; settle(); }, [conversationId, reading]);
   // new words at the end
   useLayoutEffect(() => { if (follow.current) settle(); });
