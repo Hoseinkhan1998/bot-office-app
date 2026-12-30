@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
-import type { Attachment, Identity, ModelInfo, Probe, Quota } from '../../shared/engine-types';
+import type { Attachment, Identity, ModelInfo, Probe, Quota, Updater } from '../../shared/engine-types';
 import { signIn, type Outcome, type Watch } from '../login';
 import { LineProcess } from '../process';
 import type { Ask } from '../rules';
@@ -81,7 +81,7 @@ export class ClaudeAdapter implements Adapter {
   }
 
   // it knows itself how it was installed and also updates through npm
-  async updater(): Promise<{ command: string; byHand: boolean } | null> {
+  async updater(): Promise<Updater | null> {
     await this.program.find();
     return updaterOf(this.program.owner, 'claude', { command: 'claude update', byHand: false });
   }

@@ -11,6 +11,8 @@ import { hasSubject } from '../shared/naming';
 import type { Added, BranchList, BranchLock, BranchNow, Card, ChatChange, CopyOffer, Deleting, NewTeam, Team, Who } from '../shared/engine-types';
 import { PORTS } from '../shared/chrome-link';
 import { Accounts, THINKS, type Own } from './accounts';
+import { accepted } from './adapters/winget';
+import { isNewer } from '../shared/version';
 import { AgentError, type Adapter, type AgentEvent, type EndReason, type Fork, type Session } from './adapters/types';
 import { OfficeServer } from './mcp';
 import { TaskPages, type Eyes, type Shown } from './pages';
@@ -1750,7 +1752,11 @@ export class Engine {
       if (this.closed) return null;
       this.store.keep(`newest:${provider}`, known);
     }
-    return { version: known.version, ...updater };
+    const { program } = adapter, here = program?.current;
+    if (!program || !here) return { version: known.version, ...updater };
+    // the large file is only looked at when there is something to renew
+    const due = !here.fits || Boolean(known.version && here.version && isNewer(known.version, here.version));
+    return { version: known.version, here: here.version, ...(due ? await accepted(updater, program.tool, here.path) : updater) };
   }
 
   async update(provider: Provider): Promise<Probe> {

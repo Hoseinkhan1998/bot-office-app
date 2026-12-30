@@ -1,6 +1,6 @@
 import type { Outcome } from '../login';
 import { randomUUID } from 'node:crypto';
-import type { Attachment, Identity, ModelInfo, Probe } from '../../shared/engine-types';
+import type { Attachment, Identity, ModelInfo, Probe, Updater } from '../../shared/engine-types';
 import { withoutWish } from '../naming';
 import { forkBy } from './common';
 import { prepare } from './prepare';
@@ -81,7 +81,7 @@ export class FakeAdapter implements Adapter {
   async connect(): Promise<Outcome> { return { step: 'done', words: '', fault: null, code: 0 }; }
   async identity(): Promise<Identity> { return this.account; }
   async newest(): Promise<string | null> { return this.latest; }
-  async updater(): Promise<{ command: string; byHand: boolean }> { return { command: 'fake update', byHand: false }; }
+  async updater(): Promise<Updater> { return { command: 'fake update', byHand: false }; }
   async update(): Promise<void> { this.version = this.latest ?? this.version; }
 
   async open(options: OpenOptions): Promise<Session> {
