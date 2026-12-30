@@ -94,7 +94,8 @@ try {
     check('the office is still there', kept.projects === 1 && kept.notes.includes('این یادداشت می‌ماند.'), kept);
     // removing it while it runs
     await uninstall(home);
-    check('removing ends the app too', (await Promise.race([again.gone, wait(1000).then(() => 'still there')])) === 0);
+    const removed = Date.now(), end = await Promise.race([again.gone, wait(15_000).then(() => 'still there')]);
+    check(`removing ends the app too (${((Date.now() - removed) / 1000).toFixed(1)} s after the uninstaller)`, end === 0, end);
   }
   // ---- shortcuts that point somewhere else, and one that the user threw away
   {

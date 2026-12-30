@@ -175,9 +175,13 @@ app.on('window-all-closed', () => app.quit());
 
 // Every agent, the running project and what they started must end before the app does.
 let ended = false;
+let ending = false;
 app.on('before-quit', (event) => {
-  if (ended || !engine) return;
+  if (ended || (!engine && !ending)) return;
   event.preventDefault();
+  // asked again meanwhile, by the user or an installer: the first time goes on
+  if (ending || !engine) return;
+  ending = true;
   const closing = engine;
   chrome?.close();
   engine = undefined;
