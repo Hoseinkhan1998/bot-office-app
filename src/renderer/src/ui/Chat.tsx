@@ -16,6 +16,7 @@ import { flyTo } from './Labels';
 import { Commands, Files, Outside } from './Facts';
 import { Folded, LiveWork, nowStep, useRunning } from './Course';
 import { FullSign } from './Full';
+import { UpdateChip } from './Updates';
 import { Decided, ProposalCard } from './Proposal';
 import type { Proposal } from '../../../shared/hiring';
 import { WebCard } from './Web';
@@ -503,6 +504,7 @@ export function Chat() {
           {project && <small title={project.folder}><bdi>{project.name}</bdi></small>}
         </div>
         {!seen && (sample || simulated) && <span className="chip sampled" title={text.simulatedNote}>{sample ? text.sample.badge : text.simulated}</span>}
+        <UpdateChip on="chat" />
         {/* beside the office the name needs the room; the notes are in its menu, which a new chat does not have */}
         {(full || !named) && project && <IconButton icon="note" data-do="notes" label={text.notes} onClick={() => useOffice.setState({ window: { kind: 'notes', project: project.id } })} />}
         {!list && !over && <IconButton icon="plus" data-do="new" label={text.newChat} keys="Ctrl+N" onClick={() => { startConversation(); focusBox(); }} />}

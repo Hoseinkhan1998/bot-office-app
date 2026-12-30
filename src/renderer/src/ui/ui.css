@@ -1,5 +1,6 @@
 html, body, #root { font: 400 14px/1.75 'Vazirmatn Variable', 'Segoe UI', sans-serif; }
-.app { position: relative; display: flex; height: 100%; overflow: hidden; color: var(--ink); direction: ltr; }
+#root { display: flex; flex-direction: column; }
+.app { position: relative; display: flex; flex: 1; min-height: 0; overflow: hidden; color: var(--ink); direction: ltr; }
 /* the columns have the same sides in every language, what is in them follows the language */
 [dir='rtl'] .app > * { direction: rtl; }
 .stage { position: relative; isolation: isolate; container: stage / inline-size; flex: 1; min-width: 0; overflow: hidden; color: var(--ink); }
@@ -745,7 +746,25 @@ p + .account { margin-top: 10px; }
 .app .halt .icon { width: 22px; height: 22px; fill: currentcolor; }
 .app, .app *:not(.meansbox, .list) { scrollbar-color: var(--bar); }
 
-/* ---- a newer version of the app: a quiet sign, on the side where the word "simulated" stands in tests */
+/* ---- a newer version of the app: a bar that pushes the rest down, so that it covers nothing */
+.update-bar { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-height: 44px; padding: 5px 14px; box-sizing: border-box; background: var(--fill); color: var(--on-fill); line-height: 1.5; animation: update-bar .22s ease-out; }
+@keyframes update-bar { from { margin-top: -44px; } }
+@media (prefers-reduced-motion: reduce) { .update-bar { animation: none; } }
+.update-bar > .icon { flex: none; width: 19px; height: 19px; }
+.update-bar p { flex: 1 1 200px; min-width: 0; margin: 0; }
+.update-bar .share { display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
+.update-bar .share > span { min-width: 40px; }
+.update-bar progress { width: min(260px, 26vw); height: 8px; accent-color: var(--on-fill); }
+.update-bar .ways { display: flex; align-items: center; gap: 4px; }
+.update-bar button { min-height: 32px; padding: 2px 12px; border: 1px solid transparent; border-radius: 9px; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
+.update-bar button:hover { background: var(--fill-dark); }
+.update-bar button:focus-visible { outline: 2px solid var(--on-fill); outline-offset: 2px; }
+.update-bar button.go { background: var(--on-fill); color: var(--fill); font-weight: 650; }
+.update-bar button.go:hover { text-decoration: underline; }
+/* after "later", in the head of whatever fills the window */
+.app .update-chip { flex: none; gap: 5px; min-height: 28px; padding: 1px 10px; border: 1px solid var(--accent); border-radius: 99px; background: none; color: var(--accent-dark); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.update-bar-chip .icon { width: 15px; height: 15px; }
+/* and over the office, on the side where the word "simulated" stands in tests */
 .app .fresh { position: absolute; z-index: 2; top: 18px; inset-inline-end: 18px; display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 3px 14px; border: 1px solid var(--accent); border-radius: 99px; background: var(--paper); color: var(--accent-dark); font-weight: 600; box-shadow: var(--shadow-low); }
 .app .fresh.told { padding-inline-end: 4px; color: var(--ink); font-weight: 500; }
 .app .simulated ~ .fresh { top: 60px; }

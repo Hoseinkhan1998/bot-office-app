@@ -34,5 +34,5 @@ export type ChromeMethod = (typeof CHROME_METHODS)[number];
 export const UPDATE_EVENTS = 'updates:event';
 export const updateChannel = (method: string): string => `updates:${method}`;
 /** And for a newer version of the app. */
-export const UPDATE_METHODS = ['state', 'look', 'load', 'install', 'seen', 'page'] as const satisfies readonly Exclude<keyof UpdatesApi, 'subscribe'>[];
+export const UPDATE_METHODS = ['state', 'look', 'load', 'wait', 'install', 'seen', 'page'] as const satisfies readonly Exclude<keyof UpdatesApi, 'subscribe'>[];
 export type UpdateMethod = (typeof UPDATE_METHODS)[number];

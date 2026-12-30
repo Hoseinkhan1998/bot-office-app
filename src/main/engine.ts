@@ -26,6 +26,7 @@ import { answer } from './answers';
 import { CHECK } from './check-build';
 import { INSTALLED } from './installed';
 import { wear, wearing } from './theme';
+import { toFront } from './window';
 
 /** Written by `npm run dist`; an app that was not built that way has none. */
 const noticesFile = (): string => join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'out'), 'NOTICES.txt');
@@ -215,7 +216,7 @@ function notify(engine: Engine, event: EngineEvent, office: () => BrowserWindow 
   if (!(needs && notifyNeeds && !front) && !(ended && notifyDone)) return;
   const title = needs ? (fa ? `${who} منتظر شماست` : `${who} needs you`) : direct ? (fa ? `${who} جواب داد` : `${who} answered`) : fa ? 'مدیر پروژه جواب داد' : 'Your PM answered';
   const note = new Notification({ title: project ? `${title} · ${project}` : title, body: String(event.data['what'] ?? event.data['said'] ?? event.data['text'] ?? event.data['message'] ?? '').slice(0, 140) });
-  note.on('click', () => { const window = office(); if (window?.isMinimized()) window.restore(); window?.show(); window?.focus(); });
+  note.on('click', () => toFront(office()));
   notices = [...notices.slice(-49), { chat: event.conversationId, note }];
   note.show();
 }

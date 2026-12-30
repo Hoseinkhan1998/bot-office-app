@@ -15,6 +15,7 @@ import { Problem } from '../shared/problem';
 import { introduce } from './installed';
 import { SAMPLE, sampleReady, tidySamples } from './sample';
 import { ground, wearStored } from './theme';
+import { toFront } from './window';
 
 // Laptops with two GPUs: ask for the fast one.
 app.commandLine.appendSwitch('force_high_performance_gpu');
@@ -127,9 +128,7 @@ let updates: Updates | undefined;
 const alone = app.requestSingleInstanceLock();
 if (!alone) app.quit();
 app.on('second-instance', () => {
-  if (office?.isMinimized()) office.restore();
-  office?.show();
-  office?.focus();
+  toFront(office);
 });
 
 if (alone) void app.whenReady().then(() => {

@@ -149,7 +149,7 @@ try {
   await page.evaluate(() => window.desk.setSettings({ lookForUpdates: true }));
   await until(page, (one) => one.phase === 'found');
   check('switched on, it finds the new one by itself', (await state(page)).offer?.version === newer, await state(page));
-  check('a quiet sign says so', await page.locator('button.fresh:not(.full-sign)').isVisible());
+  check('a bar says so', await page.locator('.update-bar').isVisible());
   await close(page);
   wish();
   page = await open(persian);
@@ -235,15 +235,14 @@ try {
   const heading = () => page.evaluate(() => JSON.parse(sessionStorage.getItem('kept') ?? '{}'));
   await wait(500);
   const opened = await heading();
-  await page.click('button.fresh:not(.full-sign)');
-  await page.locator('dialog .main').click();
+  await page.locator('.update-bar .go').click();
   await until(page, (now) => now.phase === 'ready');
   await page.evaluate(async (talk) => { await window.desk.sendToPm(talk, 'slow please'); }, opened.conversationId);
   await untilState(page, (now) => now.works.length > 0);
   await wait(3000);
   const waits = await until(page, (now) => now.hold === 'work', 5000);
   check('it knows that somebody works', waits.hold === 'work', waits);
-  await page.locator('dialog .main').click();
+  await page.locator('.update-bar .go').click();
   const began = Date.now();
   let idle = 0;
   while (Date.now() - began < 180_000) {

@@ -14,7 +14,7 @@ export type Template = Exclude<Role, 'pm' | 'ceo'>;
 const en = {
   update: {
     fresh: 'New version', ready: 'Ready to update', loading: 'Loading…', updated: 'The app was updated to', failed: 'The update did not work', title: 'New version', now: 'you have', none: (version: string) => `You have version ${version}.`,
-    size: (size: string) => `At most ${size} to download, mostly much less.`, load: 'Update', restart: 'Restart now', whenFree: 'When the work is done', whenClosed: 'When I close the app', takeBack: 'Not yet', readyLong: 'Ready. The app closes, updates itself and opens again; this takes a moment.',
+    size: (size: string) => `At most ${size} to download, mostly much less.`, load: 'Update', here: 'is here.', comes: 'is loading.', isReady: 'is ready.', news: 'What is new', later: 'Later', again: 'Try again', restart: 'Restart now', whenFree: 'When the work is done', whenClosed: 'When I close the app', takeBack: 'Not yet', readyLong: 'Ready. The app closes, updates itself and opens again; this takes a moment.',
     atClose: 'It updates itself when you close the app.', byItself: 'The app restarts by itself as soon as it is free.', leaving: 'Closing for the update…',
     holds: { work: 'Someone is still working.', question: 'A question or a request still waits for an answer.', project: 'One of your projects is running.', sample: 'The sample day is open.' } as Record<Hold, string>,
     auto: 'Look for new versions by itself', look: 'Look now', looking: 'Looking…', newest: 'This is the newest version.', page: 'Download page', oldStays: 'You keep the version you have.',
@@ -298,7 +298,7 @@ const en = {
 const fa: typeof en = {
   update: {
     fresh: 'نسخهٔ تازه', ready: 'آمادهٔ به‌روزرسانی', loading: 'در حال دریافت…', updated: 'برنامه به‌روز شد. نسخهٔ', failed: 'به‌روزرسانی انجام نشد', title: 'نسخهٔ تازه', now: 'نسخهٔ شما', none: (version) => `نسخهٔ شما ${version} است.`,
-    size: (size) => `حداکثر ${size} دریافت می‌شود و معمولاً خیلی کمتر.`, load: 'به‌روزرسانی', restart: 'همین حالا دوباره باز شود', whenFree: 'وقتی کار تمام شد', whenClosed: 'وقتی برنامه را بستم', takeBack: 'فعلاً نه', readyLong: 'آماده است. برنامه بسته و به‌روز می‌شود و دوباره باز می‌شود؛ کمی طول می‌کشد.',
+    size: (size) => `حداکثر ${size} دریافت می‌شود و معمولاً خیلی کمتر.`, load: 'به‌روزرسانی', here: 'آمد.', comes: 'در حال دریافت است.', isReady: 'آماده است.', news: 'چه چیزی تازه است؟', later: 'بعداً', again: 'دوباره امتحان کن', restart: 'همین حالا دوباره باز شود', whenFree: 'وقتی کار تمام شد', whenClosed: 'وقتی برنامه را بستم', takeBack: 'فعلاً نه', readyLong: 'آماده است. برنامه بسته و به‌روز می‌شود و دوباره باز می‌شود؛ کمی طول می‌کشد.',
     atClose: 'وقتی برنامه را ببندید، به‌روز می‌شود.', byItself: 'برنامه همین که آزاد شد، خودش دوباره باز می‌شود.', leaving: 'برنامه برای به‌روزرسانی بسته می‌شود…',
     holds: { work: 'هنوز کسی کار می‌کند.', question: 'یک سؤال یا درخواست هنوز منتظر جواب است.', project: 'یکی از پروژه‌های شما در حال اجراست.', sample: 'روز نمونه باز است.' },
     auto: 'خودش دنبال نسخهٔ تازه بگردد', look: 'الان بگرد', looking: 'در حال جست‌وجو…', newest: 'این تازه‌ترین نسخه است.', page: 'صفحهٔ دریافت', oldStays: 'نسخهٔ فعلی شما سر جایش می‌ماند.',

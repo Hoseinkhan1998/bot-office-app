@@ -12,6 +12,8 @@ export interface UpdateState {
   phase: 'idle' | 'looking' | 'newest' | 'found' | 'loading' | 'ready' | 'leaving';
   /** Plain lines for the user. */
   offer: { version: string; date: string; size: number; news: { en: string[]; fa?: string[] } } | null;
+  /** The user has said "later": a small sign instead of the bar. */
+  later: boolean;
   /** Bytes, while it loads. */
   loaded: { done: number; total: number } | null;
   fault: UpdateFault | null;
@@ -29,6 +31,8 @@ export interface UpdatesApi {
   subscribe(listener: (state: UpdateState) => void): () => void;
   look(): Promise<void>;
   load(): Promise<void>;
+  /** Not now: the bar comes back the next day, at the next start or with a newer version. */
+  wait(): Promise<void>;
   /** `free` restarts as soon as nobody works; `close` waits for the user; null takes the wish back. */
   install(when: 'free' | 'close' | null): Promise<void>;
   /** The user has read that the app was updated, or why not. */
