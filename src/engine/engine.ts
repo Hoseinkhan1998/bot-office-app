@@ -165,6 +165,8 @@ interface Run {
   pointed: Map<string, number>;
   /** It did more than look and talk. */
   acted: boolean;
+  /** It did something in a window of this computer. */
+  inWindow: boolean;
   // what was seen in this round of the task
   before: Snapshot | null;
   texts: Texts;
@@ -219,7 +221,7 @@ interface Run {
 
 /** What was seen in one round of a task; a new round begins with nothing. */
 const round = () => ({
-  cuts: 0, reminded: false, mended: false, broken: [], looked: new Map(), pointed: new Map(), acted: false, before: null, stood: null, second: null, plain: false, texts: new Map(), commands: [], edits: [], allowedEdits: new Set<string>(), beyond: new Map(), gitFiles: null, unsandboxed: new Set<string>(), denied: new Map(), walls: new Set<string>(),
+  cuts: 0, reminded: false, mended: false, broken: [], looked: new Map(), pointed: new Map(), acted: false, inWindow: false, before: null, stood: null, second: null, plain: false, texts: new Map(), commands: [], edits: [], allowedEdits: new Set<string>(), beyond: new Map(), gitFiles: null, unsandboxed: new Set<string>(), denied: new Map(), walls: new Set<string>(),
   read: new Map(), opening: new Map(), walled: null, shared: false, ms: 0, tokens: 0, report: null, pages: null, held: null, granted: new Set<string>(), web: null, desktop: null, came: new Map<string, unknown>(), skills: new Set<string>(),
 });
 
@@ -2372,6 +2374,7 @@ export class Engine {
       if (error instanceof Later) return error.message;
       throw error;
     } finally {
+      if (desktop.used) { run.acted = run.inWindow = true; desktop.used = false; }
       if (run.turn === turn) turn.lastSign = this.now();
     }
   }
@@ -3878,7 +3881,7 @@ export class Engine {
   private settleDirect(run: Run, task: StoredTask, reason: EndReason, why: string, endAs: Turn['endAs'], resetsAt: number | null, damaged: Damage[]): void {
     const { files, outside, commands, ms, tokens, pages, sites, warnings, skills } = task.evidence!;
     // when the PM only looked, for example at the work of others, that is no work of its own
-    const looked = run.role === 'pm' && task.kind === 'research' && !run.denied.size && !sites?.length && !outside?.length;
+    const looked = run.role === 'pm' && task.kind === 'research' && !run.inWindow && !run.denied.size && !sites?.length && !outside?.length;
     const acted = !looked && (run.acted || run.denied.size > 0 || files.length > 0 || Boolean(outside?.length) || Boolean(pages?.length) || Boolean(sites?.length) || Boolean(skills?.length) || Boolean(this.rootOf(task).apart));
     const cut = reason === 'stopped' || reason === 'outside';
     task.quiet = task.quiet !== false && !acted;

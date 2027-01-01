@@ -231,6 +231,13 @@ describe('a window', () => {
     expect(desktop.acts).toEqual(['press Save']);
   });
 
+  it('counts as work when something was done there, and not when it was only looked at', async () => {
+    const o = await start(async (agent) => { await agent.tool('desktop_look', look); if (agent.text.includes('press')) await agent.tool('desktop_act', act('press', 4)); agent.say('ok'); }, true);
+    const ends = () => o.log.filter((one) => one.type === 'direct-ended');
+    for (const [i, words] of ['look', 'press it'].entries()) { o.engine.send(o.chat, o.ids['Dev']!, words); await until(() => ends().length > i); }
+    expect(ends().map((one) => one.data['acted'])).toEqual([false, true]);
+  });
+
   it('starts programs, but none that are only looked at', async () => {
     const said = await run([['desktop_act', { action: 'launch', text: 'notepad' }], ['desktop_act', { action: 'launch', text: 'cmd' }], ['desktop_act', { action: 'launch', text: 'C:\\x\\a.bat' }], ['desktop_act', { action: 'launch', text: 'Bot Office' }]]);
     expect(said.map((one) => one.slice(0, 2))).toEqual(['ok', 'no', 'no', 'no']);

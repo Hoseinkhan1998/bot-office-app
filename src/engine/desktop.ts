@@ -143,6 +143,8 @@ export class TaskDesktop {
   private count = 0;
   private acts = 0;
   private pictures = 0;
+  /** A step was begun in a window, or a program was started. */
+  used = false;
   private letters = 0;
   /** Said first when something ends the work between a step and its answer. */
   private done = '';
@@ -256,6 +258,7 @@ export class TaskDesktop {
       this.living();
       const before = this.last!;
       this.desktop.point?.(this.desk.who, win, item.box, action);
+      this.used = true;
       try { await this.desktop.act(item, action, text, this.stop.signal); } catch (error) {
         if (error instanceof Failed && error.unsure) { this.unsure = win.id; throw new Error(`${error.message} It is not certain whether it was done. Do not repeat it: call desktop_look first.`); }
         throw error;
@@ -271,6 +274,7 @@ export class TaskDesktop {
     const rule = ruleOf(/\.exe$/i.test(file) ? file : `${file}.exe`, false);
     if (rule !== 'use') throw new Error(rule === 'never' ? 'This program is closed to you.' : onlyLook(file));
     const before = new Set((await this.desktop.windows(this.stop.signal)).map((one) => one.id));
+    this.used = true;
     await this.desktop.launch(program, this.stop.signal);
     let fresh: Win[] = [];
     for (let i = 0; i < 8 && !fresh.length; i++) {
