@@ -2,8 +2,8 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { Failed, type Desktop, type Win } from '../src/engine/desktop';
+import { describe, expect, it, vi } from 'vitest';
+import { Failed, keysOf, type Desktop, type Win } from '../src/engine/desktop';
 import { closes, isHidden, ruleOf, weigh, type Deed, type Item } from '../src/engine/desktop-rules';
 import { answerOf, itemsOf, screensOf, smallEnv, WindowTool, windowsOf } from '../src/main/desktop/tool';
 import { DESKTOP_TOOL } from '../src/shared/desktop-tool';
@@ -173,6 +173,50 @@ describe('a window', () => {
     expect(desktop.acts).toEqual([]);
   });
 
+  const row = (name: string, button = 'Delete'): Item => item('row', '', { ref: '', kids: [item('text', name, { ref: '' }), item('cell', '', { ref: '', kids: [item('button', button)] })] });
+  const rows = (...names: string[]): Item[] => [item('list', 'Goods', { ref: '', kids: names.map((one) => row(one)) })];
+  it('has a button in every row, and a number never slides to another row', async () => {
+    const said: string[] = [];
+    const o = await start(async (agent) => {
+      const say = async (name: string, args: object) => { const it = await agent.tool(name, args as Record<string, unknown>); said.push(`${it.ok ? 'ok' : 'no'} ${it.text}`); };
+      desktop.things = rows('Milk', 'Bread', 'Tea');
+      await say('desktop_look', look);
+      desktop.things = rows('Bread', 'Tea');
+      // the first row has gone: 1 was the button of Milk, 2 is still the one of Bread
+      await say('desktop_act', act('press', 1));
+      await say('desktop_act', act('press', 1));
+      await say('desktop_act', act('press', 2));
+      // nothing tells these apart but their order, so one less makes all of them new
+      desktop.things = [item('button', 'Delete'), item('button', 'Delete'), item('button', 'Delete')];
+      await say('desktop_look', look);
+      desktop.things.shift();
+      await say('desktop_act', act('press', 5));
+      await done(agent);
+    }, true);
+    await o.engine.sendToPm(o.chat, 'go');
+    await quiet(o);
+    expect(said.map((one) => one.slice(0, 2))).toEqual(['ok', 'no', 'no', 'ok', 'ok', 'no']);
+    expect(said[1]).toContain('not there any more');
+    expect(desktop.acts).toEqual(['press Delete']);
+  });
+  it('whose rows change while the CEO is asked about money, is not touched', async () => {
+    const said: string[] = [];
+    const goods = (...names: string[]): Item[] => names.map((one) => row(one, 'Buy now'));
+    const o = await start(async (agent) => {
+      desktop.things = goods('Milk', 'Bread');
+      await agent.tool('desktop_look', look);
+      said.push((await agent.tool('desktop_act', act('press', 1))).text);
+      await done(agent);
+    }, true);
+    void o.engine.sendToPm(o.chat, 'go');
+    await until(() => pending(o).length === 1);
+    desktop.things = goods('Bread', 'Tea');
+    o.engine.answerApproval(pending(o)[0]!.id, 'once');
+    await quiet(o);
+    expect(said[0]).toContain('not there any more');
+    expect(desktop.acts).toEqual([]);
+  });
+
   it('after a step nobody can be sure of, has to be looked at first', async () => {
     const said: string[] = [];
     const o = await start(async (agent) => {
@@ -249,5 +293,23 @@ describe('the program behind it', () => {
     ] } } });
     expect(whole).toBe(false);
     expect(items.map((one) => [one.role, one.value, one.kids.length])).toEqual([['textfield', '', 0], ['list', '', 1]]);
+  });
+});
+
+describe('the pointer', () => {
+  it('is drawn only where the window can be seen', async () => {
+    vi.doMock('electron', () => ({ app: {}, BrowserWindow: class {}, nativeImage: {}, screen: {} }));
+    const { seenAt } = await import('../src/main/desktop');
+    const all = [win('w-1', 'a.exe', '', { box: { x: 0, y: 0, width: 100, height: 100 } }), win('w-3', 'c.exe', '', { low: true, box: { x: 0, y: 0, width: 900, height: 900 } }), win('w-2', 'b.exe', '', { box: { x: 50, y: 50, width: 200, height: 200 } })];
+    expect([seenAt(all, 'w-2', { x: 200, y: 200 }), seenAt(all, 'w-2', { x: 70, y: 70 }), seenAt(all, 'w-1', { x: 70, y: 70 }), seenAt(all, 'w-9', { x: 5, y: 5 })]).toEqual([true, false, true, false]);
+  });
+});
+
+describe('a window with thousands of elements', () => {
+  it('is numbered quickly', () => {
+    const rows = Array.from({ length: 4000 }, (_, i) => item('row', '', { kids: [item('text', `Row ${i}`), item('button', 'Delete')] }));
+    const began = performance.now(), keys = keysOf([...rows, ...Array.from({ length: 4000 }, () => item('group', ''))]);
+    expect(new Set(keys.values()).size).toBe(16_000);
+    expect(performance.now() - began).toBeLessThan(2000);
   });
 });

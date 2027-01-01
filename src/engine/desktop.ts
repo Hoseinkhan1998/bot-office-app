@@ -1,5 +1,6 @@
 // The windows of this computer, for somebody who has full access and a switch of its own. Which program stands behind it is
 // not known here: it comes from outside as `Desktop`, like `WebTabs`. What may be done is decided here, before anything happens.
+import { createHash } from 'node:crypto';
 import { seen } from '../shared/page-item';
 import type { WebAsk } from '../shared/web-types';
 import { all, closes, isField, isHidden, onlyLook, ruleOf, weigh, type Deed, type Item } from './desktop-rules';
@@ -38,8 +39,8 @@ export interface Desktop {
   screen(screen: Screen, dark: (windows: Win[]) => Win[], stop: AbortSignal): Promise<string>;
   act(item: Item, deed: Deed, text: string, stop: AbortSignal): Promise<void>;
   launch(program: string, stop: AbortSignal): Promise<void>;
-  /** Shows who uses this window, when it can be seen. Nobody waits for it. */
-  point?(who: { projectId: string; employeeId: string }, window: Win, at: Box | null): void;
+  /** Shows who uses this window and where, when that place can be seen. Nobody waits for it. */
+  point?(who: { projectId: string; employeeId: string }, window: Win, at: Box | null, deed: Deed | 'look'): void;
   /** Nobody uses windows any more: what the program wrote down goes. */
   rest(): void;
 }
@@ -86,6 +87,43 @@ const cut = (text: string, most = MOST_TEXT): string => { const all = line(text,
 
 /** What an element is called when the same window is looked at again. */
 const keyOf = (item: Item): string => `${item.role}|${item.name}|${item.id}`;
+/**
+ * The same for elements that look alike, such as "Delete" in every row: these are told apart by what stands around them, in the
+ * smallest part that holds anything else, and by how many are alike there too. So a number never slides to another row.
+ */
+export function keysOf(items: Item[]): Map<Item, string> {
+  const many = new Map<string, number>(), around = new Map<Item, string>();
+  // a window can have thousands of them, so each part is read once
+  const parts = new Map<Item[], { words: string; telling: Set<string> }>();
+  for (const one of all(items)) many.set(keyOf(one), (many.get(keyOf(one)) ?? 0) + 1);
+  const partOf = (part: Item[]): { words: string; telling: Set<string> } => {
+    let found = parts.get(part);
+    if (!found) {
+      const inside = all(part);
+      found = { words: createHash('sha1').update(JSON.stringify(inside.map((one) => [keyOf(one), isField(one) ? '' : one.value]))).digest('hex'), telling: new Set(inside.filter((one) => one.name !== '' || (!isField(one) && one.value !== '')).map(keyOf)) };
+      parts.set(part, found);
+    }
+    return found;
+  };
+  const walk = (part: Item[], above: Item[][]): void => {
+    for (const one of part) {
+      const key = keyOf(one);
+      if (many.get(key)! > 1) {
+        const near = [part, ...above].find((its) => { const { telling } = partOf(its); return telling.size > (telling.has(key) ? 1 : 0); }) ?? items;
+        around.set(one, `${key}|${partOf(near).words}`);
+      } else around.set(one, key);
+      walk(one.kids, [part, ...above]);
+    }
+  };
+  walk(items, []);
+  const alike = new Map<string, number>(), met = new Map<string, number>();
+  for (const key of around.values()) alike.set(key, (alike.get(key) ?? 0) + 1);
+  return new Map([...around].map(([one, key]) => {
+    const nth = (met.get(key) ?? 0) + 1;
+    met.set(key, nth);
+    return [one, `${key}|${nth} of ${alike.get(key)}`];
+  }));
+}
 
 function told(item: Item, number: number | undefined, deep: number): string {
   const states = item.states.filter((one) => one !== 'secure');
@@ -163,7 +201,7 @@ export class TaskDesktop {
       }
       const win = await this.find(window || this.last?.window.id || '');
       if (win.low) throw new Error('This window is minimised, so nothing can be seen of it, and only the CEO can bring it back: ask for that, in plain words.');
-      this.desktop.point?.(this.desk.who, win, null);
+      this.desktop.point?.(this.desk.who, win, null, 'look');
       const { look, whole } = await this.read(win);
       if (this.unsure === win.id) this.unsure = null;
       const left = MOST_PICTURES - this.pictures;
@@ -202,7 +240,7 @@ export class TaskDesktop {
       const verdict = weigh(item, action, text, win.title, items);
       if (verdict.say === 'hand') throw new Error(`${verdict.reason === 'secret' ? 'Passwords, codes and card numbers are typed only by the CEO, and nobody else reads them.' : 'This is done only by the CEO.'} Nothing was done. Tell the CEO in plain words what to do in this window.`);
       if (verdict.say === 'ask') {
-        const values = all(items).filter((one) => isField(one) && (isHidden(one) || one.value)).map((one) => ({ name: line(one.name || one.role, 80), value: isHidden(one) ? '' : seen(one.value, 1000), ...(isHidden(one) && { hidden: true as const }) }));
+        const values = all(items).filter((one) => isField(one) && (isHidden(one) || one.value)).map((one) => ({ name: line(one.name, 80), value: isHidden(one) ? '' : seen(one.value, 1000), ...(isHidden(one) && { hidden: true as const }) }));
         const ask = { type: 'act' as const, site: title, url: '', window: win.program, reason: verdict.reason, label, to: null, values: values.slice(0, 20), more: Math.max(0, values.length - 20) };
         const fine = await this.desk.patient(`window ${win.id} ${action} ${element} ${label} ${text}`, () => this.desk.ask(ask, why), {
           now: 'This costs money, so the CEO is asked first. It has not been done. End your turn now, without a report. A message tells you when you can go on.',
@@ -217,7 +255,7 @@ export class TaskDesktop {
       }
       this.living();
       const before = this.last!;
-      this.desktop.point?.(this.desk.who, win, item.box);
+      this.desktop.point?.(this.desk.who, win, item.box, action);
       try { await this.desktop.act(item, action, text, this.stop.signal); } catch (error) {
         if (error instanceof Failed && error.unsure) { this.unsure = win.id; throw new Error(`${error.message} It is not certain whether it was done. Do not repeat it: call desktop_look first.`); }
         throw error;
@@ -276,7 +314,7 @@ export class TaskDesktop {
     if (win.low) throw new Error('This window is minimised now, so nothing was done. Only the CEO can bring it back.');
     const { look } = await this.read(win);
     const item = [...look.numbers].find(([, one]) => one === number)?.[0];
-    if (!item || keyOf(item) !== keyOf(meant)) throw new Error('This element is not there any more, so nothing was done. Look at the window again.');
+    if (!item || keyOf(item) !== keyOf(meant)) throw new Error('This element is not there any more, or what stands around it has changed, so nothing was done. Look at the window again.');
     return { win, item, items: look.items };
   }
 
@@ -284,12 +322,9 @@ export class TaskDesktop {
     const { items, whole } = await this.desktop.items(win, this.stop.signal);
     const known = this.known.get(win.id) ?? new Map<string, number>();
     this.known.set(win.id, known);
-    const met = new Map<string, number>(), numbers = new Map<Item, number>();
-    for (const item of all(items)) {
+    const numbers = new Map<Item, number>();
+    for (const [item, key] of keysOf(items)) {
       if (!item.ref) continue;
-      const nth = (met.get(keyOf(item)) ?? 0) + 1;
-      met.set(keyOf(item), nth);
-      const key = `${keyOf(item)}|${nth}`;
       if (!known.has(key)) known.set(key, ++this.count);
       numbers.set(item, known.get(key)!);
     }

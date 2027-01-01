@@ -67,7 +67,7 @@ if (process.argv[1]?.endsWith('desktop-check.mjs')) {
   process.on('uncaughtException', async (error) => { console.log('BAD  stopped', error); small?.end(); await app?.close().catch(() => {}); process.exit(1); });
   const front = () => ps("Add-Type -Name F -Namespace W -MemberDefinition '[DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow();'; [W.F]::GetForegroundWindow()");
   build();
-  const started = await start({ data: 'out/desktop-check', size: [1366, 768] });
+  const started = await start({ data: 'out/desktop-check', size: [1366, 768], env: { BOT_OFFICE_ONLY_PROGRAM: 'OfficeProbe.exe' } });
   const { page, problems, folder } = started;
   ({ app } = started);
   const home = join(folder, 'desktop');
@@ -107,6 +107,23 @@ if (process.argv[1]?.endsWith('desktop-check.mjs')) {
   check('its window is closed to everybody', said[0].startsWith('no') && /office itself|no such window/.test(said[0]), said[0]);
   // the list names the windows of the user: it is looked through here and written down nowhere
   check('the list has the small window and no title of the office', said[1].includes('"Office probe" OfficeProbe.exe') && !said[1].includes('"Bot Office"'), 'not shown, because it names the windows of the user');
+
+  // a red sheet of this check stands for the office. The picture stays in memory, and only how red that place is comes out of it
+  const red = async (hidden) => {
+    await app.evaluate(async ({ BrowserWindow }, secret) => {
+      const sheet = globalThis.sheet ??= new BrowserWindow({ x: 40, y: 40, width: 160, height: 90, frame: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, show: false, backgroundColor: '#ff0000' });
+      sheet.setContentProtection(secret); sheet.showInactive();
+      await new Promise((done) => setTimeout(done, 400));
+    }, hidden);
+    const own = join(process.env.LOCALAPPDATA, 'Temp', `bo-check-${process.pid}`);
+    const answer = JSON.parse(execFileSync(resolve('out/desktop/agent-desktop.exe'), ['screenshot', '--screen', '0'], { encoding: 'utf8', maxBuffer: 80_000_000, windowsHide: true, env: { ...process.env, AGENT_DESKTOP_HOME: own } }));
+    return app.evaluate(({ nativeImage }, data) => { const image = nativeImage.createFromBuffer(Buffer.from(data, 'base64')); const { width } = image.getSize(), dots = image.toBitmap(); const at = (80 * width + 100) * 4; return [width, dots[at + 2] > 240 && dots[at + 1] < 20 && dots[at] < 20]; }, answer.data.data);
+  };
+  const plain = await red(false), secret = await red(true);
+  await app.evaluate(() => globalThis.sheet.destroy());
+  check('a window of ours is left out of the picture of a screen', plain[0] > 600 && plain[1] === true && secret[1] === false, [plain, secret]);
+  ({ said } = await run(page, [['desktop_look', { screen: 0 }]]));
+  check('an employee gets such a picture, and afterwards our window is as before', said[0].startsWith('ok picture') && !(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isContentProtected())), 'not shown');
 
   console.log('--- switched off, stopped, closed');
   let once = false;

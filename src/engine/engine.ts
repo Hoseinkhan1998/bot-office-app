@@ -2148,7 +2148,7 @@ export class Engine {
     this.tellCourses();
     let answer: unknown;
     try { answer = this.carryOut(run, name, args); } catch (error) { end('bad'); throw error; }
-    if (answer instanceof Promise) return answer.then((value: unknown) => { end('ok'); return value; }, (error: unknown) => { end('bad'); throw error; });
+    if (answer instanceof Promise) return answer.then((value: unknown) => { if (name === 'desktop_look' && args['screen'] === undefined) course.call(id, run.desktop?.named('', 0).window ?? ''); end('ok'); return value; }, (error: unknown) => { end('bad'); throw error; });
     end('ok');
     return answer;
   }

@@ -130,6 +130,14 @@ export class Recorder {
     this.trim();
   }
 
+  /** What it was about, when only its answer tells. */
+  call(id: string, name: string): void {
+    const one = this.running.get(id);
+    if (!one || one.act.name || !name) return;
+    one.act.name = withoutSecrets(name).slice(0, 2000);
+    this.touch(one.part);
+  }
+
   end(id: string, state: 'ok' | 'bad' | 'not', exitCode: number | null = null): void {
     for (const [key, { part, act }] of this.running) {
       if (key !== id && !key.startsWith(`${id} `)) continue;

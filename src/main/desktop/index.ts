@@ -5,9 +5,14 @@ import { basename, join } from 'node:path';
 import { Failed, type Box, type Desktop, type Screen, type Win } from '../../engine/desktop';
 import type { Deed, Item } from '../../engine/desktop-rules';
 import { DESKTOP_TOOL } from '../../shared/desktop-tool';
+import type { Look } from '../browser/pointer';
+import { Pointers } from './pointer';
 import { itemsOf, screensOf, WindowTool, windowsOf } from './tool';
 
 const WIDEST = 1280;
+/** Whether nothing lies over this place: the list goes from front to back. */
+export const seenAt = (windows: Pick<Win, 'id' | 'low' | 'box'>[], id: string, { x, y }: { x: number; y: number }): boolean =>
+  windows.find((one) => !one.low && x >= one.box.x && y >= one.box.y && x < one.box.x + one.box.width && y < one.box.y + one.box.height)?.id === id;
 const wait = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
 /** Makes a picture small, and grey where nobody may look. The boxes are in points of the picture itself. */
@@ -26,18 +31,36 @@ export function covered(data: unknown, boxes: (size: { width: number; height: nu
   return (size.width > WIDEST ? image.resize({ width: WIDEST }) : image).toJPEG(75).toString('base64');
 }
 
+/** A check names the one program it opened itself, so that nothing of the user's windows gets into its talks. Dead in the finished app. */
+const ONLY = !app.isPackaged && process.env['BOT_OFFICE_DEBUG'] === '1' ? process.env['BOT_OFFICE_ONLY_PROGRAM'] : undefined;
+
 export class Windows implements Desktop {
   private readonly tool: WindowTool;
-  point?: Desktop['point'];
+  private readonly pointers = new Pointers();
+  private last: Win[] = [];
+  private looks: ((who: { projectId: string; employeeId: string }) => Look) | null = null;
 
   constructor(data: string) {
     this.tool = new WindowTool(join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'out'), 'desktop', DESKTOP_TOOL.file), join(data, 'desktop'));
     this.tool.empty();
   }
 
+  /** The names and colours come later than the engine. */
+  connect(looks: (who: { projectId: string; employeeId: string }) => Look): void { this.looks = looks; }
+  /** The office closes: no window of ours may keep it alive. */
+  close(): void { this.looks = null; this.pointers.end(); }
+
+  point(who: { projectId: string; employeeId: string }, window: Win, at: Box | null, deed: Deed | 'look'): void {
+    const box = at && at.width > 0 ? at : window.box, to = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    if (!this.looks || !seenAt(this.last, window.id, to)) return;
+    this.pointers.show(`${who.projectId} ${who.employeeId}`, this.looks(who), window.box, to, deed === 'look' ? '' : deed === 'write' ? 'type' : deed === 'scroll' ? 'down' : 'click');
+  }
+
   async windows(stop: AbortSignal): Promise<Win[]> {
     const mine = new Set(app.getAppMetrics().map((one) => one.pid)), file = basename(process.execPath).toLowerCase();
-    return windowsOf(await this.tool.call(['list-windows'], stop), (program, pid) => mine.has(pid) || program.toLowerCase() === file);
+    const all = windowsOf(await this.tool.call(['list-windows'], stop), (program, pid) => mine.has(pid) || program.toLowerCase() === file), glass = this.pointers.ids();
+    this.last = all.filter((one) => !glass.includes(one.id));
+    return ONLY ? this.last.filter((one) => one.ours || one.program === ONLY) : this.last;
   }
   async screens(stop: AbortSignal): Promise<Screen[]> { return screensOf(await this.tool.call(['list-displays'], stop)); }
   async items(window: Win, stop: AbortSignal): Promise<{ items: Item[]; whole: boolean }> {
