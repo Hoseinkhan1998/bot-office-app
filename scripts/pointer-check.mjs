@@ -266,6 +266,8 @@ const parts = {
     await shut();
   },
   async comes() {
+    // without a window of its own Chromium says it is in front, and then the tab rightly stays; front-check.mjs tries it with a real one
+    if (inChrome) return console.log('     not tried here: see front-check.mjs');
     const active = async () => (inChrome ? (await worker(context, ID)).evaluate(async (address) => (await chrome.tabs.query({ active: true })).some((one) => one.url?.startsWith(address)), site) : page.evaluate(async () => { const { tabs, active } = await window.browser.state(); return Boolean(tabs.find((one) => one.id === active)?.held); }));
     const other = async () => { if (inChrome) return popup.bringToFront(); await page.evaluate(async () => { const { tabs } = await window.browser.state(); await window.browser.selectTab(tabs.find((one) => !one.held).id); }); };
     if (!inChrome) {
