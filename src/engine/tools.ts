@@ -218,6 +218,7 @@ export const TOOLS: Record<ToolName, Tool> = {
         address: { ...line, description: 'A full address, such as "https://example.com/page".' },
         why: { type: 'string', minLength: 1, maxLength: 300, description: 'One sentence for the CEO, in the language of the CEO: what you need this site for.' },
         use: { type: 'boolean', description: 'True when you must click, choose or type there. Without it you only look: follow plain links, scroll, read.' },
+        browser: { type: 'string', enum: ['office', 'chrome'], description: 'The browser the CEO asked for in this part of the work: "office" is the one inside the office, "chrome" is the CEO\'s own Chrome. Leave it out when the CEO said nothing about it. web_look and web_act then mean the page opened last.' },
       },
     },
   },

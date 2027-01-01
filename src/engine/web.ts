@@ -110,8 +110,10 @@ export interface Desk {
   who: { projectId: string; employeeId: string; conversationId: string };
   /** What the CEO already said about this site in this browser, for this task, this chat or always. */
   rule(site: string, where: Where): 'look' | 'use' | 'never' | undefined;
-  /** The browser the CEO chose for the site. Nobody else chooses, and a task stays with it. */
+  /** The browser the CEO chose for the site. A task stays with it. */
   where(site: string): Where;
+  /** The CEO spoke of this browser for the site, as the employee says. It opens nothing that is not allowed there. */
+  name(site: string, where: Where): void;
   /** This site is used only in the browser of the office. */
   stay(site: string): void;
   /** Whether the card can offer the CEO's Chrome. */
@@ -150,6 +152,9 @@ const backOf = ({ by, went }: Back): string => (by === 'ceo' ? 'The CEO was at t
 /** The employee hears it with a message that came while the CEO keeps the page. */
 export const KEPT = 'The CEO still has the page and keeps it, but wrote to you. Do what the message says as far as it goes without the page. When you need the page, call web_look; then you wait for it again.';
 export const BACK = 'The office gave the page back to you, because the CEO wrote. Call web_look to see how it is now, then go on with what the CEO says.';
+/** The browser of the CEO is meant. Only a guess for when the employee names none, so words for the other browser end it. */
+export const speaksOfChrome = (text: string): boolean => /\bchrome\b|کروم/i.test(text) && !/داخلی|مرورگر(?:\s+(?:خود|خودِ|توی|تو))?\s+(?:آفیس|دفتر)|\binternal\b|\bbuilt-?\s?in\b|\boffice(?:['’]s)?\s+browser\b|\bbrowser of the office\b/i.test(text);
+const AWAY = 'The CEO asked for Chrome, but Chrome is not connected to the office now, so nothing was opened. Tell the CEO so. Open it in the browser of the office only when the CEO is content with that.';
 const END = 'End your turn now, without a report. A message tells you when you can go on.';
 const short = (text: string, most = 200): string => seen(text, most).replaceAll('\n', ' ');
 
@@ -275,12 +280,12 @@ export class TaskWeb {
   }
 
   /** Sees to it that the CEO allowed this on the site, or throws what the employee should hear. */
-  private async allowed(url: string, wants: 'look' | 'use', why: string, fresh = false): Promise<'look' | 'use'> {
+  private async allowed(url: string, wants: 'look' | 'use', why: string, fresh = false, browser?: Where): Promise<'look' | 'use'> {
     const site = siteOf(url);
     if (!site) throw new Error('This is no web page.');
     if (site === this.own) return 'use';
     const said = () => this.desk.rule(site, fresh ? this.desk.where(site) : this.place);
-    const rule = said();
+    const rule = browser ? this.desk.rule(site, browser) : said();
     const no = `The CEO does not want you to use ${site}. Do not look for a way around it. Go on without this site and say so in your report.`;
     if (rule === 'never') throw new Error(no);
     if (rule === 'use' || (rule === 'look' && (wants === 'look' || this.only.has(site)))) return rule;
@@ -288,8 +293,9 @@ export class TaskWeb {
     if (rule === 'look' && wants === 'look') return 'look';
     this.tab?.tell('asks', site);
     // more of the same site stays in its browser; for a new one the CEO may choose
-    const chosen = fresh ? this.desk.where(site) : this.place;
-    const chrome = fresh && !rule ? this.desk.chrome() : undefined;
+    const chosen = !fresh ? this.place : !browser ? this.desk.where(site) : rule ? browser : 'office';
+    const there = fresh && !rule ? this.desk.chrome() : undefined;
+    const chrome = !browser || !there ? there : browser === 'chrome' ? 'wanted' : there === 'away' ? undefined : 'ready';
     const known = chosen === 'chrome' || await this.tabs.known(site).catch(() => false);
     await this.desk.patient(`site ${site} ${wants}`, () => this.desk.ask({ type: 'site', site, url: short(url, 500), wants, known, ...(chosen === 'chrome' && { where: chosen }), ...(chrome && { chrome }) }, why), {
       now: `The CEO is asked whether you may use ${site}. ${END}`, then: `The CEO answered about ${site}. Do the same step again: either it works now, or the office says what was decided.`,
@@ -300,7 +306,7 @@ export class TaskWeb {
     throw new Error(now === 'never' ? no : `Nobody allowed ${site} in time. Go on without it and say so in your report.`);
   }
 
-  open({ address, use, why }: { address: string; use: boolean; why: string }): Promise<Shown> {
+  open({ address, use, why, browser }: { address: string; use: boolean; why: string; browser?: Where | undefined }): Promise<Shown> {
     return this.queue('opens', async () => {
       const given = this.desk.given(null);
       const url = addressOf(address) ?? (given && address.startsWith('/') ? addressOf(new URL(address, given.url).href) : null);
@@ -319,9 +325,13 @@ export class TaskWeb {
           else throw numbers.length || /^[\d.]+$|:/.test(hostname) || isLocal(hostname) || /\.local$/i.test(hostname) ? near() : new Error(`No website was found under the name ${hostname}.`);
         }
       }
-      if (!(mine?.own)) await this.allowed(url, use ? 'use' : 'look', why, true);
+      const own = Boolean(mine?.own);
+      if (browser === 'chrome' && !around && !own && !['ready', 'wanted'].includes(this.desk.chrome() ?? '')) throw new Error(AWAY);
+      const named = around || own ? undefined : browser;
+      if (!own) await this.allowed(url, use ? 'use' : 'look', why, true, named);
+      if (named) this.desk.name(site, named);
       // Chrome and its extension open nothing near
-      const where = mine?.own || around ? 'office' : this.desk.where(site);
+      const where = own || around ? 'office' : this.desk.where(site);
       if (this.tab && where !== this.place) this.leaveAll();
       this.place = where;
       const done = await this.careful(url, why);
@@ -337,7 +347,7 @@ export class TaskWeb {
       try { await this.tab.open(url); } finally { if (nearOf(this.tab?.address() ?? '') !== this.near) this.near = ''; }
       done();
       // with a question the card says it; nobody asks here
-      return this.answer(true, around && this.desk.chrome() ? 'Pages of this computer and its network open only in the browser of the office, not in Chrome.' : where === 'office' && this.desk.free() && this.desk.chrome() === 'away' ? 'The CEO spoke of Chrome, but Chrome is not connected to the office now, so this is the browser of the office. Say so in your answer.' : '');
+      return this.answer(true, around && (browser === 'chrome' || this.desk.chrome()) ? 'Pages of this computer and its network open only in the browser of the office, not in Chrome.' : named === 'chrome' && where === 'office' ? 'The CEO chose the browser of the office for this site.' : where === 'office' && !named && this.desk.free() && this.desk.chrome() === 'away' ? 'The CEO spoke of Chrome, but Chrome is not connected to the office now, so this is the browser of the office. Say so in your answer.' : '');
     });
   }
 

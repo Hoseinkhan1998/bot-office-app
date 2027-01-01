@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Approval, Level } from '../src/shared/engine-types';
 import type { Where } from '../src/shared/web-types';
 import type { Thing } from '../src/engine/web-rules';
-import { MOST_HELD, reachesOut, type Back, type By, type Holder, type Step, type WebTab, type WebTabs, type Wish } from '../src/engine/web';
+import { MOST_HELD, reachesOut, speaksOfChrome, type Back, type By, type Holder, type Step, type WebTab, type WebTabs, type Wish } from '../src/engine/web';
 import type { Having } from '../src/engine/page-back';
 import { siteOf } from '../src/engine/sites';
 import { asked, done, give, office, pending, person, quiet, simplePm, task, until, type Office, type Role, team, who } from './office';
@@ -140,6 +140,62 @@ describe('the browser a site is used in', () => {
     await until(() => o.engine.tasks().length === 3);
     await quiet(o);
     expect(tabs.places).toEqual(['chrome']);
+  });
+
+  it('is the one the employee names, but never more than the CEO allowed there', async () => {
+    const said: string[] = [];
+    const go = (browser?: string) => ['web_open', { address: SHOP, why: 'x', ...(browser && { browser }) }] as const;
+    const o = await start({ PM: boss, Dev: async (agent) => { for (const one of ['chrome', 'office', 'chrome', undefined]) said.push((await agent.tool(...go(one))).text); await done(agent); } });
+    tabs.there = true;
+    await o.engine.sendToPm(o.chat, 'go');
+    const card = await next(o);
+    expect(card.web).toMatchObject({ chrome: 'wanted' });
+    o.engine.answerApproval(card.id, 'look', 'chrome');
+    await until(() => pending(o).length === 1 && pending(o)[0]!.id !== card.id);
+    // a yes for Chrome is none for the other browser
+    expect(pending(o)[0]!.web).toMatchObject({ chrome: 'ready' });
+    o.engine.answerApproval(pending(o)[0]!.id, 'look', 'office');
+    await quiet(o);
+    expect(asked(o.file)).toHaveLength(2);
+    expect(tabs.places).toEqual(['chrome', 'office', 'chrome']);
+    expect(said.map((one) => one.includes('Chrome of the CEO'))).toEqual([true, false, true, true]);
+  });
+
+  it('stays what the CEO chose on the card, whatever was named', async () => {
+    const said: string[] = [];
+    const o = await start({ PM: boss, Dev: async (agent) => { said.push((await agent.tool('web_open', { address: SHOP, why: 'x', browser: 'chrome' })).text); await done(agent); } });
+    tabs.there = true;
+    await o.engine.sendToPm(o.chat, 'go');
+    o.engine.answerApproval((await next(o)).id, 'look', 'office');
+    await quiet(o);
+    expect(tabs.places).toEqual(['office']);
+    expect(said[0]).toContain('chose the browser of the office');
+  });
+
+  it('is not silently another one while Chrome is away', async () => {
+    const said: string[] = [];
+    const o = await start({ PM: boss, Dev: async (agent) => { said.push((await agent.tool('web_open', { address: SHOP, why: 'x', browser: 'chrome' })).text); await done(agent); } });
+    await o.engine.sendToPm(o.chat, 'go');
+    await quiet(o);
+    expect(said[0]).toContain('not connected');
+    expect([tabs.places, asked(o.file)]).toEqual([[], []]);
+  });
+
+  it('is guessed from the last message alone', async () => {
+    const o = await start({ PM: async (agent) => { if (/reported/.test(agent.text)) return simplePm(() => {})(agent); await give(agent, 'Dev'); }, Dev: visit([], SHOP) });
+    tabs.there = true;
+    for (const [text, chrome] of [['with my Chrome', 'wanted'], ['once more', 'ready']] as const) {
+      await o.engine.sendToPm(o.chat, text);
+      const card = await next(o);
+      expect(card.web).toMatchObject({ chrome });
+      o.engine.answerApproval(card.id, 'look', 'office');
+      await quiet(o);
+    }
+  });
+
+  it('is guessed only from words that mean Chrome alone', () => {
+    for (const one of ['look with Chrome', 'با کروم ببین', 'توی Chrome خودم باز کن']) expect(speaksOfChrome(one)).toBe(true);
+    for (const one of ['go', 'نه کروم، توی مرورگر داخلی', 'مرورگر آفیس بهتر از کروم است', 'the internal one, not Chrome', 'use the built-in browser, not chrome', 'the office browser and not chrome', 'chromed steel']) expect(speaksOfChrome(one)).toBe(false);
   });
 });
 
