@@ -289,7 +289,7 @@ class Tabs implements WebTabs {
       address: () => url, title: () => title,
       open: async (to) => { if (await holder.route(to, true, this.numbers) === null) throw new Error(`refused ${to}`); url = to; },
       back: async () => false, view: async () => ({ url, title, lines: ['h1 "Page"'], blind: [], at: 1, of: 1 }), read: async () => ({ text: 'words', whole: 5, blind: [] }), picture: async () => '',
-      find: async () => { throw new Error('none'); }, act: async () => {}, scroll: async () => {}, key: async () => {}, wait: async () => true, news: () => ({ refused: [], popups: [] }), tell: () => {}, held: () => null, hand: () => {}, end: () => {},
+      find: async () => { throw new Error('none'); }, act: async () => {}, scroll: async () => {}, key: async () => {}, wait: async () => true, news: () => ({ refused: [], popups: [] }), tell: () => {}, held: () => null, having: () => null, expect: (() => new Promise<never>(() => {})) as unknown as WebTab['expect'], give: async () => {}, hand: () => {}, end: () => {},
     };
   }
   async open(holder: Holder): Promise<WebTab> { return this.tab(holder, 'plain'); }

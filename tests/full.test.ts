@@ -45,6 +45,7 @@ const STEPS: Record<string, [Thing, ActReason | 'secret' | 'captcha', boolean]> 
   password: [thing({ tag: 'input', type: 'password', field: true }), 'secret', true],
   puzzle: [thing({ text: "I'm not a robot" }), 'captcha', true],
 };
+const never = (() => new Promise<never>(() => {})) as unknown as WebTab['expect'];
 class Tabs implements WebTabs {
   acts: string[] = [];
   places: Where[] = [];
@@ -58,7 +59,7 @@ class Tabs implements WebTabs {
       address: () => url, title: () => 't', open: async (to) => { url = to; }, back: async () => false,
       view: async () => ({ url, title: 't', lines: [], blind: [], at: 1, of: 1 }), read: async () => ({ text: '', whole: 0, blind: [] }), picture: async () => 'eA==',
       find: async (name) => STEPS[name]![0], act: async (_one, step: Step) => { this.acts.push(step.kind); }, scroll: async () => {}, key: async () => {}, wait: async () => true,
-      news: () => ({ refused: [], popups: [] }), tell: () => {}, held: () => null, hand: () => {}, end: () => {},
+      news: () => ({ refused: [], popups: [] }), tell: () => {}, held: () => null, having: () => null, expect: never, give: async () => {}, hand: () => {}, end: () => {},
     };
   }
   take = async (): Promise<null> => null;

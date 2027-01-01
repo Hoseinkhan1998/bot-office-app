@@ -225,7 +225,9 @@ export class Tabs {
       case 'Page.downloadWillBegin': if (!tab.user) this.tell({ tab: name, news: 'refused', what: 'saving a file; that does not work in Chrome, only the CEO can do it there' }); return;
       case 'Network.webSocketCreated': if (!tab.user) void this.live(tab, String(params['url'])); return;
       case 'Runtime.bindingCalled': {
-        if (params['name'] !== SAYS || tab.user) return;
+        if (params['name'] !== SAYS) return;
+        // that the user did something, and never what
+        if (tab.user) { this.tell({ tab: name, news: 'touched' }); return; }
         try { const { x, y, key } = JSON.parse(String(params['payload'])) as Record<string, unknown>; this.tell({ tab: name, news: 'touched', ...(typeof x === 'number' && { x }), ...(typeof y === 'number' && { y }), ...(typeof key === 'string' && { key: key.slice(0, 30) }) }); } catch { /* no word of ours */ }
         return;
       }

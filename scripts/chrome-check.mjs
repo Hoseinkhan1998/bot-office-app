@@ -3,9 +3,10 @@
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { createServer as createSecure } from 'node:https';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { browser as open_, NAME, pair, pause, small, until, worker } from './chrome-shell.mjs';
+import { codeStory } from './code-story.mjs';
 import { idsOf, newIn, start, wholeState } from './shell.mjs';
 import { NAMES, sites } from './web-pages.mjs';
 
@@ -17,6 +18,21 @@ const web = await sites();
 let app, context, thieves;
 const close = async () => { await context?.close().catch(() => {}); await app?.close().catch(() => {}); };
 process.on('uncaughtException', async (error) => { console.log('BAD  stopped', error); await close(); process.exit(1); });
+
+/** Builds the extension as it was published with 1.13.0 into this folder. */
+async function publicOne(folder) {
+  const COMMIT = '4fd651e', there = resolve('out/extension-1.13.0');
+  rmSync(there, { recursive: true, force: true });
+  mkdirSync(there, { recursive: true });
+  try {
+    execFileSync('git', ['archive', '-o', join(there, 'it.tar'), COMMIT, 'extension', 'src/shared', 'scripts', 'package.json', 'vite.extension.config.ts', 'tsconfig.json']);
+    execFileSync(join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-xf', 'it.tar'], { cwd: there });
+    execFileSync(process.execPath, [resolve('node_modules/vite/bin/vite.js'), 'build', '--config', 'vite.extension.config.ts', '--logLevel', 'error'], { cwd: there, stdio: 'pipe' });
+  } catch (error) { console.log('--  ', String(error.stderr ?? error).slice(0, 600)); return false; }
+  rmSync(folder, { recursive: true, force: true });
+  cpSync(join(there, 'out/extension'), folder, { recursive: true });
+  return true;
+}
 
 // ------------------------------------------------------------- a site that tries every way out
 
@@ -289,11 +305,40 @@ await talk;
 check('and it comes back', step === 1 && said[1].startsWith('ok'), said);
 for (const one of context.pages()) if (one !== mine && one !== popup) await one.close();
 
+console.log('--- nobody waits in silence');
+{
+  const its = async () => until(async () => context.pages().findLast((one) => one !== mine && one !== popup && /\/(code|inside)$/.test(one.url())));
+  const badge = () => ours.evaluate(async () => (await chrome.action.getBadgeBackgroundColor({})).slice(0, 3).join());
+  await page.reload();
+  await page.waitForFunction(() => window.officeDebug);
+  if (!(await page.locator('.composer').count())) await page.locator('.enter').click();
+  await page.waitForSelector('.composer');
+  await pause(1500);
+  await codeStory({
+    page, check, address: `${web.shop}code`, person: sara, name: 'Chrome',
+    hands: {
+      place: 'chrome', held: heldNow, touch: async () => (await its()).mouse.click(400, 20), go: async () => (await its()).locator('#go').click(),
+      type: async (text) => { const it = await its(); await it.bringToFront(); await it.locator('#code').click(); await it.locator('#code').pressSequentially(text); },
+    },
+    view: async (size) => { if (size === 'talk' && !(await page.locator('.chat[data-size=full]').count())) { await page.locator('.chat [data-do=full]').click(); await pause(700); } },
+    looks: async (size, what) => {
+      if (size !== 'talk') return;
+      check(`the number on the icon is amber, and the small window says it first (${what})`, await until(async () => await badge() === '240,169,43') && await until(async () => (await popup.locator('li.calls button.main').textContent()) === 'Done, go on'), [await badge(), await popup.textContent('main')]);
+    },
+  });
+  check('and teal again afterwards', await until(async () => await badge() === '13,117,112'), await badge());
+}
+for (const one of context.pages()) if (one !== mine && one !== popup) await one.close();
+
 console.log('--- a tab the user hands over');
 // the window chooses the project as it is loaded
 await page.reload();
 await page.waitForSelector('.composer textarea, .hud, button');
 await pause(3000);
+// a new chat is with the PM again
+if (!(await page.locator('.composer').count())) await page.locator('.enter').click();
+await page.locator('.composer textarea').focus();
+await page.keyboard.press('Control+n');
 await mine.goto(web.shop);
 await mine.locator('#name').pressSequentially('half a word');
 await mine.bringToFront();
@@ -365,6 +410,43 @@ context = await launch(false);
 check('and after a new start of Chrome', Boolean(await until(async () => (await chromeOf()).state === 'on', 45_000)), await chromeOf());
 await context.close();
 await app.close();
+// the extension of 1.13.0 as it was published, in the middle of work, when the app becomes a newer one
+const source = 'out/extension/manifest.json', built = readFileSync(source, 'utf8');
+const newer = (to) => writeFileSync(source, built.replace(/"version": "[^"]+"/, `"version": "${to}"`));
+const number = async () => { const it = context.serviceWorkers().findLast((one) => one.url().includes(ID)); return it.evaluate(() => chrome.runtime.getManifest().version); };
+if (await publicOne(extension)) {
+  const was = JSON.parse(readFileSync(join(extension, 'manifest.json'), 'utf8')).version;
+  // the app is of the same number first, so that somebody has a tab through the old extension
+  rmSync('out/extension-now', { recursive: true, force: true });
+  cpSync('out/extension', 'out/extension-now', { recursive: true });
+  try {
+    rmSync('out/extension', { recursive: true });
+    cpSync(extension, 'out/extension', { recursive: true });
+    context = await launch(false);
+    started = await start({ data: 'out/chrome-check', fresh: false, env });
+    ({ app, page } = started);
+    check('the published extension of 1.13.0 runs', await until(async () => (await chromeOf()).state === 'on', 45_000) && (await number()) === was, was);
+    await page.evaluate((id) => window.desk.stopEmployee(id), sara);
+    check('and somebody has a tab through it', Boolean(await begin()));
+  } finally {
+    rmSync('out/extension', { recursive: true, force: true });
+    cpSync('out/extension-now', 'out/extension', { recursive: true });
+  }
+  newer('1.99.1');
+  process.kill(await app.evaluate(() => process.pid), 'SIGKILL');
+  started = await start({ data: 'out/chrome-check', fresh: false, env });
+  ({ app, page } = started);
+  check('the newer app renews it, although somebody had a tab at that moment', Boolean(await until(async () => (await chromeOf()).state === 'on' && !(await chromeOf()).old && await number() === '1.99.1', 100_000)), await chromeOf());
+  await app.close();
+  newer(JSON.parse(built).version);
+  // from now on the manifest in the folder is laid again at the next start
+  started = await start({ data: 'out/chrome-check', fresh: false, env });
+  ({ app, page } = started);
+  check('and it connects with this one too', Boolean(await until(async () => (await chromeOf()).state === 'on' && !(await chromeOf()).old, 100_000)), await chromeOf());
+  await context.close();
+  await app.close();
+} else console.log('--   the published extension could not be built here');
+writeFileSync(source, built);
 // an extension of an older app, and a newer app
 const card = join(extension, 'manifest.json');
 const version = JSON.parse(readFileSync(card, 'utf8')).version;

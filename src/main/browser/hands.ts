@@ -3,7 +3,8 @@
 import { app, nativeImage, type Session } from 'electron';
 import type { Thing } from '../../engine/web-rules';
 import { siteOf } from '../../engine/sites';
-import { Interrupted, type Holder, type Step, type WebTab, type WebTabs, type WebView } from '../../engine/web';
+import { differs, goesBack, placeOf, type Having } from '../../engine/page-back';
+import { Interrupted, type Back, type By, type Holder, type Step, type WebTab, type WebTabs, type WebView, type Wish } from '../../engine/web';
 import { seen } from '../../shared/page-item';
 import { Problem } from '../../shared/problem';
 import type { Grip, WebDoing } from '../../shared/web-types';
@@ -22,6 +23,8 @@ const WIDEST = 1280;
 const COLOUR = '#0d7570';
 /** So often the page hears that the mouse in it still belongs to somebody. */
 const BEAT = 1000;
+/** So often a page in the hands of the user is asked whether the user is done. */
+const ASKS = 1000;
 const { wayOf } = paths();
 /** What a field takes only as a whole and never letter by letter. */
 const WHOLE = /^(date|time|month|week|datetime-local|color|range)$/;
@@ -55,12 +58,23 @@ export interface Lent {
 }
 
 interface Frame { id: string; name: string }
+/** What the page says about itself while the user has it: never a word that was typed, only whether there is one. */
+interface Present { half: boolean; open: boolean; there: boolean; chosen: boolean; marks: number[] }
 
 export class Hold implements WebTab {
   readonly grip: Grip;
   /** It stays for the user when the task is over. */
   private keep: boolean;
-  private waiting: { promise: Promise<'same' | 'changed'>; done(how: 'same' | 'changed'): void } | null = null;
+  private waiting: { promise: Promise<Back>; done(back: Back): void } | null = null;
+  /** Why the user has it, and what is known since. */
+  private why: Having | null = null;
+  private wish: Wish | null = null;
+  private user = { did: false, at: 0, chosen: false };
+  private first: { url: string; look: Present } | null = null;
+  private expected: { wish: Wish; done(how: 'there' | By): void } | null = null;
+  private readonly returns = new Map<string, number>();
+  private giving: Promise<void> | null = null;
+  private timer: NodeJS.Timeout | null = null;
   private taken = false;
   private over: string | null = null;
   private shown = false;
@@ -291,7 +305,7 @@ export class Hold implements WebTab {
     this.refuse(this.away(url));
     return false;
   }
-  moved(): void { this.moves++; }
+  moved(): void { this.moves++; if (this.why) this.user.at = Date.now(); }
   /** What the website said to the request for the page. */
   answered(status: number): void { if (status >= 400) this.refuse(`the website itself answered with the error ${status}`); }
   /** Null: the user has the page, and the usual rules count. */
@@ -310,49 +324,134 @@ export class Hold implements WebTab {
 
   // ------------------------------------------------------------- who has it
 
-  /** A real click or key of the user in the page takes it over. */
+  /** A real click or key of the user in the page takes it over. What key it was is used for one thing only: to know our own. */
   touched(input: { x?: number; y?: number; key?: string }): void {
     const { ours, lens } = this;
     // a page says where it was in the page, the window of the office where it was on the glass
     const near = (x: number, y: number): boolean => input.x !== undefined && Math.abs(x - input.x) < 2 && Math.abs(y - input.y!) < 2;
     if (ours && Date.now() < ours.until && ('key' in ours ? ours.key === input.key : near(ours.x, ours.y) || near((ours.x - lens.x) * lens.by, (ours.y - lens.y) * lens.by))) return;
-    if (this.grip.state !== 'taken') this.hand();
+    this.passed();
+  }
+  /** The user did something there, in the page or with a button of the browser. */
+  passed(): void {
+    if (this.over !== null) return;
+    // a paused page was stopped on purpose, and a click there does not change that
+    if (this.grip.state !== 'taken') this.stood(this.expected?.wish ?? null, this.expected ? this.expected.wish.reason : this.grip.state === 'paused' ? 'kept' : 'touch');
+    Object.assign(this.user, { did: true, at: Date.now() });
+    this.expected?.done('there');
   }
 
   private stand(state: 'paused' | 'taken'): void {
     this.grip.state = state;
     if (!this.waiting) {
-      let done!: (how: 'same' | 'changed') => void;
+      let done!: (back: Back) => void;
       this.waiting = { promise: new Promise((it) => { done = it; }), done };
     }
     this.lent.changed();
   }
-  held(): Promise<'same' | 'changed'> | null { return this.waiting?.promise ?? null; }
+  held(): Promise<Back> | null { return this.waiting?.promise ?? null; }
+  having(): Having | null { return this.grip.state === 'works' ? null : this.grip.state === 'paused' ? 'kept' : this.why; }
   pause(): void { if (this.grip.state === 'works' && this.over === null) this.stand('paused'); }
-  hand(): void {
-    if (this.grip.state === 'taken' || this.over !== null) return;
+  /** The button: the user keeps the page until the user says so. */
+  take(): void {
+    if (this.over !== null) return;
+    this.stood(null, 'kept');
+    this.expected?.done('there');
+  }
+  expect(wish: Wish): Promise<'there' | By>;
+  expect(wish: null): void;
+  expect(wish: Wish | null): Promise<'there' | By> | void {
+    this.expected = null;
+    if (wish) this.grip.wants = true; else delete this.grip.wants;
+    this.lent.changed();
+    if (!wish) return;
+    return new Promise((done) => { this.expected = { wish, done: (how) => { this.expected = null; done(how); } }; });
+  }
+  hand(wish: Wish): void { if (this.over === null && this.why !== 'kept') this.stood(wish, wish.reason); }
+  /** From now on the user has the page, for this reason. */
+  private stood(wish: Wish | null, why: Having): void {
+    Object.assign(this, { wish, why });
+    if (this.grip.state === 'taken') return this.watch();
     this.taken = this.keep = true;
+    this.user = { did: false, at: Date.now(), chosen: false };
+    this.first = null;
     void this.gone();
     this.stand('taken');
-    if (this.wired) void this.lie(true).catch(() => {});
+    if (this.wired) void this.lie(true).catch(() => {}).then(() => this.watch()); else this.watch();
   }
-  give(): void {
-    if (this.grip.state === 'works' || this.over !== null) return;
-    const how = this.taken ? 'changed' : 'same';
-    const { waiting } = this;
-    const back = (): void => {
-      if (this.over !== null) return;
-      this.taken = false;
-      this.grip.state = 'works';
-      this.grip.doing = 'thinks';
-      this.grip.detail = '';
-      this.waiting = null;
-      this.news();
-      this.lent.changed();
-      waiting?.done(how);
-    };
+  give(by: By): Promise<void> {
+    if (this.over !== null) return Promise.resolve();
+    // the card is still open, and the user is done already
+    if (this.grip.state === 'works') { this.expected?.done(by); return Promise.resolve(); }
+    if (by !== 'office') this.returns.clear();
+    if (this.giving) return this.giving.then(() => this.give(by));
+    return (this.giving = this.returning(by).finally(() => { this.giving = null; }));
+  }
+  private async returning(by: By, went = false): Promise<void> {
+    const began = Date.now();
     // the page is guarded again before the employee hears of it
-    if (this.taken && this.wired) void this.lie(false).catch(() => {}).finally(back); else back();
+    if (this.taken && this.wired) await this.lie(false).catch(() => {});
+    if (this.over !== null) return;
+    // the user came back in that moment
+    if (by === 'office' && this.user.at > began && this.user.did) { if (this.wired) await this.lie(true).catch(() => {}); return this.watch(); }
+    const { waiting, taken } = this;
+    this.taken = false;
+    Object.assign(this.grip, { state: 'works', doing: 'thinks', detail: '' });
+    Object.assign(this, { waiting: null, why: null, wish: null, first: null });
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    this.news();
+    this.lent.changed();
+    waiting?.done({ how: taken ? 'changed' : 'same', by, ...(went && { went: true as const }) });
+  }
+
+  // ------------------------------------------------------------- whether the user is done
+
+  /** The reason together with the place, so that the next page of a long sign-in is no circle. */
+  private get circle(): string { return `${this.why} ${this.wish?.selector ?? ''} ${(this.first?.url ?? '').split(/[?#]/)[0]}`; }
+  private watch(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    if (this.over !== null || this.grip.state !== 'taken' || this.why === 'kept') return;
+    this.timer = setTimeout(() => void this.done().catch(() => false).then((back) => { if (!back && !this.giving) this.watch(); }), ASKS);
+  }
+  private async done(): Promise<boolean> {
+    if (this.giving || this.over !== null || this.grip.state !== 'taken') return false;
+    const line = this.lent.line();
+    if (!line?.alive() || this.lent.fault()) return false;
+    const loading = line.loading();
+    const url = placeOf(this.lent.address());
+    const look = await this.present();
+    if (!look) return false;
+    const first = (this.first ??= { url, look });
+    const moved = url !== first.url;
+    const changed = differs(first.look.marks, look.marks) || ((first.look.open || first.look.half) && !look.open && !look.half);
+    const { why, user } = this;
+    if (!why || this.giving || (this.grip.state as Grip['state']) !== 'taken') return false;
+    const back = goesBack({ why, returns: this.returns.get(this.circle) ?? 0, quiet: Date.now() - user.at, did: user.did, loading, moved, changed, gone: this.wish?.selector !== '' && !look.there, chosen: user.chosen, open: look.open, half: look.half });
+    if (!back) return false;
+    if (why !== 'touch') this.returns.set(this.circle, (this.returns.get(this.circle) ?? 0) + 1);
+    await (this.giving = this.returning('office', moved || changed || user.chosen || (why !== 'touch' && !look.there)).finally(() => { this.giving = null; }));
+    return (this.grip.state as Grip['state']) === 'works';
+  }
+  /** Asks every part of the page that can be asked. */
+  private async present(): Promise<Present | null> {
+    await this.ready();
+    const { name, inner } = Hold.split(this.wish?.selector ?? '');
+    const all: Present = { half: false, open: false, there: false, chosen: false, marks: [] };
+    for (const frame of await this.frames()) {
+      const said = await this.ask(frame, call('present', frame.name === name ? inner : ''));
+      // the page is a new one just now
+      if (!said || typeof said !== 'object') return null;
+      const found = record(said);
+      all.half ||= found['half'] === true || (found['blind'] === true && this.why !== 'captcha');
+      all.open ||= found['open'] === true;
+      all.there ||= found['there'] === true;
+      if (found['chosen'] === true) this.user.chosen = true;
+      if (Array.isArray(found['marks'])) all.marks.push(...found['marks'].map(number));
+      if (number(found['did']) > 0) { this.user.did = true; this.user.at = Math.max(this.user.at, Date.now() - number(found['ago'])); }
+    }
+    return all;
   }
   tell(doing: WebDoing, detail: string): void {
     if (this.over !== null || (this.grip.doing === doing && this.grip.detail === detail)) return;
@@ -365,14 +464,20 @@ export class Hold implements WebTab {
     if (this.over !== null) return;
     this.over = why;
     void this.gone();
-    this.waiting?.done('changed');
+    this.stopWaiting();
     this.who.gone();
+  }
+
+  private stopWaiting(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.waiting?.done({ how: 'changed', by: 'ceo' });
+    this.expected?.done('there');
   }
 
   end(): void {
     if (this.over !== null) return;
     this.over = 'Your task is over.';
-    this.waiting?.done('changed');
+    this.stopWaiting();
     // what was written there and never sent may be worth something to the user
     const keep = this.keep || this.written === this.moves;
     const end = (): void => { this.lent.line()?.release(); this.lent.end(keep); };
@@ -531,9 +636,9 @@ export class Hold implements WebTab {
     // a page nobody sees is drawn only while somebody films it, above all when the office is minimised
     const film = !this.shown || this.lent.hidden();
     if (film) await this.order('Page.startScreencast', { format: 'jpeg', quality: 1, maxWidth: 10, maxHeight: 10 });
-    try { return await this.take(); } finally { if (tip) void this.draw('cover', false); if (film) await this.order('Page.stopScreencast').catch(() => {}); }
+    try { return await this.shoot(); } finally { if (tip) void this.draw('cover', false); if (film) await this.order('Page.stopScreencast').catch(() => {}); }
   }
-  private async take(): Promise<string | null> {
+  private async shoot(): Promise<string | null> {
     for (let i = 0; i < 3; i++) {
       const before = await this.dark();
       const taken = await Promise.race([this.line().send('Page.captureScreenshot', { format: 'jpeg', quality: 75 }) as Promise<{ data?: string }>, wait(8000).then(() => null)]);

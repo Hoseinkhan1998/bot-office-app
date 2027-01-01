@@ -44,4 +44,16 @@ export interface Grip {
   doing: WebDoing;
   /** The word or the element it is about. */
   detail: string;
+  /** A card asks the user to do something in this page. */
+  wants?: true;
+}
+
+/** A page that waits for the user, as the strip above the message box shows it. */
+export interface WaitingPage {
+  projectId: string;
+  employeeId: string;
+  conversationId: string;
+  site: string;
+  /** `asked`: the card is still open. `taken`: the user has the page. `kept`: the user paused the work or took the page on purpose. */
+  state: 'asked' | 'taken' | 'kept';
 }

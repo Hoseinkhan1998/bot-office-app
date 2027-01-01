@@ -43,9 +43,9 @@ import { Store, type Stone, type Place, type StoredConversation, type StoredTask
 import { DESKTOP_TOOLS, PAGE_TOOLS, SKILL_TOOLS, WEB_TOOLS, type ToolName } from './tools';
 import { siteOf } from './sites';
 import { Holds, TaskDesktop, type Desktop } from './desktop';
-import { Later, MOST_HELD, reachesOut, Seats, TaskWeb, type WebTabs, type Words } from './web';
+import { BACK, KEPT, Later, MOST_HELD, reachesOut, Seats, TaskWeb, type WebTabs, type Words } from './web';
 import { CHROME_TAB } from '../shared/chrome-types';
-import type { SiteChoice, SiteRule, WebAsk, Where } from '../shared/web-types';
+import type { SiteChoice, SiteRule, WaitingPage, WebAsk, Where } from '../shared/web-types';
 import { brokenNow, damageOf, difference, gitFiles, guessed, diffOf, joinRounds, knownBefore, type Looked, markOf, readTexts, snapshot, unproven, type Snapshot, type Texts } from './watch';
 
 const DEFAULTS: Settings = { retryLimit: 3, maxAgents: 6, silenceMinutes: 10, approvalMinutes: 30, tokenLimit: 0, language: 'fa', theme: 'system', notifyDone: true, notifyNeeds: true, lookForUpdates: true, welcomed: false };
@@ -439,7 +439,8 @@ export class Engine {
       projects: this.store.all('projects'),
       conversations: this.shownConversations(),
       works: this.works(),
-      queue: this.queue(),
+      queue: this.shownQueue(),
+      pages: this.waitingPages(),
       tasks: this.shownTasks(this.store.tasksIn([...OPEN, 'reported'], this.watched, this.now() - JUST)),
       approvals: this.store.pendingApprovals().map((approval) => this.asProject(approval.taskId, { ...approval, conversationId: this.chatOf(approval) })),
       questions: this.store.all('questions').filter((one) => one.answer === null || one.conversationId === this.watched),
@@ -518,6 +519,7 @@ export class Engine {
       ...this.store.pendingApprovals().filter((one) => one.approver === CEO).map((one) => this.chatOf(one)),
       ...this.store.all('questions').filter((one) => one.answer === null).map((one) => one.conversationId),
       ...this.store.all('proposals').filter((one) => one.status === 'open').map((one) => one.conversationId),
+      ...this.waitingPages().map((one) => one.conversationId),
     ]);
     const all = this.store.all('conversations');
     const here = new Map(all.map((one) => [one.id, one]));
@@ -1207,6 +1209,9 @@ export class Engine {
     if (this.occupied(conversationId, to)) {
       this.keepQueue([...this.queue(), message]);
       this.live('queue', { conversationId, employeeId: to, taskId: null }, {});
+      // whoever waits only for the CEO at a page waits no longer: the CEO is here
+      const run = message.plan ? undefined : this.atPage(conversationId, to);
+      if (run) void this.intoPage(run).catch((error: Error) => this.log('problem', run, { reason: 'failed', message: error.message }));
       return;
     }
     // what still stands here from before goes along, in its order
@@ -1379,19 +1384,99 @@ export class Engine {
     if (ready.length) this.deliver(ready);
   }
 
+  // ---------------------------------------------------------------- pages in the hands of the CEO
+
+  private waitingPages(): WaitingPage[] {
+    return [...this.runs.values()].flatMap((run) => { const page = run.web?.waitsFor; return page ? [{ projectId: run.project.id, employeeId: run.employee.id, conversationId: run.conversationId, ...page }] : []; });
+  }
+  private shownQueue(): Queued[] {
+    return this.queue().map((one) => {
+      const run = [...this.runs.values()].find((it) => it.employee.id === one.to && it.conversationId === one.conversationId && it.role !== 'approver' && !it.turn && it.held);
+      if (!run || run.web?.waitsFor) return one;
+      return { ...one, waits: this.store.get('approvals', run.held!.id)?.status === 'pending' ? { card: run.held!.id } : { place: true as const } };
+    });
+  }
+  /** The work of this person here, when it waits for nothing but the CEO at a page. */
+  private atPage(conversationId: string, to: string): Run | undefined {
+    const run = [...this.runs.values()].find((one) => one.employee.id === to && one.conversationId === conversationId && one.role !== 'approver' && one.web?.waitsFor && !one.turn?.cut);
+    const other = run && this.store.pendingApprovals().some((one) => one.employeeId === to && one.taskId === run.taskId && one.web?.type !== 'hand');
+    return other ? undefined : run;
+  }
+
+  async pageDone(who: Who, conversationId: string): Promise<void> {
+    const runs = [...this.runs.values()].filter((run) => same(run.employee, who) && run.conversationId === conversationId && run.web?.waitsFor);
+    if (!runs.length) throw new Problem('page-back', 'Nobody waits for this page any more.');
+    await Promise.all(runs.map((run) => run.web!.release('ceo')));
+  }
+
+  private readonly waking = new Set<string>();
+  /** The CEO wrote to somebody who waits at a page: the page goes back, guarded, and the message goes along at once. */
+  private async intoPage(run: Run): Promise<void> {
+    if (this.waking.has(run.key)) return;
+    this.waking.add(run.key);
+    const { conversationId, employee: { id: to } } = run;
+    const mine = (): Queued[] => this.queue().filter((one) => one.conversationId === conversationId && one.to === to && !one.plan);
+    try {
+      const { turn } = run, web = run.web!, kept = web.waitsFor?.state === 'kept';
+      if (turn) {
+        await web.release('message');
+        for (let one = mine()[0]; one; one = mine()[0]) { if (run.turn !== turn || turn.cut) return this.release(conversationId, to); await this.into(run, turn, one); }
+        return;
+      }
+      // what the end of the waiting would have said is said here, together with the message
+      const own = (run.held = { id: '', command: 'message' });
+      await web.release('message');
+      if (run.held !== own) return;
+      const texts = mine().map((message) => {
+        this.keepQueue(this.queue().filter((one) => one.id !== message.id));
+        const { text, images } = this.wordsOfMessage(message, run.project.id);
+        run.images.push(...images);
+        this.logInto(run, message);
+        return `${run.role === 'task' ? 'The CEO says to you, in the middle of this task:\n' : ''}${text}`;
+      });
+      run.held = null;
+      run.byCeo = true;
+      this.post(run, [...texts, `From the office: ${kept ? KEPT : BACK}`].join('\n\n'));
+    } finally { this.waking.delete(run.key); }
+  }
+  /** A message that went into work under way. */
+  private logInto(run: Run, message: Queued): void {
+    const { conversationId, to } = message;
+    this.log('message', { conversationId, employeeId: null, taskId: null }, { from: CEO, ...(to !== PM && { to }), text: message.text, ...carried(message), ...(run.role === 'direct' && { task: run.taskId }), now: true });
+    if (run.role === 'task') this.store.addNote(conversationId, `The CEO said to ${this.nameOf(run.project.id, to)} in the middle of ${run.taskId}: ${clean(message.text).slice(0, 300)}`);
+  }
+
+  /** It goes now, or whoever pressed the button hears why not. */
   async sendNow(id: string): Promise<void> {
     const message = this.queue().find((one) => one.id === id);
     if (!message) throw new Problem('message-gone', 'This message is not in line any more.');
     const { conversationId, to } = message;
     if (message.plan && this.occupied(conversationId, to)) throw new Problem('plan-waits', 'A plan begins when the work before it has ended.');
-    const run = [...this.runs.values()].find((one) => one.employee.id === to && one.conversationId === conversationId && one.role !== 'approver' && one.turn && !one.turn.cut);
-    const { turn } = run ?? {};
-    // nothing runs that it could go into: it goes as soon as this person may begin
-    if (!run || !turn) {
-      if (this.occupied(conversationId, to)) return;
+    const here = (): Run[] => [...this.runs.values()].filter((one) => one.employee.id === to && one.conversationId === conversationId && one.role !== 'approver');
+    // what is just being stopped is over in a moment
+    for (let i = 0; i < 100 && here().some((one) => one.turn?.cut || one.closing); i++) await new Promise((done) => setTimeout(done, 100));
+    if (!this.queue().some((one) => one.id === id)) return;
+    const page = this.atPage(conversationId, to);
+    if (page) return this.intoPage(page);
+    const run = here().find((one) => one.turn && !one.turn.cut);
+    if (run?.turn) return this.into(run, run.turn, message);
+    if (this.occupied(conversationId, to)) {
+      // it has not begun yet, so it hears this together with the rest
+      const next = here().find((one) => one.inbox.length > 0 && !one.turn && !one.held);
+      if (!next) throw this.store.pendingApprovals().some((one) => here().some((it) => it.held?.id === one.id)) ? new Problem('card-first', 'The card has to be answered first.') : new Problem('begins-soon', 'This goes along as soon as the work can go on.');
       this.keepQueue(this.queue().filter((one) => one.id !== id));
-      return this.deliver([message]);
+      const { text, images } = this.wordsOfMessage(message, next.project.id);
+      next.images.push(...images);
+      this.logInto(next, message);
+      return this.post(next, `${next.role === 'task' ? 'The CEO says to you about this task:\n' : ''}${text}`);
     }
+    this.keepQueue(this.queue().filter((one) => one.id !== id));
+    this.deliver([message]);
+  }
+
+  /** Says it into the running turn. */
+  private async into(run: Run, turn: Turn, message: Queued): Promise<void> {
+    const { id, conversationId, to } = message;
     this.keepQueue(this.queue().filter((one) => one.id !== id));
     const { text: words, images } = this.wordsOfMessage(message, run.project.id);
     const text = `${run.role === 'task' ? 'The CEO says to you, in the middle of this task:\n' : ''}${words}`;
@@ -1403,8 +1488,7 @@ export class Engine {
       this.keepQueue([message, ...this.queue()]);
       return this.release(conversationId, to);
     }
-    this.log('message', { conversationId, employeeId: null, taskId: null }, { from: CEO, ...(to !== PM && { to }), text: message.text, ...carried(message), ...(run.role === 'direct' && { task: run.taskId }), now: true });
-    if (run.role === 'task') this.store.addNote(conversationId, `The CEO said to ${this.nameOf(run.project.id, to)} in the middle of ${run.taskId}: ${clean(message.text).slice(0, 300)}`);
+    this.logInto(run, message);
     if (taken) { turn.byCeo = true; return; }
     turn.onward = { text, images };
     await this.cut(run, 'stopped');
@@ -2337,7 +2421,7 @@ export class Engine {
       rule: (site, where) => { const said = choice(site); return said && (said.rule === 'never' || said.where === where) ? said.rule : undefined; },
       where: (site) => choice(site)?.where ?? 'office', stay: (site) => { begun.set(site, 'office'); },
       chrome: () => (ready() ? (wanted() ? 'wanted' : 'ready') : wanted() ? 'away' : undefined),
-      ask: (ask, why) => this.askWeb(run, ask, why),
+      ask: (ask, why, until) => this.askWeb(run, ask, why, until), waits: () => this.live('works', run, {}),
       patient: (key, wait, words) => this.patient(run, key, wait, words),
       seat: () => this.seats.take(), seatNow: () => this.seats.now(),
       given: (site) => given().findLast((one) => site === null || siteOf(one.url) === site) ?? null,
@@ -2389,7 +2473,7 @@ export class Engine {
   }
 
   /** A question about a website. Only the CEO answers it, whatever anybody's level is and whoever approves for them. */
-  private async askWeb(run: Run, web: WebAsk, why: string): Promise<boolean> {
+  private async askWeb(run: Run, web: WebAsk, why: string, until?: Promise<string>): Promise<boolean> {
     const { turn } = run;
     if (!turn || turn.cut) return false;
     const approval: Approval = {
@@ -2403,6 +2487,7 @@ export class Engine {
     const answer = new Promise<boolean>((done) => this.answers.set(approval.id, done));
     this.log('approval', run, { ...approval });
     this.pump();
+    void until?.then((how) => { const open = this.store.get('approvals', approval.id); if (open?.status === 'pending') this.settle(open, 'allowed', 'once', CEO, how === 'message' ? 'The CEO wrote instead.' : 'The CEO did it in the page.'); });
     const allowed = await answer;
     turn.asking--;
     turn.lastSign = this.now();

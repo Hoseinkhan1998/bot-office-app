@@ -49,7 +49,9 @@ export class Chrome {
   private readonly offers = new Map<string, { url: string; title: string }>();
   private version = '';
   private talk = TALK;
-  private reloaded = '';
+  /** How often it was told to start anew, and when last. */
+  private told = 0;
+  private toldAt = 0;
   private timer: NodeJS.Timeout | null = null;
   private readonly wanted: string;
 
@@ -77,10 +79,12 @@ export class Chrome {
     cpSync(source, folder, { recursive: true });
   }
   private get old(): boolean { return this.link.connected && (this.version !== this.wanted || this.talk !== TALK); }
-  /** An extension Chrome loaded from a folder does not renew itself. It is told once, and only when nobody works. */
+  /** An extension Chrome loaded from a folder does not renew itself. It is told when nobody works. An extension that was still
+      putting a tab away did not listen, so it is told again with a later sign of life, but not for ever. */
   private renew(): void {
-    if (!this.old || this.pages.size || this.reloaded === this.wanted) return;
-    this.reloaded = this.wanted;
+    if (!this.old || this.pages.size || this.told >= 3 || Date.now() - this.toldAt < 30_000) return;
+    this.told++;
+    this.toldAt = Date.now();
     this.link.send({ tell: 'reload' });
   }
 
@@ -97,7 +101,7 @@ export class Chrome {
       this.people();
     }, 60);
   }
-  private people(): void { if (this.link.connected) this.link.send({ tell: 'people', language: this.around.language(), people: this.state().tabs.map((one) => ({ tab: one.id.slice(CHROME_TAB.length), name: this.around.nameOf(one.held), state: one.held.state, doing: one.held.doing })) }); }
+  private people(): void { if (this.link.connected) this.link.send({ tell: 'people', language: this.around.language(), people: this.state().tabs.map((one) => ({ tab: one.id.slice(CHROME_TAB.length), name: this.around.nameOf(one.held), state: one.held.state === 'works' && one.held.wants ? 'asks' : one.held.state, doing: one.held.doing })) }); }
 
   async setUp(): Promise<void> {
     if (!this.link.connected) this.lay();
@@ -117,14 +121,16 @@ export class Chrome {
     page.hold = null;
     hold?.closed(why);
     this.changed();
+    this.renew();
   }
 
   private says(message: FromChrome): void {
     if ('may' in message) return void this.may(message);
     if ('stop' in message) return this.around.stop([...this.pages.values()].flatMap((one) => (one.hold ? [one.hold.grip] : [])));
-    if ('hold' in message) { const { hold } = message; if (hold === 'pause' || hold === 'take' || hold === 'give') this.holdTab(CHROME_TAB + String(message.tab), hold); return; }
+    // for a tab nobody has any more the small window only learns how things are now
+    if ('hold' in message) { const { hold } = message, id = CHROME_TAB + String(message.tab); if (!this.of(id)?.hold) this.people(); else if (hold === 'pause' || hold === 'take' || hold === 'give') this.holdTab(id, hold); return; }
     if ('offer' in message) return this.offer(message);
-    if ('tell' in message) { if (message.tell === 'bye') this.link.forget(); else this.people(); return; }
+    if ('tell' in message) { if (message.tell === 'bye') this.link.forget(); else { this.people(); this.renew(); } return; }
     if (!('news' in message)) return;
     const page = this.pages.get(message.tab);
     if (!page) return;
@@ -195,7 +201,7 @@ export class Chrome {
       // Chrome shows them to the user itself
       question: () => null,
       turned: async (user) => { try { await ask({ do: 'turn', user }); } catch (error) { if (!user) this.gone(page, 'Chrome could not guard this tab again, so the office let go of it.'); throw error; } },
-      end: (keep) => { this.pages.delete(name); page.hold = null; void ask({ do: 'end', keep }).catch(() => {}); this.changed(); this.renew(); },
+      end: (keep) => { this.pages.delete(name); page.hold = null; this.changed(); /* only when its guard is gone and the tab is put away, or a new start would leave it behind */ void ask({ do: 'end', keep }).catch(() => {}).then(() => this.renew()); },
     };
     page.hold = new Hold(lent, who, (host) => this.around.numbers(host), given, () => this.around.looksOf(who));
     try {
@@ -217,6 +223,6 @@ export class Chrome {
   }
 
   private of(id: string): Page | undefined { return this.pages.get(id.slice(CHROME_TAB.length)); }
-  holdTab(id: string, how: 'pause' | 'take' | 'give'): void { const hold = this.of(id)?.hold; if (how === 'pause') hold?.pause(); else if (how === 'take') hold?.hand(); else hold?.give(); }
-  async show(id: string): Promise<void> { const page = this.of(id); if (page) await this.link.ask({ do: 'front', tab: page.name } as never); }
+  holdTab(id: string, how: 'pause' | 'take' | 'give'): void { const hold = this.of(id)?.hold; if (!hold) throw new Problem('page-back', 'Nobody works with this page any more.'); if (how === 'pause') hold.pause(); else if (how === 'take') hold.take(); else void hold.give('ceo'); }
+  async show(id: string): Promise<void> { const page = this.of(id); if (!page) throw new Problem('tab-gone', 'This tab is not there any more.'); await this.link.ask({ do: 'front', tab: page.name } as never); }
 }

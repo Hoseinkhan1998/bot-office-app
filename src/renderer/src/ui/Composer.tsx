@@ -14,6 +14,7 @@ import { dirOf, Face, Icon, IconButton, nameOf, Zoom, useModels, usePerson, type
 import { ModelFields } from './People';
 import { Branch } from './Branch';
 import { focusBox, Pop, type Which } from './Pop';
+import { PageStrips } from './Web';
 import { Quotas } from './Windows';
 
 const PICTURES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
@@ -138,6 +139,13 @@ function Ring({ part }: { part: number }) {
   return <svg className="ring" viewBox="0 0 20 20" aria-hidden="true" data-full={part >= 0.8}><circle cx="10" cy="10" r="7" /><circle cx="10" cy="10" r="7" strokeDasharray={`${around * Math.min(1, part)} ${around}`} transform="rotate(-90 10 10)" /></svg>;
 }
 
+/** The card something waits for comes into sight, and the keyboard goes to it. */
+function showCard(id: string): void {
+  const card = [...document.querySelectorAll<HTMLElement>('.timeline [data-approval]')].find((one) => one.dataset['approval'] === id);
+  card?.scrollIntoView({ block: 'center' });
+  card?.querySelector<HTMLElement>('.buttons button')?.focus();
+}
+
 /** Messages that wait until the one they go to is done. */
 function InLine({ onBack }: { onBack: (back: Awaited<ReturnType<typeof engine.takeBack>>) => void }) {
   const text = useText();
@@ -151,7 +159,9 @@ function InLine({ onBack }: { onBack: (back: Awaited<ReturnType<typeof engine.ta
         <span className="chip">{one.plan ? text.box.plan : text.inLine}</span>
         <span className="grow" dir={dirOf(one.text)}>{one.text || [...one.files, ...(one.skills ?? [])].map((file) => file.name).join(', ')}</span>
         <small>{text.to} <bdi>{nameOf(state, one.to, text)}</bdi></small>
-        {!one.plan && <button type="button" className="text" onClick={() => void act(() => engine.sendNow(one.id))}>{text.sendNow}</button>}
+        {one.waits && <small>{'card' in one.waits ? text.waitsCard : text.waitsPlace}</small>}
+        {one.waits && 'card' in one.waits && <button type="button" className="text" onClick={() => showCard((one.waits as { card: string }).card)}>{text.showCard}</button>}
+        {!one.plan && !one.waits && <button type="button" className="text" onClick={() => void act(() => engine.sendNow(one.id))}>{text.sendNow}</button>}
         <button type="button" className="text" onClick={() => void act(() => engine.takeBack(one.id)).then((back) => { if (back) onBack(back); })}>{text.takeBack}</button>
       </li>))}
     </ul>
@@ -344,6 +354,7 @@ export function Composer() {
   return (
     <form className="composer" onSubmit={(event) => { event.preventDefault(); void send(); }}
       onDragOver={(event: DragEvent) => event.preventDefault()} onDrop={(event: DragEvent) => { event.preventDefault(); void add(event.dataTransfer.files); }}>
+      <PageStrips />
       <InLine onBack={(back) => {
         useOffice.setState((old) => ({ draft: [back.text, old.draft].filter(Boolean).join('\n'), cargo: { ...old.cargo, files: [...back.attachments, ...old.cargo.files].slice(0, MOST_FILES), skills: [...(back.skills ?? []), ...old.cargo.skills], plan: back.plan ?? old.cargo.plan } }));
         area.current?.focus();

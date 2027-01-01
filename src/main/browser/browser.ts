@@ -422,7 +422,7 @@ export class Browser {
     if (!address) throw new Problem('bad-address', 'This is no web address.');
     const page = this.page();
     // whoever types an address there has taken the page
-    page.hold?.hand();
+    page.hold?.passed();
     this.follow = page.id;
     this.load(page, address);
   }
@@ -498,15 +498,16 @@ export class Browser {
   }
   holdTab(id: string, how: 'pause' | 'take' | 'give'): void {
     const hold = this.pages.find((one) => one.id === id)?.hold;
-    if (how === 'pause') hold?.pause(); else if (how === 'take') hold?.hand(); else hold?.give();
+    if (!hold) throw new Problem('page-back', 'Nobody works with this page any more.');
+    if (how === 'pause') hold.pause(); else if (how === 'take') hold.take(); else void hold.give('ceo');
   }
 
-  back(): void { this.page().hold?.hand(); this.page().view?.webContents.navigationHistory.goBack(); }
-  forward(): void { this.page().hold?.hand(); this.page().view?.webContents.navigationHistory.goForward(); }
+  back(): void { this.page().hold?.passed(); this.page().view?.webContents.navigationHistory.goBack(); }
+  forward(): void { this.page().hold?.passed(); this.page().view?.webContents.navigationHistory.goForward(); }
   reload(): void {
     const page = this.page();
     if (!page.url) return;
-    page.hold?.hand();
+    page.hold?.passed();
     if (!page.view || page.fault) this.load(page, page.url);
     else page.view.webContents.reload();
   }
@@ -519,8 +520,9 @@ export class Browser {
   trustPage(): void {
     const page = this.page();
     const certificate = this.seenCertificates.get(page.id);
-    if (page.fault?.kind !== 'certificate' || !page.fault.mayContinue || !certificate) return;
-    this.trusted.add(certificate);
+    if (page.fault?.kind !== 'certificate' || !page.fault.mayContinue) return;
+    // after a restart nobody knows the certificate any more: the page is asked again and shows it
+    if (certificate) this.trusted.add(certificate);
     this.load(page, page.url);
   }
 
@@ -731,7 +733,7 @@ export class Browser {
     const mine = this.of(projectId);
     const same = mine.find((one) => one.url && known.includes(host(one.url))) ?? mine.find((one) => one.id === this.actives.get(projectId) && !one.url);
     if (same) this.actives.set(projectId, same.id);
-    else if (mine.length >= MOST_TABS) return;
+    else if (mine.length >= MOST_TABS) return this.notice('no-tab', address, '');
     this.load(same ?? this.add(address, '', true, projectId), address);
   }
 

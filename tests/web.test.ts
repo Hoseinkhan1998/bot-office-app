@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Approval, Level } from '../src/shared/engine-types';
 import type { Where } from '../src/shared/web-types';
 import type { Thing } from '../src/engine/web-rules';
-import { MOST_HELD, reachesOut, type Holder, type Step, type WebTab, type WebTabs } from '../src/engine/web';
+import { MOST_HELD, reachesOut, type Back, type By, type Holder, type Step, type WebTab, type WebTabs, type Wish } from '../src/engine/web';
+import type { Having } from '../src/engine/page-back';
 import { siteOf } from '../src/engine/sites';
 import { asked, done, give, office, pending, person, quiet, simplePm, task, until, type Office, type Role, team, who } from './office';
 
@@ -24,14 +25,15 @@ class FakeTabs implements WebTabs {
   given: string[] = [];
   /** Where an address leads by itself. */
   leads: Record<string, string> = {};
-  all: { who: Holder; ended: boolean; wait: { promise: Promise<'same' | 'changed'>; done(how: 'same' | 'changed'): void } | null }[] = [];
+  all: { who: Holder; ended: boolean; wait: { promise: Promise<Back>; done(back: Back): void } | null; why: Having | null; touch: () => void; log: string[] }[] = [];
   private tab(who: Holder, start = ''): WebTab {
     this.live++;
     let url = start;
-    const me: FakeTabs['all'][number] = { who, ended: false, wait: null };
+    let wanted: { wish: Wish; done(how: 'there' | By): void } | null = null;
+    const me: FakeTabs['all'][number] = { who, ended: false, wait: null, why: null, log: [], touch: () => { hold(wanted?.wish.reason ?? 'touch'); wanted?.done('there'); } };
     this.all.push(me);
     let refused: string[] = [];
-    const hold = (): void => { let finish!: (how: 'same' | 'changed') => void; me.wait = { promise: new Promise((ok) => { finish = ok; }), done: (how) => { me.wait = null; finish(how); } }; };
+    const hold = (why: Having): void => { me.why = why; if (me.wait) return; let finish!: (back: Back) => void; me.wait = { promise: new Promise((ok) => { finish = ok; }), done: (back) => { me.wait = null; me.why = null; finish(back); } }; };
     return {
       address: () => url, title: () => 't',
       open: async (to) => {
@@ -47,7 +49,10 @@ class FakeTabs implements WebTabs {
       act: async (one, step: Step, sends) => { this.acts.push(`${step.kind} ${one.text}${sends ? ' sends' : ''}`); },
       scroll: async () => {}, key: async () => {}, wait: async () => true,
       news: () => { const now = refused; refused = []; return { refused: now, popups: [] }; },
-      tell: () => {}, held: () => me.wait?.promise ?? null, hand: hold,
+      tell: () => {}, held: () => me.wait?.promise ?? null, having: () => me.why, hand: (wish) => hold(wish.reason),
+      expect: ((wish: Wish | null) => { wanted = null; return wish && new Promise((done) => { wanted = { wish, done }; }); }) as WebTab['expect'],
+      // the guard stands first, and it takes a moment
+      give: async (by) => { if (!me.wait) return wanted?.done(by); await new Promise((ok) => setTimeout(ok, 30)); me.log.push('guarded'); me.wait?.done({ how: 'changed', by }); },
       end: () => { if (!me.ended) this.live--; me.ended = true; },
     };
   }
@@ -318,9 +323,119 @@ describe('places and ends', () => {
     await until(() => tabs.all[0]!.wait !== null);
     await new Promise((ok) => setTimeout(ok, 60));
     expect(said).toEqual([]);
-    tabs.all[0]!.wait!.done('changed');
+    tabs.all[0]!.wait!.done({ how: 'changed', by: 'office', went: true });
     await quiet(o);
-    expect(said[0]).toContain('gave it back');
+    expect(said[0]).toContain('office noticed that the page went on and gave it back');
+  });
+});
+
+describe('nobody waits in silence', () => {
+  const hand = ['web_act', { action: 'ask_ceo', why: 'the code please' }] as const;
+  /** Somebody who works directly with the CEO and needs a code on a page. `patience` short: the turn is over while they wait. */
+  const begin = async (patience: number, more: (agent: Parameters<Role>[0], said: string[]) => Promise<void> = async () => {}): Promise<{ o: Office; said: string[]; heard: string[]; dev: string }> => {
+    const said: string[] = [], heard: string[] = [];
+    let first = true;
+    const o = await start({
+      PM: simplePm(async () => {}),
+      Dev: async (agent) => {
+        heard.push(agent.text);
+        if (!first) { await more(agent, said); agent.say('ok'); return; }
+        first = false;
+        await agent.tool(...open(SHOP, true));
+        said.push((await agent.tool(...hand)).text);
+        agent.say('ok');
+      },
+    }, {}, patience);
+    const dev = o.ids['Dev']!;
+    o.engine.send(o.chat, dev, 'work there');
+    await until(() => pending(o).length === 1);
+    o.engine.answerApproval(pending(o)[0]!.id, 'use');
+    await until(() => pending(o)[0]?.web?.type === 'hand' && o.engine.state().pages.length === 1);
+    if (patience < 1000) await until(() => o.engine.state().queue.length === 0 && said.length === 1);
+    await new Promise((ok) => setTimeout(ok, 60));
+    return { o, said, heard, dev };
+  };
+  const chatState = (o: Office): unknown => o.engine.state().conversations.find((one) => one.id === o.chat)!.state;
+
+  it('a message gives the page back, guarded first, and goes along at once', async () => {
+    const { o, heard, dev } = await begin(40);
+    o.engine.answerApproval(pending(o)[0]!.id, 'once');
+    await until(() => o.engine.state().pages[0]?.state === 'taken');
+    expect(chatState(o)).toBe('waits');
+    o.engine.send(o.chat, dev, 'I did the code for you');
+    expect(tabs.all[0]!.log).toEqual([]);
+    await until(() => heard.length === 2);
+    expect(tabs.all[0]!.log).toEqual(['guarded']);
+    expect(heard[1]).toContain('I did the code for you');
+    expect(heard[1]).toContain('because the CEO wrote');
+    await quiet(o);
+    expect(o.engine.state().queue).toEqual([]);
+    expect(o.engine.state().pages).toEqual([]);
+    expect(heard).toHaveLength(2);
+  });
+
+  it('also while the card is still open, which closes with it, and during a turn', async () => {
+    const late = await begin(40);
+    late.o.engine.send(late.o.chat, late.dev, 'forget it, do something else');
+    await until(() => late.heard.length === 2);
+    expect(pending(late.o)).toEqual([]);
+    expect(late.heard[1]).toContain('do something else');
+    await quiet(late.o);
+    const live = await begin(5000);
+    live.o.engine.send(live.o.chat, live.dev, 'done already');
+    await until(() => live.said.length === 1);
+    expect(live.said[0]).toContain('The CEO wrote to you');
+    expect(pending(live.o)).toEqual([]);
+    await quiet(live.o);
+    expect(live.o.engine.state().queue).toEqual([]);
+  });
+
+  it('whoever begins in the page needs no button on the card, and the button of the strip ends the waiting', async () => {
+    const { o, said, dev } = await begin(5000);
+    tabs.all[0]!.touch();
+    await until(() => pending(o).length === 0 && o.engine.state().pages[0]?.state === 'taken');
+    await o.engine.pageDone(who(o, dev), o.chat);
+    await until(() => said.length === 1);
+    expect(said[0]).toContain('The CEO was at the page and gave it back');
+    await quiet(o);
+    await expect(o.engine.pageDone({ projectId: o.engine.state().projects[0]!.id, id: dev }, o.chat)).rejects.toThrow(/any more/);
+    // without having gone there at all
+    const card = await begin(40);
+    await card.o.engine.pageDone(who(card.o, card.dev), card.o.chat);
+    await until(() => card.heard.length === 2);
+    expect(pending(card.o)).toEqual([]);
+    await quiet(card.o);
+  });
+
+  it('a page the CEO keeps on purpose stays with the CEO, and the message goes along', async () => {
+    const { o, heard, dev } = await begin(40);
+    o.engine.answerApproval(pending(o)[0]!.id, 'once');
+    await until(() => o.engine.state().pages[0]?.state === 'taken');
+    tabs.all[0]!.why = 'kept';
+    expect(o.engine.state().pages[0]!.state).toBe('kept');
+    o.engine.send(o.chat, dev, 'write the text meanwhile');
+    await until(() => heard.length === 2);
+    expect(heard[1]).toContain('write the text meanwhile');
+    expect(heard[1]).toContain('still has the page and keeps it');
+    expect(tabs.all[0]!.log).toEqual([]);
+    await quiet(o);
+  });
+
+  it('a message never answers another card; it stays in line, says for what, and "Send now" says why not', async () => {
+    const { o, heard, dev } = await begin(40, async (agent, said) => { if (said.length < 2) said.push((await agent.tool(...open('https://other.example/'))).text); });
+    o.engine.send(o.chat, dev, 'go on');
+    await until(() => pending(o)[0]?.web?.type === 'site');
+    const card = pending(o)[0]!.id;
+    await until(() => o.engine.state().works.length > 0 && heard.length === 2);
+    await new Promise((ok) => setTimeout(ok, 150));
+    o.engine.send(o.chat, dev, 'hello?');
+    const [line] = o.engine.state().queue;
+    expect(line).toMatchObject({ text: 'hello?', waits: { card } });
+    await expect(o.engine.sendNow(line!.id)).rejects.toMatchObject({ code: 'card-first' });
+    expect(pending(o).map((one) => one.id)).toEqual([card]);
+    o.engine.answerApproval(card, 'refuse');
+    await quiet(o);
+    expect(o.engine.state().queue).toEqual([]);
   });
 });
 
