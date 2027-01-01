@@ -16,6 +16,8 @@ const SHOP = (port) => ({
   '/about': `<title>About us</title>${STYLE}<header><h1>About us</h1></header><main>${Array.from({ length: 60 }, (_, i) => `<p>Paragraph ${i + 1}. Flour.</p>`).join('')}</main>`,
   '/find': `<title>Found</title>${STYLE}<main><h1>Two kinds of bread</h1></main>`,
   '/order': `<title>Thank you</title>${STYLE}<main><h1>Order received</h1></main>`,
+  '/code': `<title>Your code</title>${STYLE}<header><h1>Enter the code</h1></header><main><p>We sent six digits.</p><label>Code <input id=code inputmode=numeric autocomplete=one-time-code maxlength=6></label><button id=go onclick="location.href='/inside'">Continue</button></main>`,
+  '/inside': `<title>Welcome</title>${STYLE}<header><h1>You are in</h1></header><main>${Array.from({ length: 12 }, (_, i) => `<p>Line ${i + 1} of your own pages.</p>`).join('')}</main>`,
   '/logout': '<title>Gone</title><h1>You are signed out</h1>',
   '/sign': `<title>Sign in</title>${STYLE}<header><h1>Sign in</h1></header><main><form method=post action=/order><label>Mail <input id=mail name=mail></label><br><br><label>Password <input id=pass type=password name=pass></label><br><br><button id=enter>Sign in</button></form></main>`,
 });

@@ -8,7 +8,7 @@ export const channelOf = (method: string): string => `engine:${method}`;
 
 /** Every call the window may make. The preload offers these and nothing else; the main process answers these and nothing else. */
 export const METHODS = [
-  'state', 'events', 'newConversation', 'fork', 'branchList', 'switchBranch', 'sendToPm', 'send', 'sendNow', 'takeBack', 'watching', 'changeConversation', 'readAll', 'beforeDelete', 'deleteConversations', 'saveConversation', 'showFolder', 'tasks', 'answerApproval', 'forgetSite', 'answerQuestion', 'hireProposed', 'changeProposed', 'leaveOut', 'declineProposed', 'stopEmployee', 'stopAll', 'continueTask',
+  'state', 'events', 'newConversation', 'fork', 'branchList', 'switchBranch', 'sendToPm', 'send', 'sendNow', 'pageDone', 'takeBack', 'watching', 'changeConversation', 'readAll', 'beforeDelete', 'deleteConversations', 'saveConversation', 'showFolder', 'tasks', 'answerApproval', 'forgetSite', 'answerQuestion', 'hireProposed', 'changeProposed', 'leaveOut', 'declineProposed', 'stopEmployee', 'stopAll', 'continueTask',
   'saveEmployee', 'removeEmployee', 'setRoutes', 'setCards', 'takeTeam', 'addProject', 'settleProject', 'removeProject', 'setSettings', 'probe', 'models', 'connect', 'cancelConnect', 'install', 'chooseProgram', 'forgetProgram', 'searchComputer', 'trustFound', 'copyOffer', 'useCopy', 'dropCopy', 'setProxy', 'toolReport', 'identity', 'newest', 'update',
   'dropWork', 'apart', 'saveNote', 'removeNote', 'undoNote', 'attachment', 'search', 'diff', 'tryEmployee', 'openLink', 'about', 'openNotices', 'sample', 'leaveSample',
   'courses', 'course', 'coursesOf',

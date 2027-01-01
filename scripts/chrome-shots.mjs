@@ -61,7 +61,7 @@ await shots('03-steps');
 context = await browser({ profile: 'out/chrome-shots-profile', extensions: [(await page.evaluate(() => window.ownChrome.state())).folder] });
 await worker(context, ID);
 const popup = await small(context, ID);
-await popup.setViewportSize({ width: 340, height: 420 }).catch(() => {});
+await popup.setViewportSize({ width: 320, height: 500 }).catch(() => {});
 await shots('04-extension-first', popup);
 await popup.locator('button.main').click();
 await until(async () => popup.locator('.number').textContent({ timeout: 500 }));

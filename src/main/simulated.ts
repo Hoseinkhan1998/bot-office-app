@@ -67,6 +67,8 @@ async function proposes(agent: FakeAgent, fa: boolean): Promise<void> {
   agent.say(ok ? (fa ? 'این کوچک‌ترین تیمی است که کار فروشگاه را پیش می‌برد. تصمیم با شماست.' : 'This is the smallest team that can do the work of the shop. The decision is yours.') : text);
 }
 
+/** What is left of the listed steps while something waits for the CEO. */
+const paused = new WeakMap<string[], { said: string[]; rest: [string, never, string][] }>();
 /** The PM's newest note about the project. */
 let noted = '';
 
@@ -85,7 +87,7 @@ export const simulatedTeam = (): FakeAdapter => new FakeAdapter(async (agent, { 
   if (/only a plan now/.test(agent.text)) {
     return agent.say(fa ? '**نقشه**\n\n1. عنوان در `title.txt` عوض می‌شود.\n2. نسخهٔ Node بررسی می‌شود.\n\nچیز نامعلومی نمانده است.' : '**Plan**\n\n1. The title in `title.txt` changes.\n2. The version of Node is looked at.\n\nNothing is unclear.');
   }
-  if (/writes to you directly/.test(agent.instructions)) {
+  if (/writes to you directly/.test(agent.instructions) && !/^eyes \[/m.test(agent.history[0] ?? '')) {
     if (/before|قبل/.test(agent.text)) return agent.say(fa ? `قبلاً نوشتید: ${agent.history.at(-2) ?? 'هیچ'}` : `Before this you wrote: ${agent.history.at(-2) ?? 'nothing'}`);
     if (/steps|قدم/.test(agent.text)) { if (await stepped(agent, folder, fa, 'note')) agent.say(fa ? 'یادداشت در `note.md` است و تست‌ها درست‌اند.' : 'The note is in `note.md`, and the tests pass.'); return; }
     if (/slow|آهسته/.test(agent.text)) {
@@ -175,13 +177,19 @@ export const simulatedTeam = (): FakeAdapter => new FakeAdapter(async (agent, { 
 
   const eyes = /eyes (\[[\s\S]*\]) end/.exec(agent.history[0] ?? '')?.[1];
   if (eyes) {
-    const said: string[] = [];
-    for (const [what, one, two] of JSON.parse(eyes) as [string, never, string][]) {
+    // a turn that ended because something waits for the CEO goes on with the next message
+    const before = paused.get(agent.history);
+    paused.delete(agent.history);
+    const said = before ? [...before.said, `heard ${agent.text}`] : [];
+    const steps = before?.rest ?? (JSON.parse(eyes) as [string, never, string][]);
+    for (const [at, [what, one, two]] of steps.entries()) {
       if (what === 'wait') await wait(agent, one);
       else if (what === 'write') await agent.edit(join(folder, one), () => writeFileSync(join(folder, one), two));
-      else { const { ok, text, picture } = await agent.tool(what, one); said.push(`${ok ? 'ok' : 'no'}${picture ? ' picture' : ''} ${text.replace(/\nThe rest comes from the website[^\n]*/, '')}`); }
+      else { const { ok, text, picture } = await agent.tool(what, one); said.push(`${ok ? 'ok' : 'no'}${picture ? ' picture' : ''} ${text.replace(/\nThe rest comes from the website[^\n]*/, '')}`); if (/End your turn now/.test(text)) return void paused.set(agent.history, { said, rest: steps.slice(at + 1) }); }
     }
-    return void (await agent.tool('submit_report', { status: 'done', verdict: 'pass', summary: JSON.stringify(said).slice(0, 10_000) }));
+    const report = await agent.tool('submit_report', { status: 'done', verdict: 'pass', summary: JSON.stringify(said).slice(0, 10_000) });
+    // whoever works directly with the CEO has no report
+    return report.ok ? undefined : agent.say(JSON.stringify(said).slice(0, 10_000));
   }
 
   if (/steps|قدم/.test(agent.text)) {

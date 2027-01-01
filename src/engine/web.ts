@@ -1,8 +1,9 @@
 // Websites an employee uses in a tab of the office's browser. Which browser is behind the tabs is not known here: it comes
 // from outside as `WebTabs`, like `Eyes`. What may be done is decided here, before anything reaches a page.
 import { addressOf, isLocal, isNear } from '../shared/address';
-import type { ActReason, HandReason, SeenSite, WebAsk, WebDoing, Where } from '../shared/web-types';
+import type { ActReason, HandReason, SeenSite, WaitingPage, WebAsk, WebDoing, Where } from '../shared/web-types';
 import { seen } from '../shared/page-item';
+import type { Having } from './page-back';
 import { asContent, leadsNear, MOST_ACTS, MOST_PICTURES, portOf, Shown, type Route } from './pages';
 import { siteOf } from './sites';
 import { actOf, costs, judge, spends, type Act, type Thing } from './web-rules';
@@ -35,6 +36,12 @@ export class Interrupted extends Error {}
 /** An answer takes longer than a tool may wait. The words go to the employee. */
 export class Later extends Error {}
 
+/** Who gave the page back: the CEO with the button, the CEO by writing a message, or the office, which noticed it. */
+export type By = 'ceo' | 'message' | 'office';
+export interface Back { how: 'same' | 'changed'; by: By; /** The office saw that the page went on, and not only that it was quiet. */ went?: true }
+/** What the user should do there, and the element it is about. */
+export interface Wish { reason: HandReason; selector: string }
+
 /** One tab an employee has. Everything that comes out of it is only content. All of it throws in plain words. */
 export interface WebTab {
   /** Where the page is now. */
@@ -58,9 +65,16 @@ export interface WebTab {
   /** What the user sees above the page. */
   tell(doing: WebDoing, detail: string): void;
   /** Null while the employee has it; else what waits for the user. */
-  held(): Promise<'same' | 'changed'> | null;
-  /** The user has it now. */
-  hand(): void;
+  held(): Promise<Back> | null;
+  /** Why the user has it; null while the employee has it. */
+  having(): Having | null;
+  /** A card asks the user to do this in the page. It ends with `there` when the user begins there, without a word about the card; with null the card is closed. */
+  expect(wish: Wish): Promise<'there' | By>;
+  expect(wish: null): void;
+  /** The user has it now, because of the card. */
+  hand(wish: Wish): void;
+  /** The page goes back to the employee. It is over when the page is guarded again. */
+  give(by: By): Promise<void>;
   /** The grip of the employee goes. The tab stays when the user looked at it or something is open in it. */
   end(): void;
 }
@@ -102,8 +116,10 @@ export interface Desk {
   stay(site: string): void;
   /** Whether the card can offer the CEO's Chrome. */
   chrome(): 'ready' | 'wanted' | 'away' | undefined;
-  /** Shows a card and waits. For a site the rule stands afterwards; for the rest it says yes or no. */
-  ask(ask: WebAsk, why: string): Promise<boolean>;
+  /** Shows a card and waits. `until`: the answer comes in another way, and the card closes by itself. For a site the rule stands afterwards; for the rest it says yes or no. */
+  ask(ask: WebAsk, why: string, until?: Promise<'there' | By>): Promise<boolean>;
+  /** Somebody waits for a page in the hands of the CEO, or does not any more. */
+  waits(): void;
   /** Waits for a person as long as a tool can wait, then throws `Later`; the answer is there when the same thing is asked again. */
   patient<T>(key: string, wait: () => Promise<T>, words: Words<T>): Promise<T>;
   /** One of the few places for tabs of employees. */
@@ -128,6 +144,12 @@ const HANDS: Record<HandReason, string> = {
   secret: 'Passwords, codes and card numbers are typed only by the CEO, and nobody else reads them.', captcha: 'Puzzles that tell people from programs are solved only by the CEO.',
   upload: 'Only the CEO chooses files to upload.', asked: '',
 };
+/** How the page came back, in words that are true. */
+const backOf = ({ by, went }: Back): string => (by === 'ceo' ? 'The CEO was at the page and gave it back.' : by === 'message' ? 'The CEO wrote to you, so the office gave the page back.'
+  : went ? 'The office noticed that the page went on and gave it back.' : 'The CEO has been quiet on the page for a while, so the office gave it back. Nothing shows whether everything is done there.');
+/** The employee hears it with a message that came while the CEO keeps the page. */
+export const KEPT = 'The CEO still has the page and keeps it, but wrote to you. Do what the message says as far as it goes without the page. When you need the page, call web_look; then you wait for it again.';
+export const BACK = 'The office gave the page back to you, because the CEO wrote. Call web_look to see how it is now, then go on with what the CEO says.';
 const END = 'End your turn now, without a report. A message tells you when you can go on.';
 const short = (text: string, most = 200): string => seen(text, most).replaceAll('\n', ' ');
 
@@ -156,6 +178,10 @@ export class TaskWeb {
   private readonly only = new Set<string>();
   private readonly sites = new Map<string, SeenSite>();
   private line: Promise<unknown> = Promise.resolve();
+  /** The employee can do nothing until the CEO is done with the page. */
+  private waiting = false;
+  /** Ends the waiting, and the page stays with the CEO. */
+  private wrote: (() => void) | null = null;
 
   constructor(private readonly tabs: WebTabs, private readonly desk: Desk) {}
 
@@ -165,7 +191,7 @@ export class TaskWeb {
       if (this.acts >= MOST_ACTS) throw new Error(`You used websites ${MOST_ACTS} times, which is the limit of this round. Report what you know, and say what is missing.`);
       this.acts++;
       const back = await this.free();
-      if (back === 'changed' && tool !== 'looks' && tool !== 'opens') return this.answer(false, 'The CEO had this page in the meantime, so your last step was NOT done. Look at the page as it is now and decide again.');
+      if (back?.how === 'changed' && tool !== 'looks' && tool !== 'opens') return this.answer(false, `The CEO had this page in the meantime, so your last step was NOT done. ${backOf(back)} Look at the page as it is now and decide again.`);
       try { return await work(); } catch (error) {
         if (!(error instanceof Interrupted)) throw error;
         await this.free();
@@ -183,12 +209,34 @@ export class TaskWeb {
   }
 
   /** Waits while the user has the page. */
-  private async free(): Promise<'same' | 'changed' | null> {
+  private async free(): Promise<Back | null> {
     const wait = this.tab?.held();
     if (!wait) return null;
-    const how = await this.desk.patient('page', () => wait, { once: true, now: `The CEO has the page now. ${END}`, then: 'The CEO gave the page back. Call web_look first, because it may look different now, then go on.' });
+    const wrote = new Promise<'wrote'>((done) => { this.wrote = () => done('wrote'); });
+    const back = await this.desk.patient('page', () => this.during(Promise.race([wait, wrote])), {
+      once: true, now: `The CEO has the page now. ${END}`, then: (how) => (how === 'wrote' ? KEPT : `${backOf(how)} Call web_look first, because the page may look different now, then go on.`),
+    });
     this.living();
-    return how;
+    if (back === 'wrote') throw new Error(KEPT);
+    return back;
+  }
+  private async during<T>(wait: Promise<T>): Promise<T> {
+    this.waiting = true;
+    this.desk.waits();
+    try { return await wait; } finally { this.waiting = false; this.desk.waits(); }
+  }
+
+  /** The page the employee waits for now, in the hands of the CEO or with a card that is still open. */
+  get waitsFor(): Pick<WaitingPage, 'site' | 'state'> | null {
+    if (!this.waiting || !this.tab) return null;
+    const why = this.tab.having();
+    return { site: siteOf(this.tab.address()), state: why === null ? 'asked' : why === 'kept' ? 'kept' : 'taken' };
+  }
+  /** The CEO wrote or pressed the button. Pages are guarded again when this is over. What was taken on purpose goes back only with the button. */
+  async release(by: By): Promise<void> {
+    const kept = by === 'message' && this.tab?.having() === 'kept';
+    await Promise.all([...this.behind.map((one) => one.tab), ...(this.tab ? [this.tab] : [])].filter((one) => by === 'ceo' || one.having() !== 'kept').map((one) => one.give(by)));
+    if (kept) this.wrote?.();
   }
 
   private who(own: () => string, place: Where): Holder {
@@ -374,7 +422,7 @@ export class TaskWeb {
       const tab = this.opened();
       if (action === 'ask_ceo') {
         if (!why.trim()) throw new Error('Say in "why" what the CEO should do on the page, in the language of the CEO.');
-        return this.toCeo('asked', '', why);
+        return this.toCeo('asked', '', why, selector);
       }
       if (action === 'back') {
         if (this.behind.length) { tab.end(); this.leave?.(); this.back(); return this.answer(false, 'The new tab is closed. This is the page before it.'); }
@@ -429,7 +477,7 @@ export class TaskWeb {
   private async step(tab: WebTab, thing: Thing, act: Act, step: Step, why: string): Promise<Shown | null> {
     const verdict = judge(thing, act);
     const label = short(thing.text || thing.names || thing.selector);
-    if (verdict.say === 'hand') return this.toCeo(verdict.reason, label, why);
+    if (verdict.say === 'hand') return this.toCeo(verdict.reason, label, why, thing.frame ? `${thing.frame} >> ${thing.selector}` : thing.selector);
     let done = (): void => {};
     if (verdict.say === 'ask') {
       const values = (thing.form?.fields ?? []).filter((one) => one.type !== 'hidden' && !(/^(?:submit|button|reset|image)$/.test(one.type)) && (one.value !== '' || one.hidden));
@@ -450,25 +498,32 @@ export class TaskWeb {
   }
 
   /** The page waits for the user, who does there what nobody else may do. */
-  private async toCeo(reason: HandReason, label: string, why: string): Promise<Shown> {
+  private async toCeo(reason: HandReason, label: string, why: string, selector: string): Promise<Shown> {
     const tab = this.opened();
     if (this.desk.plan) throw new Error('The CEO wants only a plan now. Name in the plan what the CEO has to do on the page.');
     tab.tell('asks', label);
     const url = tab.address();
     const no = `${HANDS[reason]} The CEO did not do it now. Go on without it and say in your report what is missing.`.trim();
-    const wait = async (): Promise<boolean> => {
-      if (!(await this.desk.ask({ type: 'hand', ...this.there(), site: siteOf(url), url: short(url, 500), reason, label }, why))) return false;
-      if (this.ended) return false;
-      tab.hand();
-      await tab.held();
-      return true;
+    const wish = { reason, selector };
+    const wait = async (): Promise<Back | null> => {
+      const came = tab.expect(wish);
+      let said: 'there' | By | null = null;
+      void came.then((how) => { said = how; });
+      const yes = await this.desk.ask({ type: 'hand', ...this.there(), site: siteOf(url), url: short(url, 500), reason, label }, why, came);
+      tab.expect(null);
+      // with the button or a message before the CEO went there, the page never left the employee
+      const by = said as 'there' | By | null;
+      if (by && by !== 'there') return { how: 'changed', by };
+      if (!yes || this.ended) return null;
+      tab.hand(wish);
+      return tab.held();
     };
-    const fine = await this.desk.patient(`hand ${reason} ${label}`, wait, {
-      once: true, now: `${HANDS[reason]} The CEO is asked to do it on the page. ${END}`.trim(), then: (yes) => (yes ? 'The CEO was at the page and gave it back. Call web_look to see how it is now, then go on.' : no),
+    const back = await this.desk.patient(`hand ${reason} ${label}`, () => this.during(wait()), {
+      once: true, now: `${HANDS[reason]} The CEO is asked to do it on the page. ${END}`.trim(), then: (how) => (how ? `${backOf(how)} Call web_look to see how it is now, then go on.` : no),
     });
     this.living();
-    if (!fine) throw new Error(no);
-    return this.answer(false, 'The CEO was at the page and gave it back. This is how it looks now.');
+    if (!back) throw new Error(no);
+    return this.answer(false, `${backOf(back)} This is how it looks now.`);
   }
 
   /** The page did not go to a site meanwhile that nobody allowed. */

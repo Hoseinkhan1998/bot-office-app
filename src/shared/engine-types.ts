@@ -3,7 +3,7 @@
 import type { RouteInput } from './flow';
 import type { Proposal } from './hiring';
 import type { Look, Role } from './office/types';
-import type { SeenSite, SiteChoice, WebAsk, Where } from './web-types';
+import type { SeenSite, SiteChoice, WaitingPage, WebAsk, Where } from './web-types';
 
 export type Provider = 'codex' | 'antigravity' | 'claude' | 'fake';
 export type Level = 'read' | 'ask' | 'trusted' | 'full';
@@ -173,7 +173,7 @@ export interface Work {
 }
 
 /** A message that waits until the one it goes to is done. It can still be taken back. */
-export interface Queued { id: string; conversationId: string; to: string; text: string; files: SentFile[]; at: number; /** Skills that go along. */ skills?: { id: string; name: string }[]; /** Only a plan is wanted. */ plan?: true; /** The page the CEO handed over with it. */ tab?: { url: string; title: string } }
+export interface Queued { id: string; conversationId: string; to: string; text: string; files: SentFile[]; at: number; /** Skills that go along. */ skills?: { id: string; name: string }[]; /** Only a plan is wanted. */ plan?: true; /** The page the CEO handed over with it. */ tab?: { url: string; title: string }; /** Why it stays in line although nobody works: another card has to be answered first, or there is no free place for websites. Only in what the window gets. */ waits?: { card: string } | { place: true } }
 export interface SentFile { id: string; name: string; mime: string; page?: boolean; /** It lies in the office's data folder and is this large. */ size?: number }
 /** What else a message carries. */
 export interface Extras { skills?: string[]; plan?: boolean; /** A tab of the office's browser that whoever works here may use. */ tab?: string }
@@ -492,6 +492,8 @@ export interface EngineState {
   works: Work[];
   /** Messages that still wait for the one they go to. */
   queue: Queued[];
+  /** Pages employees wait for until the user is done there. */
+  pages: WaitingPage[];
   /** Work that is not finished, and all of the conversation the window shows. The rest is asked for with `tasks`. */
   tasks: Task[];
   /** Requests that wait for an answer. */
@@ -581,6 +583,8 @@ export interface EngineApi {
   switchSkill(id: string, on: boolean): Promise<void>;
   /** Gives a waiting message into the running work, or starts it when nothing runs. */
   sendNow(id: string): Promise<void>;
+  /** The user is done with the page this person waits for. */
+  pageDone(who: Who, conversationId: string): Promise<void>;
   /** Takes a waiting message out of the line and gives it back. */
   takeBack(id: string): Promise<{ text: string; attachments: Attachment[]; skills?: { id: string; name: string }[]; plan?: true }>;
   /** Which conversation the window has open. While it can be seen, its answers count as seen. */

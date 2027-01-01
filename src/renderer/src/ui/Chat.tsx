@@ -57,7 +57,7 @@ export function ApprovalCard({ approval, small = false }: { approval: Approval; 
   if (approval.web) return <WebCard approval={approval} web={approval.web} person={person} home={home} name={name} from={from} />;
   const late = approval.passedBy ? nameOf(state, approval.passedBy, text, home) : '';
   return (
-    <section className="card ask" aria-label={text.activities.waiting}>
+    <section className="card ask" data-approval={approval.id} aria-label={text.activities.waiting}>
       <div className="who">{person && <Face look={person.look} size={30} />}<b>{approval.kind === 'command' ? text.asks(name) : approval.kind === 'edit' ? text.asksEdit(name) : text.asksOther(name)}</b></div>
       {from}
       <pre className="command" dir="ltr" tabIndex={0}>{inner}</pre>
@@ -153,8 +153,10 @@ function LiveLine({ work, alone }: { work: Work; alone: boolean }) {
   const person = usePerson(work.employeeId);
   const doing = useOffice((office) => office.doing[workKey(work)]);
   const course = useRunning(work);
+  // while the user has the page, nobody does anything
+  const atPage = useOffice((office) => office.state.pages.some((one) => one.employeeId === work.employeeId && one.conversationId === work.conversationId && one.state !== 'kept'));
+  const { since } = work, activity = atPage ? 'waiting' : work.activity;
   if (!person) return null;
-  const { activity, since } = work;
   const step = work.waits || activity === 'waiting' ? '' : nowStep(course);
   const now = work.preparing ? text.preparesNow : work.waits ? text.waitsFor[work.waits] : activity === 'waiting' || !doing ? text.activities[activity === 'idle' ? 'thinking' : activity] : looking(doing, text) ?? text.doing[doing.kind] ?? text.doing['other'];
   const what = !step && !work.waits && activity !== 'waiting' && doing && doing.kind !== 'office' ? unwrapShell(doing.title).split('\n')[0]! : '';

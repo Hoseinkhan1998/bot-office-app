@@ -13,6 +13,8 @@ function office({ safe, parent, root, tagOf, attribute, box, selectorOf, readabl
   const clean = (text: unknown, most: number): string => String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, most);
   /** Fields the user typed in: their values stay here. */
   const own = new WeakSet<Element>();
+  /** What the user did here since the page is in the user's hands: that something was done, and when. */
+  const mine = { did: 0, at: 0, chosen: false, told: -1000 };
   const state = { user, armed: null as null | { target: Element | null; print: string; keys: boolean }, sends: false, fault: '', arrived: 0 };
 
   const above = (one: Element): Element | null => parent(one) ?? ((safe(one).getRootNode() as ShadowRoot).host ?? null);
@@ -139,6 +141,12 @@ function office({ safe, parent, root, tagOf, attribute, box, selectorOf, readabl
     if (state.user) {
       // whatever the user types belongs to the user
       if (event.isTrusted && /input/.test(event.type)) { const at = event.composedPath()[0]; if (at instanceof Element) own.add(at); }
+      if (event.isTrusted && /^(?:pointerdown|keydown|input)$/.test(event.type)) {
+        mine.did++;
+        mine.at = performance.now();
+        // a click may lead to another page before anybody asks this one; which key or where is nobody's business
+        if (says && mine.at - mine.told > 400) { mine.told = mine.at; says('{}'); }
+      }
       return;
     }
     if (!event.isTrusted) return;
@@ -159,6 +167,11 @@ function office({ safe, parent, root, tagOf, attribute, box, selectorOf, readabl
     if (event.type === 'click' || /^key|input/.test(event.type)) state.arrived++;
   };
   for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'auxclick', 'dblclick', 'keydown', 'keypress', 'beforeinput', 'input']) addEventListener(type, watch, true);
+  for (const type of ['change', 'drop']) addEventListener(type, (event) => {
+    if (!state.user || !event.isTrusted) return;
+    const at = event.composedPath()[0];
+    if (type === 'drop' ? (event as DragEvent).dataTransfer?.types.includes('Files') : at instanceof HTMLInputElement && at.type === 'file' && at.files?.length) { mine.chosen = true; mine.did++; mine.at = performance.now(); }
+  }, true);
   addEventListener('submit', (event) => {
     if (state.user || state.sends) return;
     const form = event.target as HTMLFormElement;
@@ -260,6 +273,37 @@ function office({ safe, parent, root, tagOf, attribute, box, selectorOf, readabl
     return { text: text.replace(/ *\n */g, '\n').trim(), cut };
   };
 
+  /** How the page looks while the user has it. Not one word goes out: only whether there is something, and numbers that stand for what can be read on headings and buttons. */
+  const present = (selector: string): unknown => {
+    const seen = (one: Element): boolean => { const rect = box(one); return rect.width > 1 && rect.height > 1 && Element.prototype.checkVisibility.call(one, { visibilityProperty: true, opacityProperty: true }); };
+    const marks: number[] = [];
+    let half = false, open = false, steps = 0;
+    for (const one of walk(document.documentElement)) {
+      if (++steps > 20_000) break;
+      const tag = tagOf(one);
+      if (isField(one)) { if (secret(one) && seen(one) && !(one as HTMLInputElement).disabled) { if (valueOf(one) !== '') half = true; else if (!(one as HTMLInputElement).readOnly) open = true; } }
+      if (marks.length >= 120 || !/^(?:h[1-6]|a|button|input|select|textarea|summary|label)$/.test(tag) || !seen(one)) continue;
+      // a field counts by its name and never by what stands in it
+      const words = /^(?:input|select|textarea)$/.test(tag) ? calledOf(one) : clean((safe(one) as HTMLElement).innerText, 80);
+      let sum = 7;
+      for (const letter of `${tag} ${words}`) sum = (sum * 31 + letter.codePointAt(0)!) % 1_000_003;
+      marks.push(sum);
+    }
+    let there = false;
+    if (selector) try {
+      const one = parts(selector);
+      // a solved puzzle leaves its answer in a hidden field
+      const solved = [...document.querySelectorAll('[name="g-recaptcha-response"],[name="h-captcha-response"],[name="cf-turnstile-response"]')].some((it) => (it as HTMLInputElement).value !== '');
+      there = seen(one) && !solved;
+      if (isField(one) && there && valueOf(one) !== '') half = true;
+    } catch { /* it is gone */ }
+    // the keyboard is in a part of another site, where nobody of us can look
+    const { activeElement: at } = document;
+    let blind = false;
+    if (at instanceof HTMLIFrameElement) try { blind = !at.contentDocument; } catch { blind = true; }
+    return { half, open, there, blind, marks, chosen: mine.chosen, did: mine.did, ago: performance.now() - mine.at };
+  };
+
   kept.office = {
     view, read, pointer,
     find: (selector: string) => told(() => { const { target, x, y } = spot(selector, true); return { ...describe(target), selector: named(target), x, y }; }),
@@ -300,7 +344,8 @@ function office({ safe, parent, root, tagOf, attribute, box, selectorOf, readabl
     /** What was allowed to be sent has been sent. */
     calm: () => { state.sends = false; return true; },
     /** The user takes the page, or gives it back. What has the cursor then may already hold a letter of the user. */
-    hold: (on: boolean) => { state.user = on; if (on) { pointer.away(); state.armed = null; const { activeElement: at } = document; if (at && isField(at)) own.add(at); } return true; },
+    hold: (on: boolean) => { if (on && !state.user) Object.assign(mine, { did: 0, at: 0, chosen: false }); state.user = on; if (on) { pointer.away(); state.armed = null; const { activeElement: at } = document; if (at && isField(at)) own.add(at); } return true; },
+    present: (selector: string) => present(selector),
     /** Places of the window whose picture nobody but the user may see. */
     dark: () => { const found: unknown[] = []; let steps = 0; for (const one of walk(document.documentElement)) { if (++steps > 40_000) break; if (isField(one) && closed(one) && valueOf(one) !== '') { const { x, y, width, height } = box(one); if (width > 0 && y + height > 0 && y < innerHeight) found.push({ x, y, width, height }); } } return { rects: found.slice(0, 50), width: innerWidth, height: innerHeight }; },
     scroll: (way: number) => { const page = document.scrollingElement ?? document.documentElement; const before = scrollY; page.scrollBy({ top: way * innerHeight * 0.85, behavior: 'instant' }); return scrollY !== before; },

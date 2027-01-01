@@ -40,7 +40,7 @@ export interface Download {
   from: string;
 }
 
-export type NoticeKind = 'permission' | 'protocol' | 'popup' | 'saved' | 'not-saved' | 'cleared';
+export type NoticeKind = 'permission' | 'protocol' | 'popup' | 'saved' | 'not-saved' | 'cleared' | 'no-tab';
 export interface Notice { key: number; kind: NoticeKind; what: string; from: string }
 
 export type RunStatus = 'starting' | 'running' | 'stopping' | 'stopped' | 'ended';

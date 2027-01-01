@@ -1,67 +1,95 @@
-// The small window of the extension: whether the office is there, who works where, and one big button that ends it all.
+// The small window of the extension: whether the office is there, who works where and who waits for the user, and the way to
+// end it all. It speaks English whatever the office speaks; names and titles keep their own direction.
 import type { Press, Shown } from './background';
 
-const EN = {
-  states: { off: 'not connected', looking: 'looks for the office…', nobody: 'not connected', number: 'connecting', said: 'connecting', on: 'connected' },
-  hello: 'The employees of your Bot Office can work here in tabs of their own.', first: 'Open Bot Office on this computer, go to Settings, Chrome, and press “Begin”. Then come back here.', connect: 'Connect', nobody: 'The office does not wait for Chrome now. In Bot Office open Settings, Chrome, and press “Begin”.',
-  away: 'Bot Office is not open. Nothing happens here until it is.', same: 'Does Bot Office show the same number?', yes: 'Yes, the same', no: 'No', said: 'Now say yes in Bot Office too.',
-  nobodyWorks: 'Nobody works in this Chrome now.', works: 'They work here:', stop: 'Stop everything', give: 'Give this tab to Bot Office', given: 'It waits in the message box of Bot Office. Write there what should be done with it.',
-  typed: 'You typed something in this tab. It has to be loaded once more, and what you typed would be lost.', sure: 'Give it anyway', no_: 'This tab cannot be handed over: only ordinary public websites, and none that already belongs to the office.', old: 'This extension and the app are not of the same version. Press the round arrow on the card “Bot Office” in chrome://extensions.',
-  end: 'Disconnect for good', ends: 'Really disconnect? You would have to connect again.', pause: 'Pause', back: 'Give back', on: 'Go on', yours: 'you have it', paused: 'paused', opens: 'opens…',
-};
-const FA: typeof EN = {
-  states: { off: 'وصل نیست', looking: 'دنبال دفتر می‌گردد…', nobody: 'وصل نیست', number: 'در حال اتصال', said: 'در حال اتصال', on: 'وصل است' },
-  hello: 'کارمندهای Bot Office شما می‌توانند اینجا در زبانه‌های خودشان کار کنند.', first: 'Bot Office را روی همین کامپیوتر باز کنید، به تنظیمات و بخش Chrome بروید و «شروع» را بزنید. بعد برگردید اینجا.', connect: 'وصل شو', nobody: 'دفتر الان منتظر Chrome نیست. در Bot Office به تنظیمات و بخش Chrome بروید و «شروع» را بزنید.',
-  away: 'Bot Office باز نیست. تا باز نشود اینجا هیچ کاری انجام نمی‌شود.', same: 'آیا Bot Office همین عدد را نشان می‌دهد؟', yes: 'بله، همین است', no: 'نه', said: 'حالا در Bot Office هم بله بگویید.',
-  nobodyWorks: 'الان کسی در این Chrome کار نمی‌کند.', works: 'اینجا کار می‌کنند:', stop: 'توقف همه چیز', give: 'این زبانه را به Bot Office بده', given: 'در جعبهٔ پیام Bot Office منتظر است. آنجا بنویسید با آن چه کنند.',
-  typed: 'در این زبانه چیزی نوشته‌اید. باید یک بار از نو بارگذاری شود و نوشتهٔ شما از بین می‌رود.', sure: 'با این حال بده', no_: 'این زبانه را نمی‌شود داد: فقط سایت‌های معمولی و عمومی، و نه زبانه‌ای که از قبل مال دفتر است.', old: 'نسخهٔ افزونه و برنامه یکی نیست. در chrome://extensions روی کارت «Bot Office» پیکان گرد را بزنید.',
-  end: 'قطع اتصال برای همیشه', ends: 'واقعاً قطع شود؟ باید دوباره وصل کنید.', pause: 'مکث', back: 'پس بده', on: 'ادامه بده', yours: 'دست شماست', paused: 'مکث', opens: 'باز می‌شود…',
-};
+const STATES: Record<Shown['state'], string> = { off: 'Not connected', looking: 'Looking for the office…', nobody: 'Not connected', number: 'Connecting', said: 'Connecting', on: 'Connected' };
+const DOING: Record<string, string> = { opens: 'Opens a page', looks: 'Looks at the page', reads: 'Reads', clicks: 'Clicks', types: 'Types', scrolls: 'Scrolls', waits: 'Waits for the page', thinks: 'Thinks', asks: 'Waits for your answer in Bot Office' };
+/** Waits for the user: the first in the list. */
+const calls = (state: string): boolean => state === 'taken' || state === 'asks';
 
 const all = document.getElementById('all')!;
 document.documentElement.classList.toggle('page', location.search === '?page');
 let port: chrome.runtime.Port;
 const press = (what: Press) => (): void => port.postMessage(what);
 let asked = false;
+/** What is drawn now, without what somebody does just then. */
+let drawn = '';
 
 /** Titles come from websites, so everything is set as text and nothing as HTML. */
 function make(tag: string, name: string, ...inside: (string | Node)[]): HTMLElement { const one = document.createElement(tag); if (name) one.className = name; one.append(...inside); return one; }
-const button = (name: string, words: string, what: () => void): HTMLElement => { const one = make('button', name, words); one.onclick = what; return one; };
+const button = (name: string, words: string, what: () => void, icon?: Node): HTMLButtonElement => { const one = make('button', name, ...(icon ? [icon] : []), words) as HTMLButtonElement; one.type = 'button'; one.onclick = what; return one; };
+const face = (size: number): HTMLImageElement => Object.assign(document.createElement('img'), { src: 'icons/128.png', width: size, height: size, alt: '' });
+const own = (tag: string, name: string, words: string): HTMLElement => { const one = make(tag, name, words); one.dir = 'auto'; one.title = words; return one; };
+/** A page that goes into the office. */
+function handing(): SVGElement {
+  const space = 'http://www.w3.org/2000/svg';
+  const icon = document.createElementNS(space, 'svg'), path = document.createElementNS(space, 'path');
+  icon.setAttribute('viewBox', '0 0 20 20');
+  icon.setAttribute('aria-hidden', 'true');
+  path.setAttribute('d', 'M10 3v8.500m0 0L6.500 8M10 11.500 13.500 8M3.500 12v3A1.500 1.500 0 0 0 5 16.500h10a1.500 1.500 0 0 0 1.500-1.500v-3');
+  icon.append(path);
+  return icon;
+}
+/** The quiet middle when there is nobody to show. */
+const middle = (title: string, ...words: string[]): HTMLElement => make('section', 'quiet', face(72), make('h2', '', title), ...words.map((one) => make('p', 'soft', one)));
+const siteOf = (url: string): string => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
+
+function person(tab: Shown['tabs'][number]): HTMLElement {
+  const wanted = calls(tab.state);
+  const site = siteOf(tab.url);
+  const words = wanted ? (tab.state === 'asks' ? 'Needs you on this page' : 'This page is with you') : tab.state === 'paused' ? 'Paused' : DOING[tab.doing] ?? 'Begins';
+  const doing = make('span', 'doing', words);
+  doing.dataset['tab'] = tab.tab;
+  const about = make('div', 'about', own('b', '', tab.name), own('span', 'site', site || tab.title || 'A new tab'), make('p', '', make('i', 'dot'), doing));
+  const done = press({ hold: 'give', tab: tab.tab });
+  const one = make('li', wanted ? 'calls' : tab.state === 'paused' ? 'paused' : 'works', make('div', 'line', about, ...(wanted ? [] : [tab.state === 'paused' ? button('small', 'Done, go on', done) : button('small', 'Pause', press({ hold: 'pause', tab: tab.tab }))])));
+  if (wanted) one.append(button('main', 'Done, go on', done));
+  return one;
+}
 
 function draw(now: Shown): void {
-  const language = now.language || (/^fa/i.test(chrome.i18n.getUILanguage()) ? 'fa' : 'en');
-  const text = language === 'fa' ? FA : EN;
-  document.documentElement.lang = language;
-  document.documentElement.dir = language === 'fa' ? 'rtl' : 'ltr';
-  const face = make('img', '') as HTMLImageElement;
-  Object.assign(face, { src: 'icons/48.png', width: 32, height: 32, alt: '' });
-  const parts: Node[] = [make('header', '', face, make('h1', '', 'Bot Office'), make('small', '', text.states[now.state]))];
-  const add = (...more: Node[]): void => { parts.push(...more); };
+  // what they do changes every moment; nothing else moves for it, and the dot goes on as it was
+  const same = JSON.stringify([{ ...now, tabs: now.tabs.map(({ doing: _doing, ...one }) => one) }, asked]);
+  if (same === drawn) {
+    for (const one of all.querySelectorAll<HTMLElement>('.works .doing')) { const tab = now.tabs.find((it) => it.tab === one.dataset['tab']); if (tab) one.textContent = DOING[tab.doing] ?? 'Begins'; }
+    return;
+  }
+  drawn = same;
+  const sign = make('p', 'state', make('i', 'dot'), STATES[now.state]);
+  sign.dataset['on'] = String(now.state === 'on');
+  sign.setAttribute('role', 'status');
+  const body: Node[] = [], foot: Node[] = [];
+  const working = now.state === 'on' && now.tabs.length > 0;
   if (now.state === 'number') {
     const digits = make('p', 'number', make('span', '', now.number.slice(0, 3)), make('span', '', now.number.slice(3)));
-    digits.dir = 'ltr';
-    add(make('p', '', text.same), digits, make('div', 'row', button('main', text.yes, press('same')), button('', text.no, press('other'))));
-  } else if (now.state === 'said') add(make('p', '', text.said));
+    body.push(make('section', 'quiet', make('h2', '', 'Does Bot Office show the same number?'), digits));
+    foot.push(make('div', 'row', button('main', 'Yes, the same', press('same')), button('', 'No', press('other'))));
+  } else if (now.state === 'said') body.push(middle('Almost there', 'Now say yes in Bot Office too.'));
   else if (now.state === 'on') {
-    if (now.note === 'old') add(make('p', 'warn', text.old));
-    if (now.tabs.length) add(make('p', 'soft', text.works), make('ul', '', ...now.tabs.map((tab) => {
-      const row = make('div', '', make('b', '', tab.name), make('span', '', `${tab.state === 'taken' ? `${text.yours} · ` : tab.state === 'paused' ? `${text.paused} · ` : ''}${tab.title || tab.url || text.opens}`));
-      row.dir = 'auto';
-      return make('li', '', row, tab.state === 'taken' ? button('main', text.back, press({ hold: 'give', tab: tab.tab })) : tab.state === 'paused' ? button('main', text.on, press({ hold: 'give', tab: tab.tab })) : button('', text.pause, press({ hold: 'pause', tab: tab.tab })));
-    }))); else add(make('p', 'soft', text.nobodyWorks));
-    add(button('stop', text.stop, press('stop')));
-    if (now.note === 'typed') add(make('p', 'warn', text.typed), button('', text.sure, press('give-sure')));
-    else add(button('', text.give, press('give')));
-    if (now.note === 'given') add(make('p', 'soft', text.given));
-    if (now.note === 'no') add(make('p', 'soft', text.no_));
-  } else if (now.paired) add(make('p', '', text.away));
-  else { add(make('p', '', text.hello), make('p', 'soft', now.state === 'nobody' ? text.nobody : text.first)); const go = button('main', text.connect, press('pair')); if (now.state === 'looking') (go as HTMLButtonElement).disabled = true; add(go); }
-  if (now.paired) add(asked ? button('text', text.ends, press('forget')) : button('text', text.end, () => { asked = true; draw(now); }));
+    if (now.note === 'old') body.push(make('p', 'warn', 'This extension and the app are not of the same version. Press the round arrow on the card “Bot Office” in chrome://extensions.'));
+    if (working) body.push(make('ul', '', ...[...now.tabs].sort((a, b) => Number(calls(b.state)) - Number(calls(a.state))).map(person)));
+    else body.push(middle('All quiet here', 'When someone from your office works in this Chrome, you see it here.'));
+    const note = { typed: 'You typed something in this tab. It is loaded once more, and what you typed would be lost.', given: 'It waits in the message box of Bot Office. Write there what should be done with it.', no: 'This tab cannot be handed over: only ordinary public websites, and none that already belongs to the office.' }[now.note as 'typed' | 'given' | 'no'] ?? 'Whoever you write to works in this page.';
+    const say = make('p', now.note === 'typed' ? 'warn' : 'soft under', note);
+    if (now.note && now.note !== 'old') say.setAttribute('role', 'status');
+    foot.push(now.note === 'typed' ? button('main', 'Give it anyway', press('give-sure')) : button(working ? '' : 'main', 'Give this tab to Bot Office', press('give'), handing()), say);
+    if (working) foot.push(button('stop', 'Stop everything', press('stop')));
+  } else if (now.paired) body.push(middle('Bot Office is not open', 'Nothing happens here until it is. Then it connects by itself.'));
+  else {
+    body.push(middle('Your office in this Chrome', 'The employees of your Bot Office can work here in tabs of their own, while you watch.', now.state === 'nobody' ? 'The office does not wait for Chrome now. In Bot Office open Settings, Chrome, and press “Begin”.' : 'Open Bot Office on this computer, go to Settings, Chrome, and press “Begin”. Then come back here.'));
+    const go = button('main', now.state === 'looking' ? 'Looking for the office…' : 'Connect', press('pair'));
+    go.disabled = now.state === 'looking';
+    foot.push(go);
+  }
   if (!now.paired) asked = false;
-  // the keyboard stays where it was
-  const at = [...all.querySelectorAll('button')].indexOf(document.activeElement as HTMLButtonElement);
-  all.replaceChildren(...parts);
-  if (at >= 0) all.querySelectorAll('button')[at]?.focus();
+  else foot.push(asked ? make('div', 'end', make('span', '', 'Really? You would have to connect again.'), button('text', 'Disconnect', press('forget')), button('text', 'Keep', () => { asked = false; draw(now); }))
+    : make('div', 'end', button('text', 'Disconnect', () => { asked = true; draw(now); })));
+  // the keyboard and the place in a long list stay where they were
+  const at = [...all.querySelectorAll('button')].indexOf(document.activeElement as HTMLButtonElement), scrolled = all.querySelector('.body')?.scrollTop ?? 0;
+  const main = make('div', 'body', ...body);
+  all.replaceChildren(make('header', '', face(36), make('div', '', make('h1', '', 'Bot Office'), sign)), main, make('footer', '', ...foot));
+  main.scrollTop = scrolled;
+  if (at >= 0) { const left = all.querySelectorAll('button'); left[Math.min(at, left.length - 1)]?.focus(); }
 }
 function open(): void {
   port = chrome.runtime.connect();

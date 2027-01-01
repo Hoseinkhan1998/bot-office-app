@@ -195,6 +195,21 @@ describe('writing while somebody works', () => {
     await until(() => texts.length === 2);
     expect(texts[1]).toBe('two\n\nthree');
   });
+
+  it('"Send now" goes at once after a stop, also while it still stops, and says so when there is nothing to send', async () => {
+    for (const during of [true, false]) {
+      const { o, texts } = await slow(false);
+      const { id } = o.engine.state().queue[0]!;
+      const stops = o.engine.stopEmployee(who(o, o.ids['Sara']!), o.chat);
+      if (!during) await stops;
+      await o.engine.sendNow(id);
+      await until(() => texts.length === 2);
+      expect(texts[1]).toBe('two');
+      expect(o.engine.state().queue).toEqual([]);
+      await expect(o.engine.sendNow(id)).rejects.toMatchObject({ code: 'message-gone' });
+      await until(() => o.engine.state().works.length === 0);
+    }
+  });
 });
 
 describe('several projects at once', () => {

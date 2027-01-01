@@ -191,7 +191,7 @@ for (const hash of ['', '#empty']) {
   check('it has the same walls as every tab', signs.sandbox && signs.contextIsolation && !signs.nodeIntegration && !signs.own && !/Electron|bot-office/i.test(signs.agent) && (await inside('typeof require + typeof process')) === 'undefinedundefined', signs);
   await mouse('click', ...(await inside('(()=>{const r=yes.getBoundingClientRect();return [r.x+20,r.y+20]})()')));
   await until('the user is back at the page that asked', async () => { const now = await state(); return now.active === asking && now.tabs.length === count; });
-  await until('the page heard the answer', async () => (await inside('said.textContent')) === `http://127.0.0.1:${site.port} signed in`);
+  await until('the page heard the answer', async () => (await inside('said.textContent').catch(() => null /* the view comes back a moment after its tab */)) === `http://127.0.0.1:${site.port} signed in`);
 }
 await inside('window.open("/second","x","width=300");0');
 await page.waitForTimeout(400);
