@@ -16,7 +16,7 @@ export type HandReason = 'secret' | 'captcha' | 'upload' | 'asked';
 export interface SentField { name: string; value: string; hidden?: true }
 
 /** The question about a website, as the card shows it. Everything that comes from the page is only content. */
-export type WebAsk = { site: string; url: string; /** It is about a tab in the user's Chrome. */ where?: 'chrome' } & (
+export type WebAsk = { site: string; url: string; /** It is about a tab in the user's Chrome. */ where?: 'chrome'; /** It is no website but a window of this computer, and this is its program. `site` is its title then. */ window?: string } & (
   | { type: 'site'; wants: 'look' | 'use'; /** The site has cookies of the user. */ known: boolean; /** The user may choose Chrome for it. `wanted`: they spoke of it. `away`: they did, but it is not connected. */ chrome?: 'ready' | 'wanted' | 'away' }
   | { type: 'act'; reason: ActReason; label: string; /** The site it goes to, when that is another one. */ to: string | null; /** Where it goes cannot be told. */ lost?: true; values: SentField[]; more: number }
   | { type: 'hand'; reason: HandReason; label: string });

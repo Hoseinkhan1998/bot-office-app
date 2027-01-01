@@ -1,7 +1,7 @@
 {
   "name": "bot-office",
   "productName": "Bot Office",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "private": true,
   "description": "A desktop app where you give work to a project manager, a team of AI agents does it, and a live 3D office shows what is really happening.",
   "author": "Hoseinkhan1998 (https://github.com/Hoseinkhan1998)",
@@ -18,7 +18,7 @@
   },
   "scripts": {
     "dev": "electron-vite dev",
-    "build": "electron-vite build && vite build --config vite.extension.config.ts --logLevel error",
+    "build": "electron-vite build && vite build --config vite.extension.config.ts --logLevel error && node scripts/desktop-tool.mjs",
     "dist": "node scripts/dist.mjs",
     "start": "electron-vite preview",
     "typecheck": "tsc -p tsconfig.json && tsc -p extension",
@@ -64,6 +64,7 @@
     "@types/three": "^0.187.0",
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.4.0",
+    "agent-desktop": "1.4.1",
     "electron": "^45.8.2",
     "electron-builder": "26.18.0",
     "electron-vite": "^6.0.0",

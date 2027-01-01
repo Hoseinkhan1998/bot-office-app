@@ -179,6 +179,26 @@ await loaded('/second');
 check('a clicked pop-up is a tab', (await state()).tabs.length === 2);
 await page.locator('.tab button[role=tab]').first().click();
 await loaded(`:${site.port}/`);
+// a sign-in in a small window of its own, which answers the page that opened it, also when it is opened empty first
+for (const hash of ['', '#empty']) {
+  await go(`${site.at}/asks${hash}`);
+  await loaded('/asks');
+  const asking = tabOf(await state()).id, count = (await state()).tabs.length;
+  await mouse('click', 60, 60);
+  await loaded('/signs');
+  await fits(`a small window is a tab ${hash}`);
+  const signs = await app.evaluate(({ BrowserWindow }) => { const [window] = BrowserWindow.getAllWindows(); const one = window.contentView.children.find((it) => it.webContents && it.getVisible() && it.webContents !== window.webContents).webContents; const { sandbox, contextIsolation, nodeIntegration } = one.getLastWebPreferences(); return { windows: BrowserWindow.getAllWindows().length, sandbox, contextIsolation, nodeIntegration, agent: one.getUserAgent(), own: one.session === window.webContents.session }; });
+  check('it has the same walls as every tab', signs.sandbox && signs.contextIsolation && !signs.nodeIntegration && !signs.own && !/Electron|bot-office/i.test(signs.agent) && (await inside('typeof require + typeof process')) === 'undefinedundefined', signs);
+  await mouse('click', ...(await inside('(()=>{const r=yes.getBoundingClientRect();return [r.x+20,r.y+20]})()')));
+  await until('the user is back at the page that asked', async () => { const now = await state(); return now.active === asking && now.tabs.length === count; });
+  await until('the page heard the answer', async () => (await inside('said.textContent')) === `http://127.0.0.1:${site.port} signed in`);
+}
+await inside('window.open("/second","x","width=300");0');
+await page.waitForTimeout(400);
+check('no small window without a click', tabOf(await state()).url.includes('/asks'), await state());
+if (await page.locator('.strip[role=status] .quiet').count()) await page.locator('.strip[role=status] .quiet').first().click();
+await go(`${site.at}/`);
+await loaded(`:${site.port}/`);
 for (const text of ['file:///C:/Windows/win.ini', 'javascript:alert(1)', 'app://office/index.html', 'ms-settings:display']) {
   await go(text);
   await page.waitForSelector('.strip.trouble');

@@ -8,7 +8,7 @@ const ALLOWED = ['MIT', 'ISC', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD', 'Apache-2
 const BY_HAND = { 'webgl-constants': 'MIT' };
 
 export function notices(target) {
-  const folders = [...new Set(['main', 'preload', 'renderer'].flatMap((part) => JSON.parse(readFileSync(`out/shipped/${part}.json`, 'utf8'))))];
+  const folders = [...new Set(['main', 'preload', 'renderer'].flatMap((part) => JSON.parse(readFileSync(`out/shipped/${part}.json`, 'utf8')))), 'node_modules/agent-desktop'];
   const problems = [];
   const all = folders.map((folder) => {
     const { name, version, license, author, homepage } = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8'));

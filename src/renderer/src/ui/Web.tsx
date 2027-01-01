@@ -21,12 +21,12 @@ export function goToTab(id: string): void {
 }
 
 /** What was or would be sent, field by field. */
-function Values({ values, more }: { values: SentField[]; more: number }) {
+function Values({ values, more, window = false }: { values: SentField[]; more: number; window?: boolean }) {
   const text = useText().sites;
   if (!values.length && !more) return null;
   return (
     <>
-      <p className="where">{text.wouldSend}</p>
+      <p className="where">{window ? text.fieldsWindow : text.wouldSend}</p>
       <dl className="values" tabIndex={0}>{values.map((one, i) => <div key={i}><dt><bdi>{one.name || '-'}</bdi></dt><dd>{one.hidden ? <i>{text.unseen}</i> : <bdi>{one.value}</bdi>}</dd></div>)}</dl>
       {more > 0 && <p className="where">{text.moreFields(number(more))}</p>}
     </>
@@ -59,11 +59,11 @@ export function WebCard({ approval, web: ask, person, home, name, from }: { appr
     <section className="card ask web-ask" data-type={ask.type} aria-label={title}>
       <div className="who">{person && <Face look={person.look} size={30} />}<b>{title}</b></div>
       {from}
-      <p className="place"><Icon name="globe" />{site}{ask.url && ask.type !== 'act' && <code dir="ltr" title={ask.url}>{ask.url}</code>}</p>
-      {ask.type !== 'site' && ask.label && <p className="called">{ask.type === 'act' ? text.pressed : text.about} <bdi>«{ask.label}»</bdi></p>}
+      <p className="place"><Icon name={ask.window ? 'wide' : 'globe'} />{ask.window ? <><b className="grow"><bdi>{ask.site}</bdi></b><code dir="ltr">{ask.window}</code></> : site}{ask.url && ask.type !== 'act' && <code dir="ltr" title={ask.url}>{ask.url}</code>}</p>
+      {ask.type !== 'site' && ask.label && <p className="called">{ask.type === 'act' ? ask.window ? text.pressedWindow : text.pressed : text.about} <bdi>«{ask.label}»</bdi></p>}
       {ask.type === 'act' && ask.to && <p className="warn">{text.elsewhere} <bdi dir="ltr" className="site">{ask.to}</bdi></p>}
       {ask.type === 'act' && ask.lost && <p className="warn">{text.lost}</p>}
-      {ask.type === 'act' && <Values values={ask.values} more={ask.more} />}
+      {ask.type === 'act' && <Values values={ask.values} more={ask.more} window={Boolean(ask.window)} />}
       {ask.type === 'hand' && ask.reason !== 'asked' && <p>{text.handWhy[ask.reason]}</p>}
       {approval.why && <p className="why">{all.saysWhy(name)} <bdi>{approval.why}</bdi></p>}
       {choice && <div className="choices where-to" role="group" aria-label={text.whereTo}>

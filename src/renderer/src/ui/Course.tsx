@@ -35,6 +35,8 @@ function Ticks({ steps }: { steps: Step[] }) {
   return <p className="aside" role="status">{said}</p>;
 }
 
+/** Names of windows and of what is in them are words of people, not code. */
+const dirIn = (kind: ActKind): 'auto' | 'ltr' => (kind === 'window' || kind === 'press' || kind === 'write' ? 'auto' : 'ltr');
 const result = (act: Act, kind: ActKind, text: Words): ReactNode =>
   act.state === 'bad' ? <small data-bad="true">{act.exitCode ? `${text.exit} ${number(act.exitCode)}` : text.course.failed}</small>
     : act.state === 'not' ? <small data-bad="true">{text.course.not}</small>
@@ -51,13 +53,13 @@ function Acts({ kind, acts }: { kind: ActKind; acts: Act[] }) {
   const many = kind === 'command' ? acts.length : names.length;
   const { one, many: several } = text.course;
   const line = many > 1 ? <span>{several[kind](number(many))}</span>
-    : <><span>{one[kind]}</span>{names[0] && <code dir="ltr">{names[0]}</code>}</>;
+    : <><span>{one[kind]}</span>{names[0] && <code dir={dirIn(kind)}>{names[0]}</code>}</>;
   const end = acts.length === 1 ? result(acts[0]!, kind, text) : bad > 0 && <small data-bad="true">{text.course.nFailed(number(bad))}</small>;
   if (!names.length) return <p className="act" data-on={on}>{line}{end}</p>;
   return (
     <details className="act" data-on={on} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>{line}{end}<Icon name="down" /></summary>
-      {open && <ul>{acts.filter((act) => act.name).map((act, i) => <li key={i}><code dir="ltr">{act.name}</code>{result(act, kind, text)}</li>)}</ul>}
+      {open && <ul>{acts.filter((act) => act.name).map((act, i) => <li key={i}><code dir={dirIn(kind)}>{act.name}</code>{result(act, kind, text)}</li>)}</ul>}
     </details>
   );
 }

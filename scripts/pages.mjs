@@ -30,7 +30,8 @@ export async function pages() {
     seen.push(request.url);
     const [path] = request.url.split('?');
     if (path === '/file') return void response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': "attachment; filename*=UTF-8''..%5C..%5Cpri%E2%80%AEces.txt" }).end('bread 2\n'.repeat(2000));
-    const page = { '/': SHOP, '/second': '<title>Second</title><h1>Second page</h1>', '/hostile': HOSTILE }[path];
+    // the two halves of a sign-in in a small window: the second one comes from another address
+    const page = { '/asks': `<title>Asks</title><p id=said>nothing</p><button id=sign style="width:200px;height:60px" onclick="w=window.open(location.hash?'about:blank':'http://127.0.0.1:${server.address().port}/signs','s','width=400,height=500');if(location.hash)w.location='http://127.0.0.1:${server.address().port}/signs'">Sign in</button><script>addEventListener('message',(e)=>{said.textContent=e.origin+' '+e.data})</script>`, '/signs': '<title>Signs</title><h1>Sign in</h1><button id=yes style="width:200px;height:60px" onclick="opener.postMessage(\'signed in\',\'*\');window.close()">Yes</button>', '/': SHOP, '/second': '<title>Second</title><h1>Second page</h1>', '/hostile': HOSTILE }[path];
     response.writeHead(page ? 200 : 404, { 'content-type': 'text/html; charset=utf-8' }).end(page ?? 'missing');
   });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));

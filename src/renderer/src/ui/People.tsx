@@ -184,6 +184,7 @@ export function PersonForm({ id, desk, proposal, onClose }: { id?: string; desk?
         </label>}
         <p className="soft">{pm ? text.pmLevel : approver === 'ceo' ? (above.length ? '' : text.approverNobody) : text.approverNote} {isFree(person) ? text.full.only : text.alwaysYou}</p>
         <p className="soft">{text.levelNotes[person.level]} {person.level === 'full' ? !person.agreed && text.full.until : text.webNote}{person.provider !== 'codex' && person.level !== 'full' && <> {text.noSandboxNote}</>}</p>
+        {!proposed && isFree(person) && <div><label className="tick"><input type="checkbox" data-do="windows" checked={person.windows === true} onChange={(event) => change({ windows: event.target.checked })} />{text.full.windows}</label><p className="soft">{text.full.windowsNote}</p></div>}
         <details>
           <summary>{text.look}</summary>
           <div className="choices">
