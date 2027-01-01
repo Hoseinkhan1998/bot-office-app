@@ -16,8 +16,8 @@ export function build() {
   execFileSync(join(process.env.SystemRoot, 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'), ['/nologo', '/target:winexe', `/out:${probeFile}`, resolve('scripts/desktop-probe.cs')], { windowsHide: true });
 }
 /** Opens one and gives its id, as agent-desktop calls it. */
-export async function probe(seconds = 60, ...more) {
-  const child = spawn(probeFile, [String(seconds), '60', '60', ...more], { stdio: 'ignore' });
+export async function probe(seconds = 60, { at: [left, top] = [60, 60], front = false } = {}) {
+  const child = spawn(probeFile, [String(seconds), String(left), String(top), ...(front ? ['front'] : [])], { stdio: 'ignore' });
   for (let i = 0; i < 40; i++) {
     await pause(250);
     const handle = Number(ps(`(Get-Process -Id ${child.pid} -ErrorAction SilentlyContinue).MainWindowHandle`));
@@ -56,7 +56,8 @@ export async function run(page, steps, answers = () => 'refuse', meanwhile = asy
     if (task && !['waiting', 'running'].includes(task.status)) return { task, cards, said: task.report ? JSON.parse(task.report.summary) : [] };
     await pause(60);
   }
-  throw new Error('The task did not end.');
+  const { tasks, approvals } = await wholeState(page), last = tasks.at(-1);
+  throw new Error(`The task did not end: ${JSON.stringify([last?.status, last?.reason, approvals.map((one) => [one.status, one.kind, one.what])]).slice(0, 800)}`);
 }
 export const look = (window, more = {}) => ['desktop_look', { window, ...more }];
 export const act = (action, element, text) => ['desktop_act', { action, ...(element && { element }), ...(text !== undefined && { text }) }];

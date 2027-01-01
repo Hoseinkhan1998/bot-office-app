@@ -52,7 +52,7 @@ for (const [language, theme] of [['en', 'light'], ['fa', 'dark']]) {
     await page.locator('button.main', { hasText: fa ? 'ذخیره' : 'Save' }).first().click();
     await until(() => page.evaluate(async (person) => (await window.desk.state()).employees.find((one) => one.id === person).windows === true, id));
     // on top for a few seconds so that the pointer has something to point at, still without the focus
-    small = await probe(60, 'front');
+    small = await probe(60, { front: true });
     const focused = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
     await page.locator('.composer textarea').fill(`eyes ${JSON.stringify([look(small.id, { picture: true }), act('write', AT.name, 'سارا علی'), ['wait', 900], act('press', AT.save), ['wait', 2500], act('press', AT.pay)])} end`);
     await page.keyboard.press('Enter');

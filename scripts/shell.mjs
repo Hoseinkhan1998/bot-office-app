@@ -6,8 +6,8 @@ import { join, resolve } from 'node:path';
 import { desk } from './desk.mjs';
 import './shortcuts.mjs';
 
-/** `fresh` empties the office first. The folder dialog answers with `project`. */
-export async function start({ data = 'out/e2e', fresh = true, simulated = true, project, size = [1920, 1080], env = {}, args = [], theme = 'light' } = {}) {
+/** `fresh` empties the office first. The folder dialog answers with `project`. `scale` null: as the screens really are. */
+export async function start({ data = 'out/e2e', fresh = true, simulated = true, project, size = [1920, 1080], env = {}, args = [], theme = 'light', scale = 1 } = {}) {
   const folder = resolve(data);
   if (fresh) {
     if (!folder.startsWith(resolve('out'))) throw new Error('Only folders under out/ are emptied.');
@@ -19,7 +19,7 @@ export async function start({ data = 'out/e2e', fresh = true, simulated = true, 
   const app = await electron.launch({
     // Playwright pretends a light system unless told not to
     colorScheme: null,
-    args: ['.', '--force-device-scale-factor=1', ...args],
+    args: ['.', ...(scale ? [`--force-device-scale-factor=${scale}`] : []), ...args],
     env: { ...process.env, BOT_OFFICE_DEBUG: '1', BOT_OFFICE_DATA: folder, BOT_OFFICE_THEME: theme, ...(simulated && { BOT_OFFICE_SIMULATED: '1' }), ...env },
   });
   const page = await app.firstWindow();
