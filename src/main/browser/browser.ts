@@ -10,6 +10,7 @@ import { runnable } from '../../engine/scripts';
 import { addressOf, isLocal, isNear } from '../../shared/address';
 import type { Area, Bounds, BrowserEvent, BrowserState, Fault, Frozen, NoticeKind, PageError, PagePicture, Runnable, Tab, Under } from '../../shared/browser-types';
 import { seen } from '../../shared/page-item';
+import { comes } from '../../shared/comes';
 import { Problem } from '../../shared/problem';
 import { guard, headersFor, hostOf as host } from './guard';
 import { foundOf, lookScript, scrollOf, scrollScript, type Found } from './pick';
@@ -42,6 +43,10 @@ interface Page {
   heading: string;
   /** The employee who has it. */
   hold: Hold | null;
+  /** The user went to another tab while this employee worked. */
+  left: boolean;
+  /** The user typed something here since the page came. */
+  typed: boolean;
   /** The tab that opened it: the user is back there when this one closes. */
   opener: Page | null;
   /** Tabs with the same one can talk to each other, as a sign-in does with the page that asked for it. */
@@ -175,6 +180,7 @@ export class Browser {
     contents.on('input-event', (_event, input) => { if (input.type === 'mouseDown' || input.type === 'keyDown' || input.type === 'rawKeyDown') page.touched = Date.now(); });
     contents.on('before-mouse-event', (event, mouse) => {
       // the window counts its own dots, the employee those of the page, which are larger when the user enlarged it
+      if (/^mouse(Down|Wheel)$/.test(mouse.type) && !page.hold) this.used();
       if (!this.picking && page.hold && mouse.type === 'mouseDown') { const by = contents.getZoomFactor(); page.hold.touched({ x: mouse.x / by, y: mouse.y / by }); }
       if (!this.picking || !mine() || page.id !== this.active) return;
       if (mouse.type === 'mouseWheel') return;
@@ -184,6 +190,7 @@ export class Browser {
     });
     contents.on('before-input-event', (event, key) => {
       if (key.type !== 'keyDown') return;
+      if (!page.hold) { this.used(); if (!key.control && !key.meta && (key.key.length === 1 || key.key === 'Process')) page.typed = true; }
       if (key.key === 'Escape' && this.picking) { event.preventDefault(); void this.pick(false); return; }
       if (page.hold && !/^(Control|Shift|Alt|Meta)$/.test(key.key)) page.hold.touched({ key: key.key });
       if (key.key === 'F5' || (key.control && key.code === 'KeyR')) { event.preventDefault(); this.reload(); }
@@ -192,7 +199,7 @@ export class Browser {
     contents.on('did-start-navigation', (event) => {
       if (!event.isMainFrame || event.isSameDocument) return;
       page.hold?.moved();
-      Object.assign(page, { errors: [], errorCount: 0, fault: null, loading: true, heading: event.url });
+      Object.assign(page, { errors: [], errorCount: 0, fault: null, loading: true, typed: false, heading: event.url });
       if (this.picking && page.id === this.active) void this.pick(false);
       this.changed();
     });
@@ -282,7 +289,7 @@ export class Browser {
   private known(projectId: string): boolean { try { this.folderOf(projectId); return true; } catch { return false; } }
 
   private add(url = '', title = '', front = true, projectId = this.inFront): Page {
-    const page: Page = { projectId, id: randomUUID(), url, title, view: null, loading: false, fault: null, errors: [], errorCount: 0, touched: 0, heading: '', hold: null, opener: null, tie: '' };
+    const page: Page = { projectId, id: randomUUID(), url, title, view: null, loading: false, fault: null, errors: [], errorCount: 0, touched: 0, heading: '', hold: null, left: false, typed: false, opener: null, tie: '' };
     this.pages.push(page);
     if (front) this.actives.set(projectId, page.id);
     if (front && projectId === this.inFront && this.picking) void this.pick(false);
@@ -430,14 +437,42 @@ export class Browser {
   newTab(): void {
     if (this.of(this.inFront).length >= MOST_TABS) throw new Problem('tabs-full', `There can be ${MOST_TABS} tabs.`, { most: MOST_TABS });
     this.add();
+    this.chose('');
   }
 
   selectTab(id: string): void {
     if (!this.of(this.inFront).some((one) => one.id === id)) return;
     if (this.picking) void this.pick(false);
     this.actives.set(this.inFront, id);
+    this.chose(id);
     this.keep();
     this.changed();
+  }
+
+  // ------------------------------------------------------------- the work before the eyes of the user
+
+  /** When the user did something in the browser last, and whether an address is half typed. */
+  private last = -Infinity;
+  private half = false;
+  used(half = false): void { this.last = Date.now(); this.half = half; }
+  /** Where the user goes while somebody works is the choice of the user. */
+  private chose(id: string): void { for (const page of this.of(this.inFront)) page.left = page.hold !== null && page.id !== id; }
+  private async come(page: Page): Promise<void> {
+    const may = (busy: boolean): boolean => {
+      const now = this.page(), { grip } = now.hold ?? {};
+      return comes({ open: this.bounds !== null && page.projectId === this.inFront && page.url !== '' && !page.fault, front: now === page, quiet: Date.now() - this.last, left: page.left, other: now !== page && grip?.state === 'works', busy: busy || this.half || this.picking || (grip !== undefined && grip.state !== 'works') });
+    };
+    if (!may(false) || (await this.filled(this.page())) || !may(false)) return;
+    this.actives.set(page.projectId, page.id);
+    this.keep();
+    this.arrange();
+    this.changed();
+  }
+  /** What the user typed still stands there. What a page fills in by itself does not count. */
+  private async filled({ typed, view }: Page): Promise<boolean> {
+    if (!typed || !view || view.webContents.isDestroyed()) return false;
+    const code = "[...document.querySelectorAll('input,textarea,[contenteditable]')].some((one) => 'defaultValue' in one ? !/^(?:hidden|checkbox|radio|submit|button|reset|image)$/.test(one.type) && one.value !== one.defaultValue : one.innerText.trim() !== '')";
+    return (await within(500, view.webContents.executeJavaScriptInIsolatedWorld(WORLD, [{ code }]))) !== false;
   }
 
   closeTab(id: string): void {
@@ -460,7 +495,7 @@ export class Browser {
 
   // ------------------------------------------------------------- in the hands of an employee
 
-  /** A new tab behind the others, or one of the user. It never comes to the front by itself. */
+  /** A new tab behind the others, or one of the user. */
   lend(projectId: string, id: string | null, make: (lent: Lent) => Hold): Hold {
     if (!id && this.of(projectId).length >= MOST_TABS) throw new Error(`The browser has ${MOST_TABS} tabs, and more do not fit. The CEO has to close one first.`);
     const page = id ? this.pages.find((one) => one.id === id)! : this.add('', '', false, projectId);
@@ -473,6 +508,7 @@ export class Browser {
       title: () => page.title,
       fault: () => (!page.fault ? '' : page.fault.kind === 'crashed' ? 'The page crashed. Open it again with web_open.' : page.fault.kind === 'certificate' ? 'The certificate of this website is not in order. Only the CEO could go on there, so go on without it and say so.' : `The page could not be opened: ${page.fault.detail}.`),
       load: (url) => this.load(page, url),
+      come: () => this.come(page),
       changed: () => this.changed(),
       end: (keep) => {
         page.hold = null;
@@ -481,6 +517,7 @@ export class Browser {
       },
     });
     page.hold = hold;
+    page.left = false;
     // a tab from before the restart has to be loaded before anybody can look at it
     if (id && page.url && !page.view) this.load(page, page.url);
     this.changed();

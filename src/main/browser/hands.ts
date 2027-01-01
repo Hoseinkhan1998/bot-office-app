@@ -47,6 +47,8 @@ export interface Lent {
   changed(): void;
   /** Nothing of the window is on the screen now. */
   hidden(): boolean;
+  /** Its tab comes to the front, when it may. */
+  come?(): Promise<unknown>;
   /** Nobody can see it although its tab is in front. */
   lowered?(): boolean;
   /** The page asks something while the user has it. Null when the browser shows such questions itself. */
@@ -505,6 +507,7 @@ export class Hold implements WebTab {
     this.check();
     this.busy = Date.now();
     this.lent.load(url);
+    await this.come();
     const start = Date.now();
     await wait(100);
     while (Date.now() - start < 30_000 && this.over === null && this.line().loading()) { this.check(); await wait(60); }
@@ -532,8 +535,11 @@ export class Hold implements WebTab {
     this.check();
     if (this.lent.fault()) throw new Error(this.lent.fault());
     await this.ready();
+    await this.come();
     this.check();
   }
+  /** The work is before the eyes of the user, when that does not disturb them. Nothing waits for it long. */
+  private async come(): Promise<void> { if (!this.shown && this.grip.state === 'works') await Promise.race([this.lent.come?.().catch(() => {}), wait(1500)]); }
 
   /** Where a frame lies in the window; null when it cannot be seen. */
   private async place(frame: Frame): Promise<number[] | null> {

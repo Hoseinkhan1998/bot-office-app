@@ -1,6 +1,7 @@
 // The tabs of the employees, and the guard around each. The office decides what is done; this part believes neither the page
 // nor the office: it knows its own tabs, touches no other one, and uses a tab only while the whole guard stands.
 import { isLocal, isNear } from '../src/shared/address';
+import { comes } from '../src/shared/comes';
 import { ORDERS, type Ask, type FromChrome } from '../src/shared/chrome-link';
 
 const WORLD = 'bot-office';
@@ -23,6 +24,8 @@ interface Held {
   user: boolean;
   /** Something was loaded while the guard was down. */
   loose: boolean;
+  /** The user went to another tab while the employee worked. */
+  left: boolean;
   /** It was the user's, or the user looked at it. */
   keep: boolean; given: boolean; muted: boolean; ready: boolean; over: boolean;
   url: string; title: string; loading: boolean; shown: boolean; low: boolean; fault: string;
@@ -43,12 +46,20 @@ export class Tabs {
   private readonly questions = new Map<string, (yes: boolean) => void>();
   private count = 0;
 
+  /** When Chrome was the window in front last. */
+  private last = -Infinity;
+
   constructor(private readonly tell: (message: FromChrome) => void, private readonly changed: () => void) {
     chrome.debugger.onEvent.addListener((at, method, params) => { const tab = this.of(at.tabId); if (tab) this.heard(tab, at as Place, method, (params ?? {}) as Record<string, unknown>); });
     chrome.debugger.onDetach.addListener((at) => { const tab = this.of(at.tabId); if (tab) this.lost(tab); });
     chrome.tabs.onRemoved.addListener((id) => { const tab = this.of(id); if (tab) this.lost(tab); });
     chrome.tabs.onUpdated.addListener((id, _change, now) => { const tab = this.of(id); if (tab) this.look(tab, now); });
-    chrome.tabs.onActivated.addListener(() => { for (const tab of this.all.values()) void chrome.tabs.get(tab.id).then((now) => this.look(tab, now), () => {}); });
+    chrome.windows.onFocusChanged.addListener(() => { this.last = Date.now(); });
+    chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
+      // only the user changes tabs in the window in front; a tab that closes there by itself is a rare exception
+      void chrome.windows.get(windowId).then(({ focused }) => { if (focused) for (const tab of this.all.values()) tab.left = tab.id !== tabId; }, () => {});
+      for (const tab of this.all.values()) void chrome.tabs.get(tab.id).then((now) => this.look(tab, now), () => {});
+    });
   }
 
   private of(id: number | undefined): Held | undefined { return id === undefined ? undefined : [...this.all.values()].find((one) => one.id === id); }
@@ -78,11 +89,24 @@ export class Tabs {
       case 'back': return this.back(tab);
       case 'turn': return this.turn(tab, ask.user);
       case 'kill': return this.replace(tab);
-      case 'front': { const { windowId } = await chrome.tabs.update(tab.id, { active: true }) ?? {}; if (windowId !== undefined) await chrome.windows.update(windowId, { focused: true }); return true; }
+      case 'come': return this.come(tab);
+      case 'front': { tab.left = false; const { windowId } = await chrome.tabs.update(tab.id, { active: true }) ?? {}; if (windowId !== undefined) await chrome.windows.update(windowId, { focused: true }); return true; }
       case 'mute': if (!tab.given || !ask.on) { tab.muted = ask.on; await chrome.tabs.update(tab.id, { muted: ask.on }); } return true;
       case 'order': return this.order(tab, ask.method, ask.params as Record<string, unknown>);
       default: throw new Error('The extension does not know this.');
     }
+  }
+
+  /** To the front of its window by the same rule as in the office, and never the window itself. */
+  private async come(tab: Held): Promise<boolean> {
+    const { windowId } = await chrome.tabs.get(tab.id);
+    const [now] = await chrome.tabs.query({ active: true, windowId });
+    const other = this.of(now?.id);
+    const may = async (busy: boolean): Promise<boolean> => comes({ open: !(await chrome.windows.getAll()).some((one) => one.focused), front: now?.id === tab.id, quiet: Date.now() - this.last, left: tab.left, busy: busy || other?.user === true, other: other !== undefined && other !== tab && !other.user });
+    if (!(await may(false)) || (now?.id !== undefined && !other && web(now.url ?? '') && (await this.typed(now.id, true).catch(() => false))) || !(await may(false))) return false;
+    const shown = await chrome.tabs.update(tab.id, { active: true });
+    if (shown) this.look(tab, shown);
+    return true;
   }
 
   private async order(tab: Held, method: string, params: Record<string, unknown>): Promise<unknown> {
@@ -126,7 +150,7 @@ export class Tabs {
   private async hold(name: string, id: number, group: string, colour: string, given: boolean): Promise<Held> {
     const now = await chrome.tabs.get(id);
     if (now.incognito) throw new Error('The office uses no incognito windows.');
-    const tab: Held = { name, id, main: '', group, user: false, loose: false, keep: given, given, muted: false, ready: false, over: false, url: '', title: now.title ?? '', loading: false, shown: now.active, low: false, fault: '', rules: [], worlds: new Map(), children: new Set(), hosts: new Set() };
+    const tab: Held = { name, id, main: '', group, user: false, loose: false, left: false, keep: given, given, muted: false, ready: false, over: false, url: '', title: now.title ?? '', loading: false, shown: now.active, low: false, fault: '', rules: [], worlds: new Map(), children: new Set(), hosts: new Set() };
     this.all.set(name, tab);
     this.remember();
     try {
@@ -369,8 +393,9 @@ export class Tabs {
     this.offers.set(name, { id: now.id, fine: sure });
     return { offer: name, url: now.url.slice(0, 4000), title: (now.title ?? '').slice(0, 200) };
   }
-  private async typed(id: number): Promise<boolean> {
-    const found = await chrome.scripting.executeScript({ target: { tabId: id, allFrames: true }, func: () => [...document.querySelectorAll('input,textarea')].some((one) => !/^(?:hidden|checkbox|radio|submit|button|reset|image)$/.test((one as HTMLInputElement).type) && (one as HTMLInputElement).value !== (one as HTMLInputElement).defaultValue) || [...document.querySelectorAll('[contenteditable]')].some((one) => (one as HTMLElement).isContentEditable && (one as HTMLElement).innerText.trim() !== '') }).catch(() => [{ result: true }]);
+  /** `quick`: what stands in a field for searching is no work that would be lost. */
+  private async typed(id: number, quick = false): Promise<boolean> {
+    const found = await chrome.scripting.executeScript({ target: { tabId: id, allFrames: true }, args: [quick], func: (less) => [...document.querySelectorAll('input,textarea')].some((one) => !(less && (one.closest('search,[role="search"],[role="searchbox"]') || (one as HTMLInputElement).type === 'search')) && !/^(?:hidden|checkbox|radio|submit|button|reset|image)$/.test((one as HTMLInputElement).type) && (one as HTMLInputElement).value !== (one as HTMLInputElement).defaultValue) || [...document.querySelectorAll('[contenteditable]')].some((one) => (one as HTMLElement).isContentEditable && (one as HTMLElement).innerText.trim() !== '') }).catch(() => [{ result: true }]);
     return found.some((one) => one.result === true);
   }
   private async take(name: string, group: string, colour: string): Promise<boolean> {

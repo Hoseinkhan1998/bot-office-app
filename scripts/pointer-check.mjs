@@ -170,6 +170,7 @@ const parts = {
   async hidden() {
     let seen, unseen;
     const steps = [open('/plain'), wait_(1500), click('#a'), click('#b'), click('#a'), wait_(900)];
+    if (!inChrome) await page.evaluate(() => window.browser.used(false));
     await run(steps, async () => { await until(async () => (await inside('clicks.length')) === 3, 20_000); unseen = await inside('({ moves: moves.length, at: clicks.length, found: found.length, last: moves.at(-1)[2] - moves[0][2] })'); });
     await shut();
     await run(steps, async () => { await front(); await until(async () => (await inside('clicks.length')) === 3, 20_000); seen = await inside('({ moves: moves.length, at: clicks.length, found: found.length, last: moves.at(-1)[2] - moves[0][2] })'); });
@@ -259,6 +260,31 @@ const parts = {
     let all;
     said = await run([open('/menu'), wait_(2000), click('#open'), wait_(500), click('#two'), wait_(500), click('#under'), wait_(900)], async () => { await front(); await until(async () => (await inside('clicks.length')) >= 3, 15_000); all = await inside('clicks.map((one) => one[2])'); });
     check('a menu that opens under the mouse is used, and what opens on the way does not stand in it', all?.join() === 'open,two,under', [all, said.slice(1).map((one) => one.slice(0, 200))]);
+    await shut();
+  },
+  async comes() {
+    const active = async () => (inChrome ? (await worker(context, ID)).evaluate(async (address) => (await chrome.tabs.query({ active: true })).some((one) => one.url?.startsWith(address)), site) : page.evaluate(async () => { const { tabs, active } = await window.browser.state(); return Boolean(tabs.find((one) => one.id === active)?.held); }));
+    const other = async () => { if (inChrome) return popup.bringToFront(); await page.evaluate(async () => { const { tabs } = await window.browser.state(); await window.browser.selectTab(tabs.find((one) => !one.held).id); }); };
+    if (!inChrome) {
+      const seen = [];
+      await page.evaluate(() => window.browser.used(false));
+      await run([open('/plain'), wait_(1500), click('#a'), wait_(20_000), click('#b'), wait_(900)], async () => {
+        await until(async () => (await inside('clicks.length')) === 1, 9000); seen.push(await active());
+        await until(async () => (await inside('clicks.length')) === 2, 30_000); seen.push(await active());
+      });
+      check('it waits until the user is quiet, and comes with the next step', seen.join() === 'false,true', seen);
+      await shut();
+      await page.evaluate(() => { const box = document.createElement('input'); box.id = 'ours'; document.body.append(box); box.focus(); });
+    }
+    let came, stayed, eye;
+    const said = await run([open('/plain'), wait_(1500), click('#a'), wait_(1500), click('#b'), wait_(1500)], async () => {
+      await until(async () => (await inside('clicks.length')) === 1, 9000); came = await active(); eye = await page.evaluate(() => document.activeElement?.id);
+      await other();
+      await until(async () => (await inside('clicks.length')) === 2, 9000); stayed = !(await active());
+    });
+    check('the tab comes to the front by itself', came === true, said);
+    if (!inChrome) { check('the keyboard stays where it was', eye === 'ours', eye); await page.evaluate(() => document.getElementById('ours').remove()); }
+    if (!inChrome) check('whoever goes to another tab is not pulled back', stayed === true);
     await shut();
   },
   async press() {

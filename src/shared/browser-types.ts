@@ -128,6 +128,8 @@ export interface BrowserApi {
   reload(): Promise<void>;
   /** Opens the page in the user's own browser. */
   outside(): Promise<void>;
+  /** The user does something in the browser around the page; `half`: an address is half typed. */
+  used(half: boolean): Promise<void>;
   /** Goes on with a bad certificate; only for an address on this computer. */
   trustPage(): Promise<void>;
   pick(on: boolean): Promise<void>;
