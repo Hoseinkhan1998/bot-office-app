@@ -13,6 +13,8 @@ const WIDEST = 1280;
 /** Whether nothing lies over this place: the list goes from front to back. */
 export const seenAt = (windows: Pick<Win, 'id' | 'low' | 'box'>[], id: string, { x, y }: { x: number; y: number }): boolean =>
   windows.find((one) => !one.low && x >= one.box.x && y >= one.box.y && x < one.box.x + one.box.width && y < one.box.y + one.box.height)?.id === id;
+/** A switch in a program made with Chromium says yes to a click and does nothing; what can be toggled is toggled. */
+export const pressOf = (actions: string[]): 'toggle' | 'click' | null => (actions.includes('Toggle') ? 'toggle' : actions.includes('Click') || actions.includes('Select') ? 'click' : null);
 const wait = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
 /** Makes a picture small, and grey where nobody may look. The boxes are in points of the picture itself. */
@@ -102,7 +104,7 @@ export class Windows implements Desktop {
     const no = (): never => { throw new Failed(`A ${item.role} cannot be used in this way without taking the mouse or the focus of the CEO. ${item.actions.length ? 'Try another element, or tell' : 'Tell'} the CEO where to press.`); };
     const call = (args: string[], input?: string): Promise<unknown> => this.tool.call(args, stop, { ...(input !== undefined && { input }) });
     switch (deed) {
-      case 'press': await (may('Click') || may('Toggle') ? call(['click', item.ref]) : may('Select') ? call(['click', item.ref]) : no()); return;
+      case 'press': { const how = pressOf(item.actions); await (how ? call([how, item.ref]) : no()); return; }
       // the words go in by the input and not by the arguments, which every program of this computer can read
       case 'write': await (may('SetValue') ? call(['set-value', item.ref, '--stdin'], text) : no()); return;
       // after "--" nothing counts as a switch of the program, whatever an employee writes

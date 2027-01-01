@@ -303,6 +303,14 @@ describe('the program behind it', () => {
   });
 });
 
+describe('pressing', () => {
+  it('toggles what can be toggled, because a click does nothing there in some programs', async () => {
+    vi.doMock('electron', () => ({ app: {}, BrowserWindow: class {}, nativeImage: {}, screen: {} }));
+    const { pressOf } = await import('../src/main/desktop');
+    expect([['Toggle', 'ScrollTo', 'Click'], ['Click'], ['Select'], ['SetValue']].map(pressOf)).toEqual(['toggle', 'click', 'click', null]);
+  });
+});
+
 describe('the pointer', () => {
   it('is drawn only where the window can be seen', async () => {
     vi.doMock('electron', () => ({ app: {}, BrowserWindow: class {}, nativeImage: {}, screen: {} }));

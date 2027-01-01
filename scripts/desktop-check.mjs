@@ -26,7 +26,7 @@ export async function probe(seconds = 60, { at: [left, top] = [60, 60], front = 
   throw new Error('The small window did not open.');
 }
 /** In the order in which they stand in the window. */
-export const AT = { name: 1, password: 2, code: 3, save: 4, pay: 5, news: 6, cities: 7, city3: 10, colour: 38 };
+export const AT = { name: 1, password: 2, code: 3, save: 4, pay: 5, news: 6, cities: 7, city3: 10, colour: 38, express: 41 };
 
 export async function team(page, { windows = true } = {}) {
   return page.evaluate(async (on) => {
@@ -96,6 +96,11 @@ if (process.argv[1]?.endsWith('desktop-check.mjs')) {
   const second = front();
   check('the focus did not come to us', second === first || ![small.pid, app.process().pid].includes(Number(ps(`(Get-Process | Where-Object { $_.MainWindowHandle -eq ${second} } | Select-Object -First 1).Id`))), [first, second]);
   check('what the program wrote down is gone', existsSync(home) && readdirSync(home).length === 0, existsSync(home) ? readdirSync(home) : 'no folder');
+
+  ({ said } = await run(page, [look(small.id), act('press', AT.news), act('press', AT.news), act('press', AT.express)]));
+  console.log(said[0].split('\n').filter((one) => /radio|Newsletter/i.test(one)).join('\n'));
+  check('a box is pressed off and on again', said[1].startsWith('ok') && said[1].includes('- 6 checkbox "Newsletter" [checked') && said[2].includes('+ 6 checkbox "Newsletter" [checked'), said.slice(1, 3));
+  check('a round one is pressed', said[3].startsWith('ok') && said[3].includes('Express chosen'), said[3]);
 
   console.log('--- money');
   ({ said, cards } = await run(page, [look(small.id), act('press', AT.pay), act('press', AT.pay)], (_one, all) => (all.length === 1 ? 'refuse' : 'once')));
