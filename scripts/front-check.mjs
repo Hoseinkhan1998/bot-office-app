@@ -46,7 +46,13 @@ try {
   await sit();
   await (await worker(context, ID)).evaluate(async () => { const [one] = await chrome.windows.getAll(); await chrome.windows.update(one.id, { focused: true }); });
   await pause(400);
-  console.log('     by its own word alone Chrome', inFront() === office ? 'does not come' : 'comes too');
+  // Windows holds a window back only while the last click or key went to the one in front, and a check presses nothing for real
+  console.log('     by its own word alone Chrome', inFront() === office ? 'does not come' : 'comes too, because nobody pressed anything for real');
+  // the same helper, asked what Windows said
+  await sit();
+  const says = /const SAYS = `(.+)`;/.exec(readFileSync('src/main/chrome/way.ts', 'utf8'))[1];
+  const said = await app.evaluate((_electron, line) => new Promise((done) => process.getBuiltinModule('node:child_process').execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', line], { windowsHide: true }, (_error, out) => done(out.trim()))), says);
+  check('Windows lets a helper of the office in front give that away', said === 'True', said);
   for (const [name, state] of [['behind', 'normal'], ['on the task bar', 'minimized']]) {
     await own(state);
     await pause(300);
