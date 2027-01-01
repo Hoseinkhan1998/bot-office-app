@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, Menu, nativeTheme, net, protocol, screen, s
 import { join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Engine } from '../engine/engine';
-import { startBrowser } from './browser';
+import { looksOf, startBrowser } from './browser';
 import type { Browser } from './browser/browser';
 import { Browsers, startChrome } from './chrome';
 import type { Chrome } from './chrome/chrome';
@@ -153,7 +153,7 @@ if (alone) void app.whenReady().then(() => {
   // hidden windows must not keep the app alive
   office.on('closed', () => { office = null; eyes.close(); });
   browser = startBrowser(office, engine, trusted);
-  hands.connect(browser);
+  hands.connect(browser, looksOf(engine));
   chrome = startChrome(office, engine, hands, trusted);
   browsers.connect(chrome);
   updates = startUpdates(engine, browser, () => office, trusted);

@@ -165,7 +165,8 @@ export class Browser {
 
     contents.on('input-event', (_event, input) => { if (input.type === 'mouseDown' || input.type === 'keyDown' || input.type === 'rawKeyDown') page.touched = Date.now(); });
     contents.on('before-mouse-event', (event, mouse) => {
-      if (!this.picking && page.hold && mouse.type === 'mouseDown') page.hold.touched(mouse);
+      // the window counts its own dots, the employee those of the page, which are larger when the user enlarged it
+      if (!this.picking && page.hold && mouse.type === 'mouseDown') { const by = contents.getZoomFactor(); page.hold.touched({ x: mouse.x / by, y: mouse.y / by }); }
       if (!this.picking || !mine() || page.id !== this.active) return;
       if (mouse.type === 'mouseWheel') return;
       event.preventDefault();
