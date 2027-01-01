@@ -10,6 +10,7 @@ import { BROWSER_METHODS } from '../src/shared/ipc';
 vi.mock('electron', () => ({ app: {}, dialog: {}, session: {}, shell: {}, ipcMain: {}, WebContentsView: class {} }));
 const { BROWSER_INPUTS, browserProblem } = await import('../src/main/browser/index');
 const { fileName } = await import('../src/main/browser/browser');
+const { agentOf, headersFor } = await import('../src/main/browser/guard');
 const { foundOf } = await import('../src/main/browser/pick');
 const { Runner } = await import('../src/main/browser/runner');
 const { runEnv, scriptsOf } = await import('../src/engine/scripts');
@@ -159,5 +160,21 @@ describe('the pages of a folder', () => {
     expect(runner.runs.map((one) => [one.projectId, one.status])).toEqual([['P1', 'stopped'], ['P2', 'running']]);
     await runner.stopAll();
     expect(runner.runs.map((one) => one.status)).toEqual(['stopped', 'stopped']);
+  });
+});
+
+describe('what the browser is called', () => {
+  const real = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) bot-office/1.12.0 Chrome/146.0.0.0 Electron/45.8.2 Safari/537.36';
+  const plain = real.replace(' bot-office/1.12.0', '').replace(' Electron/45.8.2', ''), whole = real.replace(' bot-office/1.12.0', '');
+  it('is plain everywhere, and true at the sign-in page of Google alone', () => {
+    expect(agentOf(real)).toBe(plain);
+    for (const url of ['https://accounts.google.com/signin', 'https://accounts.google.com:443/o/oauth2?x=1']) expect(headersFor(url, { Accept: '*/*', 'User-Agent': plain }, real), url).toEqual({ Accept: '*/*', 'User-Agent': whole });
+    for (const url of ['http://accounts.google.com/', 'https://accounts.google.com:8443/', 'https://accounts.google.com.evil.example/', 'https://x.accounts.google.com/', 'https://google.com/', 'https://evil.example/?https://accounts.google.com/', 'https://accounts.google.com@evil.example/', 'wss://accounts.google.com/', 'nothing']) {
+      expect(headersFor(url, { 'User-Agent': plain }, real), url).toBeNull();
+      // led there from the sign-in page
+      expect(headersFor(url, { 'user-agent': whole }, real), url).toEqual({ 'user-agent': plain });
+    }
+    expect(headersFor('https://accounts.google.com/', {}, real)).toBeNull();
+    expect(headersFor('https://accounts.google.com/', { 'User-Agent': 'a phone' }, real)).toBeNull();
   });
 });

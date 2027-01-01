@@ -1,7 +1,7 @@
 // The browser in the office. Every page runs in a view of its own with its own storage, in a sandbox, without Node and
 // without anything of ours. Pages are strangers: they get no permission, reach no other protocol, and what they say is
 // only shown, never obeyed.
-import { app, dialog, session, shell, WebContentsView, type BrowserWindow, type DownloadItem, type Session, type WebContents } from 'electron';
+import { app, dialog, session, shell, WebContentsView, type BrowserWindow, type BrowserWindowConstructorOptions, type DownloadItem, type Session, type WebContents } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { copyFile } from 'node:fs/promises';
@@ -11,7 +11,7 @@ import { addressOf, isLocal, isNear } from '../../shared/address';
 import type { Area, Bounds, BrowserEvent, BrowserState, Fault, Frozen, NoticeKind, PageError, PagePicture, Runnable, Tab, Under } from '../../shared/browser-types';
 import { seen } from '../../shared/page-item';
 import { Problem } from '../../shared/problem';
-import { guard, hostOf as host } from './guard';
+import { guard, headersFor, hostOf as host } from './guard';
 import { foundOf, lookScript, scrollOf, scrollScript, type Found } from './pick';
 import type { Hold, Lent } from './hands';
 import { lineOf } from './line';
@@ -42,6 +42,10 @@ interface Page {
   heading: string;
   /** The employee who has it. */
   hold: Hold | null;
+  /** The tab that opened it: the user is back there when this one closes. */
+  opener: Page | null;
+  /** Tabs with the same one can talk to each other, as a sign-in does with the page that asked for it. */
+  tie: string;
 }
 
 interface Asked { id: string; item: DownloadItem; file: string; name: string; size: number; place: string; from: string; answered: boolean; ended: string | null }
@@ -111,10 +115,11 @@ export class Browser {
 
   private guard(): void {
     const ses = this.session;
-    guard(ses, { permission: (what, from) => this.notice('permission', what, from), protocol: (what, from) => this.notice('protocol', what, from), held: (details) => {
+    const agent = guard(ses, { permission: (what, from) => this.notice('permission', what, from), protocol: (what, from) => this.notice('protocol', what, from), held: (details) => {
       const hold = details.webContentsId === undefined ? null : this.pages.find((one) => one.hold && one.view && !one.view.webContents.isDestroyed() && one.view.webContents.id === details.webContentsId)?.hold;
       return hold ? hold.passes(details.url, details.resourceType === 'mainFrame', /Frame$/.test(details.resourceType), details.method) : null;
     } });
+    ses.webRequest.onBeforeSendHeaders((details, callback) => { const requestHeaders = headersFor(details.url, details.requestHeaders, agent); callback(requestHeaders ? { requestHeaders } : {}); });
     // Chromium tells the console of the page about these, but not us
     const failed = (id: number | undefined, kind: string, url: string, why: string): void => {
       const page = kind === 'mainFrame' ? undefined : this.pages.find((one) => one.view && !one.view.webContents.isDestroyed() && one.view.webContents.id === id);
@@ -127,15 +132,19 @@ export class Browser {
 
   private wire(page: Page, contents: WebContents): void {
     const mine = (): boolean => page.view?.webContents === contents;
-    contents.setWindowOpenHandler(({ url }) => {
+    contents.setWindowOpenHandler(({ url, disposition }) => {
       if (page.hold?.popup(url)) return { action: 'deny' };
       const from = host(contents.getURL());
-      const address = /^https?:/i.test(url) ? addressOf(url) : null;
-      if (!address) this.notice('protocol', url.split(':')[0]!, from);
-      else if (Date.now() - page.touched > AFTER_CLICK || this.of(page.projectId).length >= MOST_TABS) this.notice('popup', host(address), from);
+      // an empty one is filled by the page that opened it, and is not shown before it has an address
+      const empty = !page.hold && disposition === 'new-window' && /^(about:blank)?$/i.test(url);
+      const address = /^https?:/i.test(url) ? addressOf(url) : empty ? '' : null;
+      if (address === null) this.notice('protocol', url.split(':')[0]!, from);
+      else if (Date.now() - page.touched > AFTER_CLICK || this.of(page.projectId).length >= MOST_TABS) this.notice('popup', host(address || contents.getURL()), from);
       else {
         // one click, one tab
         page.touched = 0;
+        // a small window waits for an answer or gives one, such as "Continue with Google". A tab an employee has gets no such tie.
+        if (!page.hold && disposition === 'new-window') return { action: 'allow', outlivesOpener: true, createWindow: (options) => this.tied(page, address, options) };
         this.load(this.add(address, '', true, page.projectId), address);
       }
       return { action: 'deny' };
@@ -273,7 +282,7 @@ export class Browser {
   private known(projectId: string): boolean { try { this.folderOf(projectId); return true; } catch { return false; } }
 
   private add(url = '', title = '', front = true, projectId = this.inFront): Page {
-    const page: Page = { projectId, id: randomUUID(), url, title, view: null, loading: false, fault: null, errors: [], errorCount: 0, touched: 0, heading: '', hold: null };
+    const page: Page = { projectId, id: randomUUID(), url, title, view: null, loading: false, fault: null, errors: [], errorCount: 0, touched: 0, heading: '', hold: null, opener: null, tie: '' };
     this.pages.push(page);
     if (front) this.actives.set(projectId, page.id);
     if (front && projectId === this.inFront && this.picking) void this.pick(false);
@@ -303,18 +312,38 @@ export class Browser {
     try { writeFileSync(this.kept, JSON.stringify({ tabs: mine.map(({ id, projectId, url, title }) => ({ url: url === 'about:blank' ? '' : url, title, ...(projectId && { project: projectId }), open: this.actives.get(projectId) === id })), active: Math.max(0, mine.findIndex((one) => one.id === this.active)) })); } catch { /* tabs are a comfort only */ }
   }
 
+  private dress(page: Page, webContents?: WebContents): WebContents {
+    page.view = new WebContentsView({ ...(webContents && { webContents }), webPreferences: { session: this.session, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: false, safeDialogs: true, focusOnNavigation: false } });
+    page.view.setVisible(false);
+    this.window.contentView.addChildView(page.view);
+    this.wire(page, page.view.webContents);
+    return page.view.webContents;
+  }
+
+  /** A tab that Chromium itself opens from another one, so that the two can talk. */
+  private tied(opener: Page, address: string, options: BrowserWindowConstructorOptions): WebContents {
+    // without an address until it has its view, so that nothing else is loaded into it
+    const page = this.add('', '', true, opener.projectId);
+    // the type does not name it, but this is how Electron hands it over
+    const contents = this.dress(page, (options as { webContents?: WebContents }).webContents);
+    Object.assign(page, { opener, tie: (opener.tie ||= randomUUID()), url: address, heading: address, loading: address !== '' });
+    this.keep();
+    this.changed();
+    return contents;
+  }
+  /** An employee gets a tab without such ties, because the rules for it would not hold for the others: it is loaded anew, alone. */
+  private part(page: Page): void {
+    if (page.tie && this.pages.some((one) => one !== page && one.tie === page.tie)) this.drop(page);
+    Object.assign(page, { tie: '', opener: null });
+  }
+
   private load(page: Page, address: string): void {
-    if (!page.view || page.view.webContents.isDestroyed()) {
-      page.view = new WebContentsView({ webPreferences: { session: this.session, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: false, safeDialogs: true, focusOnNavigation: false } });
-      page.view.setVisible(false);
-      this.window.contentView.addChildView(page.view);
-      this.wire(page, page.view.webContents);
-    }
+    if (!page.view || page.view.webContents.isDestroyed()) this.dress(page);
     // the same page again keeps its name until it says another, so an app that ends meanwhile does not lose it
     Object.assign(page, { url: address, title: address === page.url ? page.title : '', loading: true, fault: null, heading: address });
     this.keep();
     // what goes wrong is told by the events
-    page.view.webContents.loadURL(address).catch(() => {});
+    page.view!.webContents.loadURL(address).catch(() => {});
     this.changed();
   }
 
@@ -415,7 +444,8 @@ export class Browser {
     const at = this.pages.findIndex((one) => one.id === id);
     if (at < 0) return;
     if (this.picking && id === this.active) void this.pick(false);
-    const { hold, projectId } = this.pages[at]!;
+    const { hold, projectId, opener } = this.pages[at]!;
+    for (const one of this.pages) if (one.opener?.id === id) one.opener = null;
     const beside = this.of(projectId).findIndex((one) => one.id === id);
     this.pages[at]!.hold = null;
     hold?.closed();
@@ -423,7 +453,7 @@ export class Browser {
     this.pages.splice(at, 1);
     const left = this.of(projectId);
     if (!left.length) this.add('', '', true, projectId);
-    else if (id === this.actives.get(projectId)) this.actives.set(projectId, left[Math.min(beside, left.length - 1)]!.id);
+    else if (id === this.actives.get(projectId)) this.actives.set(projectId, (left.find((one) => one === opener) ?? left[Math.min(beside, left.length - 1)]!).id);
     this.keep();
     this.changed();
   }
@@ -434,6 +464,7 @@ export class Browser {
   lend(projectId: string, id: string | null, make: (lent: Lent) => Hold): Hold {
     if (!id && this.of(projectId).length >= MOST_TABS) throw new Error(`The browser has ${MOST_TABS} tabs, and more do not fit. The CEO has to close one first.`);
     const page = id ? this.pages.find((one) => one.id === id)! : this.add('', '', false, projectId);
+    if (id) this.part(page);
     const hold = make({
       id: page.id, hidden: () => this.window.isMinimized(),
       line: () => (page.view ? lineOf(page.view.webContents) : null),

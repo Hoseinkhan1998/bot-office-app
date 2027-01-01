@@ -158,6 +158,24 @@ check('a click of the user in the page takes it over', (await tabs()).find((one)
 await page.evaluate(([chat, id]) => window.desk.stopEmployee(id, chat), talk);
 await pause(1500);
 check('stop ends the grip, and the tab stays', (await tabs()).some((one) => one.id === handed.id && !one.held), await tabs());
+// a page of the user with a small window that can talk to it: who gets one of the two gets it alone
+{
+  const contents = (part, script) => app.evaluate(({ webContents }, [where, code]) => webContents.getAllWebContents().find((one) => one.getURL().includes(where)).executeJavaScript(code, true), [part, script]);
+  await page.evaluate((id) => window.browser.selectTab(id), handed.id);
+  await app.evaluate(({ webContents }) => { const one = webContents.getAllWebContents().find((it) => it.getURL().includes('shop.test')); for (const type of ['mouseDown', 'mouseUp']) one.sendInputEvent({ type, x: 300, y: 5, button: 'left', clickCount: 1 }); });
+  await pause(150);
+  await contents('shop.test', `window.small = window.open('http://other.test:${web.port}/landed', 'small', 'width=300,height=300'); 0`);
+  for (let i = 0; i < 50 && !(await tabs()).some((one) => one.url.includes('/landed') && !one.loading); i++) await pause(100);
+  check('a small window can talk to its page', await contents('/landed', 'opener !== null') && await contents('shop.test', 'small.closed') === false);
+  await page.evaluate(async (tab) => { const chat = await window.desk.newConversation(window.project, 'tied'); await window.desk.send(chat.id, 'pm', 'eyes [["web_look",{}],["wait",60000]] end', [], { tab }); window.tied = chat.id; }, handed.id);
+  for (let i = 0; i < 100 && !(await tabs()).some((one) => one.held && !one.loading); i++) await pause(100);
+  await pause(500);
+  check('the tab an employee gets is alone', (await tabs()).find((one) => one.held)?.id === handed.id && await contents('shop.test', 'typeof small') === 'undefined' && (await contents('/landed', 'opener === null || opener.closed')) === true, await tabs());
+  check('and the small window stays', (await tabs()).some((one) => one.url.includes('/landed')));
+  await page.evaluate(() => window.desk.stopAll());
+  for (let i = 0; i < 100 && (await tabs()).some((one) => one.held); i++) await pause(100);
+  await page.evaluate((id) => window.browser.closeTab(id), (await tabs()).find((one) => one.url.includes('/landed')).id);
+}
 
 console.log('--- always, and taking it back');
 ({ cards } = await run([open(web.other)], () => 'look-always'));
