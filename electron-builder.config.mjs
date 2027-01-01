@@ -17,7 +17,7 @@ export default {
   // the extension for Chrome lies beside the app, because Chrome has to read it
   // everything the app needs is bundled into these three folders, so no package goes along
   files: ['out/main/**', 'out/preload/**', 'out/renderer/**', 'package.json', '!node_modules'],
-  extraResources: [{ from: 'out/NOTICES.txt', to: 'NOTICES.txt' }, { from: 'out/extension', to: 'extension' }],
+  extraResources: [{ from: 'out/NOTICES.txt', to: 'NOTICES.txt' }, { from: 'out/extension', to: 'extension' }, { from: 'out/desktop', to: 'desktop' }],
   asar: true,
   npmRebuild: false,
   electronLanguages: ['en-US', 'fa'],

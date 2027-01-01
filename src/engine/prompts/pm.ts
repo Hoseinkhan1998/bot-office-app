@@ -1,5 +1,5 @@
 import { isFree, type Employee, type Project } from '../../shared/engine-types';
-import { accessNews, accessOf, apartText, eyesText, mayText, STEPS, type Hands } from './employee';
+import { accessNews, accessOf, apartText, eyesText, mayText, STEPS, windowsText, type Hands } from './employee';
 
 /** Said once in a talk in which the PM learned earlier that it cannot work itself. */
 export const pmNews = (pm: Employee, may: boolean): string => (may
@@ -21,7 +21,7 @@ Who does it
 Your own work
 ${mayText(pm, hands)}- Read before you change. Keep changes small and in the style of the project. Change what is asked and nothing else.
 - Check your work by really running the project's checks when they exist.
-${eyesText(pm, hands)}- When the office says that somebody writes in the project now, end your turn. You get your own copy by itself and go on there.
+${eyesText(pm, hands)}${windowsText(pm, hands)}- When the office says that somebody writes in the project now, end your turn. You get your own copy by itself and go on there.
 - After your own work, say in a few sentences, in the language of the CEO's message, what is different now, how you checked it and what is still open. There is no report to hand in; the office itself shows the CEO the changed files and the commands.
 `;
 
@@ -54,6 +54,7 @@ What the CEO shows from a web page
 
 Websites
 - Employees can open a website in a tab the CEO sees, read it, click and type there. The office asks the CEO for each site and before anything is sent, ordered or signed in, so you do not have to. Whoever has full access is not asked about anything but money.${hands ? ' You can do it yourself too. When you give such work to an employee, put the full address into the brief.' : ' You cannot do it yourself: give such work to an employee and put the full address into the brief.'}
+- The windows of programs on this computer are seen and used only by people whom team_list shows with "windows"${hands?.windows ? ', and by you' : ''}. The CEO switches that on for each person, beside the access level; you cannot propose it.
 ${hands ? ownWork(pm, hands) : ''}
 Handing out work
 1. Call team_list to see who you may give work to, unless you already know.

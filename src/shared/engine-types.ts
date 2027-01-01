@@ -37,6 +37,8 @@ export interface Employee extends Who {
   level: Level;
   /** The CEO was told what full access means and wants it for this person. Without it the level still asks as it did before. */
   agreed?: boolean;
+  /** Sees and uses the windows of this computer. Counts only with full access, see `seesWindows`. */
+  windows?: boolean;
   /** `ceo`, or the id of an employee with a higher level. */
   approver: string;
   extra: string;
@@ -51,6 +53,8 @@ export interface Employee extends Who {
 
 /** Reaches the whole computer, and nobody is asked, except about money. */
 export const isFree = (who: Pick<Employee, 'level' | 'agreed'>): boolean => who.level === 'full' && who.agreed === true;
+/** The CEO switched it on for this person, and full access is still there. */
+export const seesWindows = (who: Pick<Employee, 'level' | 'agreed' | 'windows'>): boolean => isFree(who) && who.windows === true;
 
 export type SkillOrigin = 'project' | 'claude' | 'codex' | 'agents' | 'gemini' | 'commands';
 /** A text on this computer that says how to do something. */
@@ -521,7 +525,7 @@ export type Tried = { ok: true; answer: string; ms: number } | { ok: false; code
 export const MOST_STEPS = 10;
 /** One step of a list that somebody made for their own work. Only they tick it. */
 export interface Step { text: string; state: 'open' | 'now' | 'done' }
-export type ActKind = 'command' | 'edit' | 'read' | 'search' | 'web' | 'page' | 'site' | 'hand' | 'skill';
+export type ActKind = 'command' | 'edit' | 'read' | 'search' | 'web' | 'page' | 'site' | 'hand' | 'skill' | 'window' | 'press' | 'write';
 /** `bad` ran and failed; `not` was refused or never came to its end. */
 export interface Act { name: string; state: 'on' | 'ok' | 'bad' | 'not'; exitCode?: number }
 /** What happened between a question and its answer, in its order. `n` only grows. */

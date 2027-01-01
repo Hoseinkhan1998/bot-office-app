@@ -4,10 +4,12 @@ import type { Schema } from './check';
 import { JOBS, PROPOSED_LEVELS } from '../shared/hiring';
 
 export interface Tool { name: string; description: string; inputSchema: Schema }
-export type ToolName = 'team_list' | 'assign_task' | 'submit_report' | 'review_result' | 'read_report' | 'ask_ceo' | 'hiring_options' | 'propose_team' | 'save_note' | 'remove_note' | 'answer_approval' | 'page_open' | 'page_look' | 'page_act' | 'web_open' | 'web_look' | 'web_read' | 'web_act' | 'find_skill' | 'read_skill' | 'set_steps';
+export type ToolName = 'team_list' | 'assign_task' | 'submit_report' | 'review_result' | 'read_report' | 'ask_ceo' | 'hiring_options' | 'propose_team' | 'save_note' | 'remove_note' | 'answer_approval' | 'page_open' | 'page_look' | 'page_act' | 'web_open' | 'web_look' | 'web_read' | 'web_act' | 'find_skill' | 'read_skill' | 'set_steps' | 'desktop_list' | 'desktop_look' | 'desktop_act';
 export const SKILL_TOOLS = ['find_skill', 'read_skill'] as const satisfies ToolName[];
 export const PAGE_TOOLS = ['page_open', 'page_look', 'page_act'] as const satisfies ToolName[];
 export const WEB_TOOLS = ['web_open', 'web_look', 'web_read', 'web_act'] as const satisfies ToolName[];
+
+export const DESKTOP_TOOLS = ['desktop_list', 'desktop_look', 'desktop_act'] as const satisfies ToolName[];
 
 const line: Schema = { type: 'string', minLength: 1, maxLength: 2000 };
 const width: Schema = { type: 'number', minimum: WIDTH.least, maximum: WIDTH.most, description: 'Window width; 375 is a phone. Stays until changed.' };
@@ -148,6 +150,38 @@ export const TOOLS: Record<ToolName, Tool> = {
     name: 'read_skill',
     description: 'Read a skill, or one file of its folder.',
     inputSchema: { type: 'object', required: ['skill'], properties: { skill: { ...line, description: 'The id or the exact name.' }, file: { type: 'string', maxLength: 500, description: 'Such as "references/checks.md"; without it the text of the skill itself.' } } },
+  },
+  desktop_list: {
+    name: 'desktop_list',
+    description: 'The open windows of this computer with their ids, from front to back, and its screens.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  desktop_look: {
+    name: 'desktop_look',
+    description: 'Look at one window, also when it lies behind others: what can be read and used in it, one numbered element per line, and a picture if you want one. Or a picture of a whole screen.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        window: { type: 'string', maxLength: 40, description: 'The id from desktop_list. Without it the window you looked at last.' },
+        screen: { type: 'number', minimum: 0, maximum: 20, description: 'Instead of a window: the number of a screen. Only a picture comes.' },
+        picture: { type: 'boolean', description: 'Add a picture. Only few are left for each task, so take it when the words are not enough.' },
+        within: { type: 'number', minimum: 1, description: 'Only this element and what is in it, by its number; its whole text too.' },
+        from: { type: 'number', minimum: 0, description: 'Go on at this line of a long answer.' },
+      },
+    },
+  },
+  desktop_act: {
+    name: 'desktop_act',
+    description: 'One step in the window you looked at last, without the mouse and the keyboard of the CEO. Answers with what changed. It cannot press keys, use the clipboard or close programs. Before something is paid or ordered the office asks the CEO by itself.',
+    inputSchema: {
+      type: 'object', required: ['action'],
+      properties: {
+        action: { type: 'string', enum: ['press', 'write', 'choose', 'tick', 'untick', 'open', 'close', 'scroll', 'launch'], description: 'write: puts "text" into a field in place of what is there. choose: an entry, or in a list or box the entry called "text". open, close: a branch. scroll: "text" is "up" or "down". launch: starts the program called "text", such as "notepad".' },
+        element: { type: 'number', minimum: 1, description: 'Its number in the last answer. For everything but launch.' },
+        text: { type: 'string', maxLength: 20_000 },
+        why: { type: 'string', maxLength: 300, description: 'One sentence for the CEO, in the language of the CEO. Needed when something is paid or ordered.' },
+      },
+    },
   },
   page_open: {
     name: 'page_open',

@@ -13,6 +13,7 @@ import { Engine } from '../engine/engine';
 import { waitOnly } from '../engine/login';
 import { askWindows } from '../engine/network';
 import type { Eyes } from '../engine/pages';
+import type { Desktop } from '../engine/desktop';
 import type { WebTabs } from '../engine/web';
 import type { Where } from '../shared/web-types';
 import { Problem } from '../shared/problem';
@@ -57,7 +58,7 @@ const employee: Schema = {
   type: 'object',
   required: ['name', 'title', 'job', 'provider', 'model', 'effort', 'level', 'approver', 'extra'],
   properties: {
-    id, name: { ...short, minLength: 1 }, title: { ...short, minLength: 1 }, job: long, provider, model: short, effort: short, level: { type: 'string', enum: LEVELS }, agreed: flag, approver: id, extra: long,
+    id, name: { ...short, minLength: 1 }, title: { ...short, minLength: 1 }, job: long, provider, model: short, effort: short, level: { type: 'string', enum: LEVELS }, agreed: flag, windows: flag, approver: id, extra: long,
     role: { type: 'string', enum: ROLES }, skills: { type: 'array', items: id, maxItems: 5000 }, look, desk: short,
   },
 };
@@ -236,7 +237,7 @@ function tools(folder: string): Own {
   return { folder, drives, get: shop, isMakers: async (_tool, path) => !/strange/i.test(path) };
 }
 
-export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, web: WebTabs, office: () => BrowserWindow | null): Promise<Engine> {
+export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, web: WebTabs, desktop: Desktop, office: () => BrowserWindow | null): Promise<Engine> {
   const data = app.getPath('userData');
   if (!SAMPLE && !SIMULATED) askWindows((url) => session.defaultSession.resolveProxy(url));
   // a check in a made-up home must not find the programs of this computer
@@ -251,7 +252,7 @@ export function startEngine(trusted: (url: string) => boolean, eyes: Eyes, web: 
   if (SAMPLE) openShop(shop, SAMPLE.language);
   const starting = Engine.start(SAMPLE ? { file: join(data, 'sample.sqlite'), places: join(data, 'places'), stage: shop, adapters: { fake: sampleTeam(SAMPLE.language) } } : {
     // only for measuring what the eyes are worth
-    ...(!(!app.isPackaged && process.env['BOT_OFFICE_DEBUG'] === '1' && process.env['BOT_OFFICE_BLIND'] === '1') && { eyes }), web,
+    ...(!(!app.isPackaged && process.env['BOT_OFFICE_DEBUG'] === '1' && process.env['BOT_OFFICE_BLIND'] === '1') && { eyes }), web, desktop,
     // nobody changes the office itself: its data, its program and what the next update is installed from
     own: [data, ...(app.isPackaged ? [dirname(process.execPath), join(process.env['LOCALAPPDATA'] ?? data, 'bot-office-updater')] : [])],
     file: join(data, SIMULATED ? 'simulated.sqlite' : 'office.sqlite'),

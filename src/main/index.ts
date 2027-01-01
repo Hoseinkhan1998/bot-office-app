@@ -10,6 +10,7 @@ import { startUpdates } from './updates';
 import type { Updates } from './updates/updater';
 import { PageEyes } from './browser/eyes';
 import { Hands, testSites } from './browser/hands';
+import { Windows } from './desktop';
 import { startEngine } from './engine';
 import { Problem } from '../shared/problem';
 import { introduce } from './installed';
@@ -144,7 +145,7 @@ if (alone) void app.whenReady().then(() => {
   const eyes = new PageEyes();
   const hands = new Hands();
   const browsers = new Browsers(hands);
-  engine = startEngine(trusted, eyes, browsers, () => office);
+  engine = startEngine(trusted, eyes, browsers, new Windows(app.getPath('userData')), () => office);
   // the language is in the data that could not be opened, so both are said
   engine.catch((error: Error) => dialog.showErrorBox('Bot Office', error instanceof Problem && error.code === 'no-copy'
     ? `پیش از به‌روزرسانی باید از داده‌های دفتر یک کپی گرفته شود و این کار نشد؛ شاید دیسک پر است. چیزی عوض نشده است. کمی جا باز کنید و برنامه را دوباره باز کنید.\n\nBefore the update your office is copied, and that did not work; the disk may be full. Nothing was changed. Make some room and open the app again.\n\n${error.message}`
