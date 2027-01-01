@@ -11,15 +11,15 @@ export interface Look { name: string; colour: string }
 export function paths() {
   return {
     /** How long a way takes, in milliseconds. */
-    timeOf: (far: number): number => (far < 2 ? 0 : Math.round(Math.min(600, Math.max(250, 190 + far * 0.42)))),
-    /** Where it is after this part of the time: a slight bend, quick at first and soft at the end. */
+    timeOf: (far: number): number => (far < 2 ? 0 : Math.round(Math.min(1000, Math.max(500, 420 + far * 0.6)))),
+    /** Where it is after this part of the time: a slight bend, soft at the start and softer at the end. */
     wayOf: (from: { x: number; y: number }, to: { x: number; y: number }, part: number): { x: number; y: number } => {
       if (part <= 0) return { x: from.x, y: from.y };
       if (part >= 1) return { x: to.x, y: to.y };
       const dx = to.x - from.x, dy = to.y - from.y, far = Math.hypot(dx, dy) || 1;
       const bend = Math.min(70, far * 0.2) * (dx < 0 ? -1 : 1);
       const over = { x: from.x + dx / 2 + (dy / far) * bend, y: from.y + dy / 2 - (dx / far) * bend };
-      const s = 1 - (1 - part) ** 2.6, rest = 1 - s;
+      const s = 1 - (1 - part ** 1.4) ** 2.6, rest = 1 - s;
       return { x: rest * rest * from.x + 2 * rest * s * over.x + s * s * to.x, y: rest * rest * from.y + 2 * rest * s * over.y + s * s * to.y };
     },
     /** Where the name stands beside the tip: below it to the right, on the other side near an edge, and never out of the window. */

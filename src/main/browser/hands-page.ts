@@ -138,6 +138,48 @@ function office({ safe, parent, root, tagOf, attribute, box, selectorOf, readabl
     }
     throw new Error(covered ? `covered ${named(covered)}` : 'hidden');
   };
+  // ------------------------------------------------------------- moving the page so that one can follow it
+
+  interface Slid { one: Element; from: { x: number; y: number }; to: { x: number; y: number }; last: number }
+  let trip: { all: Slid[]; frame: number } | null = null;
+  const put = (one: Element, x: number, y: number): void => safe(one).scrollTo({ left: x, top: y, behavior: 'instant' });
+  /** To the exact end, wherever it is now. */
+  const land = (): boolean => { const ended = trip; trip = null; if (ended) { cancelAnimationFrame(ended.frame); for (const { one, to } of ended.all) put(one, to.x, to.y); } return true; };
+  /** `jump` says where these end, by going there at once; then they go back before anybody saw it and take their time. */
+  const slide = (all: Element[], jump: () => void, soft: boolean): { ms: number; moved: boolean } => {
+    land();
+    const at = (one: Element): { x: number; y: number } => ({ x: safe(one).scrollLeft, y: safe(one).scrollTop });
+    const before = all.map((one) => ({ one, from: at(one) }));
+    jump();
+    const gone = before.map((it) => ({ ...it, to: at(it.one), last: it.from.y })).filter(({ from, to }) => from.x !== to.x || from.y !== to.y);
+    if (!soft || !gone.some(({ from, to }) => Math.hypot(to.x - from.x, to.y - from.y) > 2) || matchMedia('(prefers-reduced-motion: reduce)').matches) return { ms: 0, moved: gone.length > 0 };
+    const MS = 500, start = performance.now();
+    for (const { one, from } of gone) put(one, from.x, from.y);
+    const step = (now: number): void => {
+      if (!trip) return;
+      const part = Math.min(1, Math.max(0, (now - start) / MS)), s = part * part * (3 - 2 * part);
+      for (const it of gone) {
+        const y = it.from.y + (it.to.y - it.from.y) * s, was = safe(it.one).scrollTop;
+        put(it.one, it.from.x + (it.to.x - it.from.x) * s, y);
+        // a page that holds it or has its own way with it gets the jump
+        if (part === 1 || Math.abs(was - it.last) > 2 || Math.abs((it.last = safe(it.one).scrollTop) - y) > 2) return void land();
+      }
+      trip.frame = requestAnimationFrame(step);
+    };
+    trip = { all: gone, frame: requestAnimationFrame(step) };
+    return { ms: MS, moved: true };
+  };
+  /** Everything around it that can be moved, also outside of its frame. */
+  const movers = (one: Element): Element[] => {
+    const found = new Set<Element>();
+    for (let at: Element | null = one; at;) {
+      for (let up: Element | null = at; up; up = above(up)) if (safe(up).scrollHeight > safe(up).clientHeight || safe(up).scrollWidth > safe(up).clientWidth) found.add(up);
+      const page: Document = safe(at).ownerDocument;
+      if (page.scrollingElement) found.add(page.scrollingElement);
+      try { at = page.defaultView?.frameElement ?? null; } catch { at = null; }
+    }
+    return [...found];
+  };
   const told = <T>(work: () => T): T | { fault: string } => { try { return work(); } catch (error) { return { fault: String((error as Error).message).slice(0, 300) }; } };
 
   // ------------------------------------------------------------- the guard at the moment of a click or a key
@@ -317,6 +359,9 @@ function office({ safe, parent, root, tagOf, attribute, box, selectorOf, readabl
   kept.office = {
     view, read, pointer,
     find: (selector: string) => told(() => { const { target, x, y } = spot(selector, true); return { ...describe(target), selector: named(target), x, y }; }),
+    /** The page glides until the element stands where a click finds it. */
+    reveal: (selector: string, soft: boolean) => told(() => { const one = parts(selector); return slide(movers(one), () => safe(one).scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }), soft); }),
+    land,
     /** From here on only this element takes a click or a key, and only while it stays what it was. */
     arm: (selector: string, print: string, keys: boolean, sends: boolean) => told(() => {
       const { target, x, y } = spot(selector, true);
@@ -354,11 +399,11 @@ function office({ safe, parent, root, tagOf, attribute, box, selectorOf, readabl
     /** What was allowed to be sent has been sent. */
     calm: () => { state.sends = false; return true; },
     /** The user takes the page, or gives it back. What has the cursor then may already hold a letter of the user. */
-    hold: (on: boolean) => { if (on && !state.user) Object.assign(mine, { did: 0, at: 0, chosen: false }); state.user = on; if (on) { pointer.away(); state.armed = null; const { activeElement: at } = document; if (at && isField(at)) own.add(at); } return true; },
+    hold: (on: boolean) => { if (on && !state.user) Object.assign(mine, { did: 0, at: 0, chosen: false }); state.user = on; if (on) { if (trip) cancelAnimationFrame(trip.frame); trip = null; pointer.away(); state.armed = null; const { activeElement: at } = document; if (at && isField(at)) own.add(at); } return true; },
     present: (selector: string) => present(selector),
     /** Places of the window whose picture nobody but the user may see. */
     dark: () => { const found: unknown[] = []; let steps = 0; for (const one of walk(document.documentElement)) { if (++steps > 40_000) break; if (isField(one) && closed(one) && valueOf(one) !== '') { const { x, y, width, height } = box(one); if (width > 0 && y + height > 0 && y < innerHeight) found.push({ x, y, width, height }); } } return { rects: found.slice(0, 50), width: innerWidth, height: innerHeight }; },
-    scroll: (way: number) => { const page = document.scrollingElement ?? document.documentElement; const before = scrollY; page.scrollBy({ top: way * innerHeight * 0.85, behavior: 'instant' }); return scrollY !== before; },
+    scroll: (way: number, soft: boolean) => { const page = document.scrollingElement ?? document.documentElement; return slide([page], () => page.scrollBy({ top: way * innerHeight * 0.85, behavior: 'instant' }), soft); },
     has: (words: string) => { const wanted = clean(words, 300).toLowerCase(); return clean(document.body?.innerText ?? '', 2_000_000).toLowerCase().includes(wanted); },
     /** A field still holds something somebody typed. */
     filled: () => [...document.querySelectorAll('input,textarea')].some((one) => isField(one) && (one as HTMLInputElement).value !== (one as HTMLInputElement).defaultValue),
