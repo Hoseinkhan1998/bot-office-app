@@ -25,7 +25,7 @@ interface Held {
   loose: boolean;
   /** It was the user's, or the user looked at it. */
   keep: boolean; given: boolean; muted: boolean; ready: boolean; over: boolean;
-  url: string; title: string; loading: boolean; shown: boolean; fault: string;
+  url: string; title: string; loading: boolean; shown: boolean; low: boolean; fault: string;
   rules: number[]; 
   /** The places of the office in this page, by number, with the name Chrome gives to no other place ever again. */
   worlds: Map<number, string>; children: Set<string>; hosts: Set<string>;
@@ -96,6 +96,8 @@ export class Tabs {
       params = { ...rest, uniqueContextId };
     }
     if ((method === 'Page.addScriptToEvaluateOnNewDocument' || method === 'Page.createIsolatedWorld') && params['worldName'] !== WORLD) throw new Error('This is no place of the office.');
+    // every step begins with this one
+    if (method === 'Page.getFrameTree') await this.lowered(tab).catch(() => {});
     return send({ tabId: tab.id }, method, params);
   }
 
@@ -124,7 +126,7 @@ export class Tabs {
   private async hold(name: string, id: number, group: string, colour: string, given: boolean): Promise<Held> {
     const now = await chrome.tabs.get(id);
     if (now.incognito) throw new Error('The office uses no incognito windows.');
-    const tab: Held = { name, id, main: '', group, user: false, loose: false, keep: given, given, muted: false, ready: false, over: false, url: '', title: now.title ?? '', loading: false, shown: now.active, fault: '', rules: [], worlds: new Map(), children: new Set(), hosts: new Set() };
+    const tab: Held = { name, id, main: '', group, user: false, loose: false, keep: given, given, muted: false, ready: false, over: false, url: '', title: now.title ?? '', loading: false, shown: now.active, low: false, fault: '', rules: [], worlds: new Map(), children: new Set(), hosts: new Set() };
     this.all.set(name, tab);
     this.remember();
     try {
@@ -300,8 +302,13 @@ export class Tabs {
     tab.shown = now.active;
     this.page(tab);
   }
+  /** Whether its window went down to the task bar. Chrome tells nobody, so it is asked with every step. */
+  private async lowered(tab: Held): Promise<void> {
+    const { windowId } = await chrome.tabs.get(tab.id), low = (await chrome.windows.get(windowId)).state === 'minimized';
+    if (tab.low !== low && !tab.over) { tab.low = low; this.page(tab); }
+  }
   private page(tab: Held): void {
-    this.tell({ tab: tab.name, news: 'page', url: tab.url.slice(0, 8000), title: tab.title.slice(0, 300), loading: tab.loading, shown: tab.shown, fault: tab.fault });
+    this.tell({ tab: tab.name, news: 'page', url: tab.url.slice(0, 8000), title: tab.title.slice(0, 300), loading: tab.loading, shown: tab.shown, low: tab.low, fault: tab.fault });
     this.changed();
   }
 
@@ -385,6 +392,9 @@ export class Tabs {
     tab.over = true;
     this.all.delete(tab.name);
     this.remember();
+    // the mouse of the employee does not stay behind; without us it would go too, only later
+    const away = [...tab.worlds.values()].map((uniqueContextId) => send({ tabId: tab.id }, 'Runtime.evaluate', { uniqueContextId, expression: 'globalThis.office?.pointer?.away()' }).catch(() => {}));
+    await Promise.race([Promise.all(away), new Promise((done) => setTimeout(done, 300))]);
     await this.unfence(tab).catch(() => {});
     if (tab.muted) await chrome.tabs.update(tab.id, { muted: false }).catch(() => {});
     await chrome.debugger.detach({ tabId: tab.id }).catch(() => {});

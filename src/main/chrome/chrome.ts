@@ -10,6 +10,7 @@ import { CHROME_TAB, type ChromeEvent, type ChromeState } from '../../shared/chr
 import { Problem } from '../../shared/problem';
 import { isLocal, isNear } from '../../shared/address';
 import { Hold, type Lent } from '../browser/hands';
+import type { Look } from '../browser/pointer';
 import type { Line } from '../browser/line';
 import { BROKEN, Link, type Keeper } from './link';
 
@@ -17,7 +18,7 @@ import { BROKEN, Link, type Keeper } from './link';
 const INVITED = 10 * 60_000;
 const COLOUR = 'cyan';
 
-interface Page { name: string; url: string; title: string; loading: boolean; shown: boolean; fault: string; hold: Hold | null; heard: ((method: string, params: unknown) => void) | null; dead: boolean; crashed: boolean }
+interface Page { name: string; url: string; title: string; loading: boolean; shown: boolean; low: boolean; fault: string; hold: Hold | null; heard: ((method: string, params: unknown) => void) | null; dead: boolean; crashed: boolean }
 
 const list = (folder: string, inner = ''): string[] => readdirSync(join(folder, inner), { withFileTypes: true }).flatMap((one) => (one.isDirectory() ? list(folder, join(inner, one.name)) : [join(inner, one.name)]));
 /** Whether two folders hold the same files with the same content. */
@@ -34,6 +35,8 @@ export interface Around {
   keeper: Keeper;
   numbers(host: string): Promise<string[]>;
   nameOf(who: { projectId: string; employeeId: string }): string;
+  /** The name and the colour its mouse wears. */
+  looksOf(who: { projectId: string; employeeId: string }): Look;
   language(): string;
   /** Somebody pressed "Stop everything" in Chrome. */
   stop(employees: { projectId: string; employeeId: string; conversationId: string }[]): void;
@@ -129,7 +132,7 @@ export class Chrome {
     const text = (value: unknown, most: number): string => (typeof value === 'string' ? value.slice(0, most) : '');
     switch (message.news) {
       case 'page':
-        Object.assign(page, { url: text(message.url, 8000), title: text(message.title, 300), loading: message.loading === true, fault: text(message.fault, 200) });
+        Object.assign(page, { url: text(message.url, 8000), title: text(message.title, 300), loading: message.loading === true, low: message.low === true, fault: text(message.fault, 200) });
         if (page.shown !== (message.shown === true)) { page.shown = message.shown === true; hold?.show(page.shown); }
         return this.changed();
       case 'moved': return hold?.moved();
@@ -169,7 +172,7 @@ export class Chrome {
 
   private async lend(who: Holder, name: string, given: boolean): Promise<WebTab | null> {
     if (!this.ready) throw new Error('Chrome is not connected to the office now.');
-    const page: Page = { name, url: '', title: '', loading: false, shown: false, fault: '', hold: null, heard: null, dead: false, crashed: false };
+    const page: Page = { name, url: '', title: '', loading: false, shown: false, low: false, fault: '', hold: null, heard: null, dead: false, crashed: false };
     this.pages.set(name, page);
     const ask = (wish: object): Promise<unknown> => this.link.ask({ ...wish, tab: name } as never);
     let begun = false;
@@ -188,13 +191,13 @@ export class Chrome {
       id: CHROME_TAB + name, line: () => line, address: () => (/^https?:/i.test(page.url) ? page.url : ''), title: () => page.title,
       fault: () => (page.fault ? `The page could not be opened: ${page.fault}.` : ''),
       load: (url) => { page.fault = ''; page.crashed = false; page.loading = true; void ask({ do: 'go', url }).catch((error: Error) => { page.fault = error.message; page.loading = false; }); },
-      changed: () => this.changed(), hidden: () => false,
+      changed: () => this.changed(), hidden: () => false, lowered: () => page.low,
       // Chrome shows them to the user itself
       question: () => null,
       turned: async (user) => { try { await ask({ do: 'turn', user }); } catch (error) { if (!user) this.gone(page, 'Chrome could not guard this tab again, so the office let go of it.'); throw error; } },
       end: (keep) => { this.pages.delete(name); page.hold = null; void ask({ do: 'end', keep }).catch(() => {}); this.changed(); this.renew(); },
     };
-    page.hold = new Hold(lent, who, (host) => this.around.numbers(host), given);
+    page.hold = new Hold(lent, who, (host) => this.around.numbers(host), given, () => this.around.looksOf(who));
     try {
       const fine = await ask({ do: given ? 'take' : 'new', group: `Bot Office · ${this.around.nameOf(who)}`, colour: COLOUR });
       if (fine !== true || page.dead) { this.pages.delete(name); return null; }

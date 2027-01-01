@@ -11,6 +11,7 @@ import type { Where } from '../../shared/web-types';
 import { answer } from '../answers';
 import { SAMPLE } from '../sample';
 import type { Hands } from '../browser/hands';
+import { looksOf } from '../browser';
 import { Chrome } from './chrome';
 import type { Keeper } from './link';
 
@@ -68,6 +69,7 @@ export function startChrome(window: BrowserWindow, engine: Promise<Engine>, hand
     keeper: keeperAt(join(home, 'pairing')),
     numbers: (host) => hands.numbers(host),
     nameOf: ({ projectId, employeeId }) => ready?.state().teams[projectId]?.employees.find((one) => one.id === employeeId)?.name ?? '',
+    looksOf: looksOf(engine),
     language: () => ready?.state().settings.language ?? 'en',
     stop: (all) => { for (const one of all) void ready?.stopEmployee({ projectId: one.projectId, id: one.employeeId }, one.conversationId).catch((error: Error) => console.error(error.message)); },
     tell: (event: ChromeEvent) => { if (!window.isDestroyed()) window.webContents.send(CHROME_EVENTS, event); },

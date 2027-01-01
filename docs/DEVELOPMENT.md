@@ -35,6 +35,7 @@ They open windows, so leave the mouse alone meanwhile. Run `npm run build` first
 | `node scripts/eyes-check.mjs`, `node scripts/plain-eyes.mjs` | pages of employees, the second one without the switches of Playwright | 1.5 min |
 | `node scripts/web-check.mjs`, `node scripts/web-plain.mjs` | employees on websites, with a hostile site of our own; the second one without the switches of Playwright | 2 min |
 | `node scripts/chrome-check.mjs` | the extension in a separate Chromium, whose program `BOT_OFFICE_CHROMIUM` names; never your own Chrome | 5 min |
+| `node scripts/pointer-check.mjs office`, `... chrome` | the mouse of an employee: its tip is where the click lands, in frames, scrolled, zoomed and on hostile pages | 3 min each |
 | `node scripts/familiar-check.mjs` | the message box and what it carries | 1 min |
 | `node scripts/theme-check.mjs` | light and dark, and the contrast of the words | 3 min |
 | `node scripts/sample-check.mjs` | the sample day | 1.5 min |
