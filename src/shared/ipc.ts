@@ -20,7 +20,7 @@ export const BROWSER_EVENTS = 'browser:event';
 export const browserChannel = (method: string): string => `browser:${method}`;
 /** The same for the browser and the running project. */
 export const BROWSER_METHODS = [
-  'state', 'front', 'place', 'still', 'go', 'newTab', 'selectTab', 'closeTab', 'holdTab', 'back', 'forward', 'reload', 'outside', 'trustPage', 'pick', 'picture', 'freeze', 'under', 'errors',
+  'state', 'front', 'place', 'still', 'go', 'newTab', 'selectTab', 'closeTab', 'holdTab', 'back', 'forward', 'reload', 'outside', 'trustPage', 'pick', 'picture', 'freeze', 'under', 'errors', 'used',
   'answerDownload', 'clear', 'runnable', 'run', 'stopRun', 'output',
 ] as const satisfies readonly Exclude<keyof BrowserApi, 'subscribe'>[];
 export type BrowserMethod = (typeof BROWSER_METHODS)[number];

@@ -16,7 +16,7 @@ describe('the way of the mouse', () => {
     }
   });
 
-  it('bends a little, is quick at first and soft at the end', () => {
+  it('bends a little, is soft at the start and softer at the end', () => {
     const [from, to] = ways[0];
     const far = Math.hypot(to.x - from.x, to.y - from.y);
     const off = Array.from({ length: 99 }, (_, i) => wayOf(from, to, (i + 1) / 100)).map(({ x, y }) => Math.abs((x - from.x) * (to.y - from.y) - (y - from.y) * (to.x - from.x)) / far);
@@ -25,15 +25,16 @@ describe('the way of the mouse', () => {
     const left = (part: number): number => { const at = wayOf(from, to, part); return Math.hypot(to.x - at.x, to.y - at.y) / far; };
     expect(left(0.5)).toBeLessThan(0.3);
     expect(left(0.9)).toBeLessThan(0.02);
+    expect(left(0.05)).toBeGreaterThan(0.95);
     for (let i = 1; i <= 50; i++) expect(left(i / 50)).toBeLessThan(left((i - 1) / 50));
   });
 
   it('takes as long as it is far, within its limits, and nothing where it is already', () => {
     expect(timeOf(0)).toBe(0);
     expect(timeOf(1)).toBe(0);
-    expect(timeOf(20)).toBe(250);
+    expect(timeOf(20)).toBe(500);
     expect(timeOf(600)).toBeGreaterThan(timeOf(300));
-    expect(timeOf(5000)).toBe(600);
+    expect(timeOf(5000)).toBe(1000);
   });
 });
 

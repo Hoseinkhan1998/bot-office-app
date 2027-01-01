@@ -43,7 +43,7 @@ import { Store, type Stone, type Place, type StoredConversation, type StoredTask
 import { DESKTOP_TOOLS, PAGE_TOOLS, SKILL_TOOLS, WEB_TOOLS, type ToolName } from './tools';
 import { siteOf } from './sites';
 import { Holds, TaskDesktop, type Desktop } from './desktop';
-import { BACK, KEPT, Later, MOST_HELD, reachesOut, Seats, TaskWeb, type WebTabs, type Words } from './web';
+import { BACK, KEPT, Later, MOST_HELD, reachesOut, Seats, speaksOfChrome, TaskWeb, type WebTabs, type Words } from './web';
 import { CHROME_TAB } from '../shared/chrome-types';
 import type { SiteChoice, SiteRule, WaitingPage, WebAsk, Where } from '../shared/web-types';
 import { brokenNow, damageOf, difference, gitFiles, guessed, diffOf, joinRounds, knownBefore, type Looked, markOf, readTexts, snapshot, unproven, type Snapshot, type Texts } from './watch';
@@ -93,6 +93,8 @@ const BEYOND = {
   budget: 'the token limit for one task is used up.',
 } satisfies Partial<Record<CauseCode, string>>;
 
+/** What was allowed on a site, and in which browser; `other`: what was allowed in the other one before. */
+interface Ruled { rule: SiteRule; where: Where; other?: { rule: SiteRule; where: Where } }
 interface Turn {
   startedAt: number;
   lastSign: number;
@@ -311,7 +313,7 @@ export class Engine {
   private readonly seats = new Seats(MOST_HELD);
   private readonly holds = new Holds(() => this.now());
   /** What the CEO said about websites for one task, or for one person in one chat. Only until the app ends. */
-  private readonly rules = new Map<string, { projectId: string; sites: Map<string, { rule: SiteRule; where: Where }> }>();
+  private readonly rules = new Map<string, { projectId: string; sites: Map<string, Ruled> }>();
   /** Tabs the CEO handed over in a chat. */
   private readonly given = new Map<string, { tabId: string; url: string; own: boolean; where: Where }[]>();
   private readonly patience: number;
@@ -1695,7 +1697,7 @@ export class Engine {
       if (where === 'chrome' && !no && !this.web?.chrome?.()) throw new Problem('no-chrome', 'Chrome is not connected to the office now.');
       const run = approval.taskId ? this.runOf(approval.taskId) : undefined;
       const home = this.homeOf(this.chatOf(approval));
-      if (run) this.rulesOf(run).set(ask.site, { rule, where });
+      if (run) this.allow(run, ask.site, rule, where);
       if (answer.endsWith('-always') && home) this.store.keep(`sites ${home}`, [...this.sites(home).filter((one) => one.site !== ask.site || (!no && one.rule !== 'never' && (one.where ?? 'office') !== where)), { site: ask.site, rule, at: this.now(), ...(where === 'chrome' && !no && { where }) }]);
       // whoever waits for the same answer about the same site has it too
       if (answer.endsWith('-always')) for (const other of this.store.all('approvals')) if (other.id !== approval.id && other.status === 'pending' && other.web?.type === 'site' && other.web.site === ask.site && this.homeOf(this.chatOf(other)) === home && (no || other.web.chrome !== undefined || (other.web.where ?? 'office') === where) && (rule !== 'look' || other.web.wants === 'look')) this.settle(other, no ? 'refused' : 'allowed', 'once', CEO, 'Answered by the CEO for every task.');
@@ -2365,8 +2367,13 @@ export class Engine {
 
   // ---------------------------------------------------------------- websites
 
-  private rulesOf(run: Run): Map<string, { rule: SiteRule; where: Where }> {
-    const known = this.rules.get(run.key) ?? { projectId: run.project.id, sites: new Map<string, { rule: SiteRule; where: Where }>() };
+  /** What was allowed in the other browser before stays allowed there. */
+  private allow(run: Run, site: string, rule: SiteRule, where: Where): void {
+    const sites = this.rulesOf(run), known = sites.get(site), before = [known, known?.other].find((one) => one && one.where !== where && one.rule !== 'never');
+    sites.set(site, { rule, where, ...(before && rule !== 'never' && { other: { rule: before.rule, where: before.where } }) });
+  }
+  private rulesOf(run: Run): Map<string, Ruled> {
+    const known = this.rules.get(run.key) ?? { projectId: run.project.id, sites: new Map<string, Ruled>() };
     this.rules.set(run.key, known);
     return known.sites;
   }
@@ -2377,7 +2384,7 @@ export class Engine {
     const said = (key: string): string => String(args[key] ?? '').trim();
     this.show(run, this.reviewing(run) ? 'reviewing' : 'researching');
     try {
-      if (name === 'web_open') return await web.open({ address: said('address'), use: args['use'] === true, why: said('why') });
+      if (name === 'web_open') return await web.open({ address: said('address'), use: args['use'] === true, why: said('why'), browser: args['browser'] as Where | undefined });
       if (name === 'web_look') return await web.look({ picture: args['picture'] === true });
       if (name === 'web_read') return await web.read({ from: Number(args['from'] ?? 0) });
       return await web.act({ action: said('action'), selector: said('selector'), text: String(args['text'] ?? ''), enter: args['enter'] === true, why: said('why') });
@@ -2395,31 +2402,44 @@ export class Engine {
     const ready = (): boolean => this.web?.chrome?.() ?? false;
     const wanted = (): boolean => this.wantsChrome(conversationId);
     /** What the CEO decided about a site, and for which browser. A yes for Chrome is worth nothing while Chrome is away. */
-    const choice = (site: string): { rule: SiteRule; where: Where } | undefined => {
-      const said = decided(site);
+    const choice = (site: string, want?: Where): { rule: SiteRule; where: Where } | undefined => {
+      const said = decided(site, want);
       if (!isFree(run.employee) || said?.rule === 'never') return said;
-      // full access uses every site, and stays in the browser it began with
+      // full access uses every site. What was named for it counts, and else it stays in the browser it began with
+      if (want) return want === 'office' || ready() ? { rule: 'use', where: want } : undefined;
+      const called = named.get(site);
+      if (called && (called === 'office' || ready())) return { rule: 'use', where: called };
       const before = begun.get(site);
       const where = said?.where ?? (before && (before === 'office' || ready()) ? before : wanted() && ready() ? 'chrome' : 'office');
       begun.set(site, where);
       return { rule: 'use', where };
     };
     const begun = new Map<string, Where>();
-    const decided = (site: string): { rule: SiteRule; where: Where } | undefined => {
-      const known = this.rulesOf(run).get(site);
-      if (known && (known.rule === 'never' || known.where === 'office' || ready())) return known;
-      const tab = given().findLast((one) => siteOf(one.url) === site && (one.where === 'office' || ready()));
+    const named = new Map<string, Where>();
+    const decided = (site: string, want?: Where): { rule: SiteRule; where: Where } | undefined => {
+      const fits = (where: Where): boolean => (want === undefined || want === where) && (where === 'office' || ready());
+      const sites = this.rulesOf(run), known = sites.get(site);
+      if (known && (known.rule === 'never' || fits(known.where))) return known;
+      if (known?.other && want && fits(known.other.where)) return known.other;
+      const tab = given().findLast((one) => siteOf(one.url) === site && fits(one.where));
       if (tab) return { rule: 'use', where: tab.where };
-      const always = this.sites(run.project.id).filter((one) => one.site === site && (one.where !== 'chrome' || ready()));
-      const one = always.find((it) => it.where === (wanted() ? 'chrome' : undefined)) ?? always[0];
+      const always = this.sites(run.project.id).filter((one) => one.site === site && (one.rule === 'never' || fits(one.where ?? 'office')));
+      const one = always.find((it) => it.rule === 'never') ?? always.find((it) => it.where === (wanted() ? 'chrome' : undefined)) ?? always[0];
       // a task stays with the browser it began with
-      if (one) this.rulesOf(run).set(site, { rule: one.rule, where: one.where ?? 'office' });
+      if (one) sites.set(site, { rule: one.rule, where: one.where ?? 'office', ...(known && one.rule !== 'never' && { other: { rule: known.rule, where: known.where } }) });
       return one && { rule: one.rule, where: one.where ?? 'office' };
     };
     return new TaskWeb(this.web!, {
       who: { projectId: run.project.id, employeeId: employee.id, conversationId },
-      rule: (site, where) => { const said = choice(site); return said && (said.rule === 'never' || said.where === where) ? said.rule : undefined; },
-      where: (site) => choice(site)?.where ?? 'office', stay: (site) => { begun.set(site, 'office'); },
+      rule: (site, where) => { const said = choice(site, where); return said && (said.rule === 'never' || said.where === where) ? said.rule : undefined; },
+      where: (site) => choice(site)?.where ?? 'office',
+      name: (site, where) => {
+        named.set(site, where);
+        // allowed in both browsers: now the named one is meant
+        const sites = this.rulesOf(run), known = sites.get(site);
+        if (known?.other?.where === where) sites.set(site, { ...known.other, other: { rule: known.rule, where: known.where } });
+      },
+      stay: (site) => { begun.set(site, 'office'); },
       chrome: () => (ready() ? (wanted() ? 'wanted' : 'ready') : wanted() ? 'away' : undefined),
       ask: (ask, why, until) => this.askWeb(run, ask, why, until), waits: () => this.live('works', run, {}),
       patient: (key, wait, words) => this.patient(run, key, wait, words),
@@ -2430,10 +2450,10 @@ export class Engine {
     });
   }
 
-  /** The CEO spoke of Chrome in this conversation. That only sets the card; the CEO still answers it. */
+  /** The CEO spoke of Chrome in the last message. That is a guess for when the employee names no browser; where there is a card, the CEO still answers it. */
   private wantsChrome(conversationId: string): boolean {
-    const said = this.store.events({ conversationId, types: ['message'], limit: 40 }).filter((one) => one.data['from'] === CEO).slice(-3);
-    return said.some((one) => /\bchrome\b|کروم/i.test(String(one.data['text'] ?? '')));
+    const said = this.store.events({ conversationId, types: ['message'], limit: 40 }).findLast((one) => one.data['from'] === CEO);
+    return speaksOfChrome(String(said?.data['text'] ?? ''));
   }
 
   // ---------------------------------------------------------------- the windows of this computer

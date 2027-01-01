@@ -235,8 +235,10 @@ export function Browser({ children }: { children?: ReactNode }) {
   const live = Boolean(tab.url) && !tab.fault;
   const picture = async (whole: boolean): Promise<void> => { const made = await web(browser.picture(whole)); if (made) attach({ kind: 'picture', ...made }); };
   const errors = async (): Promise<void> => { const found = await web(browser.errors()); if (found?.errors.length) attach({ kind: 'errors', ...found }); };
+  // an employee's tab does not come to the front while the user is busy here
+  const used = (): void => { const at = document.activeElement; void browser.used(at instanceof HTMLInputElement && at.className === 'address' && at.value !== tab.url).catch(() => {}); };
   return (
-    <section className="browser" style={{ width: wide }} aria-label={text.browser}>
+    <section className="browser" style={{ width: wide }} aria-label={text.browser} onPointerDown={used} onKeyUp={used} onBlur={used}>
       <Tabs tabs={tabs} active={active}>{covers && (whole || chat === 'closed') && children}<UpdateChip on="browser" /></Tabs>
       <div className="bar">
         <IconButton icon="back" label={text.back} disabled={!tab.canBack} onClick={() => void web(browser.back())} />
