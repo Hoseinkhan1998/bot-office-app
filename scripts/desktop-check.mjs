@@ -16,8 +16,8 @@ export function build() {
   execFileSync(join(process.env.SystemRoot, 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'), ['/nologo', '/target:winexe', `/out:${probeFile}`, resolve('scripts/desktop-probe.cs')], { windowsHide: true });
 }
 /** Opens one and gives its id, as agent-desktop calls it. */
-export async function probe(seconds = 60, ...more) {
-  const child = spawn(probeFile, [String(seconds), '60', '60', ...more], { stdio: 'ignore' });
+export async function probe(seconds = 60, { at: [left, top] = [60, 60], front = false } = {}) {
+  const child = spawn(probeFile, [String(seconds), String(left), String(top), ...(front ? ['front'] : [])], { stdio: 'ignore' });
   for (let i = 0; i < 40; i++) {
     await pause(250);
     const handle = Number(ps(`(Get-Process -Id ${child.pid} -ErrorAction SilentlyContinue).MainWindowHandle`));
@@ -26,7 +26,7 @@ export async function probe(seconds = 60, ...more) {
   throw new Error('The small window did not open.');
 }
 /** In the order in which they stand in the window. */
-export const AT = { name: 1, password: 2, code: 3, save: 4, pay: 5, news: 6, cities: 7, city3: 10, colour: 38 };
+export const AT = { name: 1, password: 2, code: 3, save: 4, pay: 5, news: 6, cities: 7, city3: 10, colour: 38, express: 41 };
 
 export async function team(page, { windows = true } = {}) {
   return page.evaluate(async (on) => {
@@ -56,7 +56,8 @@ export async function run(page, steps, answers = () => 'refuse', meanwhile = asy
     if (task && !['waiting', 'running'].includes(task.status)) return { task, cards, said: task.report ? JSON.parse(task.report.summary) : [] };
     await pause(60);
   }
-  throw new Error('The task did not end.');
+  const { tasks, approvals } = await wholeState(page), last = tasks.at(-1);
+  throw new Error(`The task did not end: ${JSON.stringify([last?.status, last?.reason, approvals.map((one) => [one.status, one.kind, one.what])]).slice(0, 800)}`);
 }
 export const look = (window, more = {}) => ['desktop_look', { window, ...more }];
 export const act = (action, element, text) => ['desktop_act', { action, ...(element && { element }), ...(text !== undefined && { text }) }];
@@ -95,6 +96,11 @@ if (process.argv[1]?.endsWith('desktop-check.mjs')) {
   const second = front();
   check('the focus did not come to us', second === first || ![small.pid, app.process().pid].includes(Number(ps(`(Get-Process | Where-Object { $_.MainWindowHandle -eq ${second} } | Select-Object -First 1).Id`))), [first, second]);
   check('what the program wrote down is gone', existsSync(home) && readdirSync(home).length === 0, existsSync(home) ? readdirSync(home) : 'no folder');
+
+  ({ said } = await run(page, [look(small.id), act('press', AT.news), act('press', AT.news), act('press', AT.express)]));
+  console.log(said[0].split('\n').filter((one) => /radio|Newsletter/i.test(one)).join('\n'));
+  check('a box is pressed off and on again', said[1].startsWith('ok') && said[1].includes('- 6 checkbox "Newsletter" [checked') && said[2].includes('+ 6 checkbox "Newsletter" [checked'), said.slice(1, 3));
+  check('a round one is pressed', said[3].startsWith('ok') && said[3].includes('Express chosen'), said[3]);
 
   console.log('--- money');
   ({ said, cards } = await run(page, [look(small.id), act('press', AT.pay), act('press', AT.pay)], (_one, all) => (all.length === 1 ? 'refuse' : 'once')));

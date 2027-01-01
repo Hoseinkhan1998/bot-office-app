@@ -13,7 +13,7 @@ class Probe : Form {
 
   T Put<T>(T one, int left, int top, int width, string name) where T : Control {
     one.Left = left; one.Top = top; one.Width = width;
-    if (one is Button || one is CheckBox || one is Label) one.Text = name; else one.AccessibleName = name;
+    if (one is Button || one is CheckBox || one is RadioButton || one is Label) one.Text = name; else one.AccessibleName = name;
     Controls.Add(one);
     return one;
   }
@@ -32,6 +32,7 @@ class Probe : Form {
     for (var i = 1; i <= 30; i++) cities.Items.Add("City " + i);
     var colour = Put(new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList }, 226, 170, 190, "Colour");
     colour.Items.AddRange(new object[] { "Red", "Green", "Blue" });
+    Put(new RadioButton(), 226, 200, 190, "Express").CheckedChanged += (s, e) => { said.Text = "Express chosen"; };
     var end = new Timer { Interval = seconds * 1000 };
     end.Tick += (s, e) => Close();
     end.Start();
