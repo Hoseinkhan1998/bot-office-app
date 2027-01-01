@@ -80,6 +80,7 @@ export class Hold implements WebTab {
   private tip: Spot | null = null;
   private beat: NodeJS.Timeout | null = null;
   private drawing: Promise<unknown> = Promise.resolve();
+  private lens = { x: 0, y: 0, by: 1 };
   /** Our own clicks and keys, which the window sees like those of a person. */
   private ours: { x: number; y: number; until: number } | { key: string; until: number } | null = null;
 
@@ -235,7 +236,8 @@ export class Hold implements WebTab {
     this.beat = null;
     return tip ? this.draw('away') : Promise.resolve();
   }
-  private move(to: Spot): Promise<unknown> { return this.order('Input.dispatchMouseEvent', { type: 'mouseMoved', x: to.x, y: to.y }); }
+  private mouse(type: string, { x, y }: Spot, more: object = {}): Promise<unknown> { return this.order('Input.dispatchMouseEvent', { type, x: Math.max(0, x - this.lens.x), y: Math.max(0, y - this.lens.y), ...more }); }
+  private move(to: Spot): Promise<unknown> { return this.mouse('mouseMoved', to); }
   /** Goes there so that one can follow it. `real`: the page feels the mouse on the way. Says from where it came, or null when nobody looked. */
   private async travel(to: Spot, real: boolean): Promise<Spot | null> {
     const trip = this.watched ? await this.draw('go', this.look, to, this.tip) : null;
@@ -245,7 +247,7 @@ export class Hold implements WebTab {
       this.beat ??= setInterval(() => void this.stay(), BEAT);
       const from = { x: number(record(trip['from'])['x']), y: number(record(trip['from'])['y']) }, ms = Math.min(600, number(trip['ms']));
       for (const start = Date.now(); Date.now() - start < ms && this.watched;) {
-        if (real) { const { x, y } = wayOf(from, to, (Date.now() - start) / ms); await this.move({ x: Math.max(0, x), y: Math.max(0, y) }); }
+        if (real) { const { x, y } = wayOf(from, to, (Date.now() - start) / ms); await this.move({ x, y }); }
         await wait(16);
         this.check();
       }
@@ -310,8 +312,10 @@ export class Hold implements WebTab {
 
   /** A real click or key of the user in the page takes it over. */
   touched(input: { x?: number; y?: number; key?: string }): void {
-    const { ours } = this;
-    if (ours && Date.now() < ours.until && ('key' in ours ? ours.key === input.key : input.x !== undefined && Math.abs(ours.x - input.x) < 2 && Math.abs(ours.y - input.y!) < 2)) return;
+    const { ours, lens } = this;
+    // a page says where it was in the page, the window of the office where it was on the glass
+    const near = (x: number, y: number): boolean => input.x !== undefined && Math.abs(x - input.x) < 2 && Math.abs(y - input.y!) < 2;
+    if (ours && Date.now() < ours.until && ('key' in ours ? ours.key === input.key : near(ours.x, ours.y) || near((ours.x - lens.x) * lens.by, (ours.y - lens.y) * lens.by))) return;
     if (this.grip.state !== 'taken') this.hand();
   }
 
@@ -584,7 +588,11 @@ export class Hold implements WebTab {
     const arm = async (): Promise<{ x: number; y: number; rect: Record<string, unknown>; corner(x: number, y: number): { x: number; y: number } }> => {
       const found = record(await this.ask(frame, call('arm', thing.selector, thing.print, keys, sends)));
       failed(found['fault'], thing.selector);
-      const corner = (x: number, y: number): { x: number; y: number } => Hold.point(quad, x, y, number(found['width']), number(found['height']));
+      // where a page enlarged with two fingers stands in the window
+      const seen = record(await this.ask(all[0]!, '({ x: visualViewport.offsetLeft, y: visualViewport.offsetTop, by: visualViewport.scale })'));
+      this.lens = { x: number(seen['x']), y: number(seen['y']), by: number(seen['by']) || 1 };
+      const aside = quad.length ? this.lens : { x: 0, y: 0 };
+      const corner = (x: number, y: number): { x: number; y: number } => { const it = Hold.point(quad, x, y, number(found['width']), number(found['height'])); return { x: it.x + aside.x, y: it.y + aside.y }; };
       return { ...corner(number(found['x']), number(found['y'])), rect: record(found['rect']), corner };
     };
     this.sending = sends;
@@ -618,8 +626,8 @@ export class Hold implements WebTab {
       this.check();
       if (step.kind === 'click') {
         this.ours = { x: at.x, y: at.y, until: Date.now() + 1500 };
-        await this.order('Input.dispatchMouseEvent', { type: 'mousePressed', x: at.x, y: at.y, button: 'left', buttons: 1, clickCount: 1 });
-        await this.order('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 });
+        await this.mouse('mousePressed', at, { button: 'left', buttons: 1, clickCount: 1 });
+        await this.mouse('mouseReleased', at, { button: 'left', clickCount: 1 });
       } else if (step.kind === 'choose' || (step.kind === 'type' && WHOLE.test(thing.type))) {
         failed(record(await this.ask(frame, call('set', step.text)))['fault'], thing.selector);
       } else {

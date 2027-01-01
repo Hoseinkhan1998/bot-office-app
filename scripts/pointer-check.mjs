@@ -91,7 +91,7 @@ const inside = async (code) => {
   if (inChrome) { const one = context.pages().find((it) => it.url().startsWith(site)); return one ? one.evaluate(code) : null; }
   return app.evaluate(({ webContents }, [address, text]) => webContents.getAllWebContents().find((one) => one.getURL().startsWith(address))?.executeJavaScript(text), [site, code]);
 };
-const front = async () => { const tab = await until(held, 15_000); if (inChrome) await page.evaluate((id) => window.ownChrome.show(id), tab.id); else await page.evaluate((id) => window.browser.selectTab(id), tab.id); return tab; };
+const front = async () => { const tab = await until(held, 15_000); if (inChrome) await until(() => page.evaluate((id) => window.ownChrome.show(id).then(() => true), tab.id), 8000); else await page.evaluate((id) => window.browser.selectTab(id), tab.id); return tab; };
 /** The tip as the page's own parts see it is hidden from the page, so it is read through the isolated world. */
 const shot = async () => {
   if (inChrome) return (await context.pages().find((it) => it.url().startsWith(site)).screenshot()).toString('base64');
@@ -118,7 +118,7 @@ const click = (selector) => ['web_act', { action: 'click', selector }];
 /** One order of the DevTools protocol, over the line the office has to this page, and a question to the picture in it. */
 const order = async (method, params = {}) => {
   if (!inChrome) return app.evaluate(({ webContents }, [address, name, more]) => { const one = webContents.getAllWebContents().find((it) => it.getURL().startsWith(address)); return one?.debugger.isAttached() ? one.debugger.sendCommand(name, more) : null; }, [site, method, params]);
-  return (await worker(context, ID)).evaluate(async ([name, more]) => { const [tab] = globalThis.officeTabs.all.values(); return tab ? chrome.debugger.sendCommand({ tabId: tab.id }, name, more) : null; }, [method, params]);
+  return (await worker(context, ID)).evaluate(async ([name, more, address]) => { const tab = (await chrome.debugger.getTargets()).find((one) => one.type === 'page' && one.attached && one.url.startsWith(address)); return tab ? chrome.debugger.sendCommand({ tabId: tab.tabId }, name, more).catch(() => null) : null; }, [method, params, site]);
 };
 const tip = async () => {
   const tree = await order('Page.getFrameTree');
@@ -143,21 +143,26 @@ const aim = async (name, path, selectors, before = async () => {}) => {
   for (const [i, one] of at.entries()) check(`${name}: the tip is where the click lands, ${selectors[i]}`, near(one.tip, one.felt ?? []) && one.tip.seen, { ...one, said: said[1 + i]?.slice(0, 200) });
   await shut();
 };
-const zoom = (by) => (inChrome ? worker(context, ID).then((one) => one.evaluate(async (to) => { const [tab] = globalThis.officeTabs.all.values(); await chrome.tabs.setZoom(tab.id, to); }, by)) : app.evaluate(({ webContents }, [address, to]) => webContents.getAllWebContents().find((one) => one.getURL().startsWith(address)).setZoomFactor(to), [site, by]));
+const framed = async (name, before = async () => {}) => {
+  let one;
+  const said = await run([open('/plain'), wait_(2500), click('frame1 >> #deep'), wait_(1300)], async () => { await front(); await pause(700); await until(() => inside('document.readyState === "complete"')); await before(); one = await landed(1, 'frames[0].'); const box = await inside('(()=>{const b=document.getElementById("f").getBoundingClientRect();return [b.x+7,b.y+7]})()'); one.felt = one.felt && [one.felt[0] + box[0], one.felt[1] + box[1]]; });
+  check(`${name}: the tip is where the click lands`, near(one.tip, one.felt ?? []), [one, said]);
+  await shut();
+};
+const zoom = (by) => (inChrome ? worker(context, ID).then((one) => one.evaluate(async ([to, address]) => { const tab = (await chrome.tabs.query({})).find((it) => it.url?.startsWith(address)); await chrome.tabs.setZoom(tab.id, to); }, [by, site])) : app.evaluate(({ webContents }, [address, to]) => webContents.getAllWebContents().find((one) => one.getURL().startsWith(address)).setZoomFactor(to), [site, by]));
 
 const parts = {
   async exact() {
     await aim('plain page', '/plain', ['#a', '#b', '#c']);
     await aim('a page with a zoom of its own', '/zoomed', ['#a']);
-    let one;
-    const said = await run([open('/plain'), wait_(2500), click('frame1 >> #deep'), wait_(1300)], async () => { await front(); one = await landed(1, 'frames[0].'); const box = await inside('(()=>{const b=document.getElementById("f").getBoundingClientRect();return [b.x+7,b.y+7]})()'); one.felt = one.felt && [one.felt[0] + box[0], one.felt[1] + box[1]]; });
-    check('in a frame the tip is where the click lands', near(one.tip, one.felt ?? []), [one, said]);
+    await framed('in a frame');
   },
   async zoom() {
     await aim('page zoom 1.5', '/plain', ['#a', '#b'], () => zoom(1.5));
     await aim('page zoom 0.8', '/plain', ['#a', '#b'], () => zoom(0.8));
     await aim('no zoom again', '/plain', ['#a'], () => zoom(1));
     await aim('pinch zoom', '/plain', ['#a', '#b'], () => order('Emulation.setPageScaleFactor', { pageScaleFactor: 1.6 }));
+    await framed('pinch zoom, in a frame', () => order('Emulation.setPageScaleFactor', { pageScaleFactor: 1.6 }));
   },
   async hidden() {
     let seen, unseen;
@@ -168,6 +173,21 @@ const parts = {
     console.log('     from the first to the last move:', Math.round(unseen.last), 'ms unseen,', Math.round(seen.last), 'ms seen; moves', unseen.moves, seen.moves);
     check('nobody looks: one move for each click and nothing drawn', unseen.at === 3 && unseen.moves === 3 && unseen.found === 0, unseen);
     check('somebody looks: the page feels the way', seen.moves > 20 && seen.found === 1, seen);
+  },
+  async low() {
+    // a window on the task bar: its tab is in front, and still nobody sees it
+    let it;
+    const state = (to) => (inChrome
+      ? worker(context, ID).then((one) => one.evaluate(async ([how, address]) => { const tab = (await chrome.tabs.query({})).find((one) => one.url?.startsWith(address)); await chrome.windows.update(tab.windowId, { state: how }); return (await chrome.windows.get(tab.windowId)).state; }, [to, site]))
+      : app.evaluate(({ BrowserWindow }, how) => { const [one] = BrowserWindow.getAllWindows(); if (how === 'minimized') one.minimize(); else one.restore(); return how; }, to));
+    await run([open('/plain'), wait_(3000), click('#a'), click('#b'), wait_(500)], async () => {
+      await front(); await until(() => inside('document.readyState === "complete"'));
+      console.log('     the window is', await state('minimized'));
+      await until(async () => (await inside('clicks.length')) === 2, 15_000);
+      it = await inside('({ moves: moves.length, clicks: clicks.length, found: found.length, hidden: document.hidden })');
+      await state('normal');
+    });
+    check('in a minimised window there is no way and no lost time', it.moves === 2 && it.clicks === 2 && it.found === 0, it);
   },
   async calm() {
     let it, seen;
