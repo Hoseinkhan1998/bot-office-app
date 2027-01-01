@@ -1,12 +1,13 @@
 // What the office needs inside a page an employee uses. It runs in an isolated world of every frame, before anything of
 // the page: it sees the same elements, but the page neither sees nor changes it. It only answers and guards; what may be
 // done is decided outside. Values of secret fields, and what the user typed, never leave from here.
+import { still, type Pressed } from '../../engine/press';
 import { SECRET, wording } from '../../engine/web-rules';
 import { helpers } from './pick';
 import { paths, pointer as pointerIn } from './pointer';
 
 /** The body becomes the text of a script, so it may use nothing from outside. */
-function office({ safe, parent, root, tagOf, attribute, box, selectorOf, readable }: ReturnType<typeof helpers>, { isSecret }: ReturnType<typeof wording>, pointer: ReturnType<typeof pointerIn>, user: boolean) {
+function office({ safe, parent, root, tagOf, attribute, box, selectorOf, readable }: ReturnType<typeof helpers>, { isSecret }: ReturnType<typeof wording>, pointer: ReturnType<typeof pointerIn>, still: (before: Pressed, now: Pressed, turns: readonly number[]) => boolean, user: boolean) {
   const document = safe(globalThis.document);
   const kept = globalThis as unknown as { office?: unknown };
   if (kept.office) return;
@@ -15,7 +16,7 @@ function office({ safe, parent, root, tagOf, attribute, box, selectorOf, readabl
   const own = new WeakSet<Element>();
   /** What the user did here since the page is in the user's hands: that something was done, and when. */
   const mine = { did: 0, at: 0, chosen: false, told: -1000 };
-  const state = { user, armed: null as null | { target: Element | null; print: string; keys: boolean }, sends: false, fault: '', arrived: 0 };
+  const state = { user, armed: null as null | { target: Element | null; print: string; keys: boolean; turns: number[] }, sends: false, fault: '', arrived: 0 };
 
   const above = (one: Element): Element | null => parent(one) ?? ((safe(one).getRootNode() as ShadowRoot).host ?? null);
   const kindOf = (one: Element): string => (one instanceof HTMLInputElement ? one.type : one instanceof HTMLButtonElement ? (one.form ? one.type : 'button') : '');
@@ -50,10 +51,17 @@ function office({ safe, parent, root, tagOf, attribute, box, selectorOf, readabl
   };
   const sender = (one: Element): boolean => /^(submit|image)$/.test(kindOf(one));
 
+  const elementsOf = (form: Element): Element[] => [...(Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, 'elements')!.get!.call(form) as HTMLFormControlsCollection)];
+  const fieldsIn = (all: Element[]): Element[] => all.filter((other) => /^(input|select|textarea)$/.test(tagOf(other))).slice(0, 60);
+  /** The fields a press on this one turns by itself, as they stand in `formOf`. */
+  const turnsOf = (one: Element): number[] => {
+    if (!(one instanceof HTMLInputElement) || !one.form || !/^(checkbox|radio)$/.test(one.type)) return [];
+    return fieldsIn(elementsOf(one.form)).flatMap((other, i) => (other === one || (one.type === 'radio' && kindOf(other) === 'radio' && one.name !== '' && (other as HTMLInputElement).name === one.name) ? [i] : []));
+  };
   const formOf = (one: Element): unknown => {
     const form = one instanceof HTMLFormElement ? one : (one as HTMLInputElement).form ?? one.closest('form');
     if (!form) return null;
-    const all = [...(Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, 'elements')!.get!.call(form) as HTMLFormControlsCollection)];
+    const all = elementsOf(form);
     const button = sender(one) ? one : all.find((other) => sender(other) && !(other as HTMLButtonElement).disabled);
     const own = (name: string): string => attribute(form, name);
     const given = (name: string): string => (button && attribute(button, `form${name}`)) || own(name);
@@ -61,7 +69,7 @@ function office({ safe, parent, root, tagOf, attribute, box, selectorOf, readabl
     try { action = new URL(given('action') || document.URL, document.baseURI).href; } catch { /* leads nowhere */ }
     return {
       action, method: (given('method') || 'get').toLowerCase(), role: own('role') || (safe(form).closest('search,[role="search"]') ? 'search' : ''), button: button ? clean((button as HTMLElement).innerText || (button as HTMLInputElement).value || namesOf(button), 120) : '',
-      fields: all.filter((other) => /^(input|select|textarea)$/.test(tagOf(other))).slice(0, 60).map((other) => {
+      fields: fieldsIn(all).map((other) => {
         const hidden = closed(other);
         const value = valueOf(other);
         return { name: calledOf(other), type: kindOf(other) || tagOf(other), value: hidden ? '' : value.slice(0, 1000), ...(hidden && value !== '' && { hidden: true }) };
@@ -136,6 +144,8 @@ function office({ safe, parent, root, tagOf, attribute, box, selectorOf, readabl
 
   const says = (globalThis as { officeSays?: (words: string) => void }).officeSays;
   const same = (): boolean => { const { armed } = state; return Boolean(armed?.target && safe(armed.target).isConnected) && describe(armed!.target!)['print'] === armed!.print; };
+  /** From the first event of our own press on: what the press itself changes is no change. */
+  const stays = (): boolean => { const { armed } = state; return Boolean(armed?.target && safe(armed.target).isConnected) && still(JSON.parse(armed!.print) as Pressed, JSON.parse(String(describe(armed!.target!)['print'])) as Pressed, armed!.turns); };
   const stop = (event: Event, why: string): void => { event.stopImmediatePropagation(); event.preventDefault(); state.fault ||= why; };
   const watch = (event: Event): void => {
     if (state.user) {
@@ -163,7 +173,7 @@ function office({ safe, parent, root, tagOf, attribute, box, selectorOf, readabl
     const label = path.find((one) => one instanceof HTMLLabelElement) as HTMLLabelElement | undefined;
     if (!target || !at || !(path.includes(target) || label?.control === target)) return stop(event, target ? 'elsewhere' : 'changed');
     // a key goes to the same element while its own value changes
-    if (!keys && !same()) return stop(event, 'changed');
+    if (!keys && !stays()) return stop(event, 'changed');
     if (event.type === 'click' || /^key|input/.test(event.type)) state.arrived++;
   };
   for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'auxclick', 'dblclick', 'keydown', 'keypress', 'beforeinput', 'input']) addEventListener(type, watch, true);
@@ -311,11 +321,11 @@ function office({ safe, parent, root, tagOf, attribute, box, selectorOf, readabl
     arm: (selector: string, print: string, keys: boolean, sends: boolean) => told(() => {
       const { target, x, y } = spot(selector, true);
       if (describe(target)['print'] !== print) throw new Error('changed');
-      Object.assign(state, { armed: { target, print, keys }, sends, fault: '', arrived: 0 });
+      Object.assign(state, { armed: { target, print, keys, turns: turnsOf(target) }, sends, fault: '', arrived: 0 });
       return { x, y, width: innerWidth, height: innerHeight, rect: { ...JSON.parse(JSON.stringify(box(target))) } };
     }),
     /** Here nothing may be hit: the click is meant for another frame. */
-    shut: (sends: boolean) => { Object.assign(state, { armed: { target: null, print: '', keys: false }, sends, fault: '', arrived: 0 }); return true; },
+    shut: (sends: boolean) => { Object.assign(state, { armed: { target: null, print: '', keys: false, turns: [] }, sends, fault: '', arrived: 0 }); return true; },
     focus: (all: boolean) => told(() => {
       const target = state.armed?.target as HTMLInputElement | null;
       if (!target) throw new Error('changed');
@@ -356,5 +366,5 @@ function office({ safe, parent, root, tagOf, attribute, box, selectorOf, readabl
 }
 
 /** `user`: the user has the page when it begins. */
-export const officeScript = (user: boolean): string => `((helpers) => (${office.toString()})(helpers, (${wording.toString()})(${JSON.stringify(SECRET)}), (${pointerIn.toString()})(helpers, (${paths.toString()})()), ${user}))((${helpers.toString()})())`;
+export const officeScript = (user: boolean): string => `((helpers) => (${office.toString()})(helpers, (${wording.toString()})(${JSON.stringify(SECRET)}), (${pointerIn.toString()})(helpers, (${paths.toString()})()), ${still.toString()}, ${user}))((${helpers.toString()})())`;
 export const call = (name: string, ...args: unknown[]): string => `globalThis.office?.${name}(${args.map((one) => JSON.stringify(one)).join(', ')})`;
