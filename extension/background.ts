@@ -7,8 +7,7 @@ export interface Shown {
   state: 'off' | 'looking' | 'nobody' | 'number' | 'said' | 'on';
   paired: boolean;
   number: string;
-  language: string;
-  tabs: { tab: string; title: string; url: string; name: string; state: string }[];
+  tabs: { tab: string; title: string; url: string; name: string; /** `asks`: a card in the office waits for what the user does here. */ state: string; doing: string }[];
   note: '' | 'typed' | 'given' | 'no' | 'old';
 }
 export type Press = 'pair' | 'same' | 'other' | 'forget' | 'stop' | 'give' | 'give-sure' | { hold: 'pause' | 'give' | 'take'; tab: string };
@@ -17,17 +16,18 @@ let line: WebSocket | null = null;
 let secret = '';
 let state: Shown['state'] = 'off';
 let number = '';
-let language = '';
 let note: Shown['note'] = '';
-let people: { tab: string; name: string; state: string }[] = [];
+let people: { tab: string; name: string; state: string; doing: string }[] = [];
 let decide: ((same: boolean) => void) | null = null;
 let busy = false;
 const windows = new Set<chrome.runtime.Port>();
 const wait = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
 const say = (message: FromChrome): void => { if (line?.readyState === 1) line.send(JSON.stringify(message)); };
-const shown = (): Shown => ({ state, paired: secret !== '', number, language, note, tabs: tabs.list.map((one) => { const who = people.find((it) => it.tab === one.tab); return { tab: one.tab, title: one.title, url: one.url, name: who?.name ?? one.group, state: who?.state ?? '' }; }) });
-const changed = (): void => { for (const one of windows) try { one.postMessage(shown()); } catch { /* it closed */ } void chrome.action.setBadgeText({ text: tabs.list.length ? String(tabs.list.length) : '' }); };
+const shown = (): Shown => ({ state, paired: secret !== '', number, note, tabs: tabs.list.map((one) => { const who = people.find((it) => it.tab === one.tab); return { tab: one.tab, title: one.title, url: one.url, name: who?.name ?? one.group, state: who?.state ?? '', doing: who?.doing ?? '' }; }) });
+/** A page waits for the user. */
+const calls = (): boolean => tabs.list.some((one) => people.some((it) => it.tab === one.tab && (it.state === 'taken' || it.state === 'asks')));
+const changed = (): void => { for (const one of windows) try { one.postMessage(shown()); } catch { /* it closed */ } void chrome.action.setBadgeText({ text: tabs.list.length ? String(tabs.list.length) : '' }); const [back, ink] = calls() ? ['#f0a92b', '#2b1a00'] : ['#0d7570', '#ffffff']; void chrome.action.setBadgeBackgroundColor({ color: back }); void chrome.action.setBadgeTextColor({ color: ink }); };
 const tabs = new Tabs(say, () => changed());
 /** For the checks, which give it wrong orders. Nothing outside this part can reach it. */
 Object.assign(globalThis, { officeTabs: tabs });
@@ -99,7 +99,7 @@ function join(it: WebSocket): void {
     try { if (typeof data !== 'string' || data.length > MOST_BYTES) throw new Error('strange'); said = JSON.parse(data) as FromApp; } catch { it.close(); return; }
     if ('may' in said) tabs.answered(said.may, said.yes === true);
     else if ('do' in said) void answer(said, it);
-    else if (said.tell === 'people') { people = said.people; language = said.language; changed(); }
+    else if (said.tell === 'people') { people = said.people; changed(); }
     else if (said.tell === 'reload') { if (!tabs.list.length) chrome.runtime.reload(); }
     else if (said.tell === 'bye') void forget();
   };
@@ -156,7 +156,6 @@ async function meetAt(it: WebSocket): Promise<boolean> {
   const met = await meet(mine, theirs, false);
   it.send(JSON.stringify({ open: mine.open, salt: mine.salt }));
   number = met.number;
-  language = first['language'] === 'fa' ? 'fa' : 'en';
   state = 'number';
   const answer = next();
   answer.catch(() => {});
@@ -202,12 +201,11 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onDisconnect.addListener(() => { windows.delete(port); note = ''; });
   port.onMessage.addListener((what: Press) => void press(what).finally(changed));
   void ready.then(() => { port.postMessage(shown()); void seek(); });
-  // the answer brings who works now, and the language of the office
+  // the answer brings who works now
   say({ tell: 'alive' });
 });
 
 const ready = chrome.storage.local.get('secret').then(({ secret: kept }) => { if (typeof kept === 'string') secret = kept; void seek(); });
-void chrome.action.setBadgeBackgroundColor({ color: '#0d7570' });
 chrome.runtime.onStartup.addListener(() => void ready);
 chrome.runtime.onInstalled.addListener(({ reason }) => { if (reason === 'install') void ready.then(() => { if (!secret) void chrome.tabs.create({ url: 'popup.html?page' }); }); });
 // the only way to look again after Chrome let this part sleep

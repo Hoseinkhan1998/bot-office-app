@@ -4,10 +4,12 @@ import { useState, type ReactNode } from 'react';
 import type { Tab } from '../../../shared/browser-types';
 import { CHROME_TAB } from '../../../shared/chrome-types';
 import type { Approval, ApprovalAnswer } from '../../../shared/engine-types';
+import { Problem } from '../../../shared/problem';
 import type { Grip, SeenSite, SentField, WebAsk, Where } from '../../../shared/web-types';
 import { ownChrome, useChrome } from '../chrome';
-import { act, engine, openConversation, useOffice } from '../store';
+import { act, engine, fail, openConversation, useOffice } from '../store';
 import { clock, number, useText } from '../text';
+import { focusBox } from './Pop';
 import { browser, openBrowser, toFront, useWeb, web } from '../web';
 import { Face, Icon, IconButton, nameOf, Picture, type Person } from './parts';
 
@@ -56,7 +58,7 @@ export function WebCard({ approval, web: ask, person, home, name, from }: { appr
   const kind = (choice: 'look' | 'use' | 'refuse'): ApprovalAnswer => (always ? `${choice}-always` : choice);
   const title = ask.type === 'site' ? (ask.wants === 'use' ? text.asksUse(name) : text.asksLook(name)) : ask.type === 'act' ? text.asksAct[ask.reason](name) : text.asksHand(name);
   return (
-    <section className="card ask web-ask" data-type={ask.type} aria-label={title}>
+    <section className="card ask web-ask" data-approval={approval.id} data-type={ask.type} aria-label={title}>
       <div className="who">{person && <Face look={person.look} size={30} />}<b>{title}</b></div>
       {from}
       <p className="place"><Icon name={ask.window ? 'wide' : 'globe'} />{ask.window ? <><b className="grow"><bdi>{ask.site}</bdi></b><code dir="ltr">{ask.window}</code></> : site}{ask.url && ask.type !== 'act' && <code dir="ltr" title={ask.url}>{ask.url}</code>}</p>
@@ -92,7 +94,7 @@ export function WebCard({ approval, web: ask, person, home, name, from }: { appr
             // its tabs are seen only with its project
             if (useOffice.getState().projectId !== home) { await openConversation(approval.conversationId ?? null, home); await toFront(); }
             const mine = heldBy(home, approval.employeeId, approval.conversationId);
-            if (mine) goToTab(mine.id);
+            if (mine) goToTab(mine.id); else fail(new Problem('tab-gone', 'This tab is not there any more.'));
           })}>{text.goThere}</button>
           <button type="button" disabled={busy} onClick={() => void answer('refuse')}>{text.notNow}</button>
         </>}
@@ -116,11 +118,45 @@ export function HoldBar({ tab }: { tab: Tab }) {
     <div className="strip hold" data-state={held.state} role="group" aria-label={text.worksHere(name)}>
       {person && <Face look={person.look} size={28} />}
       <span className="grow" role="status"><b><bdi>{name}</bdi></b> · {taken ? text.youHave : held.state === 'paused' ? text.paused : <>{text.doing[held.doing]}{held.detail && held.doing !== 'asks' && <> <bdi className="soft">{held.detail}</bdi></>}</>}</span>
-      {held.state === 'works' ? <button type="button" onClick={() => hold('pause')}>{text.pause}</button> : <button type="button" className="main" onClick={() => hold('give')}><Icon name="play" />{taken ? text.giveBack(name) : text.goOn}</button>}
+      {held.state === 'works' && !held.wants ? <button type="button" onClick={() => hold('pause')}>{text.pause}</button> : <button type="button" className="main" onClick={() => hold('give')}>{text.done}</button>}
       {!taken && <button type="button" onClick={() => hold('take')}><Icon name="point" />{text.takeOver}</button>}
       <button type="button" className="danger" onClick={() => void act(() => engine.stopEmployee({ projectId: held.projectId, id: held.employeeId }, held.conversationId))}><Icon name="stop" />{all.stop}</button>
     </div>
   );
+}
+
+/** Directly above the message box: an employee waits for a page in the hands of the user. It is there wherever the office is out of sight, and from another chat it leads to its own. */
+export function PageStrips() {
+  const all = useText();
+  const text = all.sites;
+  const state = useOffice((office) => office.state);
+  const open = useOffice((office) => office.conversationId);
+  const [busy, setBusy] = useState('');
+  // with an open card another chat has its own sign already
+  const pages = state.pages.filter((one) => one.conversationId === open || one.state !== 'asked').sort((a, b) => Number(b.conversationId === open) - Number(a.conversationId === open));
+  return pages.length > 0 && <div className="page-strips">{pages.map((page) => {
+    const here = page.conversationId === open, key = `${page.conversationId} ${page.employeeId}`;
+    const person = state.teams[page.projectId]?.employees.find((one) => one.id === page.employeeId);
+    const name = nameOf(state, page.employeeId, all, page.projectId);
+    const [before, after] = page.state === 'kept' ? text.pageKept : text.pageOf;
+    const words = <><b><bdi>{name}</bdi></b> · <i>{before} </i><bdi dir="ltr" className="site">{page.site}</bdi><span> {after}</span>{!here && <> · <bdi>{state.conversations.find((one) => one.id === page.conversationId)?.title}</bdi></>}</>;
+    const show = async (): Promise<void> => {
+      // its tabs are seen only with its project
+      if (useOffice.getState().projectId !== page.projectId) { await openConversation(page.conversationId, page.projectId); await toFront(); }
+      const tab = heldBy(page.projectId, page.employeeId, page.conversationId);
+      if (tab) goToTab(tab.id); else fail(new Problem('tab-gone', 'This tab is not there any more.'));
+    };
+    const done = async (): Promise<void> => { setBusy(key); await act(() => engine.pageDone({ projectId: page.projectId, id: page.employeeId }, page.conversationId)); setBusy(''); };
+    return (
+      <div key={key} className="page-strip" data-state={page.state} role="group" aria-label={`${name} · ${before} ${page.site} ${after}`}>
+        {person && <Face look={person.look} size={24} />}
+        <span className="grow" role="status" title={`${before} ${page.site} ${after}`.trim()}>{words}</span>
+        {here ? <button type="button" className="text" aria-label={text.showPage} title={text.showPage} onClick={() => void show()}><Icon name="globe" /><span>{text.showPage}</span></button>
+          : <button type="button" className="text" aria-label={all.openChat} title={all.openChat} onClick={() => { void openConversation(page.conversationId, page.projectId); focusBox(); }}><Icon name="chat" /><span>{all.openChat}</span></button>}
+        <button type="button" className="main" disabled={busy === key} onClick={() => void done()}>{text.done}</button>
+      </div>
+    );
+  })}</div>;
 }
 
 /** In the office: somebody works on a website, and one click leads there. The page never comes forward by itself. */
@@ -141,7 +177,7 @@ export function WebSigns() {
       const now_ = tab.held!.state;
       const sign = <button key={tab.id} type="button" className="web-sign" data-state={tab.held!.state} title={own ? text.watchChrome : text.watch} onClick={() => goToTab(tab.id)}>{person && <Face look={person.look} size={22} />}<span>{nameOf(state, tab.held!.employeeId, all)}</span>{site ? <bdi dir="ltr">{site}</bdi> : <span className="soft">{text.doing.opens}</span>}{own && <small>Chrome</small>}</button>;
       // a tab in Chrome has no bar of ours above it
-      return !own ? sign : <div key={tab.id} className="web-pair">{sign}{now_ === 'works' ? <IconButton icon="pause" label={text.pause} onClick={() => void act(() => ownChrome.holdTab(tab.id, 'pause'))} /> : <button type="button" className="main small" onClick={() => void act(() => ownChrome.holdTab(tab.id, 'give'))}>{now_ === 'taken' ? text.giveShort : text.goOn}</button>}</div>;
+      return !own ? sign : <div key={tab.id} className="web-pair">{sign}{now_ === 'works' ? <IconButton icon="pause" label={text.pause} onClick={() => void act(() => ownChrome.holdTab(tab.id, 'pause'))} /> : <button type="button" className="main small" onClick={() => void act(() => ownChrome.holdTab(tab.id, 'give'))}>{text.done}</button>}</div>;
     })}</div>
   );
 }

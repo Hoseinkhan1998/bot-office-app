@@ -2,6 +2,7 @@
 // The scripted team does it, so it costs nothing, and the sites are our own. Usage: node scripts/web-check.mjs
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { codeStory } from './code-story.mjs';
 import { idsOf, newIn, start, wholeState } from './shell.mjs';
 import { NAMES, sites } from './web-pages.mjs';
 
@@ -175,6 +176,36 @@ check('stop ends the grip, and the tab stays', (await tabs()).some((one) => one.
   await page.evaluate(() => window.desk.stopAll());
   for (let i = 0; i < 100 && (await tabs()).some((one) => one.held); i++) await pause(100);
   await page.evaluate((id) => window.browser.closeTab(id), (await tabs()).find((one) => one.url.includes('/landed')).id);
+}
+
+console.log('--- nobody waits in silence');
+await page.evaluate(async () => { for (const one of (await window.browser.state()).tabs) await window.browser.closeTab(one.id); });
+await page.reload();
+await page.waitForFunction(() => window.officeDebug);
+if (!(await page.locator('.composer').count())) await page.locator('.enter').click();
+await page.waitForSelector('.composer');
+await page.evaluate(async () => { window.project = (await window.desk.state()).projects[0].id; });
+await pause(1500);
+{
+  const press = (script) => app.evaluate(async ({ webContents }, code) => {
+    const contents = webContents.getAllWebContents().find((one) => one.getURL().includes('shop.test'));
+    const place = await contents.executeJavaScript(code);
+    for (const type of ['mouseDown', 'mouseUp']) contents.sendInputEvent({ type, x: Math.round(place[0]), y: Math.round(place[1]), button: 'left', clickCount: 1 });
+  }, script);
+  const middle = (id) => `(()=>{const r=document.getElementById('${id}').getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()`;
+  await codeStory({
+    page, check, address: `${web.shop}code`, person: sara, name: 'the browser of the office',
+    hands: {
+      place: 'office', held: async () => (await tabs()).find((one) => one.held), go: () => press(middle('go')), touch: () => press('[300,5]'),
+      type: async (text) => { await press(middle('code')); await pause(150); await app.evaluate(({ webContents }, keys) => { const contents = webContents.getAllWebContents().find((one) => one.getURL().includes('shop.test')); for (const keyCode of keys) contents.sendInputEvent({ type: 'char', keyCode }); }, text); await pause(300); },
+    },
+    view: async (size) => {
+      const tab = (await tabs()).find((one) => one.held);
+      if (size === 'page') { await page.evaluate((id) => window.browser.selectTab(id), tab.id); await page.locator('.page-strip button.text').first().click(); await page.waitForSelector('.browser'); if (await page.locator('.chat:not([data-away=true])').count()) await page.locator('.browser [data-do=whole]').click(); }
+      else if (!(await page.locator('.chat[data-size=full]').count())) await page.locator('.chat [data-do=full]').click();
+      await pause(700);
+    },
+  });
 }
 
 console.log('--- always, and taking it back');

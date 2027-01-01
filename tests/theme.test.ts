@@ -60,7 +60,7 @@ describe('the colours of the interface', () => {
     const unlit = [light, dark].map((block) => /--unlit: (#\w+)/.exec(block)![1]!);
     expect(read(join('src', 'main', 'theme.ts'))).toContain(`shouldUseDarkColors ? '${unlit[1]}' : '${unlit[0]}'`);
     const popup = read(join('extension', 'popup.css')).split('\n')[1]!;
-    for (const [mine, theirs] of Object.entries({ paper: 'paper', raised: 'raised', line: 'line', ink: 'ink', soft: 'soft', accent: 'accent', fill: 'fill', wash: 'wash', red: 'red-fill', amber: 'amber-wash', 'amber-line': 'amber-line' })) expect(popup).toContain(`--${mine}: ${value(theirs)};`);
+    for (const [mine, theirs] of Object.entries({ paper: 'paper', raised: 'raised', line: 'line', ink: 'ink', soft: 'soft', accent: 'accent', fill: 'fill', wash: 'wash', red: 'red', 'red-fill': 'red-fill', 'red-line': 'red-line', 'fill-dark': 'fill-dark', hover: 'hover', edge: 'edge', amber: 'amber', 'amber-wash': 'amber-wash', 'amber-line': 'amber-line' })) expect(popup).toContain(`--${mine}: ${value(theirs)};`);
   });
 
   it('names no colour outside the list', () => {
