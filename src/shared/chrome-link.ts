@@ -32,7 +32,7 @@ export type FromApp = Ask | { may: string; yes: boolean } | { tell: 'people'; la
 export type FromChrome =
   | { n: number; fine?: unknown; no?: string }
   | { may: string; tab: string; url: string; main: boolean; frame: boolean; method: string }
-  | { tab: string; news: 'page'; url: string; title: string; loading: boolean; shown: boolean; fault: string }
+  | { tab: string; news: 'page'; url: string; title: string; loading: boolean; shown: boolean; /** Its window is minimised. Older extensions do not say so. */ low?: boolean; fault: string }
   | { tab: string; news: 'moved' } | { tab: string; news: 'answered'; status: number } | { tab: string; news: 'popup'; url: string } | { tab: string; news: 'refused'; what: string }
   | { tab: string; news: 'touched'; x?: number; y?: number; key?: string } | { tab: string; news: 'heard'; method: string; params: unknown } | { tab: string; news: 'gone' }
   | { offer: string; url: string; title: string } | { stop: true } | { hold: 'pause' | 'give' | 'take'; tab: string } | { tell: 'alive' } | { tell: 'bye' };

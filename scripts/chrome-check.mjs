@@ -345,8 +345,10 @@ process.kill(await app.evaluate(() => process.pid), 'SIGKILL');
 await until(async () => (await rules()).length === 0);
 check('when the app dies, the guard and the tab go', (await rules()).length === 0 && !context.pages().some((one) => one.url().includes('other.test')), context.pages().map((one) => one.url()));
 // another program took the first port meanwhile, lets everybody in and says nothing
-const mute = createServer(() => {});
-await new Promise((done, fail) => { mute.once('error', fail); mute.listen(47631, '127.0.0.1', done); });
+// (the installed Bot Office of whoever runs this may sit there already, then it is the next one)
+let mute;
+for (const port of PORTS.slice(0, -1)) { mute = createServer(() => {}); if (await new Promise((done) => { mute.once('error', () => done(false)); mute.listen(port, '127.0.0.1', () => done(true)); })) break; }
+if (!mute.listening) throw new Error('No port is free for the silent program.');
 started = await start({ data: 'out/chrome-check', fresh: false, env });
 ({ app, page } = started);
 check('after a new start of the app they find each other', Boolean(await until(async () => (await chromeOf()).state === 'on', 45_000)), await chromeOf());

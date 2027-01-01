@@ -3,9 +3,10 @@
 // done is decided outside. Values of secret fields, and what the user typed, never leave from here.
 import { SECRET, wording } from '../../engine/web-rules';
 import { helpers } from './pick';
+import { paths, pointer as pointerIn } from './pointer';
 
 /** The body becomes the text of a script, so it may use nothing from outside. */
-function office({ safe, parent, root, tagOf, attribute, box, selectorOf, readable }: ReturnType<typeof helpers>, { isSecret }: ReturnType<typeof wording>, user: boolean) {
+function office({ safe, parent, root, tagOf, attribute, box, selectorOf, readable }: ReturnType<typeof helpers>, { isSecret }: ReturnType<typeof wording>, pointer: ReturnType<typeof pointerIn>, user: boolean) {
   const document = safe(globalThis.document);
   const kept = globalThis as unknown as { office?: unknown };
   if (kept.office) return;
@@ -260,7 +261,7 @@ function office({ safe, parent, root, tagOf, attribute, box, selectorOf, readabl
   };
 
   kept.office = {
-    view, read,
+    view, read, pointer,
     find: (selector: string) => told(() => { const { target, x, y } = spot(selector, true); return { ...describe(target), selector: named(target), x, y }; }),
     /** From here on only this element takes a click or a key, and only while it stays what it was. */
     arm: (selector: string, print: string, keys: boolean, sends: boolean) => told(() => {
@@ -299,7 +300,7 @@ function office({ safe, parent, root, tagOf, attribute, box, selectorOf, readabl
     /** What was allowed to be sent has been sent. */
     calm: () => { state.sends = false; return true; },
     /** The user takes the page, or gives it back. What has the cursor then may already hold a letter of the user. */
-    hold: (on: boolean) => { state.user = on; if (on) { state.armed = null; const { activeElement: at } = document; if (at && isField(at)) own.add(at); } return true; },
+    hold: (on: boolean) => { state.user = on; if (on) { pointer.away(); state.armed = null; const { activeElement: at } = document; if (at && isField(at)) own.add(at); } return true; },
     /** Places of the window whose picture nobody but the user may see. */
     dark: () => { const found: unknown[] = []; let steps = 0; for (const one of walk(document.documentElement)) { if (++steps > 40_000) break; if (isField(one) && closed(one) && valueOf(one) !== '') { const { x, y, width, height } = box(one); if (width > 0 && y + height > 0 && y < innerHeight) found.push({ x, y, width, height }); } } return { rects: found.slice(0, 50), width: innerWidth, height: innerHeight }; },
     scroll: (way: number) => { const page = document.scrollingElement ?? document.documentElement; const before = scrollY; page.scrollBy({ top: way * innerHeight * 0.85, behavior: 'instant' }); return scrollY !== before; },
@@ -310,5 +311,5 @@ function office({ safe, parent, root, tagOf, attribute, box, selectorOf, readabl
 }
 
 /** `user`: the user has the page when it begins. */
-export const officeScript = (user: boolean): string => `(${office.toString()})((${helpers.toString()})(), (${wording.toString()})(${JSON.stringify(SECRET)}), ${user})`;
+export const officeScript = (user: boolean): string => `((helpers) => (${office.toString()})(helpers, (${wording.toString()})(${JSON.stringify(SECRET)}), (${pointerIn.toString()})(helpers, (${paths.toString()})()), ${user}))((${helpers.toString()})())`;
 export const call = (name: string, ...args: unknown[]): string => `globalThis.office?.${name}(${args.map((one) => JSON.stringify(one)).join(', ')})`;

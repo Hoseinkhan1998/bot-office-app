@@ -7,6 +7,7 @@ import { Problem } from '../../shared/problem';
 import { answer } from '../answers';
 import { SAMPLE } from '../sample';
 import { Browser } from './browser';
+import type { Look } from './pointer';
 
 const id: Schema = { type: 'string', minLength: 1, maxLength: 100 };
 const flag: Schema = { type: 'boolean' };
@@ -39,6 +40,13 @@ export function browserProblem(method: BrowserMethod, args: unknown[]): string |
     if (problem) return problem;
   }
   return null;
+}
+
+/** The name and the colour of an employee, for the mouse in the pages. */
+export function looksOf(engine: Promise<Engine>): (who: { projectId: string; employeeId: string }) => Look {
+  let ready: Engine | null = null;
+  void engine.then((it) => { ready = it; }, () => {});
+  return ({ projectId, employeeId }) => { const found = ready?.state().teams[projectId]?.employees.find((one) => one.id === employeeId); return { name: found?.name ?? '', colour: found?.look.color ?? '' }; };
 }
 
 export function startBrowser(window: BrowserWindow, engine: Promise<Engine>, trusted: (url: string) => boolean): Browser {

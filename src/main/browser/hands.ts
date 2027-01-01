@@ -10,6 +10,7 @@ import type { Grip, WebDoing } from '../../shared/web-types';
 import type { Browser } from './browser';
 import { call, officeScript } from './hands-page';
 import type { Line } from './line';
+import { paths, type Look, type Spot } from './pointer';
 
 const WORLD = 'bot-office';
 /** The window of a page nobody looks at. */
@@ -18,7 +19,10 @@ const MOST_LINES = 150;
 const MOST_LETTERS = 7000;
 const MOST_NEWS = 8;
 const WIDEST = 1280;
-const COLOUR = { r: 13, g: 117, b: 112 };
+const COLOUR = '#0d7570';
+/** So often the page hears that the mouse in it still belongs to somebody. */
+const BEAT = 1000;
+const { wayOf } = paths();
 /** What a field takes only as a whole and never letter by letter. */
 const WHOLE = /^(date|time|month|week|datetime-local|color|range)$/;
 
@@ -40,6 +44,8 @@ export interface Lent {
   changed(): void;
   /** Nothing of the window is on the screen now. */
   hidden(): boolean;
+  /** Nobody can see it although its tab is in front. */
+  lowered?(): boolean;
   /** The page asks something while the user has it. Null when the browser shows such questions itself. */
   question(kind: string, said: string): Promise<boolean> | null;
   /** The user has the page now, or the employee has it again. */
@@ -70,10 +76,15 @@ export class Hold implements WebTab {
   private written = -1;
   private readonly refused = new Set<string>();
   private popups: string[] = [];
+  /** Where the mouse of the employee was drawn last. */
+  private tip: Spot | null = null;
+  private beat: NodeJS.Timeout | null = null;
+  private drawing: Promise<unknown> = Promise.resolve();
+  private lens = { x: 0, y: 0, by: 1 };
   /** Our own clicks and keys, which the window sees like those of a person. */
   private ours: { x: number; y: number; until: number } | { key: string; until: number } | null = null;
 
-  constructor(private readonly lent: Lent, private readonly who: Holder, private readonly numbers: (host: string) => Promise<string[]>, given: boolean) {
+  constructor(private readonly lent: Lent, private readonly who: Holder, private readonly numbers: (host: string) => Promise<string[]>, given: boolean, private readonly looks: () => Look = () => ({ name: '', colour: COLOUR })) {
     this.keep = given;
     this.grip = { projectId: who.projectId, employeeId: who.employeeId, conversationId: who.conversationId, state: 'works', doing: 'thinks', detail: '' };
   }
@@ -190,9 +201,62 @@ export class Hold implements WebTab {
     if (this.shown === on) return;
     this.shown = on;
     void this.measure();
+    if (on) void this.stay();
   }
   /** The office went down to the task bar, or came back. */
   resized(): void { void this.measure(); }
+
+  // ------------------------------------------------------------- the mouse one can see
+
+  private get look(): Look { const { name, colour } = this.looks(); return { name: one(name, 60), colour: /^#[0-9a-f]{6}$/i.test(colour) ? colour : COLOUR }; }
+  /** Somebody can see the page now. Otherwise nothing is drawn and nothing is waited for. */
+  private get watched(): boolean { return this.shown && !this.lent.hidden() && !this.lent.lowered?.(); }
+  /** Tells the picture in the page something. It is only a picture: whatever goes wrong there stops no step and ends no page. */
+  private async draw(name: string, ...args: unknown[]): Promise<Record<string, unknown> | null> {
+    const { wired } = this;
+    if (!wired?.open()) return null;
+    const work = async (): Promise<Record<string, unknown> | null> => {
+      const { frameTree } = await wired.send('Page.getFrameTree');
+      const { executionContextId: contextId } = await wired.send('Page.createIsolatedWorld', { frameId: record(record(frameTree)['frame'])['id'], worldName: WORLD });
+      const said = await wired.send('Runtime.evaluate', { contextId, expression: call(`pointer?.${name}`, ...args), returnByValue: true, timeout: 1000 });
+      const value = record(said['result'])['value'];
+      return value ? record(value) : null;
+    };
+    // one after the other, so that what takes it away is not overtaken by what draws it
+    const said = this.drawing.then(() => Promise.race([work().catch(() => null), wait(1200).then(() => null)]));
+    this.drawing = said;
+    return said;
+  }
+  /** A page that has just come gets it too, at the same place. */
+  private async stay(): Promise<void> { if (this.tip && this.watched && this.over === null && this.grip.state !== 'taken') await this.draw('stay', this.look, this.tip); }
+  private gone(): Promise<unknown> {
+    const { tip } = this;
+    this.tip = null;
+    if (this.beat) clearInterval(this.beat);
+    this.beat = null;
+    return tip ? this.draw('away') : Promise.resolve();
+  }
+  private mouse(type: string, { x, y }: Spot, more: object = {}): Promise<unknown> { return this.order('Input.dispatchMouseEvent', { type, x: Math.max(0, x - this.lens.x), y: Math.max(0, y - this.lens.y), ...more }); }
+  private move(to: Spot): Promise<unknown> { return this.mouse('mouseMoved', to); }
+  /** Goes there so that one can follow it. `real`: the page feels the mouse on the way. Says from where it came, or null when nobody looked. */
+  private async travel(to: Spot, real: boolean): Promise<Spot | null> {
+    const trip = this.watched ? await this.draw('go', this.look, to, this.tip) : null;
+    if (trip) {
+      this.check();
+      this.tip = to;
+      this.beat ??= setInterval(() => void this.stay(), BEAT);
+      const from = { x: number(record(trip['from'])['x']), y: number(record(trip['from'])['y']) }, ms = Math.min(600, number(trip['ms']));
+      for (const start = Date.now(); Date.now() - start < ms && this.watched;) {
+        if (real) { const { x, y } = wayOf(from, to, (Date.now() - start) / ms); await this.move({ x, y }); }
+        await wait(16);
+        this.check();
+      }
+      if (real) await this.move(to);
+      return from;
+    }
+    if (real) await this.move(to);
+    return null;
+  }
 
   /** Until nothing was loaded for a moment. A page that never rests is taken as it is. */
   private async rest(most: number): Promise<void> {
@@ -248,8 +312,10 @@ export class Hold implements WebTab {
 
   /** A real click or key of the user in the page takes it over. */
   touched(input: { x?: number; y?: number; key?: string }): void {
-    const { ours } = this;
-    if (ours && Date.now() < ours.until && ('key' in ours ? ours.key === input.key : input.x !== undefined && Math.abs(ours.x - input.x) < 2 && Math.abs(ours.y - input.y!) < 2)) return;
+    const { ours, lens } = this;
+    // a page says where it was in the page, the window of the office where it was on the glass
+    const near = (x: number, y: number): boolean => input.x !== undefined && Math.abs(x - input.x) < 2 && Math.abs(y - input.y!) < 2;
+    if (ours && Date.now() < ours.until && ('key' in ours ? ours.key === input.key : near(ours.x, ours.y) || near((ours.x - lens.x) * lens.by, (ours.y - lens.y) * lens.by))) return;
     if (this.grip.state !== 'taken') this.hand();
   }
 
@@ -266,6 +332,7 @@ export class Hold implements WebTab {
   hand(): void {
     if (this.grip.state === 'taken' || this.over !== null) return;
     this.taken = this.keep = true;
+    void this.gone();
     this.stand('taken');
     if (this.wired) void this.lie(true).catch(() => {});
   }
@@ -297,6 +364,7 @@ export class Hold implements WebTab {
   closed(why = 'The CEO closed this tab. Do not open the site again unless your task cannot be done without it.'): void {
     if (this.over !== null) return;
     this.over = why;
+    void this.gone();
     this.waiting?.done('changed');
     this.who.gone();
   }
@@ -305,9 +373,11 @@ export class Hold implements WebTab {
     if (this.over !== null) return;
     this.over = 'Your task is over.';
     this.waiting?.done('changed');
-    this.lent.line()?.release();
     // what was written there and never sent may be worth something to the user
-    this.lent.end(this.keep || this.written === this.moves);
+    const keep = this.keep || this.written === this.moves;
+    const end = (): void => { this.lent.line()?.release(); this.lent.end(keep); };
+    // a tab that stays is left without the mouse
+    if (this.tip && keep) void Promise.race([this.gone(), wait(300)]).finally(end); else { void this.gone(); end(); }
   }
 
   // ------------------------------------------------------------- what the employee does
@@ -338,6 +408,7 @@ export class Hold implements WebTab {
     if (/^https?:/.test(this.address()) && !this.lent.fault()) {
       // the empty page from before is no place to go back to
       if (empty) this.line().forget();
+      void this.stay();
       return;
     }
     const { refused } = this.news();
@@ -348,6 +419,7 @@ export class Hold implements WebTab {
     this.check();
     if (!(await this.line().back())) return false;
     await this.rest(8000);
+    void this.stay();
     return true;
   }
 
@@ -453,10 +525,13 @@ export class Hold implements WebTab {
   async picture(): Promise<string | null> {
     await this.fine();
     await this.order('Overlay.hideHighlight').catch(() => {});
+    // the mouse would cover what the employee should read, and is no part of the page
+    const { tip } = this;
+    if (tip) await this.draw('cover', true);
     // a page nobody sees is drawn only while somebody films it, above all when the office is minimised
     const film = !this.shown || this.lent.hidden();
     if (film) await this.order('Page.startScreencast', { format: 'jpeg', quality: 1, maxWidth: 10, maxHeight: 10 });
-    try { return await this.take(); } finally { if (film) await this.order('Page.stopScreencast').catch(() => {}); }
+    try { return await this.take(); } finally { if (tip) void this.draw('cover', false); if (film) await this.order('Page.stopScreencast').catch(() => {}); }
   }
   private async take(): Promise<string | null> {
     for (let i = 0; i < 3; i++) {
@@ -513,25 +588,46 @@ export class Hold implements WebTab {
     const arm = async (): Promise<{ x: number; y: number; rect: Record<string, unknown>; corner(x: number, y: number): { x: number; y: number } }> => {
       const found = record(await this.ask(frame, call('arm', thing.selector, thing.print, keys, sends)));
       failed(found['fault'], thing.selector);
-      const corner = (x: number, y: number): { x: number; y: number } => Hold.point(quad, x, y, number(found['width']), number(found['height']));
+      // where a page enlarged with two fingers stands in the window
+      const seen = record(await this.ask(all[0]!, '({ x: visualViewport.offsetLeft, y: visualViewport.offsetTop, by: visualViewport.scale })'));
+      this.lens = { x: number(seen['x']), y: number(seen['y']), by: number(seen['by']) || 1 };
+      const aside = quad.length ? this.lens : { x: 0, y: 0 };
+      const corner = (x: number, y: number): { x: number; y: number } => { const it = Hold.point(quad, x, y, number(found['width']), number(found['height'])); return { x: it.x + aside.x, y: it.y + aside.y }; };
       return { ...corner(number(found['x']), number(found['y'])), rect: record(found['rect']), corner };
     };
     this.sending = sends;
     try {
       for (const other of all) if (other !== frame) await this.ask(other, call('shut', sends));
       let at = await arm();
-      if (step.kind === 'click') {
-        await this.order('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
+      const click = step.kind === 'click';
+      let from = await this.travel(at, click);
+      if (click) await wait(60);
+      // the mouse over it may have changed something; what is clicked is what was meant, or nothing
+      if (click || from) at = await arm().catch(async (error: Error) => {
+        if (!click || !from) throw error;
+        // something on the way opened or closed: back to where it came from, and then straight to the goal
+        await this.move(from);
+        await wait(350);
+        this.check();
+        const again = await arm().catch(() => { throw error; });
+        await this.move(again);
         await wait(60);
-        // the mouse over it may have changed something; what is clicked is what was meant, or nothing
+        return arm();
+      });
+      // the page moved meanwhile: the mouse follows before anything is pressed
+      for (let i = 0; i < 3 && from && this.tip && Math.hypot(this.tip.x - at.x, this.tip.y - at.y) > 0.5; i++) {
+        from = await this.travel(at, click);
         at = await arm();
       }
+      // one that never rests is not hunted for ever
+      if (this.tip && from && Math.hypot(this.tip.x - at.x, this.tip.y - at.y) > 0.5) { this.tip = { x: at.x, y: at.y }; await this.stay(); }
       if (this.shown) void this.mark(at.rect, at.corner);
+      if (from) void this.draw('sign', click || step.kind === 'choose' ? 'click' : 'type');
       this.check();
       if (step.kind === 'click') {
         this.ours = { x: at.x, y: at.y, until: Date.now() + 1500 };
-        await this.order('Input.dispatchMouseEvent', { type: 'mousePressed', x: at.x, y: at.y, button: 'left', buttons: 1, clickCount: 1 });
-        await this.order('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 });
+        await this.mouse('mousePressed', at, { button: 'left', buttons: 1, clickCount: 1 });
+        await this.mouse('mouseReleased', at, { button: 'left', clickCount: 1 });
       } else if (step.kind === 'choose' || (step.kind === 'type' && WHOLE.test(thing.type))) {
         failed(record(await this.ask(frame, call('set', step.text)))['fault'], thing.selector);
       } else {
@@ -555,6 +651,7 @@ export class Hold implements WebTab {
         }
       }
       await this.rest(6000);
+      void this.stay();
     } finally {
       this.sending = false;
       if (sends && this.over === null) for (const it of await this.frames().catch(() => [])) await this.ask(it, call('calm')).catch(() => {});
@@ -566,8 +663,9 @@ export class Hold implements WebTab {
     const a = corner(number(rect['x']), number(rect['y'])), b = corner(number(rect['x']) + number(rect['width']), number(rect['y']) + number(rect['height']));
     const { wired } = this;
     if (!wired?.open()) return;
+    const { colour } = this.look, [red, green, blue] = [1, 3, 5].map((at) => parseInt(colour.slice(at, at + 2), 16)), own = { r: red, g: green, b: blue };
     const tell = (method: string, params: object = {}): Promise<unknown> => (!wired.open() ? Promise.resolve() : wired.send(method, params).catch(() => {}));
-    await tell('Overlay.highlightRect', { x: Math.round(a.x), y: Math.round(a.y), width: Math.max(1, Math.round(b.x - a.x)), height: Math.max(1, Math.round(b.y - a.y)), color: { ...COLOUR, a: 0.16 }, outlineColor: { ...COLOUR, a: 0.9 } });
+    await tell('Overlay.highlightRect', { x: Math.round(a.x), y: Math.round(a.y), width: Math.max(1, Math.round(b.x - a.x)), height: Math.max(1, Math.round(b.y - a.y)), color: { ...own, a: 0.16 }, outlineColor: { ...own, a: 0.9 } });
     await wait(900);
     await tell('Overlay.hideHighlight');
   }
@@ -588,6 +686,11 @@ export class Hold implements WebTab {
   async scroll(way: 'down' | 'up'): Promise<void> {
     await this.fine();
     const [main] = await this.frames();
+    if (this.watched) {
+      const middle = this.tip ?? record(await this.ask(main!, '({ x: innerWidth / 2, y: innerHeight / 2 })'));
+      if (await this.travel({ x: number(middle.x), y: number(middle.y) }, false)) void this.draw('sign', way);
+      this.check();
+    }
     if (await this.ask(main!, call('scroll', way === 'down' ? 1 : -1)) !== true) {
       // the page itself does not move, but something in it may
       const { width, height } = record(await this.ask(main!, '({ width: innerWidth, height: innerHeight })'));
@@ -646,17 +749,18 @@ export const testSites = (packaged: boolean, env: NodeJS.ProcessEnv): string[] =
 export class Hands implements WebTabs {
   private browser: Browser | null = null;
   private readonly tests = testSites(app.isPackaged, process.env);
-  connect(browser: Browser): void { this.browser = browser; }
+  private looks: (who: Holder) => Look = () => ({ name: '', colour: COLOUR });
+  connect(browser: Browser, looks: (who: Holder) => Look): void { this.browser = browser; this.looks = looks; }
   private get here(): Browser {
     if (!this.browser) throw new Error('The browser of the office is not there now.');
     return this.browser;
   }
   private get session(): Session { return this.here.session; }
 
-  async open(who: Holder): Promise<WebTab> { return this.here.lend(who.projectId, null, (lent) => new Hold(lent, who, (host) => this.numbers(host), false)); }
+  async open(who: Holder): Promise<WebTab> { return this.here.lend(who.projectId, null, (lent) => new Hold(lent, who, (host) => this.numbers(host), false, () => this.looks(who))); }
   async take(tabId: string, who: Holder): Promise<WebTab | null> {
     if (!this.here.free(tabId, who.projectId)) return null;
-    return this.here.lend(who.projectId, tabId, (lent) => new Hold(lent, who, (host) => this.numbers(host), true));
+    return this.here.lend(who.projectId, tabId, (lent) => new Hold(lent, who, (host) => this.numbers(host), true, () => this.looks(who)));
   }
   offered(tabId: string, projectId: string): { url: string; title: string; own: boolean } {
     const found = this.here.offered(tabId, projectId);
