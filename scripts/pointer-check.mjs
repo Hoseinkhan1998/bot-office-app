@@ -36,6 +36,12 @@ const PAGES = {
   '/styled': `<title>Styled</title><style>*{transition:all 9s!important}html>*{display:none!important;transform:scale(3)!important;opacity:.1!important}html>body{display:block!important;transform:none!important;opacity:1!important}::backdrop{background:#000!important;pointer-events:auto!important;display:block!important}</style>${EARS}<button id=a style="position:absolute;left:500px;top:300px">Show A</button>`,
   // the goal goes somewhere else as soon as the mouse is on its way
   '/runs': `<title>Runs</title>${EARS}<button id=a style="position:absolute;left:700px;top:400px">Show A</button><script>let n=0;addEventListener('mousemove',()=>{if(++n===4){const a=document.getElementById('a');a.style.left='300px';a.style.top='200px'}})</script>`,
+  // pages that glide by themselves, hold to fixed places, or push back
+  '/long': `<title>Long</title><style>html{scroll-behavior:smooth}body{margin:0;height:5000px}button{position:absolute;left:100px;width:90px;height:30px}</style>${EARS}<button id=a style="top:2400.5px">Show A</button><script>var ways=[];addEventListener('scroll',()=>ways.push([scrollY,performance.now()]))</script>`,
+  '/snaps': `<title>Snaps</title><style>html{scroll-snap-type:y mandatory}body{margin:0}section{height:100vh;scroll-snap-align:start;position:relative}button{position:absolute;left:100px;top:100px}</style>${EARS}<section></section><section></section><section><button id=a>Show A</button></section><script>var ways=[];addEventListener('scroll',()=>ways.push([scrollY,performance.now()]))</script>`,
+  // a browser turns a box before it says click, and many pages change a link as the mouse goes down
+  '/form': `<title>Form</title>${EARS}<form method=post action=/sent><input name=mail value=x><p><input type=checkbox id=news name=news><p><input type=checkbox id=terms name=terms><label id=say for=terms>I read it</label><p><label><input type=radio id=red name=colour value=red checked> Red</label> <label id=toblue><input type=radio id=blue name=colour value=blue> Blue</label><p><button>Show</button></form>
+<a id=marked href=/menu>Jobs</a> <a id=moved href=/menu>People</a><script>addEventListener('mousedown',(e)=>{if(e.target.id==='marked')e.target.href='/menu?lipi=1';if(e.target.id==='moved')e.target.href='/runs'},true)</script>`,
   '/menu': `<title>Menu</title>${EARS}<style>#top{position:absolute;left:60px;top:40px}#list{display:none;position:absolute;left:0;top:34px;width:160px}#top:hover #list{display:block}#list button{display:block;width:160px;height:40px}</style><div id=top><button id=open>Show menu</button><div id=list><button id=one>Show one</button><button id=two>Show two</button></div></div><div id=wide style="position:absolute;left:500px;top:120px;width:200px;height:200px;background:#eee"><div id=lid style="display:none;position:absolute;left:0;top:0;width:400px;height:300px;background:#ccc">lid</div></div><style>#wide:hover #lid{display:block!important}</style><button id=under style="position:absolute;left:760px;top:360px">Show under</button>`,
 };
 const server = createServer((request, response) => {
@@ -167,6 +173,7 @@ const parts = {
   async hidden() {
     let seen, unseen;
     const steps = [open('/plain'), wait_(1500), click('#a'), click('#b'), click('#a'), wait_(900)];
+    if (!inChrome) await page.evaluate(() => window.browser.used(false));
     await run(steps, async () => { await until(async () => (await inside('clicks.length')) === 3, 20_000); unseen = await inside('({ moves: moves.length, at: clicks.length, found: found.length, last: moves.at(-1)[2] - moves[0][2] })'); });
     await shut();
     await run(steps, async () => { await front(); await until(async () => (await inside('clicks.length')) === 3, 20_000); seen = await inside('({ moves: moves.length, at: clicks.length, found: found.length, last: moves.at(-1)[2] - moves[0][2] })'); });
@@ -257,6 +264,63 @@ const parts = {
     said = await run([open('/menu'), wait_(2000), click('#open'), wait_(500), click('#two'), wait_(500), click('#under'), wait_(900)], async () => { await front(); await until(async () => (await inside('clicks.length')) >= 3, 15_000); all = await inside('clicks.map((one) => one[2])'); });
     check('a menu that opens under the mouse is used, and what opens on the way does not stand in it', all?.join() === 'open,two,under', [all, said.slice(1).map((one) => one.slice(0, 200))]);
     await shut();
+  },
+  async comes() {
+    // without a window of its own Chromium says it is in front, and then the tab rightly stays; front-check.mjs tries it with a real one
+    if (inChrome) return console.log('     not tried here: see front-check.mjs');
+    const active = async () => (inChrome ? (await worker(context, ID)).evaluate(async (address) => (await chrome.tabs.query({ active: true })).some((one) => one.url?.startsWith(address)), site) : page.evaluate(async () => { const { tabs, active } = await window.browser.state(); return Boolean(tabs.find((one) => one.id === active)?.held); }));
+    const other = async () => { if (inChrome) return popup.bringToFront(); await page.evaluate(async () => { const { tabs } = await window.browser.state(); await window.browser.selectTab(tabs.find((one) => !one.held).id); }); };
+    if (!inChrome) {
+      const seen = [];
+      await page.evaluate(() => window.browser.used(false));
+      await run([open('/plain'), wait_(1500), click('#a'), wait_(20_000), click('#b'), wait_(900)], async () => {
+        await until(async () => (await inside('clicks.length')) === 1, 9000); seen.push(await active());
+        await until(async () => (await inside('clicks.length')) === 2, 30_000); seen.push(await active());
+      });
+      check('it waits until the user is quiet, and comes with the next step', seen.join() === 'false,true', seen);
+      await shut();
+      await page.evaluate(() => { const box = document.createElement('input'); box.id = 'ours'; document.body.append(box); box.focus(); });
+    }
+    let came, stayed, eye;
+    const said = await run([open('/plain'), wait_(1500), click('#a'), wait_(1500), click('#b'), wait_(1500)], async () => {
+      await until(async () => (await inside('clicks.length')) === 1, 9000); came = await active(); eye = await page.evaluate(() => document.activeElement?.id);
+      await other();
+      await until(async () => (await inside('clicks.length')) === 2, 9000); stayed = !(await active());
+    });
+    check('the tab comes to the front by itself', came === true, said);
+    if (!inChrome) { check('the keyboard stays where it was', eye === 'ours', eye); await page.evaluate(() => document.getElementById('ours').remove()); }
+    if (!inChrome) check('whoever goes to another tab is not pulled back', stayed === true);
+    await shut();
+  },
+  async glides() {
+    for (const path of ['/long', '/snaps']) {
+      let it, downs, calm;
+      const said = await run([open(path), wait_(2500), click('#a'), wait_(1500), ['web_act', { action: 'scroll', text: 'up' }], wait_(900)], async () => {
+        await front(); await until(() => inside('document.readyState === "complete"'));
+        it = { ...(await landed(1)), ...(await inside('({ ways, y: scrollY, high: innerHeight, moves, click: performance.now(), box: document.getElementById("a").getBoundingClientRect().y })')) };
+        calm = it.ways.length;
+        await pause(1500);
+        downs = await until(async () => { const now = await inside('({ ways: ways.slice(' + calm + '), y: scrollY })'); return now.ways.length ? now : null; }, 6000);
+        await pause(900); downs = await inside('({ ways: ways.slice(' + calm + '), y: scrollY })');
+      });
+      const took = it.ways.at(-1)[1] - it.ways[0][1];
+      check(`${path}: the click lands where the tip is`, near(it.tip, it.felt ?? []) && it.felt[2] === 'a', [it.felt, it.tip, said[1]]);
+      if (path === '/long') {
+        check('the page glides there for about half a second, and the mouse goes only then', it.ways.length > 10 && took > 300 && took < 800 && it.moves[0][2] >= it.ways.at(-1)[1] - 20, [it.ways.length, took]);
+        check('and stands exactly where a jump would have brought it', Math.abs(it.box + 15 - it.high / 2) <= 1, [it.box, it.high]);
+        check('a scroll glides and ends exactly', downs.ways.length > 10 && Math.abs(downs.y - (it.y - it.high * 0.85)) <= 1, [downs.ways.length, downs.y, it.y, it.high]);
+      } else check('a page that holds to its places gets the jump', it.ways.length < 10 && Math.abs(it.y - 2 * it.high) <= 1, [it.ways, it.y, it.high]);
+      await shut();
+    }
+  },
+  async press() {
+    let turned;
+    const said = await run([open('/form'), wait_(700), click('#news'), click('#say'), click('#toblue'), wait_(1500), click('#moved'), wait_(300), click('#marked'), wait_(300), ['web_look', {}]], async () => {
+      turned = await until(() => inside('(()=>{const on=["news","terms","blue"].map((id)=>document.getElementById(id)?.checked);return on.every(Boolean)?on:null})()'), 15_000);
+    });
+    check('a box, a box by its words and a choice can be clicked', turned?.length === 3 && said.slice(1, 4).every((one) => one.startsWith('ok')), said.slice(1, 4));
+    check('a link that becomes another one under the mouse is not pressed', /changed this element/.test(said[4]), said[4]);
+    check('a link that only gets a mark is', said[5].startsWith('ok') && said[6].includes('/menu?lipi=1'), said.slice(5));
   },
   async model() {
     // what the employee sees in its picture, and what its list says

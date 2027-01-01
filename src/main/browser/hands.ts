@@ -25,6 +25,8 @@ const COLOUR = '#0d7570';
 const BEAT = 1000;
 /** So often a page in the hands of the user is asked whether the user is done. */
 const ASKS = 1000;
+/** So long the mouse rests on its goal before it presses, when somebody can follow it. */
+const RESTS = 250;
 const { wayOf } = paths();
 /** What a field takes only as a whole and never letter by letter. */
 const WHOLE = /^(date|time|month|week|datetime-local|color|range)$/;
@@ -47,6 +49,8 @@ export interface Lent {
   changed(): void;
   /** Nothing of the window is on the screen now. */
   hidden(): boolean;
+  /** Its tab comes to the front, when it may. */
+  come?(): Promise<unknown>;
   /** Nobody can see it although its tab is in front. */
   lowered?(): boolean;
   /** The page asks something while the user has it. Null when the browser shows such questions itself. */
@@ -92,6 +96,8 @@ export class Hold implements WebTab {
   private popups: string[] = [];
   /** Where the mouse of the employee was drawn last. */
   private tip: Spot | null = null;
+  /** How long its last way took; nothing when it jumped. */
+  private went = 0;
   private beat: NodeJS.Timeout | null = null;
   private drawing: Promise<unknown> = Promise.resolve();
   private lens = { x: 0, y: 0, by: 1 };
@@ -254,12 +260,14 @@ export class Hold implements WebTab {
   private move(to: Spot): Promise<unknown> { return this.mouse('mouseMoved', to); }
   /** Goes there so that one can follow it. `real`: the page feels the mouse on the way. Says from where it came, or null when nobody looked. */
   private async travel(to: Spot, real: boolean): Promise<Spot | null> {
+    this.went = 0;
     const trip = this.watched ? await this.draw('go', this.look, to, this.tip) : null;
     if (trip) {
       this.check();
       this.tip = to;
       this.beat ??= setInterval(() => void this.stay(), BEAT);
-      const from = { x: number(record(trip['from'])['x']), y: number(record(trip['from'])['y']) }, ms = Math.min(600, number(trip['ms']));
+      const from = { x: number(record(trip['from'])['x']), y: number(record(trip['from'])['y']) }, ms = Math.min(1000, number(trip['ms']));
+      this.went = ms;
       for (const start = Date.now(); Date.now() - start < ms && this.watched;) {
         if (real) { const { x, y } = wayOf(from, to, (Date.now() - start) / ms); await this.move({ x, y }); }
         await wait(16);
@@ -270,6 +278,16 @@ export class Hold implements WebTab {
     }
     if (real) await this.move(to);
     return null;
+  }
+
+  /** The page moves there so that one can follow it, and stands exactly where a jump would have brought it. Null when nothing in it moves. */
+  private async glide(frame: Frame, name: 'reveal' | 'scroll', ...args: unknown[]): Promise<boolean> {
+    const said = record(await this.ask(frame, call(name, ...args, true))), ms = Math.min(600, number(said['ms']));
+    if (ms > 0) {
+      for (const start = Date.now(); Date.now() - start < ms && this.watched;) { await wait(16); this.check(); }
+      await this.ask(frame, call('land'));
+    }
+    return said['moved'] === true;
   }
 
   /** Until nothing was loaded for a moment. A page that never rests is taken as it is. */
@@ -505,6 +523,7 @@ export class Hold implements WebTab {
     this.check();
     this.busy = Date.now();
     this.lent.load(url);
+    await this.come();
     const start = Date.now();
     await wait(100);
     while (Date.now() - start < 30_000 && this.over === null && this.line().loading()) { this.check(); await wait(60); }
@@ -532,8 +551,11 @@ export class Hold implements WebTab {
     this.check();
     if (this.lent.fault()) throw new Error(this.lent.fault());
     await this.ready();
+    await this.come();
     this.check();
   }
+  /** The work is before the eyes of the user, when that does not disturb them. Nothing waits for it long. */
+  private async come(): Promise<void> { if (!this.shown && this.grip.state === 'works') await Promise.race([this.lent.come?.().catch(() => {}), wait(1500)]); }
 
   /** Where a frame lies in the window; null when it cannot be seen. */
   private async place(frame: Frame): Promise<number[] | null> {
@@ -668,6 +690,7 @@ export class Hold implements WebTab {
     await this.fine();
     const { name, inner } = Hold.split(selector);
     const { frame } = await this.frameOf(name);
+    if (this.watched) await this.glide(frame, 'reveal', inner);
     const found = record(await this.ask(frame, call('find', inner)));
     this.check();
     failed(found['fault'], selector);
@@ -703,10 +726,11 @@ export class Hold implements WebTab {
     this.sending = sends;
     try {
       for (const other of all) if (other !== frame) await this.ask(other, call('shut', sends));
+      if (this.watched) await this.glide(frame, 'reveal', thing.selector);
       let at = await arm();
       const click = step.kind === 'click';
       let from = await this.travel(at, click);
-      if (click) await wait(60);
+      if (click) await wait(this.went ? RESTS : 60);
       // the mouse over it may have changed something; what is clicked is what was meant, or nothing
       if (click || from) at = await arm().catch(async (error: Error) => {
         if (!click || !from) throw error;
@@ -796,7 +820,8 @@ export class Hold implements WebTab {
       if (await this.travel({ x: number(middle.x), y: number(middle.y) }, false)) void this.draw('sign', way);
       this.check();
     }
-    if (await this.ask(main!, call('scroll', way === 'down' ? 1 : -1)) !== true) {
+    const by = way === 'down' ? 1 : -1;
+    if (!(this.watched ? await this.glide(main!, 'scroll', by) : record(await this.ask(main!, call('scroll', by, false)))['moved'] === true)) {
       // the page itself does not move, but something in it may
       const { width, height } = record(await this.ask(main!, '({ width: innerWidth, height: innerHeight })'));
       await this.order('Input.dispatchMouseEvent', { type: 'mouseWheel', x: number(width) / 2, y: number(height) / 2, deltaX: 0, deltaY: (way === 'down' ? 1 : -1) * number(height) * 0.8 });

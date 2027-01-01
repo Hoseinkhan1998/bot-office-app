@@ -25,7 +25,7 @@ export const ORDERS = [
 /** What the app may ask of the extension. `n` is the number of the question; each is done once or not at all. */
 export type Ask = { n: number; tab: string } & (
   | { do: 'new'; group: string; colour: string } | { do: 'take'; group: string; colour: string }
-  | { do: 'go'; url: string } | { do: 'back' } | { do: 'end'; keep: boolean } | { do: 'turn'; user: boolean } | { do: 'kill' } | { do: 'front' } | { do: 'mute'; on: boolean }
+  | { do: 'go'; url: string } | { do: 'back' } | { do: 'end'; keep: boolean } | { do: 'turn'; user: boolean } | { do: 'kill' } | { do: 'front' } | /** To the front of its window, when that disturbs nobody. */ { do: 'come' } | { do: 'mute'; on: boolean }
   | { do: 'order'; method: string; params: object });
 export type FromApp = Ask | { may: string; yes: boolean } | { tell: 'people'; language: string; people: { tab: string; name: string; state: string; doing: string }[] } | { tell: 'reload' } | { tell: 'bye' } | { tell: 'alive' };
 /** What the extension says by itself. */

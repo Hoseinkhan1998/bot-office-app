@@ -12,6 +12,7 @@ import { isLocal, isNear } from '../../shared/address';
 import { Hold, type Lent } from '../browser/hands';
 import type { Look } from '../browser/pointer';
 import type { Line } from '../browser/line';
+import { giveWay } from './way';
 import { BROKEN, Link, type Keeper } from './link';
 
 /** So long somebody new may come. */
@@ -197,7 +198,7 @@ export class Chrome {
       id: CHROME_TAB + name, line: () => line, address: () => (/^https?:/i.test(page.url) ? page.url : ''), title: () => page.title,
       fault: () => (page.fault ? `The page could not be opened: ${page.fault}.` : ''),
       load: (url) => { page.fault = ''; page.crashed = false; page.loading = true; void ask({ do: 'go', url }).catch((error: Error) => { page.fault = error.message; page.loading = false; }); },
-      changed: () => this.changed(), hidden: () => false, lowered: () => page.low,
+      changed: () => this.changed(), hidden: () => false, lowered: () => page.low, come: () => ask({ do: 'come' }),
       // Chrome shows them to the user itself
       question: () => null,
       turned: async (user) => { try { await ask({ do: 'turn', user }); } catch (error) { if (!user) this.gone(page, 'Chrome could not guard this tab again, so the office let go of it.'); throw error; } },
@@ -224,5 +225,5 @@ export class Chrome {
 
   private of(id: string): Page | undefined { return this.pages.get(id.slice(CHROME_TAB.length)); }
   holdTab(id: string, how: 'pause' | 'take' | 'give'): void { const hold = this.of(id)?.hold; if (!hold) throw new Problem('page-back', 'Nobody works with this page any more.'); if (how === 'pause') hold.pause(); else if (how === 'take') hold.take(); else void hold.give('ceo'); }
-  async show(id: string): Promise<void> { const page = this.of(id); if (!page) throw new Problem('tab-gone', 'This tab is not there any more.'); await this.link.ask({ do: 'front', tab: page.name } as never); }
+  async show(id: string): Promise<void> { const page = this.of(id); if (!page) throw new Problem('tab-gone', 'This tab is not there any more.'); await giveWay(); await this.link.ask({ do: 'front', tab: page.name } as never); }
 }

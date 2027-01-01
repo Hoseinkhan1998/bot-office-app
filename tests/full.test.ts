@@ -70,14 +70,21 @@ class Tabs implements WebTabs {
 }
 let tabs = new Tabs();
 
+it('full access works in the browser that is named, and stays there', async () => {
+  const visit = (...browsers: (Where | undefined)[]): Role => async (agent) => { for (const browser of browsers) await agent.tool('web_open', { address: 'https://shop.example/', why: 'x', use: true, ...(browser && { browser }) }); };
+  const there = { before: () => { tabs.there = true; } };
+  await at('full', 'code', visit('chrome', 'office', undefined, 'chrome', undefined), there);
+  expect(tabs.places).toEqual(['chrome', 'office', 'chrome']);
+});
+
 /** One person at one level does something; the CEO refuses whatever is asked. */
-async function at(level: Level, kind: TaskKind, work: Role, extra: { own?: string[]; before?: (o: Office) => void } = {}): Promise<Office> {
+async function at(level: Level, kind: TaskKind, work: Role, extra: { own?: string[]; before?: (o: Office) => void; say?: string } = {}): Promise<Office> {
   tabs = new Tabs();
   const o = await office({ PM: simplePm(async (agent) => { await give(agent, 'Sara', kind); }), Sara: async (agent) => { await work(agent); await done(agent); } }, { Sara: level }, undefined, { web: tabs, patience: 5000, ...(extra.own && { own: extra.own }) });
   if (level === 'full') raise(o, 'Sara', 'full');
   extra.before?.(o);
   o.engine.subscribe((event) => { if (event.type === 'approval') queueMicrotask(() => o.engine.answerApproval(String(event.data['id']), 'refuse')); });
-  o.engine.sendToPm(o.chat, 'go');
+  o.engine.sendToPm(o.chat, extra.say ?? 'go');
   await until(() => task(o)?.status === 'accepted' || task(o)?.status === 'blocked' || task(o)?.status === 'failed', 120_000);
   return o;
 }
@@ -329,7 +336,7 @@ describe('full access', () => {
   it('goes to Chrome when the CEO spoke of it and it is there', async () => {
     for (const there of [true, false]) {
       let said = '';
-      const o = await at('full', 'code', async (agent) => { said = (await agent.tool('web_open', { address: 'https://shop.example/', why: 'x', use: true })).text; }, { before: (one) => { tabs.there = there; one.engine.sendToPm(one.chat, 'with my Chrome please'); } });
+      const o = await at('full', 'code', async (agent) => { said = (await agent.tool('web_open', { address: 'https://shop.example/', why: 'x', use: true })).text; }, { before: () => { tabs.there = there; }, say: 'with my Chrome please' });
       expect(tabs.places).toEqual([there ? 'chrome' : 'office']);
       expect(said.includes('Chrome is not connected')).toBe(!there);
       await o.engine.close();
